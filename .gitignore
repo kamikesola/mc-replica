@@ -14,3 +14,8 @@ tools/vanilla/out
 # v7.1：从你自己的客户端 jar 里拷出来的资源包（Mojang 版权，不要提交）
 resourcepacks/*
 !resourcepacks/README.md
+
+# v10.3：官方 server.jar 和解压出来的文件（导出数据用，Mojang 版权，不要提交）
+*.jar
+server.zip
+server-extract/

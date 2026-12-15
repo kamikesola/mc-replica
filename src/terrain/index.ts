@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { BlockType, FLUID_KIND, FluidKind, isSolid } from './blocks'
+import { BLOCK_OF, BlockType, FLUID_KIND, FluidKind, isSolid, withState } from './blocks'
 import Chunk, { CHUNK_SIZE } from './chunk/Chunk'
 import Section from './chunk/Section'
 import { FluidTicker } from './fluid/FluidTicker'
@@ -18,6 +18,8 @@ import type { WorldSave } from '../save/WorldSave'
 import WorkerPool from './worker/pool'
 import { ChunkGenerator } from './generator'
 import { fixedTime } from '../sky/formulas'
+import { BlockEntities } from './blockEntities'
+import { furnaceTick, type BlockEntity } from '../items/containers'
 
 export { BlockType } from './blocks'
 
@@ -59,6 +61,8 @@ export default class Terrain {
   private generation = 0
   /** 玩家改过的方块：区块 key → (方块编号 → 方块类型)，编号见 Chunk.index() */
   edits = new Map<string, Map<number, BlockType>>()
+  /** 箱子、熔炉这类方块实体（v10.3），和 edits 一样不跟着区块卸载 */
+  blockEntities = new BlockEntities(() => this.info?.minY ?? 0)
   /** 红石（v9.1）：信号、计划刻（火把、中继器、按钮……） */
   redstone = new Redstone({
     get: (x, y, z) => this.getBlock(x, y, z),
@@ -118,9 +122,11 @@ export default class Terrain {
   }
 
   /** 通知所有 Worker 换种子 / noise_settings，并清空现有区块 */
-  async init(seed: string, settings: string, edits?: Map<string, Map<number, BlockType>>): Promise<WorldInfo> {
+  async init(seed: string, settings: string, edits?: Map<string, Map<number, BlockType>>, blockEntities?: Map<string, [number, BlockEntity][]>): Promise<WorldInfo> {
     await this.loadModels()
     this.edits = edits ?? new Map()
+    this.blockEntities.clear()
+    for (const [k, list] of blockEntities ?? []) this.blockEntities.load(k, list)
     this.redstone.clear()
     this.fluids.clear()
     this.reload()
@@ -292,11 +298,32 @@ export default class Terrain {
     }
   }
 
-  /** 一个游戏 tick（由 Control 的 20 TPS 循环调用）：推进流体 */
+  /** 一个游戏 tick（由 Control 的 20 TPS 循环调用）：推进流体、红石、熔炉 */
   tick(): void {
     this.fluids.tick()
     this.redstone.tick()
+    this.tickBlockEntities()
     if (this.daylightCycle) this.dayTime++
+  }
+
+  /**
+   * 熔炉每 tick 烧一点（v10.3，原版 AbstractFurnaceBlockEntity.serverTick）。只算加载了的区块（原版也只 tick 加载的区块）；
+   * 点着 / 灭了时改方块状态 lit（发光、贴图跟着变）
+   */
+  private tickBlockEntities(): void {
+    for (const [x, y, z, be, key] of this.blockEntities.entries()) {
+      if (be.kind !== 'furnace') continue
+      const s = this.getBlock(x, y, z)
+      if (s === null) continue
+      const r = furnaceTick(be)
+      if (r.litChanged) this.setBlock(x, y, z, withState(s, { lit: be.litTimeRemaining > 0 }))
+      if (r.changed) this.world?.dirty.add(key)
+    }
+  }
+
+  /** 方块实体被改了（界面里挪了东西）：下次自动保存时存这个区块 */
+  blockEntityChanged(x: number, z: number): void {
+    this.world?.dirty.add(`${Math.floor(x / 16)},${Math.floor(z / 16)}`)
   }
 
   /** 画面用的时间：固定时间的维度用固定值，否则在两个 tick 之间插值 */
@@ -350,6 +377,8 @@ export default class Terrain {
     this.chunks.set(key, chunk)
     this.lastChunkMs = data.ms
     this.materials.writeTints(data.cx, data.cz, data.tints)
+    // v10.3：原版存档的方块实体（这个区块以前没改过时才读；改过的以存档里我们自己存的为准）
+    if (data.blockEntities) this.blockEntities.importVanilla(data.cx, data.cz, data.blockEntities)
 
     // 玩家改过的方块写回去（网格、光照在点亮时一起算，这里不用管）
     const edits = this.edits.get(key)
@@ -411,6 +440,8 @@ export default class Terrain {
     if (y < this.info.minY || y >= this.info.minY + this.info.height) return false
     const old = c.get(lx, y, lz)
     c.set(lx, y, lz, type)
+    // v10.3：方块换成了别的方块，方块实体跟着没了（同一种方块只是状态变了，比如熔炉点着、箱子拼起来，保留）
+    if (BLOCK_OF[old] !== BLOCK_OF[type]) this.blockEntities.remove(x, y, z)
     // 光照（v6）：区块已经点亮了才增量更新；没点亮的，点亮时会用新的方块算
     if (c.light && old !== type) updateLight(this.lightWorld, x, y, z, old, type)
 

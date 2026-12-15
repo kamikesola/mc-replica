@@ -113,3 +113,22 @@ server.jar 里的类名是混淆过的。用 JSON 里出现的字符串（比如
 v5.1 用它核对了几乎每个新地物的随机数顺序（地物名在 `Feature` 注册类里，和 `new 类名` 挨着，可以批量对应）。
 v6 的光照：`esr` = LightEngine、`est` = SkyLightEngine、`esi` = BlockLightEngine、`esk` = ChunkSkyLightSources、
 `dwx` = BlockBehaviour（`i_` 是 getLightBlock 的默认实现、`e_` 是 propagatesSkylightDown）。
+
+## 5. 烧炼配方、燃料表、熔炉对照（v10.3）
+
+和 `gen-blocks.py` 一样，要用 bundler 里面那个服务端本体和它的库。官方 server.jar 改名成 .zip 解开（或者 `unzip server.jar -d server-extract`）：
+本体在 `META-INF/versions/1.21.4/server-1.21.4.jar`，库在 `META-INF/libraries/` 下（层级很深，把所有 .jar 拷进一个 `libs/` 目录更方便）。
+这些文件都被 `.gitignore` 忽略。
+
+```bash
+python3 tools/vanilla/gen-smelting.py        server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs
+python3 tools/vanilla/make-furnace-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs
+```
+
+- `gen-smelting.py` → `src/items/smelting.json`。配方直接读 jar 里的 `data/minecraft/recipe/`。燃料表在原版 1.21.4 里写在代码里
+  （FuelValues.vanillaBurnTimes，混淆后是 `duy`），而且大多按物品标签加，标签要等数据包加载才有内容，所以不调用这个方法，而是读它的字节码：
+  用 `javap -c` 拿到“哪个字段、多少 tick、add 还是 remove”的序列（时间写成基准 200 × 倍数，脚本里有个小的栈求值），
+  `FieldNames.java` 启动原版读出混淆字段的真名，标签按 jar 里的 JSON 展开后按顺序重放
+- `make-furnace-fixture.py` → `tests/fixtures/furnace10.3.json`。开一个超平坦的服务端，`tick freeze` 冻住，每个场景 `setblock` 一个带东西的熔炉，
+  `tick step` 一点点走，每个检查点 `data get block` 读方块实体、`execute if block … [lit=true]` 看状态。
+  注意 1.21.2 起服务端没人时 60 秒后会暂停（`pause-when-empty-seconds`），脚本里关掉了；熔炉的计时在 NBT 里是 short（写 `200s`）

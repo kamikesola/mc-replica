@@ -5,6 +5,9 @@ import type Sky from '../sky'
 import { itemIcon } from './icons'
 import { itemName, type ItemStack } from '../items/items'
 import { CraftingGrid } from '../items/crafting'
+import { ContainerMenu, furnaceInputChanged, type BlockEntity, type FurnaceEntity } from '../items/containers'
+import { BLOCK_OF, NAME_BY_BLOCK, propOf, withState } from '../terrain/blocks'
+import { chestPartnerDir, DIR_VEC } from '../terrain/placement'
 import { maxDamage } from '../items/tools'
 import type { WorldInfo } from '../terrain/worker/protocol'
 import { $, isMobile } from '../utils'
@@ -190,6 +193,16 @@ export default class UI {
       const inv = c.inventory
       const right = e.button === 2
       const drop = (stacks: ItemStack[]) => stacks.forEach((st) => c.throwStack(st))
+      // v10.3：箱子 / 熔炉打开着：容器的格子（data-m）和背包的格子都走 ContainerMenu（Shift + 点的规则按容器来）
+      if (this.container) {
+        const m = el.dataset.m !== undefined ? Number(el.dataset.m) : el.dataset.i !== undefined ? this.container.menuIndexOfInventory(Number(el.dataset.i)) : -1
+        if (m < 0) return
+        if (e.shiftKey) this.container.quickMove(m)
+        else c.cursor = this.container.click(m, c.cursor, right)
+        for (const p of this.containerAt) this.terrain.blockEntityChanged(p[0], p[2])
+        this.renderInventory()
+        return
+      }
       if (el.dataset.r !== undefined) {
         // 结果格：Shift 一直做到做不了，否则拿一份到手上
         if (e.shiftKey) drop(this.craft.quickCraft(inv)[1])
@@ -225,15 +238,90 @@ export default class UI {
       if (e.code === 'KeyE' && this.control.control.isLocked && !e.repeat) this.openInventory()
       else if ((e.code === 'KeyE' || e.code === 'Escape') && this.inventoryOpen) this.closeInventory(e.code === 'KeyE')
     })
-    // v10.1：右键工作台
-    this.control.onOpenScreen = () => this.openInventory(3)
+    // v10.1：右键工作台；v10.3：箱子、木桶、熔炉
+    this.control.onOpenScreen = (screen) => (screen.kind === 'crafting_table' ? this.openInventory(3) : this.openContainer(screen.x, screen.y, screen.z))
+  }
+
+  // ---------------------------------------------------------------- 箱子、熔炉（v10.3）
+
+  /** 打开着的容器界面；null = 没打开（背包 / 工作台用合成格子） */
+  private container: ContainerMenu | null = null
+  /** 容器的方块实体和位置（检查还在不在、标记要存档） */
+  private containerParts: BlockEntity[] = []
+  private containerAt: [number, number, number][] = []
+
+  /**
+   * 右键箱子 / 木桶 / 熔炉：打开它的界面。大箱子两半拼在一起：上面 27 格是 type=right 的那一半（原版 ChestBlock.combine 的 FIRST）
+   */
+  openContainer(x: number, y: number, z: number) {
+    const t = this.terrain
+    const s = t.getBlock(x, y, z)
+    if (s === null) return
+    const name = NAME_BY_BLOCK[BLOCK_OF[s]]
+    const at: [number, number, number][] = [[x, y, z]]
+    if ((name === 'minecraft:chest' || name === 'minecraft:trapped_chest') && propOf(s, 'type') !== 'single') {
+      const [dx, , dz] = DIR_VEC[chestPartnerDir(s)]
+      const p = t.getBlock(x + dx, y, z + dz)
+      if (p !== null && BLOCK_OF[p] === BLOCK_OF[s] && propOf(p, 'type') !== 'single') {
+        if (propOf(s, 'type') === 'right') at.push([x + dx, y, z + dz])
+        else at.unshift([x + dx, y, z + dz])
+      }
+    }
+    const parts = at.map(([px, py, pz]) => t.blockEntities.getOrCreate(px, py, pz, name))
+    if (parts.some((p) => !p)) return
+    this.containerParts = parts as BlockEntity[]
+    this.containerAt = at
+    const furnace = parts[0]!.kind === 'furnace'
+    this.container = new ContainerMenu(furnace ? 'furnace' : 'chest', this.containerParts, this.control.inventory.slots, (before) =>
+      furnaceInputChanged(parts[0] as FurnaceEntity, before)
+    )
+    const titles: Record<string, string> = {
+      'minecraft:chest': at.length > 1 ? '大型箱子' : '箱子',
+      'minecraft:trapped_chest': at.length > 1 ? '大型箱子' : '箱子',
+      'minecraft:barrel': '木桶',
+      'minecraft:furnace': '熔炉',
+      'minecraft:blast_furnace': '高炉',
+      'minecraft:smoker': '烟熏炉'
+    }
+    // 木桶打开时盖子是开着的（原版 BarrelBlock 的 open 状态）
+    if (name === 'minecraft:barrel') t.updateBlock(x, y, z, withState(s, { open: true }))
+    this.openInventory(2, titles[name] ?? '容器')
+  }
+
+  /** 容器还能不能用（原版 Container.stillValid：方块实体还在、离得不太远：方块到眼睛 8.5 格以内） */
+  private containerValid(): boolean {
+    const eye = this.control.eyePosition
+    return this.containerAt.every(([x, y, z], i) => {
+      if (this.terrain.blockEntities.get(x, y, z) !== this.containerParts[i]) return false
+      const d = (v: number, lo: number) => Math.max(lo - v, 0, v - (lo + 1))
+      return Math.hypot(d(eye.x, x), d(eye.y, y), d(eye.z, z)) <= 8.5
+    })
+  }
+
+  private closeContainer() {
+    const t = this.terrain
+    for (const [x, y, z] of this.containerAt) {
+      const s = t.getBlock(x, y, z)
+      if (s !== null && NAME_BY_BLOCK[BLOCK_OF[s]] === 'minecraft:barrel') t.updateBlock(x, y, z, withState(s, { open: false }))
+    }
+    this.container = null
+    this.containerParts = []
+    this.containerAt = []
   }
 
   /** 打开背包（2×2 合成）或工作台（3×3 合成） */
-  openInventory(width: 2 | 3 = 2) {
+  openInventory(width: 2 | 3 = 2, containerTitle?: string) {
     this.inventoryOpen = true
     this.craft = width === 3 ? this.craft3 : this.craft2
-    $('invTitle').textContent = width === 3 ? '工作台' : '背包'
+    $('invTitle').textContent = containerTitle ?? (width === 3 ? '工作台' : '背包')
+    // v10.3：容器界面不显示合成格子
+    const menu = containerTitle ? this.container : null
+    if (!containerTitle) this.container = null
+    document.querySelector('#inventory .craft')!.classList.toggle('hidden', !!menu)
+    $('containerGrid').classList.toggle('hidden', menu?.kind !== 'chest')
+    $('furnaceArea').classList.toggle('hidden', menu?.kind !== 'furnace')
+    if (menu?.kind === 'chest')
+      $('containerGrid').innerHTML = Array.from({ length: menu.size }, (_, i) => `<div class="slot" data-m="${i}"><img alt=""><b></b></div>`).join('')
     const g = $('craftGrid')
     g.style.gridTemplateColumns = `repeat(${width}, 44px)`
     g.innerHTML = Array.from({ length: width * width }, (_, i) => `<div class="slot" data-c="${i}"><img alt=""><b></b></div>`).join('')
@@ -253,6 +341,7 @@ export default class UI {
       c.cursor = null
     }
     for (const st of this.craft.clear(c.inventory)) c.throwStack(st)
+    if (this.container) this.closeContainer()
     if (relock) c.control.lock()
     else this.menu.classList.remove('hidden')
   }
@@ -264,6 +353,19 @@ export default class UI {
     this.fillSlots(document.querySelectorAll('#craftGrid .slot'), this.craft.slots)
     this.fillSlots([$('craftResult')], [this.craft.result()])
     this.fillSlots([$('invCursor')], [this.control.cursor])
+    const menu = this.container
+    if (menu) {
+      const items = menu.slots.slice(0, menu.size).map((s) => s.items[s.index])
+      this.fillSlots(document.querySelectorAll(menu.kind === 'chest' ? '#containerGrid .slot' : '#furnaceArea .slot'), items)
+      if (menu.kind === 'furnace') {
+        // 原版 AbstractFurnaceMenu.getLitProgress / getBurnProgress
+        const f = this.containerParts[0] as FurnaceEntity
+        const lit = f.litTimeRemaining > 0 ? Math.min(1, f.litTimeRemaining / (f.litTotalTime || 200)) : 0
+        const cook = f.cookingTotalTime && f.cookingTimeSpent ? Math.min(1, f.cookingTimeSpent / f.cookingTotalTime) : 0
+        $('furnaceFlame').style.height = `${Math.round(lit * 100)}%`
+        $('furnaceArrow').style.width = `${Math.round(cook * 100)}%`
+      }
+    }
   }
 
   // ---------------------------------------------------------------- 每帧
@@ -288,6 +390,11 @@ export default class UI {
       const held = inv[this.control.slot]
       $('slotName').textContent = held ? itemName(held.item) : ''
       if (this.inventoryOpen) this.renderInventory()
+    }
+    // v10.3：容器界面：方块没了 / 走远了就关掉；熔炉每帧刷新（进度条、烧出来的东西）
+    if (this.inventoryOpen && this.container) {
+      if (!this.containerValid()) this.closeInventory(true)
+      else if (this.container.kind === 'furnace') this.renderInventory()
     }
 
     // 加载进度：出生前显示在菜单里

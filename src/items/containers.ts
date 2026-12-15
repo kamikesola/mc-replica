@@ -1,0 +1,359 @@
+import { maxStack, type ItemStack } from './items'
+import { sameItem, withCount } from './inventory'
+import { cookingRecipe, fuelTicks, type CookingKind } from './smelting'
+
+/**
+ * 方块实体（v10.3）：箱子、木桶、熔炉 / 高炉 / 烟熏炉里装的东西。
+ *
+ * 原版里这些方块除了方块状态，还带一份“方块实体”数据（BlockEntity）：箱子的 27 格、熔炉的 3 格和燃烧进度。
+ * 这里只放数据和规则，不碰 three.js 和界面：
+ *   - BlockEntity               数据，存档时原样存（WorldSave）
+ *   - moveItemStackTo           原版 AbstractContainerMenu.moveItemStackTo（Shift + 点）
+ *   - ContainerMenu             箱子 / 木桶 / 熔炉界面的格子规则和 Shift + 点
+ *   - furnaceTick               原版 AbstractFurnaceBlockEntity.serverTick
+ * 方块实体放在哪、什么时候 tick、怎么存，见 terrain/blockEntities.ts。
+ */
+
+/** 箱子、陷阱箱、木桶：27 格 */
+export interface ChestEntity {
+  kind: 'chest'
+  items: (ItemStack | null)[]
+}
+
+/**
+ * 熔炉、高炉、烟熏炉：0 原料、1 燃料、2 产物（原版 AbstractFurnaceBlockEntity）。
+ * 四个计时都是 tick，名字和 1.21.4 存档里的一样（lit_time_remaining……）
+ */
+export interface FurnaceEntity {
+  kind: 'furnace'
+  cooking: CookingKind
+  items: (ItemStack | null)[]
+  /** 这一块燃料还能烧多少 tick（> 0 就是“点着”） */
+  litTimeRemaining: number
+  /** 这一块燃料一共能烧多少 tick（界面上火苗的高度 = remaining / total） */
+  litTotalTime: number
+  /** 当前这个原料烧了多少 tick */
+  cookingTimeSpent: number
+  /** 当前这个原料一共要烧多少 tick（配方的 cookingtime） */
+  cookingTotalTime: number
+}
+
+export type BlockEntity = ChestEntity | FurnaceEntity
+
+/** 哪些方块有方块实体（按方块名，不带 minecraft:） */
+const FURNACE_KIND: Record<string, CookingKind> = { furnace: 'smelting', blast_furnace: 'blasting', smoker: 'smoking' }
+const CHESTS = new Set(['chest', 'trapped_chest', 'barrel'])
+
+export const hasBlockEntity = (blockName: string) => CHESTS.has(strip(blockName)) || strip(blockName) in FURNACE_KIND
+const strip = (n: string) => n.replace(/^minecraft:/, '')
+
+/** 新放下的方块的方块实体（空的） */
+export function createBlockEntity(blockName: string): BlockEntity | null {
+  const n = strip(blockName)
+  if (CHESTS.has(n)) return { kind: 'chest', items: new Array(27).fill(null) }
+  const cooking = FURNACE_KIND[n]
+  if (cooking) return { kind: 'furnace', cooking, items: [null, null, null], litTimeRemaining: 0, litTotalTime: 0, cookingTimeSpent: 0, cookingTotalTime: 0 }
+  return null
+}
+
+// ---------------------------------------------------------------- 熔炉
+
+/**
+ * 燃料能烧多久（原版 AbstractFurnaceBlockEntity.getBurnDuration）：燃料表里的值；高炉、烟熏炉是一半（BlastFurnaceBlockEntity / SmokerBlockEntity）
+ */
+export function burnDuration(kind: CookingKind, item: string): number {
+  const t = fuelTicks(item)
+  return kind === 'smelting' ? t : Math.floor(t / 2)
+}
+
+/** 这个原料要烧多久（原版 getTotalCookTime：配方的 cookingtime，没有配方 200） */
+function totalCookTime(be: FurnaceEntity): number {
+  const input = be.items[0]
+  const r = input ? cookingRecipe(be.cooking, input.item) : null
+  return r ? r.time : 200
+}
+
+/**
+ * 能不能烧（原版 canBurn）：有原料、有配方、产物格放得下。
+ * 产物格：空的可以；不同的东西不行；同样的东西没满（同时看格子上限 64 和这种物品的上限）可以
+ */
+function canBurn(be: FurnaceEntity): boolean {
+  const input = be.items[0]
+  if (!input) return false
+  const r = cookingRecipe(be.cooking, input.item)
+  if (!r) return false
+  const out = be.items[2]
+  if (!out) return true
+  if (out.item !== r.result) return false
+  if (out.count < 64 && out.count < maxStack(out.item)) return true
+  return out.count < maxStack(r.result)
+}
+
+/** 烧好一个（原版 burn）：产物 + 1（或配方的个数），原料 − 1；湿海绵 + 燃料格的空桶 → 水桶 */
+function burn(be: FurnaceEntity): void {
+  const input = be.items[0]!
+  const r = cookingRecipe(be.cooking, input.item)!
+  const out = be.items[2]
+  be.items[2] = out ? withCount(out, out.count + r.count) : { item: r.result, count: r.count }
+  if (input.item === 'minecraft:wet_sponge' && be.items[1]?.item === 'minecraft:bucket') be.items[1] = { item: 'minecraft:water_bucket', count: 1 }
+  be.items[0] = input.count > 1 ? withCount(input, input.count - 1) : null
+}
+
+/** 燃料用掉一个以后剩下什么（原版 Item.getCraftingRemainder：岩浆桶 → 空桶） */
+const FUEL_REMAINDER: Record<string, string> = { 'minecraft:lava_bucket': 'minecraft:bucket' }
+
+/**
+ * 熔炉的一个 tick（原版 AbstractFurnaceBlockEntity.serverTick，逐行对应）。
+ * 返回“点着”的状态有没有变（变了要改方块状态 lit，原版在这里 setBlock）；改了内容返回 changed（要存档）
+ */
+export function furnaceTick(be: FurnaceEntity): { litChanged: boolean; changed: boolean } {
+  const wasLit = be.litTimeRemaining > 0
+  let changed = false
+  if (wasLit) be.litTimeRemaining--
+  const fuel = be.items[1]
+  const hasInput = !!be.items[0]
+  const hasFuel = !!fuel
+  if (be.litTimeRemaining > 0 || (hasFuel && hasInput)) {
+    const burnable = canBurn(be)
+    // 没点着、能烧：点一块新燃料
+    if (!(be.litTimeRemaining > 0) && burnable) {
+      be.litTimeRemaining = fuel ? burnDuration(be.cooking, fuel.item) : 0
+      be.litTotalTime = be.litTimeRemaining
+      if (be.litTimeRemaining > 0) {
+        changed = true
+        if (fuel) {
+          const rest = fuel.count - 1
+          be.items[1] = rest > 0 ? withCount(fuel, rest) : FUEL_REMAINDER[fuel.item] ? { item: FUEL_REMAINDER[fuel.item], count: 1 } : null
+        }
+      }
+    }
+    if (be.litTimeRemaining > 0 && burnable) {
+      be.cookingTimeSpent++
+      if (be.cookingTimeSpent === be.cookingTotalTime) {
+        be.cookingTimeSpent = 0
+        be.cookingTotalTime = totalCookTime(be)
+        burn(be)
+        changed = true
+      }
+    } else be.cookingTimeSpent = 0
+  } else if (!(be.litTimeRemaining > 0) && be.cookingTimeSpent > 0) {
+    // 灭了：进度每 tick 退 2
+    be.cookingTimeSpent = Math.min(Math.max(be.cookingTimeSpent - 2, 0), be.cookingTotalTime)
+  }
+  const isLit = be.litTimeRemaining > 0
+  if (wasLit !== isLit) changed = true
+  return { litChanged: wasLit !== isLit, changed: changed || wasLit || be.cookingTimeSpent > 0 }
+}
+
+/**
+ * 原料格放进了别的东西（原版 AbstractFurnaceBlockEntity.setItem，slot 0 且不是同一种）：重新取配方的时间，进度清零。
+ * 原版拿走原料走的是 tryRemove（原地减少，不调 setItem），所以拿空了不清零；放进空格、换成别的东西才清零
+ */
+export function furnaceInputChanged(be: FurnaceEntity, before: ItemStack | null): void {
+  const now = be.items[0]
+  if (now && !(before && sameItem(now, before))) {
+    be.cookingTotalTime = totalCookTime(be)
+    be.cookingTimeSpent = 0
+  }
+}
+
+// ---------------------------------------------------------------- 界面：格子规则
+
+/** 界面里的一格：属于哪个数组的第几个，能放什么、最多放几个 */
+export interface MenuSlot {
+  items: (ItemStack | null)[]
+  index: number
+  mayPlace: (st: ItemStack) => boolean
+  maxStack: (st: ItemStack) => number
+}
+
+const anything = () => true
+const vanillaMax = (st: ItemStack) => maxStack(st.item)
+
+/**
+ * 原版 AbstractContainerMenu.moveItemStackTo：把 stack 挪进 slots[start..end)（reverse 时倒着找）。
+ * 先往同种、没满的格子里塞，再放进第一个空格（只放一个格子）。stack 会被改小；返回有没有挪动
+ */
+export function moveItemStackTo(stack: ItemStack, slots: MenuSlot[], start: number, end: number, reverse: boolean): boolean {
+  let moved = false
+  const order = (f: (s: MenuSlot) => boolean) => {
+    for (let k = 0; k < end - start; k++) if (f(slots[reverse ? end - 1 - k : start + k])) return
+  }
+  if (maxStack(stack.item) > 1) {
+    order((s) => {
+      if (stack.count <= 0) return true
+      const it = s.items[s.index]
+      if (it && sameItem(it, stack)) {
+        const max = Math.min(s.maxStack(it), maxStack(it.item))
+        const total = it.count + stack.count
+        if (total <= max) {
+          s.items[s.index] = withCount(it, total)
+          stack.count = 0
+          moved = true
+        } else if (it.count < max) {
+          stack.count -= max - it.count
+          s.items[s.index] = withCount(it, max)
+          moved = true
+        }
+      }
+      return false
+    })
+  }
+  if (stack.count > 0) {
+    order((s) => {
+      if (!s.items[s.index] && s.mayPlace(stack)) {
+        const n = Math.min(stack.count, s.maxStack(stack))
+        s.items[s.index] = withCount(stack, n)
+        stack.count -= n
+        moved = true
+        return true
+      }
+      return false
+    })
+  }
+  return moved
+}
+
+/**
+ * 在界面里点一格（原版 AbstractContainerMenu 的 PICKUP），和 inventory.clickSlot 一样，多了格子的限制：
+ * 放不进去的格子（熔炉的产物格）只能拿：手上有同种的东西时，左键 / 右键都是把格子里的拿到手上（放得下的部分）
+ */
+export function clickMenuSlot(s: MenuSlot, cursor: ItemStack | null, right: boolean): ItemStack | null {
+  const it = s.items[s.index]
+  if (!cursor) {
+    if (!it) return null
+    const k = right ? Math.ceil(it.count / 2) : it.count
+    s.items[s.index] = it.count - k > 0 ? withCount(it, it.count - k) : null
+    return withCount(it, k)
+  }
+  if (s.mayPlace(cursor)) {
+    if (!it || sameItem(it, cursor)) {
+      const max = Math.min(s.maxStack(cursor), maxStack(cursor.item))
+      const have = it?.count ?? 0
+      const n = Math.min(right ? 1 : cursor.count, max - have)
+      if (n <= 0) return cursor
+      s.items[s.index] = withCount(cursor, have + n)
+      const left = cursor.count - n
+      return left > 0 ? withCount(cursor, left) : null
+    }
+    // 不同种：手上的放得下才交换
+    if (cursor.count <= Math.min(s.maxStack(cursor), maxStack(cursor.item))) {
+      s.items[s.index] = cursor
+      return it
+    }
+    return cursor
+  }
+  // 只能拿的格子：同种的拿到手上（不超过手上这种物品的上限）
+  if (it && sameItem(it, cursor)) {
+    const n = Math.min(it.count, maxStack(cursor.item) - cursor.count)
+    if (n <= 0) return cursor
+    s.items[s.index] = it.count - n > 0 ? withCount(it, it.count - n) : null
+    return withCount(cursor, cursor.count + n)
+  }
+  return cursor
+}
+
+/**
+ * 一个打开着的界面：容器的格子 + 玩家背包（原版菜单的格子顺序：容器、背包三排（背包 9..35）、物品栏（0..8））
+ */
+export class ContainerMenu {
+  readonly slots: MenuSlot[] = []
+  /** 容器部分有几格（箱子 27 / 大箱子 54 / 熔炉 3） */
+  readonly size: number
+  /** 熔炉的种类（熔炉 / 高炉 / 烟熏炉），箱子为 null */
+  readonly cooking: CookingKind | null
+
+  /**
+   * parts：容器的各个部分（大箱子是两个箱子，上半是“右”的那个，原版 ChestBlock.combine 的 FIRST）
+   */
+  constructor(
+    readonly kind: 'chest' | 'furnace',
+    parts: BlockEntity[],
+    inventory: (ItemStack | null)[],
+    private readonly onFurnaceInput?: (before: ItemStack | null) => void
+  ) {
+    this.cooking = kind === 'furnace' ? (parts[0] as FurnaceEntity).cooking : null
+    if (kind === 'furnace') {
+      const f = parts[0] as FurnaceEntity
+      this.slots.push(
+        { items: f.items, index: 0, mayPlace: anything, maxStack: vanillaMax },
+        // 原版 FurnaceFuelSlot：燃料或空桶（空桶最多 1 个，给湿海绵换水桶用）
+        { items: f.items, index: 1, mayPlace: (st) => isFuel(f.cooking, st.item) || st.item === 'minecraft:bucket', maxStack: (st) => (st.item === 'minecraft:bucket' ? 1 : maxStack(st.item)) },
+        // 原版 FurnaceResultSlot：只能拿
+        { items: f.items, index: 2, mayPlace: () => false, maxStack: vanillaMax }
+      )
+    } else for (const p of parts) for (let i = 0; i < p.items.length; i++) this.slots.push({ items: p.items, index: i, mayPlace: anything, maxStack: vanillaMax })
+    this.size = this.slots.length
+    for (let i = 9; i < 36; i++) this.slots.push({ items: inventory, index: i, mayPlace: anything, maxStack: vanillaMax })
+    for (let i = 0; i < 9; i++) this.slots.push({ items: inventory, index: i, mayPlace: anything, maxStack: vanillaMax })
+  }
+
+  /** 菜单里第 m 格对应背包的第几格（容器部分返回 -1） */
+  inventoryIndex(m: number): number {
+    if (m < this.size) return -1
+    const k = m - this.size
+    return k < 27 ? 9 + k : k - 27
+  }
+  /** 背包的第 i 格是菜单里的第几格 */
+  menuIndexOfInventory(i: number): number {
+    return i >= 9 ? this.size + (i - 9) : this.size + 27 + i
+  }
+
+  click(m: number, cursor: ItemStack | null, right: boolean): ItemStack | null {
+    const before = this.kind === 'furnace' && m === 0 ? this.copy(0) : null
+    const r = clickMenuSlot(this.slots[m], cursor, right)
+    if (this.kind === 'furnace' && m === 0) this.onFurnaceInput?.(before)
+    return r
+  }
+
+  private copy(m: number): ItemStack | null {
+    const s = this.slots[m]
+    const it = s.items[s.index]
+    return it ? { ...it } : null
+  }
+
+  /**
+   * Shift + 点（原版 ChestMenu / AbstractFurnaceMenu.quickMoveStack）。原版点一次会一直挪到挪不动为止（doClick 里的循环），这里也一样
+   */
+  quickMove(m: number): void {
+    const before = this.kind === 'furnace' ? this.copy(0) : null
+    for (let guard = 0; guard < 64; guard++) {
+      const s = this.slots[m]
+      const it = s.items[s.index]
+      if (!it) break
+      const stack = { ...it }
+      const moved = this.kind === 'chest' ? this.quickChest(m, stack) : this.quickFurnace(m, stack)
+      if (!moved) break
+      s.items[s.index] = stack.count > 0 ? withCount(it, stack.count) : null
+      if (stack.count <= 0) break
+    }
+    if (this.kind === 'furnace') this.onFurnaceInput?.(before)
+  }
+
+  private quickChest(m: number, stack: ItemStack): boolean {
+    const n = this.slots.length
+    return m < this.size ? moveItemStackTo(stack, this.slots, this.size, n, true) : moveItemStackTo(stack, this.slots, 0, this.size, false)
+  }
+
+  private quickFurnace(m: number, stack: ItemStack): boolean {
+    const inv0 = 3
+    const hotbar0 = 30
+    const end = 39
+    if (m === 2) return moveItemStackTo(stack, this.slots, inv0, end, true)
+    if (m !== 0 && m !== 1) {
+      if (this.canSmelt(stack.item)) return moveItemStackTo(stack, this.slots, 0, 1, false)
+      if (isFuel(this.cooking!, stack.item)) return moveItemStackTo(stack, this.slots, 1, 2, false)
+      if (m >= inv0 && m < hotbar0) return moveItemStackTo(stack, this.slots, hotbar0, end, false)
+      return moveItemStackTo(stack, this.slots, inv0, hotbar0, false)
+    }
+    return moveItemStackTo(stack, this.slots, inv0, end, false)
+  }
+
+  /** 熔炉菜单：这种熔炉能不能烧这个（原版 AbstractFurnaceMenu.canSmelt） */
+  private canSmelt(item: string): boolean {
+    return !!cookingRecipe(this.cooking!, item)
+  }
+}
+
+/** 是不是燃料（原版 FuelValues.isFuel：燃料表里有） */
+export const isFuel = (_kind: CookingKind, item: string) => fuelTicks(item) > 0

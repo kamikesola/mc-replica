@@ -176,6 +176,58 @@ function stairsShape(w: PlaceWorld, x: number, y: number, z: number, s: number):
   return 'straight'
 }
 
+// ---------------------------------------------------------------- 箱子（v10.3）
+
+/** 箱子、陷阱箱（会拼成大箱子的） */
+const isChest = (s: number) => /^(chest|trapped_chest)$/.test(nameOf(s))
+
+/**
+ * 大箱子的另一半在哪个方向（原版 ChestBlock.getConnectedDirection）：
+ * type=left 的另一半在 facing 顺时针那边，其余（right）在逆时针那边
+ */
+export function chestPartnerDir(s: number): Dir {
+  const facing = dirByName(propOf(s, 'facing'))
+  return propOf(s, 'type') === 'left' ? clockwise(facing) : counterClockwise(facing)
+}
+
+/** 原版 ChestBlock.updateShape：旁边的同种箱子拼过来了 → 自己也拼上；另一半没了 → 变回单个 */
+function chestShape(s: number, d: Dir, n: number): number {
+  if (BLOCK_OF[n] === BLOCK_OF[s] && d >= 2) {
+    const t = propOf(n, 'type')
+    if (propOf(s, 'type') === 'single' && t !== 'single' && propOf(s, 'facing') === propOf(n, 'facing') && chestPartnerDir(n) === opposite(d))
+      return withState(s, { type: t === 'left' ? 'right' : 'left' })
+  } else if (propOf(s, 'type') !== 'single' && chestPartnerDir(s) === d) return withState(s, { type: 'single' })
+  return s
+}
+
+/**
+ * 原版 ChestBlock.getStateForPlacement：脸朝玩家；旁边有朝向一样、还是单个的同种箱子 → 拼成大箱子。
+ * 按着 Shift 点另一个箱子的侧面：强行和它拼（朝向跟它）；按着 Shift 点别处：不拼
+ */
+function chestPlacement(w: PlaceWorld, x: number, y: number, z: number, b: number, ctx: PlaceContext, player: Dir): number {
+  let dir = opposite(player)
+  let type = 'single'
+  const sneaking = !!ctx.sneaking
+  // 原版 candidatePartnerFacing：d 方向上是同种、单个的箱子 → 它的朝向
+  const partner = (d: Dir): Dir | null => {
+    const [dx, , dz] = DIR_VEC[d]
+    const n = w.get(x + dx, y, z + dz)
+    return n !== null && BLOCK_OF[n] === BLOCK_OF[b] && propOf(n, 'type') === 'single' ? dirByName(propOf(n, 'facing')) : null
+  }
+  if (ctx.face >= 2 && sneaking) {
+    const d2 = partner(opposite(ctx.face))
+    if (d2 !== null && axisOf(d2) !== axisOf(ctx.face)) {
+      dir = d2
+      type = counterClockwise(d2) === opposite(ctx.face) ? 'right' : 'left'
+    }
+  }
+  if (type === 'single' && !sneaking) {
+    if (dir === partner(clockwise(dir))) type = 'left'
+    else if (dir === partner(counterClockwise(dir))) type = 'right'
+  }
+  return withState(b, { facing: DIR_NAMES[dir], type })
+}
+
 // ---------------------------------------------------------------- updateShape
 
 /**
@@ -207,6 +259,7 @@ export function updateShape(w: PlaceWorld, x: number, y: number, z: number, s: n
     if (d === toOther) return BLOCK_OF[n] === BLOCK_OF[s] && propOf(n, 'part') !== propOf(s, 'part') ? withState(s, { occupied: propOf(n, 'occupied') ?? 'false' }) : BlockType.air
     return s
   }
+  if (isChest(s)) return chestShape(s, d, n)
   if (d >= 2) {
     const side = DIR_NAMES[d]
     if (inTag('fences', s)) return withState(s, { [side]: fenceConnects(s, n, d) })
@@ -244,6 +297,8 @@ export interface PlaceContext {
   /** 玩家的朝向（我们的弧度，见 control） */
   yaw: number
   pitch: number
+  /** 按着 Shift（原版 isSecondaryUseActive）：v10.3 箱子按着 Shift 放不拼成大箱子 */
+  sneaking?: boolean
 }
 
 /** 放下去要改的格子：[x, y, z, 状态]。放不了返回 null */
@@ -351,6 +406,12 @@ export function placement(w: PlaceWorld, ctx: PlaceContext): Placement | null {
       [x, y, z, lower],
       [x, y + 1, z, upper]
     ]
+  }
+
+  // v10.3：箱子（大箱子的拼法见 chestPlacement；原版放箱子不对自己调 updateShape）
+  if (isChest(b)) {
+    if (!replaceable(here)) return null
+    return [[x, y, z, withState(chestPlacement(w, x, y, z, b, ctx, player), { waterlogged: isWaterSource(here) })]]
   }
 
   let s = b

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>mc-replica v10.2.1</title>
+    <title>mc-replica v10.3</title>
   </head>
   <body>
     <!-- 游戏画面（canvas）由 Core 插入到 body 里；下面是 UI，由 src/ui 控制 -->
@@ -11,7 +11,7 @@
     <!-- 菜单：没锁定鼠标时显示 -->
     <div id="menu">
       <div class="panel">
-        <h1>mc-replica <span class="ver">v10.2.1</span></h1>
+        <h1>mc-replica <span class="ver">v10.3</span></h1>
         <p class="sub">用 TypeScript 复刻 Minecraft Java 版 1.21.4 · 地形来自原版密度函数</p>
         <p id="worldInfo" class="info"></p>
 
@@ -73,6 +73,17 @@
           <div id="craftGrid" class="grid"></div>
           <span class="arrow">➜</span>
           <div id="craftResult" class="slot result" data-r=""><img alt="" /><b></b></div>
+        </div>
+        <!-- v10.3：箱子 / 木桶（27 格，大箱子 54 格）、熔炉（原料、燃料、产物） -->
+        <div id="containerGrid" class="grid hidden"></div>
+        <div id="furnaceArea" class="furnace hidden">
+          <div class="fcol">
+            <div class="slot" data-m="0"><img alt="" /><b></b></div>
+            <div class="flame" title="燃料"><i id="furnaceFlame"></i></div>
+            <div class="slot" data-m="1"><img alt="" /><b></b></div>
+          </div>
+          <div class="progress" title="进度"><i id="furnaceArrow"></i></div>
+          <div class="slot result" data-m="2"><img alt="" /><b></b></div>
         </div>
         <div id="invMain" class="grid"></div>
         <div id="invBar" class="grid bar"></div>

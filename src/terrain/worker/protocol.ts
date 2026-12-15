@@ -2,6 +2,7 @@ import type { BakedModels } from '../models/bakery'
 import type { PalettedData } from '../chunk/PalettedContainer'
 import type { SectionMeshes } from './surface'
 import type { Decoration, Proto } from './pipeline'
+import type { BlockEntity } from '../../items/containers'
 
 /**
  * 主线程 ↔ 地形 Worker 的消息格式。
@@ -38,6 +39,8 @@ export interface ChunkData {
   /** 每一列草 / 树叶 / 水的颜色（v4）：[(lz*16+lx)*3 + 种类]*3 + RGB，种类 0 草 1 树叶 2 水 */
   tints: Uint8Array
   ms: number
+  /** 原版存档的区块里读出来的方块实体（v10.3）：[x, y, z, 数据]；生成的区块没有 */
+  blockEntities?: [number, number, number, BlockEntity][]
 }
 
 export interface Requests {

@@ -3,15 +3,16 @@ import type { PlayerSave } from '../save/store'
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js'
 import Player, { PHYSICS } from '../player'
 import type Terrain from '../terrain'
-import { BLOCK_OF, BLOCKS, BlockType, COLLISION, COLLISION_SHAPES, FLUIDS, FluidKind, HARDNESS, HOTBAR, NAME_BY_BLOCK, NAME_BY_STATE, NEEDS_TOOL } from '../terrain/blocks'
-import { ItemEntity, popResource, throwItem } from '../items/entities'
+import { BLOCK_OF, BLOCKS, BlockType, COLLISION, COLLISION_SHAPES, FLUIDS, FluidKind, HARDNESS, HOTBAR, NAME_BY_BLOCK, NAME_BY_STATE, NEEDS_TOOL, propOf } from '../terrain/blocks'
+import { dropContents, ItemEntity, popResource, throwItem } from '../items/entities'
 import { Inventory } from '../items/inventory'
 import { destroyProgress } from '../items/mining'
 import { canBreakInCreative, damageTool, isCorrectTool, miningSpeed } from '../items/tools'
 import { blockOfItem, itemOfBlock, type ItemStack } from '../items/items'
 import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
-import { dirOf, placement, useBlock, type PlaceWorld } from '../terrain/placement'
-import { useRedstone } from '../terrain/redstone'
+import { chestPartnerDir, DIR_VEC, dirOf, placement, useBlock, type PlaceWorld } from '../terrain/placement'
+import { isConductor, useRedstone } from '../terrain/redstone'
+import { hasBlockEntity } from '../items/containers'
 import { tickPlayer, type MoveInput, type MoveWorld } from './movement'
 import { AABB, collides, EMPTY, FULL_CUBE, type Vec3 } from './physics'
 import { raycast, type RayHit } from './raycast'
@@ -70,7 +71,8 @@ export default class Control {
   /**
    * 打开界面（v10.1）：右键工作台时调用，UI 那边打开 3×3 的合成界面
    */
-  onOpenScreen: ((kind: 'crafting_table') => void) | null = null
+  /** 右键打开界面（v10.1 工作台；v10.3 箱子、木桶、熔炉：带方块的位置） */
+  onOpenScreen: ((screen: { kind: 'crafting_table' } | { kind: 'container'; x: number; y: number; z: number }) => void) | null = null
   /** 挖掉一块后要等几个 tick 才能挖下一块（原版 destroyDelay = 5） */
   private destroyDelay = 0
   private leftDown = false
@@ -247,6 +249,9 @@ export default class Control {
     const t = this.target!
     const type = this.terrain.getBlock(t.x, t.y, t.z)
     if (type === null || !BLOCKS[BLOCK_OF[type]].breakable) return
+    // v10.3：箱子、熔炉里的东西撒出来（创造模式也撒，原版 Containers.dropContents 不看游戏模式）
+    const be = this.terrain.blockEntities.remove(t.x, t.y, t.z)
+    if (be) for (const st of be.items) if (st) this.drops.push(...dropContents(t.x, t.y, t.z, st))
     // 含水的方块挖掉以后留下水（原版：方块没了，流体状态还在）
     this.setAndUpdate(t.x, t.y, t.z, FLUIDS[type].kind === FluidKind.water && FLUIDS[type].source && BLOCK_OF[type] !== BlockType.water ? BlockType.water : BlockType.air)
     if (this.mode !== 'survival') return
@@ -255,6 +260,26 @@ export default class Control {
     if (!NEEDS_TOOL[type] || isCorrectTool(held?.item, type)) this.dropLoot(t.x, t.y, t.z, type, held?.item)
     // 工具掉耐久，用完就坏了（原版 ItemStack.mineBlock → hurtAndBreak）
     if (held && !damageTool(held, HARDNESS[type])) this.inventory.slots[this.slot] = null
+  }
+
+  /** 眼睛的位置（v10.3：容器界面离方块太远就关掉） */
+  get eyePosition(): Vec3 {
+    const p = this.player.pos
+    return { x: p.x, y: p.y + this.eye, z: p.z }
+  }
+
+  /** 箱子打不开：上面是能导电的方块（v10.3，原版 ChestBlock.isChestBlockedAt）；大箱子另一半上面压着也打不开 */
+  private chestBlocked(x: number, y: number, z: number, s: number): boolean {
+    const name = NAME_BY_BLOCK[BLOCK_OF[s]]
+    if (name !== 'minecraft:chest' && name !== 'minecraft:trapped_chest') return false
+    const above = (x: number, z: number) => {
+      const a = this.terrain.getBlock(x, y + 1, z)
+      return a !== null && isConductor(a)
+    }
+    if (above(x, z)) return true
+    if (propOf(s, 'type') === 'single') return false
+    const [dx, , dz] = DIR_VEC[chestPartnerDir(s)]
+    return above(x + dx, z + dz)
   }
 
   /** 把一组东西从眼前扔出去（v10.1：合成剩下的、关界面时放不下的） */
@@ -346,7 +371,12 @@ export default class Control {
       // v9.1：拉杆、按钮、中继器
       // v10.1：工作台打开 3×3 合成界面
       if (s !== null && NAME_BY_BLOCK[BLOCK_OF[s]] === 'minecraft:crafting_table' && this.onOpenScreen) {
-        this.onOpenScreen('crafting_table')
+        this.onOpenScreen({ kind: 'crafting_table' })
+        return
+      }
+      // v10.3：箱子、木桶、熔炉打开界面（箱子上面压着能导电的方块打不开，原版 ChestBlock.isChestBlockedAt；大箱子两半都要看）
+      if (s !== null && hasBlockEntity(NAME_BY_BLOCK[BLOCK_OF[s]]) && this.onOpenScreen) {
+        if (!this.chestBlocked(t.x, t.y, t.z, s)) this.onOpenScreen({ kind: 'container', x: t.x, y: t.y, z: t.z })
         return
       }
       const used = s === null ? null : (useRedstone(s) ?? useBlock(s, this.yaw))
@@ -366,7 +396,8 @@ export default class Control {
       face: dirOf(t.nx, t.ny, t.nz),
       hit: this.hit,
       yaw: this.yaw,
-      pitch: this.head.rotation.x
+      pitch: this.head.rotation.x,
+      sneaking: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
     })
     if (!result) return
     // 不能把方块放进自己身体里

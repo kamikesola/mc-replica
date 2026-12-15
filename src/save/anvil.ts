@@ -1,6 +1,8 @@
 import { BlockType } from '../terrain/blocks'
 import type { BlockMapper } from './blockMap'
 import { inflate, readNbt, type Nbt, type NbtCompound } from './nbt'
+import type { BlockEntity } from '../items/containers'
+import { blockEntityFromNbt } from '../terrain/blockEntities'
 
 /**
  * 原版的区域文件（.mca，Anvil 格式，v8）。一个文件存 32×32 个区块，文件名 r.<区域x>.<区域z>.mca。
@@ -12,6 +14,7 @@ import { inflate, readNbt, type Nbt, type NbtCompound } from './nbt'
  * 区块的 NBT（1.18 起）：
  *   Status: "minecraft:full"（生成完了；没生成完的我们自己生成）
  *   sections: [{ Y: section 序号, block_states: { palette: [{ Name, Properties }], data: long[] } }, ...]
+ *   block_entities: [{ id, x, y, z, Items: [...], ... }, ...]（v10.3 读箱子、熔炉的）
  * data 是按位压缩的调色板下标：每个下标 max(4, ⌈log2(调色板长度)⌉) 位，一个 long 放 ⌊64 / 位数⌋ 个，不跨 long（和 v1 的 BitStorage 一样）。
  */
 
@@ -51,6 +54,8 @@ export interface DecodedChunk {
   full: boolean
   /** 方块，下标 ((y - minY) * 16 + z) * 16 + x，和 Chunk.flat 一样 */
   blocks: Uint16Array
+  /** 箱子、熔炉这类方块实体（v10.3）：[x, y, z, 数据]，不认识的不读 */
+  blockEntities: [number, number, number, BlockEntity][]
 }
 
 /**
@@ -98,7 +103,13 @@ export function decodeChunk(nbt: NbtCompound, minY: number, height: number, mapp
     const states = palette.map((p, k) => (counts[k] ? mapper.map(p, counts[k]) : 0))
     for (let i = 0; i < 4096; i++) blocks[base + i] = states[idx[i]]
   }
-  return { full, blocks }
+  // v10.3：方块实体（箱子里的东西、熔炉的进度）
+  const blockEntities: [number, number, number, BlockEntity][] = []
+  for (const e of (nbt.block_entities ?? []) as NbtCompound[]) {
+    const r = blockEntityFromNbt(e)
+    if (r) blockEntities.push(r)
+  }
+  return { full, blocks, blockEntities }
 }
 
 /** level.dat 里我们要用的东西 */

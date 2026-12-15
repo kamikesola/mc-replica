@@ -64,7 +64,7 @@ const handlers: { [M in Method]: Handler<M> } = {
     const mapper = new BlockMapper()
     const d = decodeChunk(await chunkNbt(p.compression, p.data), settings.minY, settings.height, mapper)
     if (!d.full) return [{ chunk: null, substituted: {}, unknown: {} }, []]
-    const chunk = chunkFromBlocks(_wg, settingsId, settings, p.cx, p.cz, d.blocks)
+    const chunk = { ...chunkFromBlocks(_wg, settingsId, settings, p.cx, p.cz, d.blocks), blockEntities: d.blockEntities }
     const buffers: ArrayBufferLike[] = [chunk.tints.buffer, chunk.blocks.buffer]
     for (const s of chunk.sections) if (s.data) buffers.push(s.data.buffer)
     return [{ chunk, substituted: Object.fromEntries(mapper.substituted), unknown: Object.fromEntries(mapper.unknown) }, buffers as Transferable[]]

@@ -383,6 +383,55 @@ canvas {
   box-shadow: 0 2px 0 #000;
   pointer-events: none;
 }
+/* v10.3：箱子、熔炉 */
+#inventory .hidden {
+  display: none !important;
+}
+#containerGrid {
+  margin-bottom: 12px;
+}
+#inventory .furnace {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  margin: 0 0 12px 110px;
+}
+#inventory .furnace .fcol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+#inventory .furnace .flame {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  background: #8b8b8b;
+  clip-path: polygon(50% 0, 90% 45%, 80% 100%, 20% 100%, 10% 45%);
+}
+#inventory .furnace .flame i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  background: linear-gradient(#ffd24a, #ff7a1a);
+}
+#inventory .furnace .progress {
+  position: relative;
+  width: 44px;
+  height: 18px;
+  background: #8b8b8b;
+  clip-path: polygon(0 30%, 65% 30%, 65% 0, 100% 50%, 65% 100%, 65% 70%, 0 70%);
+}
+#inventory .furnace .progress i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: #fff;
+}
 #inventory .hint {
   margin: 8px 0 0;
   font-size: 12px;

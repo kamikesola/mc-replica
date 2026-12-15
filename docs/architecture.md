@@ -114,6 +114,20 @@ v10.1：`recipes.ts`（`RecipeBook`：964 个工作台配方，`find(格子, 宽
 数据都由 `tools/vanilla/gen-items.py` 从数据报告和 jar 生成（`recipes.json`、`tools.json`，进 git）。合成格子归 UI 管（关界面时清空），
 右键工作台由 `Control.onOpenScreen` 通知 UI 打开 3×3。`ItemStack.damage` 是用掉的耐久，背包的叠放比较 `sameItem`（物品和耐久都一样）。
 
+## 箱子和熔炉（v10.3）
+
+方块实体的数据和规则在 `items/containers.ts`（不碰 three.js、界面，测试直接调用）：`BlockEntity`（箱子 27 格；熔炉 3 格 + 4 个计时）、
+`ContainerMenu`（界面的格子顺序和规则、Shift + 点，原版 ChestMenu / AbstractFurnaceMenu）、`moveItemStackTo`、`furnaceTick`（原版 serverTick）。
+配方和燃料在 `items/smelting.ts`（`smelting.json` 由 `tools/vanilla/gen-smelting.py` 生成）。
+
+放在哪：`terrain/blockEntities.ts` 的 `BlockEntities`，挂在 `Terrain.blockEntities` 上，区块 key → (区块内下标 → 数据)，和 `edits` 一样不随区块卸载。
+`Terrain.writeBlock` 发现方块换成了别的方块时删掉它（状态变了不删：熔炉点着、箱子拼起来）；`Terrain.tick` 推进加载了的熔炉，点着 / 灭了时改 `lit`。
+存档：`ChunkEdits.blockEntities`（有这个字段就以它为准）。原版存档：`anvil.decodeChunk` 读 `block_entities`（`blockEntityFromNbt`），
+经 Worker 的 `vanillaChunk` 交给主线程，区块第一次加载时 `importVanilla`。
+
+界面：右键 → `Control.onOpenScreen({ kind: 'container', x, y, z })` → `UI.openContainer`：大箱子按 `chestPartnerDir` 找另一半，
+上面 27 格是 type=right 的那一半。打开着时容器和背包的格子都走 `ContainerMenu`。箱子放法、拼接在 `placement.ts`（`chestPlacement`、`chestShape`）。
+
 ## 红石（v9.1）
 
 `terrain/redstone.ts`：`Redstone` 有一个待处理队列（neighborChanged）和计划刻表。`Terrain.updateBlock` 写入后调用 `changed` + `process`，

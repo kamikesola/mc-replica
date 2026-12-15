@@ -2,6 +2,7 @@ import { fullStateName } from '../terrain/blocks'
 import { readLevelDat, regionDir } from './anvil'
 import { BlockMapper } from './blockMap'
 import type { ChunkEdits, PlayerSave, SaveStore, WorldMeta } from './store'
+import type { BlockEntity } from '../items/containers'
 
 /**
  * 一个打开着的世界（v8）：从存储里读出玩家改过的方块，玩的时候记下哪些区块改了，定时存回去。
@@ -22,17 +23,24 @@ export class WorldSave {
     public meta: WorldMeta
   ) {}
 
-  /** 打开世界，返回它和玩家改过的方块（交给 Terrain.edits） */
-  static async open(store: SaveStore, id: string): Promise<{ world: WorldSave; edits: Map<string, Map<number, number>> } | null> {
+  /** 打开世界，返回它和玩家改过的方块（交给 Terrain.edits）、方块实体（v10.3，交给 Terrain.blockEntities） */
+  static async open(
+    store: SaveStore,
+    id: string
+  ): Promise<{ world: WorldSave; edits: Map<string, Map<number, number>>; blockEntities: Map<string, [number, BlockEntity][]> } | null> {
     const meta = await store.getWorld(id)
     if (!meta) return null
     const raw = await store.getChunks(id)
     const mapper = new BlockMapper()
     const edits = new Map<string, Map<number, number>>()
-    for (const [key, e] of raw) edits.set(key, decodeEdits(e, mapper))
+    const blockEntities = new Map<string, [number, BlockEntity][]>()
+    for (const [key, e] of raw) {
+      edits.set(key, decodeEdits(e, mapper))
+      if (e.blockEntities) blockEntities.set(key, e.blockEntities)
+    }
     meta.lastPlayed = Date.now()
     await store.putWorld(meta)
-    return { world: new WorldSave(store, meta), edits }
+    return { world: new WorldSave(store, meta), edits, blockEntities }
   }
 
   /** 新建一个生成的世界（不存在才建） */
@@ -91,14 +99,20 @@ export class WorldSave {
    * 把改过的区块和世界信息存回去。同一时间只存一次：上一次还没存完时，等它存完再存这一次
    * （不能直接返回上一次的 Promise —— 那一次存的是旧的玩家位置，这期间改的方块也不在里面）
    */
-  async save(edits: Map<string, Map<number, number>>, state: { player: PlayerSave | null; dayTime: number; daylightCycle: boolean } & Partial<Pick<WorldMeta, 'mode' | 'inventory'>>): Promise<void> {
+  async save(
+    edits: Map<string, Map<number, number>>,
+    state: { player: PlayerSave | null; dayTime: number; daylightCycle: boolean } & Partial<Pick<WorldMeta, 'mode' | 'inventory'>>,
+    blockEntities?: { save(key: string): [number, BlockEntity][] | undefined }
+  ): Promise<void> {
     while (this.saving) await this.saving.catch(() => {})
     const keys = [...this.dirty]
     this.dirty.clear()
     const chunks = new Map<string, ChunkEdits>()
     for (const k of keys) {
       const e = edits.get(k)
-      if (e) chunks.set(k, encodeEdits(e))
+      // v10.3：方块实体按区块一起存（存的是这一刻的副本，熔炉接着烧不影响这次保存）
+      const be = blockEntities?.save(k)
+      if (e || be) chunks.set(k, { ...(e ? encodeEdits(e) : { palette: [], entries: new Int32Array(0) }), ...(be ? { blockEntities: be } : {}) })
     }
     this.meta = { ...this.meta, ...state, lastPlayed: Date.now() }
     this.saving = (async () => {

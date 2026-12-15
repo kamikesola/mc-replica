@@ -1,0 +1,127 @@
+import { createBlockEntity, type BlockEntity, type FurnaceEntity } from '../items/containers'
+import type { ItemStack } from '../items/items'
+import type { NbtCompound } from '../save/nbt'
+
+/**
+ * 方块实体放在哪（v10.3）：区块 key → (区块内下标 → 方块实体)，下标和 Terrain.edits 一样（Chunk.index）。
+ *
+ * 和 edits 一样放在 Terrain 上、不跟着区块卸载：区块卸载再加载，箱子里的东西还在。
+ * 生成的世界里地牢的箱子这类没有方块实体，第一次打开时才建一个空的（getOrCreate）。
+ * 原版存档的区块第一次加载时，从区块的 block_entities 读进来（importVanilla）；改过以后存我们自己的（save）。
+ */
+export class BlockEntities {
+  /** 区块 key → (下标 → 方块实体)。有这个 key（哪怕是空的）就以它为准，不再从原版存档读 */
+  readonly chunks = new Map<string, Map<number, BlockEntity>>()
+
+  constructor(private readonly minY: () => number) {}
+
+  private locate(x: number, y: number, z: number): [string, number] {
+    const cx = Math.floor(x / 16)
+    const cz = Math.floor(z / 16)
+    return [`${cx},${cz}`, (x - cx * 16) | ((z - cz * 16) << 4) | ((y - this.minY()) << 8)]
+  }
+
+  get(x: number, y: number, z: number): BlockEntity | undefined {
+    const [k, i] = this.locate(x, y, z)
+    return this.chunks.get(k)?.get(i)
+  }
+
+  /** 取方块实体，没有就按方块建一个空的（方块没有方块实体返回 null） */
+  getOrCreate(x: number, y: number, z: number, blockName: string): BlockEntity | null {
+    const have = this.get(x, y, z)
+    if (have) return have
+    const be = createBlockEntity(blockName)
+    if (!be) return null
+    const [k, i] = this.locate(x, y, z)
+    if (!this.chunks.has(k)) this.chunks.set(k, new Map())
+    this.chunks.get(k)!.set(i, be)
+    return be
+  }
+
+  /** 去掉，返回原来的（挖掉箱子时要把东西撒出来） */
+  remove(x: number, y: number, z: number): BlockEntity | undefined {
+    const [k, i] = this.locate(x, y, z)
+    const m = this.chunks.get(k)
+    const be = m?.get(i)
+    if (be) m!.delete(i)
+    return be
+  }
+
+  /** 方块实体的世界坐标（遍历用） */
+  *entries(): Generator<[number, number, number, BlockEntity, string]> {
+    const minY = this.minY()
+    for (const [k, m] of this.chunks) {
+      const [cx, cz] = k.split(',').map(Number)
+      for (const [i, be] of m) yield [cx * 16 + (i & 15), (i >> 8) + minY, cz * 16 + ((i >> 4) & 15), be, k]
+    }
+  }
+
+  /** 原版存档的区块第一次加载：读它的方块实体（已经有记录的区块不读，以我们存的为准） */
+  importVanilla(cx: number, cz: number, list: [number, number, number, BlockEntity][]): void {
+    const k = `${cx},${cz}`
+    if (this.chunks.has(k)) return
+    const m = new Map<number, BlockEntity>()
+    for (const [x, y, z, be] of list) m.set(this.locate(x, y, z)[1], be)
+    this.chunks.set(k, m)
+  }
+
+  /** 存档：这个区块的方块实体（下标, 数据）；从没有过记录返回 undefined */
+  save(key: string): [number, BlockEntity][] | undefined {
+    const m = this.chunks.get(key)
+    return m ? [...m].map(([i, be]) => [i, structuredClone(be)]) : undefined
+  }
+
+  load(key: string, list: [number, BlockEntity][]): void {
+    this.chunks.set(key, new Map(list.map(([i, be]) => [i, be])))
+  }
+
+  clear(): void {
+    this.chunks.clear()
+  }
+}
+
+// ---------------------------------------------------------------- 原版存档
+
+/** 原版的物品 NBT → 我们的一组（1.20.5 起是 { id, count, components }，之前是 { id, Count, tag: { Damage } }） */
+export function itemFromNbt(n: NbtCompound): ItemStack | null {
+  const item = String(n.id ?? '')
+  const count = Number(n.count ?? n.Count ?? 1)
+  if (!item || item === 'minecraft:air' || !(count > 0)) return null
+  const comps = n.components as NbtCompound | undefined
+  const damage = Number(comps?.['minecraft:damage'] ?? (n.tag as NbtCompound | undefined)?.Damage ?? 0)
+  return damage > 0 ? { item, count, damage } : { item, count }
+}
+
+/**
+ * 原版区块里的一个方块实体（block_entities 列表的一项）→ [x, y, z, 我们的方块实体]；不认识的（告示牌、漏斗……）返回 null。
+ * 箱子、陷阱箱、木桶：Items 列表，每项有 Slot（0..26）。
+ * 熔炉：Items（0 原料、1 燃料、2 产物）和四个计时；1.21.4 的名字是 lit_time_remaining / lit_total_time /
+ * cooking_time_spent / cooking_total_time，更早的是 BurnTime / CookTime / CookTimeTotal（没有 lit_total_time）。
+ * 还没打开过的战利品箱（有 LootTable、没有 Items）读成空箱子。
+ */
+export function blockEntityFromNbt(n: NbtCompound): [number, number, number, BlockEntity] | null {
+  const id = String(n.id ?? '')
+  const be = createBlockEntity(id)
+  if (!be) return null
+  const x = Number(n.x)
+  const y = Number(n.y)
+  const z = Number(n.z)
+  for (const it of (n.Items ?? []) as NbtCompound[]) {
+    const slot = Number(it.Slot)
+    const st = itemFromNbt(it)
+    if (st && slot >= 0 && slot < be.items.length) be.items[slot] = st
+  }
+  if (be.kind === 'furnace') {
+    const f = be as FurnaceEntity
+    const num = (...keys: string[]) => {
+      for (const k of keys) if (n[k] !== undefined) return Number(n[k])
+      return undefined
+    }
+    f.litTimeRemaining = num('lit_time_remaining', 'BurnTime') ?? 0
+    f.cookingTimeSpent = num('cooking_time_spent', 'CookTime') ?? 0
+    f.cookingTotalTime = num('cooking_total_time', 'CookTimeTotal') ?? 0
+    // 旧版存档没有 lit_total_time：原版读旧档时用当前燃料的燃烧时间，这里退而用剩下的时间（只影响火苗的高度）
+    f.litTotalTime = num('lit_total_time') ?? f.litTimeRemaining
+  }
+  return [x, y, z, be]
+}

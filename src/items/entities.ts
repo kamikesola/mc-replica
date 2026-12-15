@@ -87,3 +87,26 @@ export function throwItem(eye: Vec3, yaw: number, pitch: number, stack: ItemStac
   const vel = { x: dir.x * 0.3 + Math.cos(a) * s, y: dir.y * 0.3 + 0.1 + (random() - random()) * 0.1, z: dir.z * 0.3 + Math.sin(a) * s }
   return new ItemEntity(stack, { x: eye.x, y: eye.y - 0.3, z: eye.z }, vel, 40)
 }
+
+/**
+ * 挖掉箱子、熔炉时里面的东西撒出来（v10.3，原版 Containers.dropItemStack）：方块里一个随机位置，
+ * 一组拆成每份 10..30 个（不超过剩下的），每份一个物品实体，速度是以 0 / 0.2 / 0 为中心的三角分布（±0.115）
+ */
+export function dropContents(x: number, y: number, z: number, stack: ItemStack, random = Math.random): ItemEntity[] {
+  const d = ItemEntity.SIZE
+  const e = 1 - d
+  const f = d / 2
+  const px = Math.floor(x) + random() * e + f
+  const py = Math.floor(y) + random() * e
+  const pz = Math.floor(z) + random() * e + f
+  const triangle = (a: number, b: number) => a + b * (random() - random())
+  const out: ItemEntity[] = []
+  let left = stack.count
+  while (left > 0) {
+    const n = Math.min(left, Math.floor(random() * 21) + 10)
+    left -= n
+    const part: ItemStack = stack.damage ? { item: stack.item, count: n, damage: stack.damage } : { item: stack.item, count: n }
+    out.push(new ItemEntity(part, { x: px, y: py, z: pz }, { x: triangle(0, 0.11485000171139836), y: triangle(0.2, 0.11485000171139836), z: triangle(0, 0.11485000171139836) }))
+  }
+  return out
+}

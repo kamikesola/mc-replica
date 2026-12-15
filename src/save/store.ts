@@ -8,6 +8,7 @@
  *
  * 只存“和生成结果不一样的地方”，所以一个刚建好的世界几乎不占空间；原版存档要把区域文件整个存进来。
  */
+import type { BlockEntity } from '../items/containers'
 
 export interface PlayerSave {
   x: number
@@ -46,6 +47,11 @@ export interface ChunkEdits {
   palette: string[]
   /** [区块内下标, 调色板下标, 区块内下标, 调色板下标, ...]，下标见 Chunk.index */
   entries: Int32Array
+  /**
+   * 方块实体（v10.3）：[区块内下标, 数据]。有这个字段（哪怕是空数组）就以它为准；
+   * 没有的（v10.3 以前的存档、原版存档里没改过的区块）不覆盖原版存档里的
+   */
+  blockEntities?: [number, BlockEntity][]
 }
 
 export interface SaveStore {

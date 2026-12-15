@@ -2,6 +2,36 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v10.3 · 熔炉和箱子
+
+文章：[docs/articles/v10.3-熔炉和箱子.md](docs/articles/v10.3-熔炉和箱子.md) · 日志：[docs/notes/v10.3-notes.md](docs/notes/v10.3-notes.md)
+
+**新增**
+
+- 方块实体（`terrain/blockEntities.ts`、`items/containers.ts`）：箱子、陷阱箱、木桶（27 格），熔炉、高炉、烟熏炉（原料 / 燃料 / 产物 + 四个计时）。
+  和 `Terrain.edits` 一样按区块存、不随区块卸载；方块换成别的就没了，同一种方块换状态保留
+- 箱子：放法和拼大箱子照原版 `ChestBlock`（脸朝玩家；旁边朝向一样、还是单个的同种箱子 → 拼上；按着 Shift 放不拼；
+  按着 Shift 点另一个箱子的侧面 → 强行和它拼）；挖掉一半另一半变回单个。上面压着能导电的方块打不开（大箱子两半都看）
+- 界面：箱子 / 木桶 27 格，大箱子 54 格（上面 27 格是 type=right 的那一半）；熔炉的原料、燃料、产物格，火苗（剩下的燃料）和箭头（进度）。
+  格子规则和 Shift + 点照原版 `ChestMenu` / `AbstractFurnaceMenu`（`moveItemStackTo`：先塞同种、再放一个空格；燃料格只收燃料和空桶；产物格只能拿）。
+  方块没了、离开 8.5 格界面自动关上；木桶打开时 `open=true`
+- 熔炉每 tick（`furnaceTick`）：原版 `AbstractFurnaceBlockEntity.serverTick` 逐行对应。点着 / 灭了时改方块状态 `lit`（发光、贴图跟着变）；
+  高炉、烟熏炉燃料时间减半；岩浆桶烧完剩空桶；湿海绵 + 燃料格的空桶 → 水桶；灭了以后进度每 tick 退 2
+- 挖掉箱子、熔炉：里面的东西撒出来（原版 `Containers.dropItemStack`：拆成每份 10..30 个），创造模式也撒
+- 数据（`tools/vanilla/gen-smelting.py` → `items/smelting.json`）：烧炼配方 71、高炉 24、烟熏炉 9 个；燃料 266 种。
+  燃料表在原版是代码，读 `FuelValues` 的字节码 + 启动原版读混淆字段的真名（`FieldNames.java`），不手抄
+- 存档：`ChunkEdits.blockEntities`；导入原版存档时读区块的 `block_entities`（箱子、熔炉，1.21.4 的 `lit_time_remaining` 等，也认旧版的 `BurnTime`）
+- 测试 `tests/containers.test.ts`（11 个）：箱子放法 / 拼接、大箱子顺序、Shift + 点、配方和燃料、存档、原版 NBT；
+  **熔炉和原版服务端逐 tick 对照**：`tools/vanilla/make-furnace-fixture.py` 让原版服务端真的烧 9 个场景、记下 77 个检查点（`tests/fixtures/furnace10.3.json`），
+  我们的 `furnaceTick` 走同样的 tick 逐项比较，全部一致
+
+**已知问题**
+
+- 生成的世界里地牢的箱子是空的（原版按战利品表在第一次打开时填，这一版没做）；原版存档里没打开过的战利品箱也读成空的
+- 箱子、熔炉的样子：没有资源包时还是程序画的方块；箱子打开没有动画（原版用方块实体渲染器画）
+- 没有经验（熔炉的经验记在配方里，没用上）、漏斗、营火、切石机、锻造台
+- 熔炉的原料格放进去以后原版会记下“用过的配方”（给经验和配方书），没做
+
 ## v10.2.1 · 生成提速
 
 文章：[docs/articles/v10.2.1-生成提速.md](docs/articles/v10.2.1-生成提速.md) · 日志：[docs/notes/v10.2.1-notes.md](docs/notes/v10.2.1-notes.md)

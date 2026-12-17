@@ -28,6 +28,8 @@ export interface DamageType {
   /** 死亡信息的 id（原版 death.attack.<message>） */
   message: string
   tags: string[]
+  /** v11.1：打玩家时随难度变（原版 DamageScaling）；没有这个字段就是 never */
+  scaling?: 'always' | 'when_caused_by_living_non_player'
 }
 export const DAMAGE = DATA.damage as unknown as Record<string, DamageType>
 
@@ -162,6 +164,10 @@ export class Vitals {
   dead = false
   /** 最后一次受的伤（死亡信息用） */
   lastDamage: string | null = null
+  /** 最后一次是谁打的（v11.1：死亡信息“被僵尸杀死了”；生物的中文名） */
+  lastAttacker: string | null = null
+  /** 护甲值（v11.1，原版 armor 属性：僵尸 2；玩家还没有盔甲，是 0） */
+  armor = 0
 
   isPlayer = true
   /** 摔不伤（v11：鸡） */
@@ -217,9 +223,16 @@ export class Vitals {
    *
    * 无敌时间：受伤后 invulnerableTime = 20，每 tick 减 1。大于 10 的时候（也就是受伤后的 10 tick 内）
    * 再受伤，只有比上次大的伤害才算，而且只扣差值。所以站在仙人掌边上不是每 tick 掉血，而是每 10 tick 掉 1 点。
+   *
+   * v11.1 by：是哪只怪物（或者它射的箭、它的爆炸）造成的。玩家被怪物伤到时伤害随难度变（原版 Player.hurtServer）：
+   *   和平 0（不受伤）、简单 min(伤害 / 2 + 1, 伤害)、普通不变、困难 ×1.5；爆炸不管是谁都变
    */
-  hurt(type: string, amount: number): boolean {
+  hurt(type: string, amount: number, by?: string): boolean {
     if (this.dead || this.isInvulnerableTo(type)) return false
+    if (this.isPlayer) {
+      const sc = DAMAGE[type]?.scaling
+      if (sc === 'always' || (sc === 'when_caused_by_living_non_player' && by)) amount = scaleForDifficulty(amount, this.difficulty)
+    }
     if (this.isPlayer && amount === 0) return false
     if (damageHas(type, 'is_fire') && this.effects.has('fire_resistance')) return false
     amount = f32(Math.max(amount, 0))
@@ -234,13 +247,15 @@ export class Vitals {
       this.hurtTime = 10
     }
     this.lastDamage = type
+    this.lastAttacker = by ?? null
     this.onHurt?.(type, amount)
     if (this.health <= 0) this.dead = true
     return true
   }
 
-  /** 真正扣血（原版 actuallyHurt）：抗性提升减伤 → 先扣伤害吸收 → 再扣生命值；玩家扣了血才加消耗度 */
+  /** 真正扣血（原版 actuallyHurt）：护甲减伤 → 抗性提升减伤 → 先扣伤害吸收 → 再扣生命值；玩家扣了血才加消耗度 */
   private actuallyHurt(type: string, amount: number): void {
+    amount = this.afterArmor(type, amount)
     amount = this.afterResistance(type, amount)
     const g = f32(Math.max(amount - this.absorption, 0))
     this.setAbsorption(f32(this.absorption - f32(amount - g)))
@@ -249,6 +264,17 @@ export class Vitals {
       this.setHealth(f32(this.health - g))
       this.setAbsorption(f32(this.absorption - g))
     }
+  }
+
+  /**
+   * 护甲（v11.1，原版 CombatRules.getDamageAfterAbsorb，盔甲韧性 0）：
+   * 有效护甲 = clamp(护甲 - 伤害 / 2, 护甲 × 0.2, 20)，减伤 有效护甲 / 25。摔落、饿死这些无视护甲
+   */
+  private afterArmor(type: string, amount: number): number {
+    if (this.armor <= 0 || damageHas(type, 'bypasses_armor')) return amount
+    const a = f32(this.armor)
+    const eff = Math.min(Math.max(f32(a - f32(amount / 2)), f32(a * f32(0.2))), 20)
+    return f32(amount * f32(1 - f32(eff / 25)))
   }
 
   /** 抗性提升：每级减 20%（原版 getDamageAfterMagicAbsorb；饿死无视效果，掉出世界无视抗性） */
@@ -401,7 +427,16 @@ export class Vitals {
     this.lastHurt = 0
     this.hurtTime = 0
     this.lastDamage = null
+    this.lastAttacker = null
   }
+}
+
+/** 原版 Player.hurtServer 里按难度改伤害（float） */
+export function scaleForDifficulty(amount: number, d: Difficulty): number {
+  if (d === 'peaceful') return 0
+  if (d === 'easy') return Math.min(f32(f32(amount / 2) + 1), amount)
+  if (d === 'hard') return f32(f32(amount * 3) / 2)
+  return amount
 }
 
 export interface VitalsSave {

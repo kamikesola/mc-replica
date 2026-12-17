@@ -100,6 +100,11 @@ export default class Player {
    * 下一次移动时位移乘以它，然后速度清零
    */
   stuck: Vec3 | null = null
+  /**
+   * 在爬（v11.1，原版 onClimbable）：蜘蛛贴着墙时是 true。水平速度限制在 ±0.15、往下最快 0.15，
+   * 撞着墙（或者按着跳）时竖直速度变成 0.2 往上爬。玩家的梯子还没做
+   */
+  climbing = false
   /** 固定的碰撞箱大小（测试里拿玩家的物理模拟原版的猪：宽 0.9 高 0.9 眼高 0.765） */
   fixedBody: { width: number; height: number; eye: number } | null = null
 

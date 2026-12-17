@@ -9,6 +9,8 @@ export interface LootEntity {
   onFire: boolean
   color?: string
   sheared?: boolean
+  /** v11.1：是被玩家打死的吗（原版 killed_by_player：最后一次被玩家打在 100 tick 以内）；不写当作是 */
+  killedByPlayer?: boolean
 }
 
 /**
@@ -42,6 +44,8 @@ export class LootTables {
   private tool: string | undefined
   /** v11：实体的表——是谁掉的 */
   private entity: LootEntity | undefined
+  /** v11.1：被爆炸炸掉的方块——爆炸的半径（每个掉落物 1 / 半径 的概率留下来） */
+  private explosionRadius: number | undefined
 
   /**
    * 生物死了 / 被剪毛时掉的东西（v11）：table 是表名（"minecraft:entities/pig"、"minecraft:shearing/sheep"），没有表返回 null。
@@ -49,6 +53,7 @@ export class LootTables {
    */
   entityDrops(table: string, entity: LootEntity): ItemStack[] | null {
     this.tool = undefined
+    this.explosionRadius = undefined
     this.entity = entity
     const out = this.roll(table, -1)
     this.entity = undefined
@@ -67,8 +72,9 @@ export class LootTables {
   }
 
   /** 方块状态 s 被挖掉时掉的东西；没有表返回 null（调用的一方决定怎么办）。tool：手上拿的物品 */
-  blockDrops(s: number, tool?: string): ItemStack[] | null {
+  blockDrops(s: number, tool?: string, explosionRadius?: number): ItemStack[] | null {
     this.tool = tool
+    this.explosionRadius = explosionRadius
     const name = NAME_BY_BLOCK[BLOCK_OF[s]]
     const t = this.tables.get(name.replace('minecraft:', 'minecraft:blocks/'))
     if (!t) return null
@@ -164,7 +170,16 @@ export class LootTables {
           const r = cookingRecipe('smelting', st.item)
           if (r) st.item = r.result
         }
-        // explosion_decay（没有爆炸）、enchanted_count_increase（抢夺 0 级不加）、copy_components、copy_state、set_components……不影响数量，跳过
+        else if (name === 'explosion_decay') {
+          // v11.1：被炸掉的方块，每一个物品 1 / 半径 的概率留下来（原版 ApplyExplosionDecay：nextFloat() <= 1 / 半径）
+          const r = this.explosionRadius
+          if (r) {
+            let n = 0
+            for (let i = 0; i < st.count; i++) if (this.random() <= 1 / r) n++
+            st.count = n
+          }
+        }
+        // enchanted_count_increase（抢夺 0 级不加）、copy_components、copy_state、set_components……不影响数量，跳过
       }
     }
   }
@@ -177,7 +192,8 @@ export class LootTables {
     const type = String(c.condition).replace('minecraft:', '')
     switch (type) {
       case 'survives_explosion':
-        return true
+        // v11.1：被炸掉时 1 / 半径 的概率掉（原版 ExplosionCondition）
+        return this.explosionRadius ? this.random() <= 1 / this.explosionRadius : true
       case 'random_chance':
         return this.random() < Number(this.num(c.chance as NumberProvider))
       case 'table_bonus':
@@ -215,7 +231,11 @@ export class LootTables {
         return !p.equipment && !p.effects
       }
       case 'killed_by_player':
-        return this.entity !== undefined // v11：我们的生物只会被玩家打死（掉下来摔死不算，原版也是）
+        // v11.1：怪物会被太阳晒死、被箭射死、被炸死，这些不算
+        return this.entity !== undefined && this.entity.killedByPlayer !== false
+      case 'random_chance_with_enchanted_bonus':
+        // v11.1：僵尸的稀有掉落（2.5%）；还没有抢夺附魔，用 unenchanted_chance
+        return this.random() < Number(c.unenchanted_chance ?? 0)
       case 'match_tool': {
         // v10.1：{"items": "minecraft:shears"} / {"items": "#minecraft:cluster_max_harvestables"}；
         // 附魔条件（{"predicates": {"minecraft:enchantments": ...}}，精准采集）还没有附魔，不满足

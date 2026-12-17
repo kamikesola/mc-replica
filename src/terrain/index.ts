@@ -567,6 +567,19 @@ export default class Terrain {
     return c.minY
   }
 
+  /** 某一列最高的非空气方块的 y（v11.1 刷怪用，原版 Heightmap.Types.WORLD_SURFACE - 1）；没加载返回 null */
+  topNonAirY(x: number, z: number): number | null {
+    const c = this.getChunk(x, z)
+    if (!c) return null
+    const lx = x - c.cx * CHUNK_SIZE
+    const lz = z - c.cz * CHUNK_SIZE
+    for (let sy = c.sections.length - 1; sy >= 0; sy--) {
+      if (c.sections[sy].isEmpty) continue
+      for (let ly = 15; ly >= 0; ly--) if (c.sections[sy].get(lx, ly, lz) !== BlockType.air) return c.minY + sy * 16 + ly
+    }
+    return c.minY - 1
+  }
+
   /** 从 fromY 往下找第一个“脚下实心、身体两格是空的”位置（v5.2：下界有天花板，不能站到顶上去） */
   floorBelow(x: number, z: number, fromY: number): number | null {
     const c = this.getChunk(x, z)

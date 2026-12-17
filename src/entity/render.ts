@@ -1,21 +1,27 @@
 import * as THREE from 'three'
 import type Terrain from '../terrain'
+import { itemIcon } from '../ui/icons'
+import type { Arrow } from './arrow'
 import type { Mob } from './mob'
-import { cubeFaces, MODELS, SHEEP_FUR, woolColor, type ModelDef } from './models'
+import { Monster } from './monster'
+import { cubeFaces, MODELS, SHEEP_FUR, SPIDER_EYES, woolColor, type ModelDef } from './models'
 import { paintTexture } from './textures'
 
 /**
- * 画动物（v11）：每只一个 THREE.Group，部件按原版 ModelPart 的层次摆好，每帧更新姿势。
+ * 画生物（v11 动物，v11.1 怪物）：每只一个 THREE.Group，部件按原版 ModelPart 的层次摆好，每帧更新姿势。
  *
  * 变换照原版 LivingEntityRenderer：
  *   绕 y 轴转 180° - 身体朝向 → 缩放 (-1, -1, 1)（模型空间 y 朝下、x 反过来）→ 往上抬 1.501 格
- *   死了：绕 z 轴倒下，角度 = min(√((deathTime + t - 1) / 20 × 1.6), 1) × 90°
- *   受伤 / 死了：整体发红（原版的 OverlayTexture）
+ *   死了：绕 z 轴倒下，角度 = min(√((deathTime + t - 1) / 20 × 1.6), 1) × 90°（蜘蛛翻过来是 180°）
+ *   受伤 / 死了：整体发红（原版 OverlayTexture：混 30% 的红）
  * 动作照原版各模型的 setupAnim：
  *   四条腿：cos(走路相位 × 0.6662 (+π)) × 1.4 × 走路幅度，对角的两条腿一起摆
  *   头：抬头低头、左右转（相对身体）
- *   羊吃草：头往下低 9/16 格、往前点头
- *   鸡：翅膀扑（(sin(flap) + 1) × flapSpeed）
+ *   羊吃草：头往下低 9/16 格、往前点头；鸡：翅膀扑
+ *   僵尸（AnimationUtils.animateZombieArms）：两只手往前伸（攻击时举得更高），挥手时往下砍，手臂随时间轻轻晃
+ *   骷髅（HumanoidModel）：走路时手前后摆；在攻击时两手平举拉弓（BOW_AND_ARROW），右手拿着弓
+ *   苦力怕（CreeperRenderer）：膨胀时变胖、变矮一点、一闪一闪地发白（scale 和 getWhiteOverlayProgress）
+ *   蜘蛛（SpiderModel）：8 条腿按相位两两交替；眼睛单独一层，不受光照（晚上也是亮红的）
  * 亮度：生物所在那一格的天空光、方块光查光照贴图（和地上的物品一样）。
  */
 
@@ -24,13 +30,30 @@ interface Built {
   parts: Map<string, THREE.Object3D>
   fur: Map<string, THREE.Object3D> | null
   materials: THREE.MeshBasicMaterial[]
+  /** 不跟着光照变的材质（蜘蛛眼睛）：删的时候一起 dispose */
+  extra: THREE.MeshBasicMaterial[]
   furMaterial: THREE.MeshBasicMaterial | null
+  /** 闪白 / 发红（原版 OverlayTexture）：rgb + 混合比例 */
+  overlay: THREE.Vector4
+  flip: THREE.Group
+}
+
+/** 带“覆盖色”的材质：在光照之后混一点颜色（受伤的红、苦力怕的白） */
+function overlayMaterial(map: THREE.Texture, overlay: THREE.Vector4): THREE.MeshBasicMaterial {
+  const mat = new THREE.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.1, side: THREE.DoubleSide })
+  mat.onBeforeCompile = (shader: { uniforms: Record<string, THREE.IUniform>; fragmentShader: string }) => {
+    shader.uniforms.uOverlay = { value: overlay }
+    shader.fragmentShader = 'uniform vec4 uOverlay;\n' + shader.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, uOverlay.rgb * diffuse, uOverlay.a);')
+  }
+  mat.customProgramCacheKey = () => 'mob-overlay'
+  return mat
 }
 
 export class MobRenderer {
   private readonly group = new THREE.Group()
   private readonly built = new Map<Mob, Built>()
   private readonly textures = new Map<string, THREE.Texture>()
+  private bowTexture: Promise<THREE.Texture> | null = null
 
   constructor(
     scene: THREE.Scene,
@@ -40,7 +63,7 @@ export class MobRenderer {
   }
 
   /** 贴图：资源包里有原版的就用，没有就按同样的 UV 画一张（textures.ts） */
-  private texture(def: ModelDef): THREE.Texture {
+  texture(def: ModelDef): THREE.Texture {
     let t = this.textures.get(def.texture)
     if (!t) {
       const canvas = paintTexture(def)
@@ -61,7 +84,7 @@ export class MobRenderer {
     return t
   }
 
-  private buildModel(def: ModelDef, material: THREE.MeshBasicMaterial): { root: THREE.Group; parts: Map<string, THREE.Object3D> } {
+  private buildModel(def: ModelDef, material: THREE.Material): { root: THREE.Group; parts: Map<string, THREE.Object3D> } {
     const root = new THREE.Group()
     const parts = new Map<string, THREE.Object3D>()
     const [tw, th] = def.size
@@ -99,7 +122,9 @@ export class MobRenderer {
 
   private build(m: Mob): Built {
     const def = MODELS[m.kind]
-    const mat = new THREE.MeshBasicMaterial({ map: this.texture(def), vertexColors: true, alphaTest: 0.1, side: THREE.DoubleSide })
+    const overlay = new THREE.Vector4(1, 0, 0, 0)
+    const mat = overlayMaterial(this.texture(def), overlay)
+    const b_materials: THREE.MeshBasicMaterial[] = []
     const outer = new THREE.Group()
     const flip = new THREE.Group()
     flip.scale.set(-1, -1, 1)
@@ -109,14 +134,55 @@ export class MobRenderer {
     let fur: Map<string, THREE.Object3D> | null = null
     let furMaterial: THREE.MeshBasicMaterial | null = null
     if (m.kind === 'sheep') {
-      furMaterial = new THREE.MeshBasicMaterial({ map: this.texture(SHEEP_FUR), vertexColors: true, alphaTest: 0.1, side: THREE.DoubleSide })
+      furMaterial = overlayMaterial(this.texture(SHEEP_FUR), overlay)
       const f = this.buildModel(SHEEP_FUR, furMaterial)
       flip.add(f.root)
       fur = f.parts
     }
+    // 蜘蛛的眼睛：同一个模型再画一层，加法混合、不受光照（原版 RenderType.eyes）
+    if (m.kind === 'spider') {
+      const eyes = new THREE.MeshBasicMaterial({ map: this.texture(SPIDER_EYES), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })
+      // 只有头上有眼睛：只要头那一块，放进身体模型的头里一起转
+      const e = this.buildModel({ ...SPIDER_EYES, parts: [SPIDER_EYES.parts[0]] }, eyes)
+      body.parts.get('head')!.add(...e.parts.get('head')!.children)
+      b_materials.push(eyes)
+    }
+    // 骷髅右手拿着弓（原版 ItemInHandLayer）：一张弓的图片，竖着放在手里
+    if (m.kind === 'skeleton') body.parts.get('right_arm')!.add(this.bow())
     outer.add(flip)
     this.group.add(outer)
-    return { root: outer, parts: body.parts, fur, materials: [mat], furMaterial }
+    return { root: outer, parts: body.parts, fur, materials: [mat], extra: b_materials, furMaterial, overlay, flip }
+  }
+
+  private bow(): THREE.Object3D {
+    // 没有资源包时画一张简单的弓（木头的弓臂 + 一根白色的弦），不然物品图标会是一个字母
+    this.bowTexture ??= (this.terrain.pack ? itemIcon('minecraft:bow', this.terrain.pack) : Promise.resolve(paintBow())).then(
+      (url) =>
+        new Promise<THREE.Texture>((resolve) => {
+          const img = new Image()
+          img.onload = () => {
+            const tex = new THREE.Texture(img)
+            tex.magFilter = THREE.NearestFilter
+            tex.minFilter = THREE.NearestFilter
+            tex.colorSpace = THREE.SRGBColorSpace
+            tex.needsUpdate = true
+            resolve(tex)
+          }
+          img.src = url
+        })
+    )
+    const mat = new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.1, side: THREE.DoubleSide })
+    this.bowTexture.then((t) => {
+      mat.map = t
+      mat.needsUpdate = true
+    })
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), mat)
+    // 手臂的局部空间：y 朝下是手的方向，z 朝前。弓立在 y-z 平面里，转 45° 让斜着画的弓变成竖的
+    mesh.rotation.order = 'YXZ'
+    mesh.rotation.set(Math.PI / 4, Math.PI / 2, 0)
+    mesh.position.set(-1 / 16, 10 / 16, -1 / 16)
+    mesh.userData.bow = true
+    return mesh
   }
 
   /** 每帧：加新的、删没了的、摆姿势。t 是两个 tick 之间的位置（0..1） */
@@ -125,8 +191,12 @@ export class MobRenderer {
     for (const [m, b] of this.built) {
       if (alive.has(m)) continue
       this.group.remove(b.root)
-      b.root.traverse((o: THREE.Object3D) => (o as THREE.Mesh).geometry?.dispose())
-      for (const mat of [...b.materials, b.furMaterial]) mat?.dispose()
+      b.root.traverse((o: THREE.Object3D) => {
+        const mesh = o as THREE.Mesh
+        mesh.geometry?.dispose()
+        if (mesh.userData?.bow) (mesh.material as THREE.Material).dispose()
+      })
+      for (const mat of [...b.materials, ...b.extra, b.furMaterial]) mat?.dispose()
       this.built.delete(m)
     }
     for (const m of mobs) {
@@ -149,15 +219,30 @@ export class MobRenderer {
     b.root.rotateY(((180 - yaw) * Math.PI) / 180)
     if (m.dead) {
       const f = Math.min(Math.sqrt(((m.deathTime + t - 1) / 20) * 1.6), 1)
-      b.root.rotateZ((f * 90 * Math.PI) / 180)
+      b.root.rotateZ((f * (m.kind === 'spider' ? 180 : 90) * Math.PI) / 180)
     }
     b.root.scale.setScalar(m.scale)
+    const mon = m instanceof Monster ? m : null
+
+    // 苦力怕膨胀（原版 CreeperRenderer.scale / getWhiteOverlayProgress）
+    let white = 0
+    b.flip.scale.set(-1, -1, 1)
+    if (mon && m.kind === 'creeper') {
+      const sw = lerp(mon.prevSwell, mon.swell) / 28
+      const f1 = 1 + Math.sin(sw * 100) * sw * 0.01
+      let f = Math.min(Math.max(sw, 0), 1)
+      f *= f
+      f *= f
+      b.flip.scale.set(-(1 + f * 0.4) * f1, -(1 + f * 0.1) / f1, (1 + f * 0.4) * f1)
+      white = Math.floor(sw * 10) % 2 === 0 ? 0 : Math.min(Math.max(sw, 0.5), 1)
+    }
 
     // 走路
     const speed = Math.min(lerp(m.prevWalkSpeed, m.walkSpeed), 1)
     const pos = m.walkPos - m.walkSpeed * (1 - t)
     const headYaw = ((lerpDeg(m.prevHeadYaw, m.headYaw) - yaw) * Math.PI) / 180
     const pitch = (lerp(m.prevPitch, m.pitch) * Math.PI) / 180
+    const age = m.vitals.tickCount + t
     for (const parts of [b.parts, b.fur]) {
       if (!parts) continue
       for (const part of parts.values()) {
@@ -166,27 +251,31 @@ export class MobRenderer {
         part.rotation.set(r[3], r[4], r[5])
       }
       const swing = (phase: number) => Math.cos(pos * 0.6662 + phase) * 1.4 * speed
+      const head = parts.get('head')
+      if (head) {
+        head.rotation.y = headYaw
+        head.rotation.x = pitch
+        const hat = parts.get('hat')
+        if (hat) hat.rotation.copy(head.rotation)
+      }
       if (m.kind === 'chicken') {
         parts.get('right_leg')!.rotation.x = swing(0)
         parts.get('left_leg')!.rotation.x = swing(Math.PI)
         const flap = (Math.sin(lerp(m.prevFlap, m.flap)) + 1) * lerp(m.prevFlapSpeed, m.flapSpeed)
         parts.get('right_wing')!.rotation.z = flap
         parts.get('left_wing')!.rotation.z = -flap
-        for (const n of ['head', 'beak', 'red_thing']) {
-          const h = parts.get(n)!
-          h.rotation.x = pitch
-          h.rotation.y = headYaw
-        }
+        for (const n of ['beak', 'red_thing']) parts.get(n)!.rotation.copy(head!.rotation)
+      } else if (m.kind === 'zombie' || m.kind === 'skeleton') {
+        this.humanoid(parts, mon!, swing, pos, speed, age, t)
+      } else if (m.kind === 'spider') {
+        this.spider(parts, pos, speed)
       } else {
         parts.get('right_hind_leg')!.rotation.x = swing(0)
         parts.get('left_hind_leg')!.rotation.x = swing(Math.PI)
         parts.get('right_front_leg')!.rotation.x = swing(Math.PI)
         parts.get('left_front_leg')!.rotation.x = swing(0)
-        const head = parts.get('head')!
-        head.rotation.y = headYaw
-        head.rotation.x = pitch
         // 羊吃草（原版 Sheep.getHeadEatPositionScale / getHeadEatAngleScale）
-        if (m.kind === 'sheep' && m.eatTick > 0) {
+        if (m.kind === 'sheep' && m.eatTick > 0 && head) {
           const e = m.eatTick
           const posScale = e >= 4 && e <= 36 ? 1 : e < 4 ? (e - t) / 4 : -(e - 40 - t) / 4
           head.position.y += (9 / 16) * posScale
@@ -194,20 +283,273 @@ export class MobRenderer {
         }
       }
       // 幼崽的头大一点（原版的幼崽模型：头不跟着身体缩小一半）
-      const head = parts.get('head')
       if (head) head.scale.setScalar(m.isBaby ? 1.5 : 1)
+      const hat = parts.get('hat')
+      if (hat) hat.scale.copy(head!.scale)
     }
     if (b.fur) b.fur.get('head')!.parent!.visible = !m.sheared
 
-    // 亮度 + 受伤变红
+    // 亮度 + 受伤变红 / 苦力怕闪白
     const l = this.terrain.lightAt(Math.floor(x), Math.floor(y + p.body.eye), Math.floor(z))
     const i = ((l?.sky ?? 15) * 16 + (l?.block ?? 0)) * 3
-    const red = m.vitals.hurtTime > 0 || m.dead
-    const rgb = [lightmap[i] / 255, (lightmap[i + 1] / 255) * (red ? 0.45 : 1), (lightmap[i + 2] / 255) * (red ? 0.45 : 1)]
+    const rgb = [lightmap[i] / 255, lightmap[i + 1] / 255, lightmap[i + 2] / 255]
     for (const mat of b.materials) mat.color.setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace)
     if (b.furMaterial) {
       const w = woolColor(m.color)
       b.furMaterial.color.setRGB(rgb[0] * w[0], rgb[1] * w[1], rgb[2] * w[2], THREE.SRGBColorSpace)
+    }
+    if (m.vitals.hurtTime > 0 || m.dead) b.overlay.set(1, 0, 0, 0.3)
+    else if (white > 0) b.overlay.set(1, 1, 1, white * 0.75)
+    else b.overlay.set(1, 1, 1, 0)
+  }
+
+  /** 僵尸、骷髅（原版 HumanoidModel.setupAnim + ZombieModel / SkeletonModel） */
+  private humanoid(parts: Map<string, THREE.Object3D>, m: Monster, swing: (phase: number) => number, pos: number, speed: number, age: number, t: number): void {
+    const ra = parts.get('right_arm')!
+    const la = parts.get('left_arm')!
+    const head = parts.get('head')!
+    parts.get('right_leg')!.rotation.x = swing(0)
+    parts.get('left_leg')!.rotation.x = swing(Math.PI)
+    // 走路时手前后摆（原版 cos(pos × 0.6662 + π) × 2 × speed × 0.5）
+    ra.rotation.x = Math.cos(pos * 0.6662 + Math.PI) * speed
+    la.rotation.x = Math.cos(pos * 0.6662) * speed
+    if (m.kind === 'zombie') {
+      // 原版 AnimationUtils.animateZombieArms
+      const at = m.prevAttackAnim + (m.attackAnim - m.prevAttackAnim) * t
+      const f = Math.sin(at * Math.PI)
+      const f1 = Math.sin((1 - (1 - at) * (1 - at)) * Math.PI)
+      ra.rotation.z = 0
+      la.rotation.z = 0
+      ra.rotation.y = -(0.1 - f * 0.6)
+      la.rotation.y = 0.1 - f * 0.6
+      const f2 = -Math.PI / (m.aggressive ? 1.5 : 2.25)
+      ra.rotation.x = f2 + f * 1.2 - f1 * 0.4
+      la.rotation.x = f2 + f * 1.2 - f1 * 0.4
+      bobArms(ra, la, age)
+    } else if (m.aggressive) {
+      // 骷髅拉弓（原版 HumanoidModel.ArmPose.BOW_AND_ARROW）：两只手平举，跟着头转
+      ra.rotation.y = -0.1 + head.rotation.y
+      la.rotation.y = 0.1 + head.rotation.y + 0.4
+      ra.rotation.x = -Math.PI / 2 + head.rotation.x
+      la.rotation.x = -Math.PI / 2 + head.rotation.x
+    } else {
+      // 手里拿着东西（原版 ArmPose.ITEM：右手往前抬一点）
+      ra.rotation.x = ra.rotation.x * 0.5 - Math.PI / 10
+      bobArms(ra, la, age)
+    }
+  }
+
+  /** 蜘蛛的 8 条腿（原版 SpiderModel.setupAnim：在初始角度上加） */
+  private spider(parts: Map<string, THREE.Object3D>, pos: number, speed: number): void {
+    const f = pos * 0.6662
+    const y = (k: number) => -(Math.cos(f * 2 + k) * 0.4) * speed
+    const z = (k: number) => Math.abs(Math.sin(f + k) * 0.4) * speed
+    const legs: [string, number, number][] = [
+      ['hind', 0, 0],
+      ['middle_hind', Math.PI, Math.PI],
+      ['middle_front', Math.PI / 2, Math.PI / 2],
+      ['front', (Math.PI * 3) / 2, (Math.PI * 3) / 2]
+    ]
+    for (const [n, ky, kz] of legs) {
+      const r = parts.get(`right_${n}_leg`)!
+      const l = parts.get(`left_${n}_leg`)!
+      r.rotation.y += y(ky)
+      l.rotation.y -= y(ky)
+      r.rotation.z += z(kz)
+      l.rotation.z -= z(kz)
+    }
+  }
+}
+
+/** 没有资源包时的弓：16×16，弓臂从左下到右上弯过去，弦是直的 */
+function paintBow(): string {
+  const c = Object.assign(document.createElement('canvas'), { width: 16, height: 16 })
+  const g = c.getContext('2d')!
+  // 弦：对角线；弓臂：往左上弯出去 3 像素
+  for (let i = 0; i <= 13; i++) {
+    const off = Math.round(Math.sin((Math.PI * i) / 13) * 3)
+    g.fillStyle = '#dddddd'
+    g.fillRect(1 + i, 14 - i, 1, 1)
+    g.fillStyle = i === 6 || i === 7 ? '#4a2f18' : '#7a5230'
+    g.fillRect(1 + i - off, 14 - i - off, 1, 1)
+  }
+  return c.toDataURL()
+}
+
+/** 手臂随时间轻轻晃（原版 AnimationUtils.bobArms） */
+function bobArms(ra: THREE.Object3D, la: THREE.Object3D, age: number): void {
+  ra.rotation.z += Math.cos(age * 0.09) * 0.05 + 0.05
+  la.rotation.z -= Math.cos(age * 0.09) * 0.05 + 0.05
+  ra.rotation.x += Math.sin(age * 0.067) * 0.05
+  la.rotation.x -= Math.sin(age * 0.067) * 0.05
+}
+
+// ---------------------------------------------------------------- 箭
+
+/**
+ * 画箭（原版 ArrowRenderer）：两张交叉的长条（16×4 像素，贴图上 (0,0)~(16,5)）+ 尾巴上一个十字（羽毛），
+ * 整体缩到 0.05625 倍（长 0.9 格），先按 yRot - 90° 转、再按 xRot 抬头，插在地里刚插进去时抖一下
+ */
+export class ArrowRenderer {
+  private readonly group = new THREE.Group()
+  private readonly meshes = new Map<Arrow, THREE.Group>()
+  private readonly geometry: THREE.BufferGeometry
+  private readonly material: THREE.MeshBasicMaterial
+
+  constructor(scene: THREE.Scene, private readonly terrain: Terrain) {
+    scene.add(this.group)
+    const pos: number[] = []
+    const uv: number[] = []
+    const idx: number[] = []
+    const quad = (v: [number, number, number, number, number][]) => {
+      const base = pos.length / 3
+      for (const [x, y, z, u, w] of v) {
+        pos.push((x - 4) * 0.05625, y * 0.05625, z * 0.05625)
+        uv.push(u, w)
+      }
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3)
+    }
+    // 尾巴的十字
+    quad([
+      [-7, -2, -2, 0, 0.15625],
+      [-7, -2, 2, 0.15625, 0.15625],
+      [-7, 2, 2, 0.15625, 0.3125],
+      [-7, 2, -2, 0, 0.3125]
+    ])
+    // 两张交叉的长条（原版转 4 次 90°；正反面我们用双面材质，所以只要两张）
+    for (const a of [Math.PI / 4, (Math.PI * 3) / 4]) {
+      const c = Math.cos(a)
+      const s = Math.sin(a)
+      quad([
+        [-8, -2 * c, -2 * s, 0, 0],
+        [8, -2 * c, -2 * s, 0.5, 0],
+        [8, 2 * c, 2 * s, 0.5, 0.15625],
+        [-8, 2 * c, 2 * s, 0, 0.15625]
+      ])
+    }
+    this.geometry = new THREE.BufferGeometry()
+    this.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    this.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+    this.geometry.setIndex(idx)
+    const canvas = paintArrow()
+    const tex = new THREE.CanvasTexture(canvas)
+    tex.magFilter = THREE.NearestFilter
+    tex.minFilter = THREE.NearestFilter
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.flipY = false
+    this.material = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.1, side: THREE.DoubleSide })
+    this.terrain.pack?.image('entity/projectiles/arrow').then((img) => {
+      if (!img) return
+      const g = canvas.getContext('2d')!
+      g.clearRect(0, 0, 32, 32)
+      g.drawImage(img, 0, 0, 32, 32)
+      tex.needsUpdate = true
+    })
+  }
+
+  update(arrows: Arrow[], t: number, lightmap: Uint8Array): void {
+    const alive = new Set(arrows)
+    for (const [a, g] of this.meshes) {
+      if (alive.has(a)) continue
+      this.group.remove(g)
+      this.meshes.delete(a)
+    }
+    let light: [number, number, number] | null = null
+    for (const a of arrows) {
+      let g = this.meshes.get(a)
+      if (!g) {
+        g = new THREE.Group()
+        g.add(new THREE.Mesh(this.geometry, this.material))
+        this.meshes.set(a, g)
+        this.group.add(g)
+      }
+      const lp = (x: number, y: number) => x + (y - x) * t
+      g.position.set(lp(a.prevPos.x, a.pos.x), lp(a.prevPos.y, a.pos.y), lp(a.prevPos.z, a.pos.z))
+      g.rotation.set(0, 0, 0)
+      g.rotation.order = 'YZX'
+      const shake = a.shake - t
+      const wobble = shake > 0 ? -Math.sin(shake * 3) * shake : 0
+      g.rotation.y = ((lp(a.prevYaw, a.yaw) - 90) * Math.PI) / 180
+      g.rotation.z = (lp(a.prevPitch, a.pitch) * Math.PI) / 180
+      g.rotation.x = (wobble * Math.PI) / 180
+      const l = this.terrain.lightAt(Math.floor(g.position.x), Math.floor(g.position.y), Math.floor(g.position.z))
+      const i = ((l?.sky ?? 15) * 16 + (l?.block ?? 0)) * 3
+      light ??= [lightmap[i] / 255, lightmap[i + 1] / 255, lightmap[i + 2] / 255]
+    }
+    // 所有箭共用一个材质：用第一支箭那里的亮度（够用了）
+    if (light) this.material.color.setRGB(light[0], light[1], light[2], THREE.SRGBColorSpace)
+  }
+}
+
+/** 没有资源包时的箭：褐色的杆、灰色的头、白色的羽毛（和原版贴图同样的位置） */
+function paintArrow(): HTMLCanvasElement {
+  const c = Object.assign(document.createElement('canvas'), { width: 32, height: 32 })
+  const g = c.getContext('2d')!
+  g.fillStyle = '#6b4a2b'
+  g.fillRect(0, 2, 16, 1)
+  g.fillStyle = '#e8e8e8'
+  g.fillRect(0, 1, 4, 3)
+  g.fillStyle = '#9a9a9a'
+  g.fillRect(13, 1, 3, 3)
+  g.fillStyle = '#e8e8e8'
+  g.fillRect(1, 6, 3, 3)
+  g.fillStyle = '#6b4a2b'
+  g.fillRect(2, 7, 1, 1)
+  return c
+}
+
+// ---------------------------------------------------------------- 爆炸
+
+/**
+ * 爆炸的烟（原版 explosion_emitter：一阵子里在附近随机冒出很多团 explosion 粒子）。
+ * 这里简单画：十几团白灰色的烟，在 4 格内随机出现，变大、变透明，大约一秒消失
+ */
+export class ExplosionFx {
+  private readonly group = new THREE.Group()
+  private readonly puffs: { sprite: THREE.Sprite; age: number; life: number; size: number }[] = []
+  private readonly texture: THREE.Texture
+
+  constructor(scene: THREE.Scene) {
+    scene.add(this.group)
+    const c = Object.assign(document.createElement('canvas'), { width: 32, height: 32 })
+    const g = c.getContext('2d')!
+    const grad = g.createRadialGradient(16, 16, 2, 16, 16, 15)
+    grad.addColorStop(0, 'rgba(255,255,255,1)')
+    grad.addColorStop(0.6, 'rgba(200,200,200,0.8)')
+    grad.addColorStop(1, 'rgba(160,160,160,0)')
+    g.fillStyle = grad
+    g.fillRect(0, 0, 32, 32)
+    this.texture = new THREE.CanvasTexture(c)
+  }
+
+  add(x: number, y: number, z: number, radius: number): void {
+    const n = Math.round(6 + radius * 4)
+    for (let i = 0; i < n; i++) {
+      const mat = new THREE.SpriteMaterial({ map: this.texture, transparent: true, depthWrite: false })
+      const s = new THREE.Sprite(mat)
+      const r = () => (Math.random() * 2 - 1) * radius
+      s.position.set(x + r(), y + r() * 0.6 + 0.5, z + r())
+      this.group.add(s)
+      this.puffs.push({ sprite: s, age: -Math.random() * 6, life: 12 + Math.random() * 8, size: 1 + Math.random() * radius * 0.6 })
+    }
+  }
+
+  /** dt：经过了多少 tick */
+  update(dt: number): void {
+    for (let i = this.puffs.length - 1; i >= 0; i--) {
+      const p = this.puffs[i]
+      p.age += dt
+      const k = Math.max(0, p.age) / p.life
+      p.sprite.visible = p.age >= 0
+      p.sprite.scale.setScalar(p.size * (0.6 + k))
+      p.sprite.material.opacity = 1 - k
+      const grey = 1 - k * 0.5
+      p.sprite.material.color.setRGB(grey, grey, grey)
+      if (k >= 1) {
+        this.group.remove(p.sprite)
+        p.sprite.material.dispose()
+        this.puffs.splice(i, 1)
+      }
     }
   }
 }

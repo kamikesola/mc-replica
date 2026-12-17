@@ -44,6 +44,17 @@ export function skyDarken(t: number): number {
   return g * 0.8 + 0.2
 }
 
+/**
+ * 服务端的“天黑程度”（v11.1，原版 Level.updateSkyBrightness，不下雨）：0（白天）.. 11（半夜），整数。
+ * 刷怪、怪物会不会被晒着火、蜘蛛凶不凶都看它：现在的亮度 = 天空光 - 它。
+ * 原版用的是查表的 Mth.cos（float），这里也一样，边界上的那一刻才和原版一样（床能睡的时间 12542..23459 就是由它定的）
+ */
+export function serverSkyDarken(dayTime: number, cos: (x: number) => number): number {
+  const t = timeOfDay(dayTime)
+  const d2 = 0.5 + 2 * clamp(cos(f32(t * f32(TAU))), -0.25, 0.25)
+  return Math.floor((1 - d2) * 11)
+}
+
 /** 天空色的时间系数（原版 ClientLevel.getSkyColor 里的 h） */
 export function skyBrightness(t: number): number {
   return clamp(Math.cos(t * TAU) * 2 + 0.5, 0, 1)

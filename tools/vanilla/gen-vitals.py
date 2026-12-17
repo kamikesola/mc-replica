@@ -130,9 +130,12 @@ for n in sorted(z.namelist()):
     if m:
         d = json.loads(z.read(n))
         DAMAGE[m.group(1)] = {'exhaustion': d['exhaustion'], 'message': d['message_id'], 'tags': []}
+        # v11.1：随难度变不变（怪物打人、箭：只在“不是玩家的活物”造成时变；爆炸：总是变）
+        if d.get('scaling', 'when_caused_by_living_non_player') != 'never':
+            DAMAGE[m.group(1)]['scaling'] = d.get('scaling', 'when_caused_by_living_non_player')
 for n in sorted(z.namelist()):
     m = re.match(r'data/minecraft/tags/damage_type/(\w+)\.json$', n)
-    if m and m.group(1) in ('is_fire', 'is_fall', 'is_drowning', 'bypasses_invulnerability', 'bypasses_cooldown', 'bypasses_effects', 'bypasses_resistance', 'bypasses_armor'):
+    if m and m.group(1) in ('is_fire', 'is_fall', 'is_drowning', 'bypasses_invulnerability', 'bypasses_cooldown', 'bypasses_effects', 'bypasses_resistance', 'bypasses_armor', 'no_knockback', 'is_explosion', 'is_projectile'):
         for v in json.loads(z.read(n))['values']:
             if not v.startswith('#'):
                 DAMAGE[v.split(':')[1]]['tags'].append(m.group(1))

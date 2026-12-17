@@ -1,0 +1,184 @@
+import { AABB } from '../control/physics'
+import { COLLISION, NAME_BY_STATE } from '../terrain/blocks'
+import type { Difficulty } from '../player/vitals'
+import type { Mob } from './mob'
+import { darkEnoughToSpawn, Monster, monsterWalkValue, type HostileWorld } from './monster'
+import { anyLiquid, noCollision, positionOk, validSpawnOn, type CreatureSpawner } from './spawn'
+import { ENTITY_TYPES, isMonsterKind, type MonsterKind } from './types'
+
+/**
+ * 晚上、暗处刷怪（v11.1，原版 NaturalSpawner.spawnForChunk 的 MONSTER 类别，每 tick 一次）。
+ *
+ *   上限：70 × 能刷怪的区块数 / 289（289 = 17 × 17，玩家周围 8 个区块）；现有的怪物够数了这一 tick 就不刷
+ *   能刷怪的区块：已经加载、点亮，中心离玩家水平 128 格以内
+ *   每个区块（打乱顺序）：随机挑一列，高度在 世界最低 .. 这一列最高的方块 + 1 之间随机；是实心方块就算了
+ *   从这一点出发试 3 群，每群：
+ *     数量先是 ceil(随机 × 4)，抽到怪物种类后换成它的 min..max（大多是 4）
+ *     每只：位置在上一只的基础上 x、z 各挪 nextInt(6) - nextInt(6)
+ *       离玩家 24 格以内、128 格以外不行；离世界出生点 24 格以内不行
+ *       第一次：按群系的怪物表（权重）抽一种
+ *       脚下能站、脚和头是空的（isSpawnPositionOk）；够暗（darkEnoughToSpawn）；脚下方块能刷怪（isValidSpawn）；
+ *       碰撞箱里没有方块；走路价值 ≥ 0（越暗越好）；碰撞箱里没有液体、没有别的生物
+ *       → 生成，朝向随机；这个点一共刷够 4 只就停
+ *   没做的怪物（史莱姆、末影人、女巫……）抽到了这一群就不刷。
+ *   僵尸：一群里要么全是小僵尸（5%）要么全是大的（原版 ZombieGroupData）。
+ *
+ * 消失（原版 Mob.checkDespawn，每只每 tick）：
+ *   和平模式 → 马上消失
+ *   离玩家 128 格以外 → 马上消失
+ *   离玩家 32 格以外、noActionTime > 600 → 每 tick 1/800 的概率消失；32 格以内 noActionTime 清零
+ *
+ * 随机数都是世界的那一个（原版 level.random），本来就不确定，所以不和原版逐 tick 对照；规则和数是照原版写的，
+ * “够不够暗”那一段用原版字节码对过。
+ */
+
+export interface NaturalWorld {
+  hostile: HostileWorld
+  difficulty: Difficulty
+  minY: number
+  /** 方块状态（没加载的当空气，反正不会去那里） */
+  state(x: number, y: number, z: number): number
+  /** 这一列最高的非空气方块的 y（原版 Heightmap WORLD_SURFACE - 1）；没加载返回 null */
+  surface(x: number, z: number): number | null
+  /** 一格的群系的怪物表；还不知道（Worker 还没算好）返回 null */
+  monsters(x: number, y: number, z: number): CreatureSpawner[] | null
+  /** 能刷怪的区块（加载并点亮了） */
+  chunks(): [number, number][]
+  player: { x: number; y: number; z: number } | null
+  /** 世界出生点（离它 24 格以内不刷） */
+  spawn: { x: number; z: number }
+  /** 所有生物（算数量、看挡不挡）：新刷的怪物直接加进这个数组 */
+  mobs: Mob[]
+  random(): number
+}
+
+const MAX_PER_CHUNK = 70
+const MAGIC = 17 * 17
+
+const nextInt = (r: () => number) => (n: number) => Math.floor(r() * n)
+
+/** 原版 BlockState.isRedstoneConductor：大多是完整方块；玻璃、树叶、冰这类透明的不算 */
+function conductor(s: number): boolean {
+  return COLLISION[s] === 1 && !/glass|leaves|ice$|^minecraft:(barrier|beacon|glowstone|sea_lantern|slime_block|honey_block|tnt|redstone_block|observer|piston|sticky_piston|spawner)$/.test(NAME_BY_STATE[s])
+}
+
+/** 这一 tick 刷怪：新刷的加进 w.mobs，也返回出来 */
+export function spawnMonsters(w: NaturalWorld): Monster[] {
+  const out: Monster[] = []
+  const p = w.player
+  if (!p || w.difficulty === 'peaceful') return out
+  const chunks = w.chunks().filter(([cx, cz]) => (cx * 16 + 8 - p.x) ** 2 + (cz * 16 + 8 - p.z) ** 2 < 16384)
+  const cap = Math.floor((MAX_PER_CHUNK * chunks.length) / MAGIC)
+  let count = 0
+  for (const m of w.mobs) if (!m.dead && isMonsterKind(m.kind)) count++
+  if (count >= cap) return out
+  // 打乱顺序（原版 Util.shuffle）
+  for (let i = chunks.length - 1; i > 0; i--) {
+    const j = Math.floor(w.random() * (i + 1))
+    ;[chunks[i], chunks[j]] = [chunks[j], chunks[i]]
+  }
+  for (const [cx, cz] of chunks) spawnInChunk(w, cx, cz, out)
+  return out
+}
+
+function spawnInChunk(w: NaturalWorld, cx: number, cz: number, out: Monster[]): void {
+  const ni = nextInt(w.random)
+  const x0 = cx * 16 + ni(16)
+  const z0 = cz * 16 + ni(16)
+  const top = w.surface(x0, z0)
+  if (top === null) return
+  const y = ni(top + 1 - w.minY + 1) + w.minY
+  if (conductor(w.state(x0, y, z0))) return
+  const p = w.player!
+  let spawned = 0
+  for (let k = 0; k < 3; k++) {
+    let x = x0
+    let z = z0
+    let type: MonsterKind | null = null
+    let picked: CreatureSpawner | null = null
+    let baby: boolean | null = null
+    let n = Math.ceil(w.random() * 4)
+    for (let i = 0; i < n; i++) {
+      x += ni(6) - ni(6)
+      z += ni(6) - ni(6)
+      const d2 = (x + 0.5 - p.x) ** 2 + (y - p.y) ** 2 + (z + 0.5 - p.z) ** 2
+      if (d2 <= 576) continue
+      if ((x + 0.5 - w.spawn.x) ** 2 + (z + 0.5 - w.spawn.z) ** 2 < 576) continue
+      if (!picked) {
+        const list = w.monsters(x, y, z)
+        const s = list && pick(list, w.random)
+        if (!s) break
+        picked = s
+        n = s.minCount + ni(1 + s.maxCount - s.minCount)
+        const t = s.type.replace('minecraft:', '')
+        if (!isMonsterKind(t)) break // 没做的怪物：这一群不刷
+        type = t
+      }
+      if (!type || d2 > 16384) continue
+      if (!validPosition(w, type, x, y, z)) continue
+      const m = new Monster(type, x + 0.5, y, z + 0.5, Math.fround(w.random() * 360))
+      m.headYaw = m.prevHeadYaw = m.yaw
+      if (!obstructionFree(w, m)) continue
+      if (type === 'zombie') {
+        baby ??= w.random() < 0.05
+        if (baby) {
+          m.age = -1
+          m.syncBody()
+        }
+      }
+      out.push(m)
+      w.mobs.push(m)
+      if (++spawned >= 4) return
+    }
+  }
+}
+
+/** 原版 WeightedRandomList.getRandom：nextInt(总权重) */
+function pick(list: CreatureSpawner[], r: () => number): CreatureSpawner | null {
+  const total = list.reduce((s, x) => s + x.weight, 0)
+  if (total <= 0) return null
+  let k = Math.floor(r() * total)
+  for (const s of list) if ((k -= s.weight) < 0) return s
+  return null
+}
+
+/** 原版 isValidSpawnPostitionForType + Monster.checkMonsterSpawnRules + PathfinderMob.checkSpawnRules */
+function validPosition(w: NaturalWorld, type: MonsterKind, x: number, y: number, z: number): boolean {
+  const t = ENTITY_TYPES[type]
+  const level = { state: w.state }
+  if (!positionOk(level, t, type, x, y, z)) return false
+  if (!darkEnoughToSpawn(w.hostile, x, y, z, nextInt(w.random))) return false
+  if (!validSpawnOn(w.state(x, y - 1, z), type)) return false
+  const box = spawnBox(type, x + 0.5, y, z + 0.5)
+  if (!noCollision(level, box)) return false
+  return monsterWalkValue(w.hostile, x, y, z) >= 0
+}
+
+function spawnBox(type: MonsterKind, x: number, y: number, z: number): AABB {
+  const t = ENTITY_TYPES[type]
+  return AABB.body({ x, y, z }, t.width, t.height)
+}
+
+/** 原版 checkSpawnObstruction：碰撞箱里没有液体，也没有别的活着的生物 */
+function obstructionFree(w: NaturalWorld, m: Monster): boolean {
+  const b = m.body.body
+  const box = AABB.body(m.pos, b.width, b.height)
+  if (anyLiquid({ state: w.state }, box)) return false
+  for (const o of w.mobs) {
+    if (o.dead) continue
+    const ob = o.body.body
+    if (AABB.body(o.pos, ob.width, ob.height).intersects(box)) return false
+  }
+  return true
+}
+
+/** 原版 Mob.checkDespawn（只管怪物：动物不会消失）。返回 true 表示这只该消失了 */
+export function shouldDespawn(m: Monster, player: { x: number; y: number; z: number } | null, difficulty: Difficulty, random: () => number): boolean {
+  if (difficulty === 'peaceful') return true
+  if (!player) return false
+  const d2 = (m.pos.x - player.x) ** 2 + (m.pos.y - player.y) ** 2 + (m.pos.z - player.z) ** 2
+  if (d2 > 128 * 128) return true
+  if (m.noActionTime > 600 && Math.floor(random() * 800) === 0 && d2 > 32 * 32) return true
+  if (d2 < 32 * 32) m.noActionTime = 0
+  return false
+}

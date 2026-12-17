@@ -12,6 +12,7 @@ import { PerlinSimplexNoise } from '../noise/PerlinSimplexNoise'
  *   effects.grass_color_modifier                 "swamp"（两种绿色按噪声交替）/ "dark_forest"（偏暗）
  * v6：effects.sky_color / fog_color             天空、雾的颜色（玩家周围的群系按 CubicSampler 平均）
  * v11：spawners.creature / creature_spawn_probability   区块生成时放的动物（默认概率 0.1）
+ * v11.1：spawners.monster                       晚上、暗处刷的怪物（没有群系数据时用原版大多数群系的那一张表）
  */
 export interface BiomeData {
   id: string
@@ -27,11 +28,28 @@ export interface BiomeData {
   /** 区块生成时可能放的动物（v11） */
   creatures: { type: string; weight: number; minCount: number; maxCount: number }[]
   creatureProbability: number
+  /** 会刷的怪物（v11.1） */
+  monsters: { type: string; weight: number; minCount: number; maxCount: number }[]
 }
+
+/**
+ * 原版大多数主世界群系的怪物表（BiomeDefaultFeatures.monsters(95, 5, 100, false)）：没有群系数据（公开版的 demo）时用它。
+ * 我们只做了僵尸、骷髅、苦力怕、蜘蛛；别的（史莱姆、末影人、女巫、僵尸村民）抽到了就不刷，所以比原版少一点
+ */
+export const DEFAULT_MONSTERS: BiomeData['monsters'] = [
+  { type: 'minecraft:spider', weight: 100, minCount: 4, maxCount: 4 },
+  { type: 'minecraft:zombie', weight: 95, minCount: 4, maxCount: 4 },
+  { type: 'minecraft:zombie_villager', weight: 5, minCount: 1, maxCount: 1 },
+  { type: 'minecraft:skeleton', weight: 100, minCount: 4, maxCount: 4 },
+  { type: 'minecraft:creeper', weight: 100, minCount: 4, maxCount: 4 },
+  { type: 'minecraft:slime', weight: 100, minCount: 4, maxCount: 4 },
+  { type: 'minecraft:enderman', weight: 10, minCount: 1, maxCount: 4 },
+  { type: 'minecraft:witch', weight: 5, minCount: 1, maxCount: 1 }
+]
 
 /** 没有原版群系数据时的默认值（温度 0.8、湿度 0.4，和平原一样） */
 export function defaultBiome(id: string): BiomeData {
-  return { id, temperature: 0.8, downfall: 0.4, temperatureModifier: 'none', waterColor: 0x3f76e4, grassColorModifier: 'none', skyColor: 0x78a7ff, fogColor: 0xc0d8ff, creatures: [], creatureProbability: 0.1 }
+  return { id, temperature: 0.8, downfall: 0.4, temperatureModifier: 'none', waterColor: 0x3f76e4, grassColorModifier: 'none', skyColor: 0x78a7ff, fogColor: 0xc0d8ff, creatures: [], creatureProbability: 0.1, monsters: DEFAULT_MONSTERS }
 }
 
 export function parseBiome(id: string, json: unknown): BiomeData {
@@ -54,7 +72,13 @@ export function parseBiome(id: string, json: unknown): BiomeData {
       minCount: c.minCount,
       maxCount: c.maxCount
     })),
-    creatureProbability: Number(o.creature_spawn_probability ?? 0.1)
+    creatureProbability: Number(o.creature_spawn_probability ?? 0.1),
+    monsters: (((o.spawners as Record<string, unknown> | undefined)?.monster ?? []) as BiomeData['monsters']).map((c) => ({
+      type: c.type,
+      weight: c.weight,
+      minCount: c.minCount,
+      maxCount: c.maxCount
+    }))
   }
 }
 

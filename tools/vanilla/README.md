@@ -154,7 +154,7 @@ python3 tools/vanilla/make-damage-fixture.py  server-extract/META-INF/versions/1
   - `tick step 1` 之后把 `time query gametime` 和 `data get entity` 放在同一批命令里发，游戏时间正好加 1 才记下，保证每行对应确定的 tick
   - 刚 `forceload` 的区块要过几 tick 才开始让实体动，所以先把所有场景的区块加载好、走 100 tick 再开始
 
-## 7. 动物（v11）
+## 7. 动物（v11）、怪物（v11.1）
 
 ```bash
 python3 tools/vanilla/gen-entities.py         server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs reports-out/reports/items.json
@@ -171,3 +171,18 @@ python3 tools/vanilla/make-entity-fixture.py  server-extract/META-INF/versions/1
   读存档里 full 区块的动物（`entities/*.mca`）。要点：
   - 先 `tick freeze`：forceload 的区块没人也会跑实体 tick，动物生成以后会走动
   - `execute if loaded` 在控制台没有输出，所以隔 20 秒 `save-all flush` 一次，自己读区域文件看区块的 Status
+
+v11.1 加的：
+
+```bash
+python3 tools/vanilla/gen-entities.py           ...（同上，多导出僵尸、骷髅、苦力怕、蜘蛛和箭的大小）
+python3 tools/vanilla/gen-blocks.py             reports-out/reports/blocks.json server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs
+python3 tools/vanilla/gen-vitals.py             server-extract/META-INF/versions/1.21.4/server-1.21.4.jar reports-out/reports/items.json
+python3 tools/vanilla/make-explosion-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs
+```
+
+- `gen-blocks.py` 多一列爆炸抗性：`BlockDump.java` 在 Block 上找没有参数、返回 float、石头 6 / 黑曜石 1200 / 基岩 3600000 的方法，写进 `blockShapes.json` 的 `resistance`
+- `gen-vitals.py` 多导出伤害类型的 `scaling`（随不随难度变）和 `no_knockback`、`is_explosion`、`is_projectile` 标签
+- `make-explosion-fixture.py` → `tests/fixtures/explosion11.1.json`：超平坦世界、`tick freeze`，3 个 TNT（引信 1）周围放 12 只没有 AI、生命值上限 200 的生物，
+  中间挡石墙、台阶、栅栏、玻璃；5 支给定位置和速度的箭。`tick step 1` 一次读生命值（爆炸伤害），之后每 `tick step 1` 读箭的位置，共 40 tick
+

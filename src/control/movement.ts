@@ -219,7 +219,14 @@ function travel(p: Player, left: number, forward: number, input: MoveInput, worl
         ? P.AIR_SPRINT_SPEED
         : P.AIR_SPEED
   moveRelative(p, speed, left, forward, input.yaw)
+  // v11.1：爬墙（原版 handleOnClimbable：水平 ±0.15、往下最快 0.15；撞墙或按跳 → 往上 0.2）
+  if (p.climbing && !p.flying) {
+    v.x = Math.min(Math.max(v.x, -0.15), 0.15)
+    v.z = Math.min(Math.max(v.z, -0.15), 0.15)
+    v.y = Math.max(v.y, -0.15)
+  }
   move(p, input, world)
+  if (p.climbing && !p.flying && (p.horizontalCollision || input.jump)) v.y = 0.2
   v.x *= drag
   v.z *= drag
   v.y = (v.y - P.GRAVITY) * f32(P.VERTICAL_DRAG)

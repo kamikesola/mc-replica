@@ -14,6 +14,7 @@ v7.1：从你自己的 1.21.4 客户端 jar 里拷出方块模型和纹理，放
 没有 Python 的话，用解压软件手动拷这六个目录也一样（保持 assets/minecraft/... 的目录结构）。
 v10 起还会把 data/minecraft/loot_table/blocks/ 拷进 datapacks/vanilla/loot_table/blocks/（生存模式挖方块掉什么）；
 v11 起还拷动物的贴图（textures/entity/ 下猪、牛、羊、鸡的）和生物、剪羊毛的战利品表（loot_table/entities/、shearing/）。
+v11.1 起还拷怪物的贴图（僵尸、骷髅、苦力怕、蜘蛛和它的眼睛）和箭的贴图（textures/entity/projectiles/arrow.png）。
 """
 import sys
 import zipfile
@@ -24,7 +25,11 @@ PREFIXES = ('assets/minecraft/blockstates/', 'assets/minecraft/models/block/', '
             'assets/minecraft/items/', 'assets/minecraft/models/item/', 'assets/minecraft/textures/item/',
             # v11：动物的贴图（只要做了的四种）
             'assets/minecraft/textures/entity/pig/', 'assets/minecraft/textures/entity/cow/', 'assets/minecraft/textures/entity/sheep/',
-            'assets/minecraft/textures/entity/chicken.png')
+            'assets/minecraft/textures/entity/chicken.png',
+            # v11.1：怪物和箭
+            'assets/minecraft/textures/entity/zombie/zombie.png', 'assets/minecraft/textures/entity/skeleton/skeleton.png',
+            'assets/minecraft/textures/entity/creeper/creeper.png', 'assets/minecraft/textures/entity/spider/spider.png',
+            'assets/minecraft/textures/entity/spider_eyes.png', 'assets/minecraft/textures/entity/projectiles/arrow.png')
 
 
 def main() -> None:

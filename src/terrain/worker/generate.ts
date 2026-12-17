@@ -11,7 +11,7 @@ import { type NoiseSettingsInfo, Worldgen } from '../worldgen'
 import { peaksAndValleys } from '../worldgen/density/peaksAndValleys'
 import { loadPacks } from './datapacks'
 import type { Method, Params, Requests, RequestMessage, ResponseMessage, Result } from './protocol'
-import { spawnForChunk, type SpawnedMob, type SpawnLevel } from '../../entity/spawn'
+import { spawnForChunk, type CreatureSpawner, type SpawnedMob, type SpawnLevel } from '../../entity/spawn'
 import { LP } from '../light/LightEngine'
 import { BlockType } from '../blocks'
 import { chunkFromBlocks, chunkSource, generateChunk, meshChunk } from './surface'
@@ -130,6 +130,28 @@ const handlers: { [M in Method]: Handler<M> } = {
     const at = (pick: (b: ReturnType<Worldgen['biome']>) => number) =>
       gaussianSampleRgb((p.x - 2) * 0.25, (p.y - 2) * 0.25, (p.z - 2) * 0.25, (qx, qy, qz) => pick(wg.biome(biomes.noiseBiome(qx, qy, qz))))
     return [{ sky: at((b) => b.skyColor), fog: at((b) => b.fogColor) }, []]
+  },
+
+  monsterSpawners(wg, p) {
+    if (!settings) throw new Error('还没有 init')
+    const biomes = wg.biomes(settingsId)
+    const qh = settings.height >> 2
+    const cells = new Uint8Array(qh * 16)
+    const lists: CreatureSpawner[][] = []
+    const index = new Map<string, number>()
+    for (let qy = 0; qy < qh; qy++)
+      for (let qz = 0; qz < 4; qz++)
+        for (let qx = 0; qx < 4; qx++) {
+          const id = biomes.noiseBiome(p.cx * 4 + qx, (settings.minY >> 2) + qy, p.cz * 4 + qz)
+          let i = index.get(id)
+          if (i === undefined) {
+            i = lists.length
+            index.set(id, i)
+            lists.push(wg.biome(id).monsters)
+          }
+          cells[(qy * 4 + qz) * 4 + qx] = i
+        }
+    return [{ lists, cells }, [cells.buffer]]
   },
 
   f3(wg, p) {

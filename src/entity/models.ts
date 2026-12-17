@@ -6,10 +6,11 @@ import type { MobKind } from './types'
  * 有原版贴图时（资源包里的 textures/entity/…）直接贴上去就对；没有的话 render.ts 按同样的 UV 画一张。
  *
  * 部件的 pivot 是旋转中心（PartPose.offset），rot 是 x、y、z 三个角（弧度，原版按 ZYX 的顺序转）。
- * cube：[u, v, x, y, z, 宽, 高, 深, 膨胀]，u、v 是贴图上的起点（texOffs）。
+ * cube：[u, v, x, y, z, 宽, 高, 深, 膨胀, 镜像]，u、v 是贴图上的起点（texOffs）。
+ * 镜像（v11.1，原版 CubeListBuilder.mirror）：左手左脚用右边的那块贴图，左右翻过来（x 的两头对调）。
  */
 
-export type Cube = [u: number, v: number, x: number, y: number, z: number, w: number, h: number, d: number, grow?: number]
+export type Cube = [u: number, v: number, x: number, y: number, z: number, w: number, h: number, d: number, grow?: number, mirror?: boolean]
 
 export interface PartDef {
   name: string
@@ -34,6 +35,35 @@ function legs(h: number, front: number, hind: number, x = 3, cube: Cube = [0, 16
     { name: 'right_front_leg', pivot: [-x, 24 - h, front], cubes: [cube] },
     { name: 'left_front_leg', pivot: [x, 24 - h, front], cubes: [cube] }
   ]
+}
+
+/** 原版 HumanoidModel.createMesh：头（带一层大一圈的帽子）、身体、两只手、两条腿；左边的手脚是镜像的 */
+function humanoid(texture: string, size: [number, number], thin: boolean): ModelDef {
+  const arm: Cube = thin ? [40, 16, -1, -2, -1, 2, 12, 2] : [40, 16, -3, -2, -2, 4, 12, 4]
+  const leftArm: Cube = thin ? [40, 16, -1, -2, -1, 2, 12, 2, 0, true] : [40, 16, -1, -2, -2, 4, 12, 4, 0, true]
+  const leg: Cube = thin ? [0, 16, -1, 0, -1, 2, 12, 2] : [0, 16, -2, 0, -2, 4, 12, 4]
+  return {
+    texture,
+    size,
+    parts: [
+      { name: 'head', pivot: [0, 0, 0], cubes: [[0, 0, -4, -8, -4, 8, 8, 8]] },
+      { name: 'hat', pivot: [0, 0, 0], cubes: [[32, 0, -4, -8, -4, 8, 8, 8, 0.5]] },
+      { name: 'body', pivot: [0, 0, 0], cubes: [[16, 16, -4, 0, -2, 8, 12, 4]] },
+      { name: 'right_arm', pivot: [-5, 2, 0], cubes: [arm] },
+      { name: 'left_arm', pivot: [5, 2, 0], cubes: [leftArm] },
+      // 骷髅的腿离得远一点（原版 createDefaultSkeletonMesh：±2；僵尸 ±1.9）
+      { name: 'right_leg', pivot: [thin ? -2 : -1.9, 12, 0], cubes: [leg] },
+      { name: 'left_leg', pivot: [thin ? 2 : 1.9, 12, 0], cubes: [[leg[0], leg[1], leg[2], leg[3], leg[4], leg[5], leg[6], leg[7], 0, true]] }
+    ]
+  }
+}
+
+const Q = Math.PI / 4
+const E = Math.PI / 8
+/** 原版 SpiderModel：8 条腿，每条 16×2×2，右边朝 -x 伸、左边朝 +x 伸（镜像），初始角度按位置张开 */
+function spiderLeg(name: string, x: number, z: number, rz: number, ry: number): PartDef {
+  const right = x < 0
+  return { name, pivot: [x, 15, z], rot: [0, ry, rz], cubes: [right ? [18, 0, -15, -1, -1, 16, 2, 2] : [18, 0, -1, -1, -1, 16, 2, 2, 0, true]] }
 }
 
 export const MODELS: Record<MobKind, ModelDef> = {
@@ -81,8 +111,47 @@ export const MODELS: Record<MobKind, ModelDef> = {
       { name: 'right_wing', pivot: [-4, 13, 0], cubes: [[24, 13, 0, 0, -3, 1, 4, 6]] },
       { name: 'left_wing', pivot: [4, 13, 0], cubes: [[24, 13, -1, 0, -3, 1, 4, 6]] }
     ]
+  },
+  // v11.1 怪物
+  // 原版 ZombieModel：就是 HumanoidModel，贴图 64×64
+  zombie: humanoid('entity/zombie/zombie', [64, 64], false),
+  // 原版 SkeletonModel：手脚细（2×12×2），贴图 64×32
+  skeleton: humanoid('entity/skeleton/skeleton', [64, 32], true),
+  // 原版 CreeperModel：头、身体，四条短腿（4×6×4）
+  creeper: {
+    texture: 'entity/creeper/creeper',
+    size: [64, 32],
+    parts: [
+      { name: 'head', pivot: [0, 6, 0], cubes: [[0, 0, -4, -8, -4, 8, 8, 8]] },
+      { name: 'body', pivot: [0, 6, 0], cubes: [[16, 16, -4, 0, -2, 8, 12, 4]] },
+      { name: 'right_hind_leg', pivot: [-2, 18, 4], cubes: [[0, 16, -2, 0, -2, 4, 6, 4]] },
+      { name: 'left_hind_leg', pivot: [2, 18, 4], cubes: [[0, 16, -2, 0, -2, 4, 6, 4]] },
+      { name: 'right_front_leg', pivot: [-2, 18, -4], cubes: [[0, 16, -2, 0, -2, 4, 6, 4]] },
+      { name: 'left_front_leg', pivot: [2, 18, -4], cubes: [[0, 16, -2, 0, -2, 4, 6, 4]] }
+    ]
+  },
+  // 原版 SpiderModel：头、小的前身、大的后身、8 条腿
+  spider: {
+    texture: 'entity/spider/spider',
+    size: [64, 32],
+    parts: [
+      { name: 'head', pivot: [0, 15, -3], cubes: [[32, 4, -4, -4, -8, 8, 8, 8]] },
+      { name: 'body0', pivot: [0, 15, 0], cubes: [[0, 0, -3, -3, -3, 6, 6, 6]] },
+      { name: 'body1', pivot: [0, 15, 9], cubes: [[0, 12, -5, -4, -6, 10, 8, 12]] },
+      spiderLeg('right_hind_leg', -4, 2, -Q, Q),
+      spiderLeg('left_hind_leg', 4, 2, Q, -Q),
+      spiderLeg('right_middle_hind_leg', -4, 1, -Q * 0.74, E),
+      spiderLeg('left_middle_hind_leg', 4, 1, Q * 0.74, -E),
+      spiderLeg('right_middle_front_leg', -4, 0, -Q * 0.74, -E),
+      spiderLeg('left_middle_front_leg', 4, 0, Q * 0.74, E),
+      spiderLeg('right_front_leg', -4, -1, -Q, -Q),
+      spiderLeg('left_front_leg', 4, -1, Q, Q)
+    ]
   }
 }
+
+/** 蜘蛛的眼睛（原版 SpiderEyesLayer）：同一个模型，贴 spider_eyes，不受光照影响（晚上也亮） */
+export const SPIDER_EYES: ModelDef = { ...MODELS.spider, texture: 'entity/spider_eyes' }
 
 /** 原版 SheepFurModel：比身体大一圈的毛（头 0.6、身体 1.75、腿 0.5 的膨胀），按羊的颜色染色 */
 export const SHEEP_FUR: ModelDef = {
@@ -108,11 +177,12 @@ export function woolColor(dye: number): [number, number, number] {
  * 返回每个面 4 个顶点（模型空间，单位 1/16）和 4 个 UV（像素），以及这个面在世界里朝哪（给它一点明暗）
  */
 export function cubeFaces(c: Cube): { verts: [number, number, number][]; uvs: [number, number][]; shade: number }[] {
-  const [u, v, x, y, z, w, h, d, g = 0] = c
-  const x0 = x - g
+  const [u, v, x, y, z, w, h, d, g = 0, mirror = false] = c
+  let x0 = x - g
   const y0 = y - g
   const z0 = z - g
-  const x1 = x + w + g
+  let x1 = x + w + g
+  if (mirror) [x0, x1] = [x1, x0]
   const y1 = y + h + g
   const z1 = z + d + g
   const V: [number, number, number][] = [

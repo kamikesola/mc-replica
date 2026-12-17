@@ -1,4 +1,4 @@
-import type { SpawnedMob } from '../../entity/spawn'
+import type { CreatureSpawner, SpawnedMob } from '../../entity/spawn'
 import type { BakedModels } from '../models/bakery'
 import type { PalettedData } from '../chunk/PalettedContainer'
 import type { SectionMeshes } from './surface'
@@ -76,6 +76,11 @@ export interface Requests {
   ]
   /** 天空和雾的颜色（v6）：玩家所在位置周围的生物群系 sky_color / fog_color 按原版 CubicSampler 平均 */
   skyColors: [{ x: number; y: number; z: number }, { sky: [number, number, number]; fog: [number, number, number] }]
+  /**
+   * 一个区块里每个 4×4×4 小格的群系会刷哪些怪物（v11.1，晚上刷怪用）：lists 是去重后的刷怪表，
+   * cells[(qy × 4 + qz) × 4 + qx] 是 lists 的下标（qy 从世界最低处数）
+   */
+  monsterSpawners: [{ cx: number; cz: number }, { lists: CreatureSpawner[][]; cells: Uint8Array }]
   /** F3 调试屏的 NoiseRouter 一行 */
   f3: [{ x: number; y: number; z: number }, { line: string; biome: string }]
   /** 噪声图面板：以 (cx, cz) 为中心采一张 size×size 的俯视图 */

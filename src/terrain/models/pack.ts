@@ -23,7 +23,12 @@ const pngs: Record<string, () => Promise<unknown>> =
         ...import.meta.glob('/resourcepacks/*/assets/minecraft/textures/{block,item}/*.png', { query: '?url', import: 'default' }),
         // v11：动物的贴图（textures/entity/pig/pig.png、entity/sheep/sheep_fur.png、entity/chicken.png……）
         ...import.meta.glob('/resourcepacks/*/assets/minecraft/textures/entity/{pig,cow,sheep}/*.png', { query: '?url', import: 'default' }),
-        ...import.meta.glob('/resourcepacks/*/assets/minecraft/textures/entity/chicken.png', { query: '?url', import: 'default' })
+        ...import.meta.glob('/resourcepacks/*/assets/minecraft/textures/entity/chicken.png', { query: '?url', import: 'default' }),
+        // v11.1：怪物和箭（zombie/zombie.png、skeleton/skeleton.png、creeper/creeper.png、spider/spider.png、spider_eyes.png、projectiles/arrow.png）
+        ...import.meta.glob('/resourcepacks/*/assets/minecraft/textures/entity/{zombie/zombie,skeleton/skeleton,creeper/creeper,spider/spider,spider_eyes,projectiles/arrow}.png', {
+          query: '?url',
+          import: 'default'
+        })
       }
 
 /** "/resourcepacks/vanilla/assets/minecraft/models/block/stone.json" → ["vanilla", "models/block/stone"] */

@@ -4,7 +4,13 @@ import type { ItemStack } from '../items/items'
 import type { LootTables } from '../items/loot'
 import type { SpawnedMob } from './spawn'
 import { DYE, Mob, randomSheepColor, type MobSave, type MobWorld } from './mob'
-import { isMobKind, type MobKind } from './types'
+import { Monster } from './monster'
+import { Arrow, type ArrowWorld } from './arrow'
+import { shouldDespawn, spawnMonsters, type NaturalWorld } from './natural'
+import { isAnimalKind, isMonsterKind, type MobKind } from './types'
+
+/** 读存档 / 区块回来时：怪物是 Monster，动物是 Mob */
+const loadMob = (s: MobSave): Mob => (isMonsterKind(s.kind) ? Monster.load(s) : Mob.load(s))
 
 /**
  * 所有动物（v11）：生成、每 tick、按区块存取、掉东西。
@@ -12,9 +18,11 @@ import { isMobKind, type MobKind } from './types'
  * 动物属于它脚下的区块：区块没加载（或者还没点亮）时，那里的动物存起来不动；区块回来了再放回去（原版的实体区块也是这样）。
  * 区块第一次生成时，Worker 在算光照的同时按原版放好动物（entity/spawn.ts）；放过的区块记下来，以后不再放。
  * 存档：每个区块的动物跟着区块的改动一起存（ChunkEdits.entities），有这个字段就说明这个区块放过动物了。
+ * v11.1：怪物也在这里（晚上自己刷、离远了消失，见 natural.ts），还有骷髅射的箭（不存档）。
  */
 export class EntityManager {
   mobs: Mob[] = []
+  arrows: Arrow[] = []
   /** 没加载的区块里的动物 */
   private stored = new Map<string, MobSave[]>()
   /** 放过动物的区块（第一次生成时放；读存档时有记录的也算） */
@@ -34,12 +42,17 @@ export class EntityManager {
       addDrop(e: ItemEntity): void
       /** 战利品表（浏览器里是 items/lootLoader；没有就用最简单的表） */
       loot?: { tables: LootTables; has(): boolean; load(name: string): Promise<void> }
+      /** v11.1：箭飞的时候看到的世界（方块、能射中的东西） */
+      arrowWorld?(): ArrowWorld
+      /** v11.1：刷怪要的世界；返回 null 就不刷（比如还没出生） */
+      natural?(): NaturalWorld | null
     }
   ) {}
 
   /** 读存档：区块 → 动物 */
   load(saved: Map<string, MobSave[]>): void {
     this.mobs = []
+    this.arrows = []
     this.stored = new Map(saved)
     this.spawned = new Set(saved.keys())
     this.touched.clear()
@@ -58,7 +71,7 @@ export class EntityManager {
     this.touched.add(key)
     let first = true
     for (const s of list) {
-      if (!isMobKind(s.type)) continue
+      if (!isAnimalKind(s.type)) continue
       const m = new Mob(s.type, s.x, s.y, s.z, s.yaw)
       m.headYaw = m.prevHeadYaw = s.yaw
       if (s.type === 'sheep') m.color = randomSheepColor()
@@ -71,9 +84,9 @@ export class EntityManager {
     }
   }
 
-  /** 新放一只（刷怪蛋、繁殖……；v11 只有调试用：浏览器控制台里 game.control.entities.summon('pig', x, y, z)） */
+  /** 新放一只（刷怪蛋、繁殖……；现在只有调试用：浏览器控制台里 game.control.entities.summon('zombie', x, y, z)） */
   summon(kind: MobKind, x: number, y: number, z: number, yaw = 0): Mob {
-    const m = new Mob(kind, x, y, z, yaw)
+    const m = isMonsterKind(kind) ? new Monster(kind, x, y, z, yaw) : new Mob(kind, x, y, z, yaw)
     if (kind === 'sheep') m.color = randomSheepColor()
     this.mobs.push(m)
     return m
@@ -85,7 +98,7 @@ export class EntityManager {
     for (const [key, list] of this.stored) {
       const [cx, cz] = key.split(',').map(Number)
       if (!this.env.ready(cx, cz) || list.length === 0) continue
-      for (const s of list) this.mobs.push(Mob.load(s))
+      for (const s of list) this.mobs.push(loadMob(s))
       this.stored.set(key, [])
     }
     const alive: Mob[] = []
@@ -108,11 +121,13 @@ export class EntityManager {
         continue
       }
       m.tick(world)
-      // 死了就掉东西（原版在 die 的那一刻掉；被打死发生在 tick 外面，所以在这里统一看）
+      // 死了就掉东西（原版在 die 的那一刻掉；被打死发生在 tick 外面，所以在这里统一看）。苦力怕炸了不算死，不掉
       if (m.dead && !m.looted) {
         m.looted = true
         this.dropLoot(m)
       }
+      // 怪物离远了、和平模式：消失（v11.1）
+      if (m instanceof Monster && !m.dead && !m.removed && world.hostile && shouldDespawn(m, world.player, world.hostile.difficulty, world.random)) m.removed = true
       if (m.removed) {
         this.touched.add(key)
         continue
@@ -122,14 +137,31 @@ export class EntityManager {
       alive.push(m)
     }
     this.mobs = alive
+
+    // v11.1：箭
+    if (this.arrows.length && this.env.arrowWorld) {
+      const aw = this.env.arrowWorld()
+      for (const a of this.arrows) a.tick(aw)
+      this.arrows = this.arrows.filter((a) => !a.removed)
+    }
+    // v11.1：刷怪
+    const nw = this.env.natural?.()
+    if (nw) for (const m of spawnMonsters(nw)) this.touched.add(chunkKey(m.pos))
+  }
+
+  /** 现在有多少只怪物（F3 用） */
+  get monsterCount(): number {
+    let n = 0
+    for (const m of this.mobs) if (m instanceof Monster && !m.dead) n++
+    return n
   }
 
   // ---------------------------------------------------------------- 掉东西
 
   /** 死了：按战利品表掉东西（没有战利品表时用一张最简单的表代替） */
   private async dropLoot(m: Mob): Promise<void> {
-    if (m.isBaby) return // 幼崽不掉东西（原版 shouldDropLoot）
-    const ctx = { kind: m.kind, onFire: m.onFire, color: DYE[m.color], sheared: m.sheared }
+    if (m.isBaby && !(m instanceof Monster)) return // 幼崽不掉东西（原版 Animal 的 shouldDropLoot；小僵尸照样掉）
+    const ctx = { kind: m.kind, onFire: m.onFire, color: DYE[m.color], sheared: m.sheared, killedByPlayer: m.killedByPlayer }
     let stacks: ItemStack[] | null = null
     const loot = this.env.loot
     if (loot?.has()) {
@@ -218,6 +250,17 @@ function fallbackDrops(m: Mob): ItemStack[] {
   if (m.kind === 'sheep') {
     out.push({ item: meat('minecraft:mutton', 'minecraft:cooked_mutton'), count: n(1, 2) })
     if (!m.sheared) out.push({ item: `minecraft:${DYE[m.color]}_wool`, count: 1 })
+  }
+  // v11.1：怪物（稀有掉落：被玩家打死时 2.5% 的概率掉铁锭 / 胡萝卜 / 马铃薯之一）
+  if (m.kind === 'zombie') {
+    out.push({ item: 'minecraft:rotten_flesh', count: n(0, 2) })
+    if (m.killedByPlayer && Math.random() < 0.025) out.push({ item: ['minecraft:iron_ingot', 'minecraft:carrot', m.onFire ? 'minecraft:baked_potato' : 'minecraft:potato'][n(0, 2)], count: 1 })
+  }
+  if (m.kind === 'skeleton') out.push({ item: 'minecraft:arrow', count: n(0, 2) }, { item: 'minecraft:bone', count: n(0, 2) })
+  if (m.kind === 'creeper') out.push({ item: 'minecraft:gunpowder', count: n(0, 2) })
+  if (m.kind === 'spider') {
+    out.push({ item: 'minecraft:string', count: n(0, 2) })
+    if (m.killedByPlayer) out.push({ item: 'minecraft:spider_eye', count: n(-1, 1) })
   }
   return out.filter((s) => s.count > 0)
 }

@@ -4,7 +4,7 @@ import { Vitals } from '../player/vitals'
 import type { MoveInput } from '../control/movement'
 import { BLOCK_OF, FLUID_KIND, FluidKind, NAME_BY_BLOCK } from '../terrain/blocks'
 import { findPath, standable, type PathNode } from './path'
-import { ENTITY_TYPES, type MobKind } from './types'
+import { ENTITY_TYPES, isAnimalKind, type AnimalKind, type MobKind } from './types'
 
 /**
  * 一只动物（v11）：猪、牛、羊、鸡。
@@ -62,16 +62,32 @@ export function randomSheepColor(r = Math.random()): number {
 }
 
 /** 恐慌、被诱惑、闲逛时的速度系数（原版 registerGoals 里的数） */
-const SPEED: Record<MobKind, { panic: number; tempt: number; stroll: number; parent: number }> = {
+const SPEED: Record<AnimalKind, { panic: number; tempt: number; stroll: number; parent: number }> = {
   pig: { panic: 1.25, tempt: 1.2, stroll: 1.0, parent: 1.1 },
   cow: { panic: 2.0, tempt: 1.25, stroll: 1.0, parent: 1.25 },
   sheep: { panic: 1.25, tempt: 1.1, stroll: 1.0, parent: 1.1 },
   chicken: { panic: 1.4, tempt: 1.0, stroll: 1.0, parent: 1.1 }
 }
 
+/** 玩家（生物眼里的）：在哪、手上拿着什么；v11.1：怪物能不能把他当目标（活着、不是创造模式） */
+export interface MobPlayer {
+  x: number
+  y: number
+  z: number
+  eyeY: number
+  held: string | null
+  alive: boolean
+  /** 怪物会不会打他（原版 TargetingConditions：活着、不是创造 / 旁观模式） */
+  targetable?: boolean
+  /** 潜行：怪物发现他的距离 × 0.8（原版 getVisibilityPercent） */
+  sneaking?: boolean
+  width?: number
+  height?: number
+}
+
 /** 动物能看到的世界：方块、玩家在哪、他手上拿着什么 */
 export interface MobWorld extends LivingWorld {
-  player: { x: number; y: number; z: number; eyeY: number; held: string | null; alive: boolean } | null
+  player: MobPlayer | null
   /** 方块变了（羊吃草） */
   setBlock(x: number, y: number, z: number, state: number): void
   grass: { tall: number; dirt: number }
@@ -80,6 +96,8 @@ export interface MobWorld extends LivingWorld {
   random(): number
   /** 附近（8 格内）同种的大动物（幼崽跟着它走） */
   adultNear(m: Mob): { x: number; y: number; z: number } | null
+  /** v11.1：怪物要的（光照、时间、难度、打玩家、射箭、爆炸），见 monster.ts。只有动物的测试里可以没有 */
+  hostile?: import('./monster').HostileWorld
 }
 
 type Goal = 'panic' | 'tempt' | 'parent' | 'eat' | 'stroll' | null
@@ -114,19 +132,21 @@ export class Mob {
   prevFlapSpeed = 0
   /** 死了以后的倒地动画（原版 deathTime，到 20 消失） */
   deathTime = 0
-  /** 最近一次被玩家打了多久了（原版 lastHurtByMob 100 tick 内恐慌） */
+  /** 最近一次被玩家打了多久了（原版 lastHurtByMob 100 tick 内恐慌；lastHurtByPlayerTime 100 tick 内死了算“被玩家杀死”） */
   hurtByPlayer = -1
+  /** 最近一次被玩家或者怪物（箭、爆炸）伤到多久了：动物恐慌看它 */
+  hurtByMob = -1
   /** 倒地动画放完了，可以删掉了 */
   removed = false
   /** 死了以后掉过东西了 */
   looted = false
 
-  private goal: Goal = null
-  private goalTicks = 0
-  private path: PathNode[] | null = null
-  private speedMod = 1
-  private lookTarget: { x: number; y: number; z: number } | null = null
-  private lookTicks = 0
+  protected goal: Goal | string = null
+  protected goalTicks = 0
+  protected path: PathNode[] | null = null
+  protected speedMod = 1
+  protected lookTarget: { x: number; y: number; z: number } | null = null
+  protected lookTicks = 0
   private stuckTicks = 0
   private lastPathDist = Infinity
 
@@ -165,6 +185,11 @@ export class Mob {
     return this.isBaby ? 0.5 : 1
   }
 
+  /** movement_speed 属性（小僵尸更快，见 monster.ts） */
+  get movementSpeed(): number {
+    return this.type.attributes!.movement_speed
+  }
+
   get dead(): boolean {
     return this.vitals.dead
   }
@@ -182,14 +207,17 @@ export class Mob {
     this.prevHeadYaw = this.headYaw
     this.prevPitch = this.pitch
     this.prevWalkSpeed = this.walkSpeed
-    if (this.isBaby && this.age < 0) {
+    // 幼崽长大（只有动物：小僵尸不会长大）
+    if (this.isBaby && isAnimalKind(this.kind)) {
       this.age++
       if (this.age === 0) this.syncBody()
     }
     if (this.hurtByPlayer >= 0 && ++this.hurtByPlayer > 100) this.hurtByPlayer = -1
+    if (this.hurtByMob >= 0 && ++this.hurtByMob > 100) this.hurtByMob = -1
 
     const input: MoveInput = { forward: 0, left: 0, jump: false, sneak: false, sprint: false, yaw: 0 }
     b.mobSpeed = 0
+    this.beforeAi(world)
     if (!v.dead) this.ai(world, input)
     // 我们的移动代码用玩家的朝向（弧度，0 朝北）；原版 yRot 是角度，0 朝南
     input.yaw = Math.PI - (this.yaw * Math.PI) / 180
@@ -215,8 +243,14 @@ export class Mob {
     this.walkPos += this.walkSpeed
 
     if (this.eatTick > 0) this.eatTick--
+    this.afterTick(world)
     if (v.dead && ++this.deathTime >= 20) this.removed = true
   }
+
+  /** v11.1：怪物在 AI 之前要做的（被太阳晒着火、苦力怕膨胀……） */
+  protected beforeAi(_world: MobWorld): void {}
+  /** v11.1：移动之后（蜘蛛贴墙就爬） */
+  protected afterTick(_world: MobWorld): void {}
 
   /** 幼崽长大了：碰撞箱变大 */
   syncBody(): void {
@@ -227,9 +261,9 @@ export class Mob {
 
   // ---------------------------------------------------------------- AI
 
-  private ai(world: MobWorld, input: MoveInput): void {
+  protected ai(world: MobWorld, input: MoveInput): void {
     const b = this.body
-    const sp = SPEED[this.kind]
+    const sp = SPEED[this.kind as AnimalKind]
     const r = world.random
     const p = world.player
 
@@ -237,7 +271,7 @@ export class Mob {
     if (b.inWater && b.waterHeight > (b.body.eye < 0.4 ? 0.2 : 0.4) && r() < 0.8) input.jump = true
 
     // 1. 恐慌：挨了玩家的打（100 tick 内）、着火了
-    const panic = this.hurtByPlayer >= 0 || this.vitals.onFire
+    const panic = this.hurtByMob >= 0 || this.vitals.onFire
     // 3. 被诱惑：10 格内的玩家手上拿着爱吃的
     const food = this.type.food ?? []
     const temptedBy = p && p.alive && p.held && (food.includes(p.held) || (this.kind === 'pig' && p.held === 'minecraft:carrot_on_a_stick')) && dist2(b.pos, p) < 100 ? p : null
@@ -245,7 +279,7 @@ export class Mob {
     let want: Goal = null
     if (panic) want = 'panic'
     else if (temptedBy) want = 'tempt'
-    else if (this.goal && this.goal !== 'panic' && this.goal !== 'tempt') want = this.goal
+    else if (this.goal && this.goal !== 'panic' && this.goal !== 'tempt') want = this.goal as Goal
     // 有了更重要的目标，打断现在的
     if (want !== this.goal) {
       this.goal = want
@@ -318,15 +352,15 @@ export class Mob {
   }
 
   /** 头转向一个点（原版 LookControl：每 tick 最多转 10°，抬头低头最多 40°，头和身体最多差 75°） */
-  private lookAt(x: number, y: number, z: number): void {
+  protected lookAt(x: number, y: number, z: number, maxYaw = 10, maxPitch = 40): void {
     const b = this.body
     const dx = x - b.pos.x
     const dy = y - (b.pos.y + b.body.eye)
     const dz = z - b.pos.z
     const yaw = (Math.atan2(dz, dx) * 180) / Math.PI - 90
     const pitch = -(Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI
-    this.headYaw = approachDeg(this.headYaw, yaw, 10)
-    this.pitch = Math.min(Math.max(approach(this.pitch, pitch, 10), -40), 40)
+    this.headYaw = approachDeg(this.headYaw, yaw, maxYaw)
+    this.pitch = Math.min(Math.max(approach(this.pitch, pitch, maxPitch), -40), 40)
     const rel = wrapDeg(this.headYaw - this.yaw)
     if (Math.abs(rel) > 75) this.headYaw = this.yaw + Math.sign(rel) * 75
   }
@@ -356,9 +390,9 @@ export class Mob {
 
   /**
    * 随便找个地方（原版 DefaultRandomPos / LandRandomPos）：试 10 次，水平 ±h、竖直 ±v 内随机一点，
-   * 往下找能站的地方；挑“走路价值”最高的（脚下是草方块最好）。avoidWater：不选水里的点
+   * 往下找能站的地方；挑“走路价值”最高的（动物：脚下是草方块最好；怪物：越暗越好）。avoidWater：不选水里的点
    */
-  private randomPos(world: MobWorld, h: number, v: number, avoidWater: boolean): PathNode | null {
+  protected randomPos(world: MobWorld, h: number, v: number, avoidWater: boolean): PathNode | null {
     const b = this.body
     const r = world.random
     let best: PathNode | null = null
@@ -372,8 +406,7 @@ export class Mob {
       if (!ok) continue
       y++
       if (avoidWater && FLUID_KIND[world.block(x, y, z)] !== FluidKind.none) continue
-      const below = NAME_BY_BLOCK[BLOCK_OF[world.block(x, y - 1, z)]]
-      const score = below === 'minecraft:grass_block' ? 10 : 0
+      const score = this.walkValue(world, x, y, z)
       if (score > bestScore) {
         best = { x, y, z }
         bestScore = score
@@ -382,13 +415,19 @@ export class Mob {
     return best
   }
 
-  private navigate(world: MobWorld, to: PathNode, speed: number): void {
+  /** 原版 PathfinderMob.getWalkTargetValue：动物脚下是草方块 10，否则 0（怪物在 monster.ts 里按亮度） */
+  protected walkValue(world: MobWorld, x: number, y: number, z: number): number {
+    return NAME_BY_BLOCK[BLOCK_OF[world.block(x, y - 1, z)]] === 'minecraft:grass_block' ? 10 : 0
+  }
+
+  protected navigate(world: MobWorld, to: PathNode, speed: number, maxNodes?: number): boolean {
     const b = this.body
     const from = { x: Math.floor(b.pos.x), y: Math.floor(b.pos.y + 0.01), z: Math.floor(b.pos.z) }
-    this.path = findPath(world, from, to, b.body.height)
+    this.path = findPath(world, from, to, b.body.height, maxNodes)
     this.speedMod = speed
     this.stuckTicks = 0
     this.lastPathDist = Infinity
+    return this.path !== null && this.path.length > 0
   }
 
   /**
@@ -396,7 +435,7 @@ export class Mob {
    * 速度 = 系数 × movement_speed 属性；下一个点比脚高 0.6 格以上就跳；到了（水平距离小于半个身宽）就看下一个点。
    * 100 tick 没靠近就放弃
    */
-  private followPath(input: MoveInput): void {
+  protected followPath(input: MoveInput): void {
     const b = this.body
     const path = this.path
     if (!path || path.length === 0) return
@@ -422,7 +461,7 @@ export class Mob {
     const target = (Math.atan2(dz, dx) * 180) / Math.PI - 90
     this.yaw = approachDeg(this.yaw, target, 90)
     this.headYaw = approachDeg(this.headYaw, this.yaw, 30)
-    const speed = this.speedMod * this.type.attributes!.movement_speed
+    const speed = this.speedMod * this.movementSpeed
     b.mobSpeed = Math.fround(speed)
     input.forward = speed
     if ((dy > 0.6 && dx * dx + dz * dz < Math.max(1, w)) || (b.horizontalCollision && b.onGround)) input.jump = true
@@ -435,24 +474,49 @@ export class Mob {
    * 另外武器 / 疾跑带的击退 strength 也加上（原版 knockback：水平速度减半再加，在地上竖直速度至少 0.4）
    */
   hurtByPlayerAttack(amount: number, from: { x: number; z: number }, extraKnockback: number, yawRad: number): boolean {
-    const hurt = this.vitals.hurt('player_attack', amount)
-    if (!hurt) return false
-    this.hurtByPlayer = 0
-    this.goal = null
-    this.path = null
-    let dx = from.x - this.body.pos.x
-    let dz = from.z - this.body.pos.z
-    while (dx * dx + dz * dz < 1e-4) {
-      dx = (Math.random() - Math.random()) * 0.01
-      dz = (Math.random() - Math.random()) * 0.01
-    }
-    this.knockback(0.4, dx, dz)
+    if (!this.hurtBy('player_attack', amount, { from, byPlayer: true })) return false
     // 原版 Player.attack：疾跑一击 +1 的击退，方向是玩家的朝向
     if (extraKnockback > 0) this.knockback(extraKnockback * 0.5, Math.sin(yawRad), -Math.cos(yawRad))
     return true
   }
 
+  /**
+   * 受伤（v11.1 通用：玩家打、箭射、爆炸……）。from：击退从哪个方向来（原版用攻击者的位置；箭是箭飞的反方向）；
+   * 没有 from 就不击退（爆炸的伤害类型不带击退，爆炸自己推）。byPlayer：算“被玩家打的”（动物恐慌、怪物还手、掉稀有物品）
+   */
+  hurtBy(type: string, amount: number, opts: { from?: { x: number; z: number }; byPlayer?: boolean; by?: string } = {}): boolean {
+    if (!this.vitals.hurt(type, amount, opts.by)) return false
+    // 无敌时间里补的差值（不是新的一击）不击退（原版 hurtServer 的 flag1）
+    const fresh = this.vitals.hurtTime === 10
+    if (opts.byPlayer) this.hurtByPlayer = 0
+    if (opts.byPlayer || opts.by) this.hurtByMob = 0
+    this.onHurt(opts.byPlayer ?? false, !!(opts.byPlayer || opts.by))
+    if (opts.from && fresh) {
+      let dx = opts.from.x - this.body.pos.x
+      let dz = opts.from.z - this.body.pos.z
+      while (dx * dx + dz * dz < 1e-4) {
+        dx = (Math.random() - Math.random()) * 0.01
+        dz = (Math.random() - Math.random()) * 0.01
+      }
+      this.knockback(0.4, dx, dz)
+    }
+    return true
+  }
+
+  /** 受伤以后：动物被打了要跑（重新挑目标）；怪物在 monster.ts 里还手 */
+  protected onHurt(_byPlayer: boolean, byMob: boolean): void {
+    if (!byMob) return
+    this.goal = null
+    this.path = null
+  }
+
+  /** 被玩家杀死的吗（原版 lastHurtByPlayerTime > 0：最后一次被玩家打是 100 tick 以内） */
+  get killedByPlayer(): boolean {
+    return this.hurtByPlayer >= 0
+  }
+
   knockback(strength: number, x: number, z: number): void {
+    strength *= 1 - (this.type.attributes?.knockback_resistance ?? 0)
     if (strength <= 0) return
     const v = this.body.velocity
     const l = Math.hypot(x, z)
@@ -483,8 +547,8 @@ export class Mob {
     return out
   }
 
-  static load(s: MobSave): Mob {
-    const m = new Mob(s.kind, s.x, s.y, s.z, s.yaw)
+  static load<T extends typeof Mob>(this: T, s: MobSave): InstanceType<T> {
+    const m = new this(s.kind, s.x, s.y, s.z, s.yaw) as InstanceType<T>
     m.body.velocity = { x: s.vx ?? 0, y: s.vy ?? 0, z: s.vz ?? 0 }
     m.vitals.health = s.health
     if (s.fire) m.vitals.fireTicks = s.fire

@@ -24,12 +24,13 @@ resourcepacks/
         items/             物品 → 模型（v10：物品图标）
         models/item/       物品模型（v10）
         textures/item/     物品纹理（v10）
-        textures/entity/   动物的贴图（v11，只要 pig/、cow/、sheep/ 三个目录和 chicken.png）
+        textures/entity/   动物的贴图（v11，只要 pig/、cow/、sheep/ 三个目录和 chicken.png）；
+                           v11.1：zombie/zombie.png、skeleton/skeleton.png、creeper/creeper.png、spider/spider.png、spider_eyes.png、projectiles/arrow.png
 ```
 
 3. 重启 `npm run dev`。F3 里“资源包”一行会显示 `vanilla`。
 
-没有资源包时用 v1~v7 程序画的纹理和简单形状（立方体、十字、薄片），动物用程序画的贴图（v11），游戏照常能玩。
+没有资源包时用 v1~v7 程序画的纹理和简单形状（立方体、十字、薄片），动物和怪物用程序画的贴图（v11、v11.1），游戏照常能玩。
 
 ## 说明
 

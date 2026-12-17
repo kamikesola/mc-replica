@@ -19,7 +19,7 @@ import Terrain from './terrain'
 import UI from './ui'
 import { IdbStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
-import { MobRenderer } from './entity/render'
+import { ArrowRenderer, ExplosionFx, MobRenderer } from './entity/render'
 import { WorldSave } from './save/WorldSave'
 import { fullStateName, parseState } from './terrain/blocks'
 
@@ -110,8 +110,11 @@ function refreshBiomeColors(now: number) {
 // v10：地上的物品、裂纹
 const items = new ItemRenderer(core.scene, terrain)
 const crack = new CrackOverlay(core.scene, terrain)
-// v11：动物
+// v11：动物；v11.1：怪物、箭、爆炸的烟
 const mobs = new MobRenderer(core.scene, terrain)
+const arrows = new ArrowRenderer(core.scene, terrain)
+const explosions = new ExplosionFx(core.scene)
+control.onExplode = (x, y, z, r) => explosions.add(x, y, z, r)
 
 // animation
 const clock = new THREE.Clock()
@@ -129,6 +132,8 @@ const clock = new THREE.Clock()
   // v10：地上的物品、挖方块的裂纹
   items.update(control.drops, control.partialTick, f.lightmap)
   mobs.update(control.entities.mobs, control.partialTick, f.lightmap)
+  arrows.update(control.entities.arrows, control.partialTick, f.lightmap)
+  explosions.update(dt * 20)
   crack.update(control.mining)
   core.setAirFog(f.color, f.start, f.end)
   terrain.materials.setLightmap(f.lightmap, sky.dim === 'nether')

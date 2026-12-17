@@ -18,6 +18,14 @@ import { livingTick, type LivingWorld } from '../player/living'
 import { DAMAGE, EXHAUSTION, FOODS, Vitals, type Difficulty } from '../player/vitals'
 import { EntityManager } from '../entity'
 import type { Mob, MobWorld } from '../entity/mob'
+import { mobTarget, type HostileWorld, type Monster } from '../entity/monster'
+import type { Arrow, ArrowTarget, ArrowWorld } from '../entity/arrow'
+import type { NaturalWorld } from '../entity/natural'
+import type { CreatureSpawner } from '../entity/spawn'
+import { explodedBlocks, explosionHit } from '../entity/explosion'
+import { lineOfSight } from '../entity/clip'
+import { fixedTime, serverSkyDarken } from '../sky/formulas'
+import { cos as mthCos } from '../terrain/worldgen/math/Mth'
 import { attackDamage, attackStrength, weaponStats } from '../entity/combat'
 import { AABB, collides, EMPTY, FULL_CUBE, type Vec3 } from './physics'
 import { raycast, type RayHit } from './raycast'
@@ -145,7 +153,9 @@ export default class Control {
       loaded: (cx, cz) => terrain.chunks.has(`${cx},${cz}`),
       world: () => this.mobWorld(),
       addDrop: (e) => this.drops.push(e),
-      loot: { tables: lootTables, has: hasLootTables, load: loadLootTable }
+      loot: { tables: lootTables, has: hasLootTables, load: loadLootTable },
+      arrowWorld: () => this.arrowWorld(),
+      natural: () => this.naturalWorld()
     })
     this.world = {
       // 没加载的区块当作实心，防止掉进还没生成的地方
@@ -572,7 +582,7 @@ export default class Control {
     this.using = null
     this.mining = null
     // 先让 UI 关掉背包（手上、合成格子里的东西放回背包），再一起撒出去
-    this.onDeath?.(deathMessage(this.vitals.lastDamage))
+    this.onDeath?.(deathMessage(this.vitals.lastDamage, this.vitals.lastAttacker))
     const eye = this.eyePosition
     this.inventory.slots.forEach((st, i) => {
       if (!st) return
@@ -826,7 +836,20 @@ export default class Control {
     return {
       ...this.world,
       minY: this.world.minY,
-      player: { x: p.x, y: p.y, z: p.z, eyeY: p.y + this.eye, held: this.held?.item ?? null, alive: !this.vitals.dead },
+      player: {
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        eyeY: p.y + this.eye,
+        held: this.held?.item ?? null,
+        alive: !this.vitals.dead,
+        // v11.1：怪物只打生存模式的玩家；潜行时发现距离 × 0.8
+        targetable: this.mode === 'survival' && !this.vitals.dead,
+        sneaking: this.player.pose === 'crouching',
+        width: this.player.body.width,
+        height: this.player.body.height
+      },
+      hostile: this.hostileWorld(),
       setBlock: (x, y, z, s) => this.terrain.updateBlock(x, y, z, s),
       grass: GRASS,
       drop: (item, x, y, z) => this.drops.push(new ItemEntity({ item, count: 1 }, { x, y, z }, { x: (Math.random() - Math.random()) * 0.1, y: 0.2, z: (Math.random() - Math.random()) * 0.1 }, 10)),
@@ -845,6 +868,198 @@ export default class Control {
         return best?.pos ?? null
       }
     }
+  }
+
+  // ---------------------------------------------------------------- 怪物（v11.1）
+
+  /** 爆炸了（main.ts 画烟） */
+  onExplode: ((x: number, y: number, z: number, radius: number) => void) | null = null
+
+  /**
+   * 原版 Level.skyDarken（服务端 updateSkyBrightness）：
+   * 0.5 + 2 × clamp(cos(太阳角度 × 2π), -0.25, 0.25) → (1 - 它) × 11 取整。白天 0，晚上 11，黄昏在中间
+   */
+  get skyDarken(): number {
+    return serverSkyDarken(fixedTime(this.terrain.info?.settings ?? '') ?? this.terrain.dayTime, mthCos)
+  }
+
+  private hostileWorld(): HostileWorld {
+    const darken = this.skyDarken
+    const fixed = fixedTime(this.terrain.info?.settings ?? '') !== null
+    return {
+      difficulty: this.difficulty,
+      skyDarken: darken,
+      isDay: !fixed && darken < 4,
+      light: (x, y, z) => this.terrain.lightAt(x, y, z),
+      lineOfSight: (a, b) => lineOfSight(this.world.shape, a, b),
+      attackPlayer: (m, damage) => this.hurtByMob(m, 'mob_attack', damage, m.pos),
+      ignitePlayer: (ticks) => {
+        if (this.mode === 'survival') this.vitals.ignite(ticks)
+      },
+      shoot: (a) => this.entities.arrows.push(a),
+      explode: (m, x, y, z, r) => this.explode(m, x, y, z, r)
+    }
+  }
+
+  /**
+   * 玩家被怪物伤到（原版 LivingEntity.hurtServer）：伤害随难度变（vitals.ts）；这一下是“新的一击”（不是无敌时间里补的差值）
+   * 就往远离 from 的方向退 0.4（原版 knockback：水平速度减半再加，在地上竖直速度变成至少 0.4）
+   */
+  private hurtByMob(m: { name: string }, type: string, damage: number, from: { x: number; z: number } | null): boolean {
+    if (this.mode !== 'survival') return false
+    if (!this.vitals.hurt(type, damage, m.name || undefined)) return false
+    if (from && this.vitals.hurtTime === 10) {
+      const p = this.player
+      let dx = from.x - p.pos.x
+      let dz = from.z - p.pos.z
+      while (dx * dx + dz * dz < 1e-4) {
+        dx = (Math.random() - Math.random()) * 0.01
+        dz = (Math.random() - Math.random()) * 0.01
+      }
+      const l = Math.hypot(dx, dz)
+      const v = p.velocity
+      v.x = v.x / 2 - (dx / l) * 0.4
+      v.z = v.z / 2 - (dz / l) * 0.4
+      if (p.onGround) v.y = Math.min(0.4, v.y / 2 + 0.4)
+    }
+    return true
+  }
+
+  /** 箭能射中的：玩家（创造模式射中了也不受伤，箭弹开）和所有活着的生物 */
+  private arrowWorld(): ArrowWorld {
+    const player: ArrowTarget = {
+      pos: this.player.pos,
+      width: this.player.body.width,
+      height: this.player.body.height,
+      hurtByArrow: (d: number, a: Arrow) => {
+        if (this.vitals.dead) return false
+        const k = a.knockbackDir
+        return this.hurtByMob({ name: a.ownerName ?? '' }, 'arrow', d, { x: this.player.pos.x - k.x, z: this.player.pos.z - k.z })
+      }
+    }
+    return {
+      shape: this.world.shape,
+      block: this.world.block,
+      targets: () => [...(this.vitals.dead ? [] : [player]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget)]
+    }
+  }
+
+  /**
+   * 爆炸（v11.1，原版 ServerExplosion.explode；数在 entity/explosion.ts）：
+   * 先算哪些方块会炸掉，再伤到周围的生物（伤害、往外推），最后把方块炸掉、按战利品表掉东西（每样 1 / 半径 的概率留下）。
+   * 地上的物品被炸到也会没（原版物品只有 5 点生命值）
+   */
+  private explode(source: Monster, x: number, y: number, z: number, r: number): void {
+    const info = this.terrain.info
+    const center = { x, y, z }
+    const blocks = explodedBlocks({ block: this.world.block, minY: info?.minY ?? -64, maxY: (info?.minY ?? -64) + (info?.height ?? 384) }, x, y, z, r, Math.random)
+    const shape = this.world.shape
+    // 玩家：创造模式不受伤；在飞的创造模式玩家也不会被推
+    const p = this.player
+    const hp = explosionHit(shape, center, r, p.pos, p.pos.y + this.eye, p.body.width, p.body.height)
+    if (hp) {
+      this.hurtByMob(source, 'player_explosion', hp.damage, null)
+      if (!(this.mode === 'creative' && p.flying)) {
+        p.velocity.x += hp.push.x
+        p.velocity.y += hp.push.y
+        p.velocity.z += hp.push.z
+      }
+    }
+    for (const m of this.entities.mobs) {
+      if (m === source || m.dead) continue
+      const b = m.body.body
+      const h = explosionHit(shape, center, r, m.pos, m.pos.y + b.eye, b.width, b.height)
+      if (!h) continue
+      m.hurtBy('player_explosion', h.damage, { by: source.name })
+      m.body.velocity.x += h.push.x
+      m.body.velocity.y += h.push.y
+      m.body.velocity.z += h.push.z
+    }
+    this.drops = this.drops.filter((d) => {
+      const h = explosionHit(shape, center, r, d.pos, d.pos.y + 0.2125, 0.25, 0.25)
+      if (!h) return true
+      if (h.damage >= 5) return false
+      d.vel.x += h.push.x
+      d.vel.y += h.push.y
+      d.vel.z += h.push.z
+      return true
+    })
+    // 方块：打乱顺序（原版 Util.shuffle），炸掉、掉东西
+    for (let i = blocks.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[blocks[i], blocks[j]] = [blocks[j], blocks[i]]
+    }
+    for (const [bx, by, bz] of blocks) {
+      const s = this.terrain.getBlock(bx, by, bz)
+      if (s === null || s === BlockType.air || !BLOCKS[BLOCK_OF[s]].breakable) continue
+      const be = this.terrain.blockEntities.remove(bx, by, bz)
+      if (be) for (const st of be.items) if (st) this.drops.push(...dropContents(bx, by, bz, st))
+      this.setAndUpdate(bx, by, bz, BlockType.air)
+      this.dropExploded(bx, by, bz, s, r)
+    }
+    this.onExplode?.(x, y, z, r)
+  }
+
+  private async dropExploded(x: number, y: number, z: number, s: number, r: number) {
+    let stacks: ItemStack[] | null = null
+    if (hasLootTables()) {
+      await loadLootTable(NAME_BY_BLOCK[BLOCK_OF[s]].replace('minecraft:', 'minecraft:blocks/'))
+      stacks = lootTables.blockDrops(s, undefined, r)
+    }
+    if (stacks === null) {
+      const item = itemOfBlock(s)
+      stacks = item && Math.random() <= 1 / r ? [{ item, count: 1 }] : []
+    }
+    for (const st of stacks) if (st.count > 0) this.drops.push(popResource(x, y, z, st))
+  }
+
+  /** 刷怪看到的世界（还没出生、没有地形信息时不刷） */
+  private naturalWorld(): NaturalWorld | null {
+    const info = this.terrain.info
+    if (!this.spawned || !info) return null
+    const terrain = this.terrain
+    const p = this.player.pos
+    return {
+      hostile: this.hostileWorld(),
+      difficulty: this.difficulty,
+      minY: info.minY,
+      state: (x, y, z) => terrain.getBlock(x, y, z) ?? BlockType.air,
+      surface: (x, z) => terrain.topNonAirY(x, z),
+      monsters: (x, y, z) => this.monsterSpawners(x, y, z),
+      chunks: () => {
+        const out: [number, number][] = []
+        for (const c of terrain.chunks.values()) if (c.light) out.push([c.cx, c.cz])
+        return out
+      },
+      player: this.vitals.dead ? null : { x: p.x, y: p.y, z: p.z },
+      spawn: this.spawnCenter,
+      mobs: this.entities.mobs,
+      random: Math.random
+    }
+  }
+
+  /** 每个区块里每个 4×4×4 小格会刷哪些怪物（Worker 算，第一次问的时候还没有，返回 null） */
+  private spawners = new Map<string, { lists: CreatureSpawner[][]; cells: Uint8Array } | null>()
+  private monsterSpawners(x: number, y: number, z: number): CreatureSpawner[] | null {
+    const cx = Math.floor(x / 16)
+    const cz = Math.floor(z / 16)
+    const key = `${cx},${cz}`
+    const v = this.spawners.get(key)
+    if (v === undefined) {
+      this.spawners.set(key, null)
+      if (this.spawners.size > 4096) this.spawners.clear()
+      this.terrain.pool.call('monsterSpawners', { cx, cz }).then((r) => this.spawners.set(key, r), () => this.spawners.delete(key))
+      return null
+    }
+    if (!v) return null
+    const qy = (y - (this.terrain.info?.minY ?? -64)) >> 2
+    const i = v.cells[(qy * 4 + ((z & 15) >> 2)) * 4 + ((x & 15) >> 2)]
+    return v.lists[i] ?? null
+  }
+
+  /** 换世界时清掉缓存的刷怪表 */
+  resetSpawners(): void {
+    this.spawners.clear()
   }
 
   /** 面朝方向（F3 用），和原版一样用 东南西北 */
@@ -877,8 +1092,13 @@ const DEATH_MESSAGES: Record<string, string> = {
   magic: '被魔法杀死了',
   wither: '凋零了'
 }
-function deathMessage(type: string | null): string {
+function deathMessage(type: string | null, by: string | null): string {
   const id = type ? (DAMAGE[type]?.message ?? type) : 'generic'
+  // v11.1：被怪物杀死（原版 death.attack.mob / arrow / explosion.player，zh_cn）
+  if (by && id === 'mob') return `玩家被${by}杀死了`
+  if (by && id === 'arrow') return `玩家被${by}射杀`
+  if (by && id === 'explosion.player') return `玩家被${by}炸死了`
+  if (id === 'explosion' || id === 'explosion.player') return '玩家爆炸了'
   return '玩家' + (DEATH_MESSAGES[id] ?? '死了')
 }
 

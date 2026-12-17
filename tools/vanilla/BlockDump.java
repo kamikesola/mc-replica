@@ -7,7 +7,8 @@ import java.util.zip.*;
  *
  * 输出一行一个状态：状态  lightBlock  lightEmission  破坏时间  碰撞箱（x0,y0,z0,x1,y1,z1;...）  坚固的面
  * 坚固的面（v9）：6 位，第 i 位 = Direction.values()[i]（下 上 北 南 西 东）这一面能不能撑住东西（isFaceSturdy，栅栏、墙连不连就看它）
- * 最后一列（v10）：1 = 要用对的工具挖才掉东西（requiresCorrectToolForDrops：石头、矿石、黑曜石……），0 = 空手也掉
+ * 第 7 列（v10）：1 = 要用对的工具挖才掉东西（requiresCorrectToolForDrops：石头、矿石、黑曜石……），0 = 空手也掉
+ * 最后一列（v11.1）：爆炸抗性（Block.getExplosionResistance，苦力怕爆炸用）
  * jar 是混淆过的。v6 的 LightDump 用的名字（ab.a、akx.a、mb.e、djn、dwy.g/k）是手查的；
  * 碰撞箱和破坏时间的方法名不手查，用反射按“签名 + 已知方块的值”认出来：
  *   碰撞箱：参数 (BlockGetter, BlockPos)、返回 VoxelShape 的方法里，栅栏高 1.5、一层雪是空的那个
@@ -108,6 +109,21 @@ public class BlockDump {
           if (ok) { tool = m; break search2; }
         } catch (Throwable t) {}
       }
+    // 爆炸抗性（v11.1）：Block 上没有参数、返回 float 的方法里，石头 6、黑曜石 1200、基岩 3600000、泥土 0.5、玻璃 0.3 的那个
+    Method resistance = null;
+    search3:
+    for (Class<?> c = djn.class; c != null; c = c.getSuperclass())
+      for (Method m : c.getDeclaredMethods()) {
+        if (m.getParameterCount() != 0 || m.getReturnType() != float.class || Modifier.isStatic(m.getModifiers())) continue;
+        try {
+          m.setAccessible(true);
+          if ((float) m.invoke(byName.get("Block{minecraft:stone}").b()) == 6f && (float) m.invoke(byName.get("Block{minecraft:obsidian}").b()) == 1200f
+              && (float) m.invoke(byName.get("Block{minecraft:bedrock}").b()) == 3600000f && (float) m.invoke(byName.get("Block{minecraft:dirt}").b()) == 0.5f
+              && (float) m.invoke(byName.get("Block{minecraft:glass}").b()) == 0.3f) { resistance = m; break search3; }
+        } catch (Throwable t) {}
+      }
+    if (resistance == null) throw new RuntimeException("没认出爆炸抗性的方法");
+    System.err.println("爆炸抗性 " + resistance);
     if (collision == null || destroy == null || sturdy == null || tool == null) throw new RuntimeException("没认出方法：collision=" + collision + " destroy=" + destroy);
     System.err.println("碰撞箱 " + collision + "\n破坏时间 " + destroy + "\n坚固的面 " + sturdy + "\n要对的工具 " + tool);
 
@@ -120,7 +136,7 @@ public class BlockDump {
         for (double[] a : boxes(collision.invoke(s, getter, pos))) boxes.add(a[0] + "," + a[1] + "," + a[2] + "," + a[3] + "," + a[4] + "," + a[5]);
         int mask = 0;
         for (int i = 0; i < 6; i++) if ((boolean) sturdy.invoke(s, getter, pos, dirs[i])) mask |= 1 << i;
-        out.append(String.join(";", boxes)).append('\t').append(mask).append('\t').append((boolean) tool.invoke(s) ? 1 : 0).append('\n');
+        out.append(String.join(";", boxes)).append('\t').append(mask).append('\t').append((boolean) tool.invoke(s) ? 1 : 0).append('\t').append((float) resistance.invoke(s.b())).append('\n');
       }
     java.nio.file.Files.writeString(java.nio.file.Path.of(args[0]), out.toString());
   }

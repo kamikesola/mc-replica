@@ -164,6 +164,19 @@ v10.1：`recipes.ts`（`RecipeBook`：964 个工作台配方，`find(格子, 宽
 Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `interactMob`（剪毛、挤奶）；`mobWorld()` 把方块、玩家、掉落物交给生物。
 存档：`ChunkEdits.entities`（有这个字段就说明这个区块放过动物了），`WorldSave.save` 的第四个参数是 EntityManager。
 
+### 怪物（v11.1）
+
+- `monster.ts`：`Monster extends Mob`，换掉 `ai()`（找目标、近战、射箭、膨胀、扑），加 `beforeAi`（晒太阳、苦力怕膨胀、noActionTime）和
+  `afterTick`（蜘蛛撞墙就爬）。它需要的世界是 `MobWorld.hostile`（`HostileWorld`：难度、天黑程度、光照、视线、打玩家、射箭、爆炸），Control 提供
+- `natural.ts`：`spawnMonsters(NaturalWorld)` 每 tick 刷怪（EntityManager.tick 末尾调），`shouldDespawn` 每只每 tick 看要不要消失。
+  群系的怪物表：Worker 的 `monsterSpawners` 任务按区块算好每个 4×4×4 小格的表，Control 缓存
+- `arrow.ts`：`Arrow`，EntityManager.arrows；`ArrowWorld` 给方块和能射中的东西（玩家 + 生物，`mobTarget()` 把生物包成箭的目标）
+- `explosion.ts`：纯函数：`explodedBlocks`（炸哪些方块，随机数从外面传）、`explosionHit`（对一个碰撞箱的伤害和推力）。Control.explode 把它们用在
+  玩家、生物、地上的物品和方块上，再调 `onExplode` 让 main.ts 画烟
+- `clip.ts`：线段和方块碰撞箱（原版 `BlockGetter.clip` 的 DDA + `AABB.clip` 的“只看朝着的面、t > 0”）
+- 伤害：`Vitals.hurt(类型, 伤害, 是谁)`：玩家被怪物伤到时按难度变（`scaleForDifficulty`），`armor` 字段减伤，`lastAttacker` 给死亡信息
+- 天黑程度：`sky/formulas.ts` 的 `serverSkyDarken`（和客户端画天空用的 `skyDarken` 不是一回事）
+
 ## 红石（v9.1）
 
 `terrain/redstone.ts`：`Redstone` 有一个待处理队列（neighborChanged）和计划刻表。`Terrain.updateBlock` 写入后调用 `changed` + `process`，
@@ -211,7 +224,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `player/` | `index.ts` | 玩家状态（位置、上一 tick 位置、速度、姿势、水深……）、原版物理常数 `PHYSICS`、姿势表 `POSES` |
 | | `vitals.ts` | 生命值、饥饿、氧气、着火、药水效果的数据和规则（v10.4） |
 | | `living.ts` | 一个活物的完整 tick：移动 + 什么时候受什么伤（v10.4） |
-| `entity/` | `spawn.ts` 等 | 生物（v11）：区块生成时放动物、AI、寻路、打、模型渲染，见上面“生物（v11）” |
+| `entity/` | `spawn.ts` 等 | 生物（v11）：区块生成时放动物、AI、寻路、打、模型渲染；怪物、刷怪、箭、爆炸（v11.1），见上面“生物（v11）” |
 | `control/` | `index.ts` | 键鼠输入、20 TPS 循环 + 插值、镜头（眼高、摇晃、视野）、挖放方块、出生点 |
 | | `movement.ts` | 一个 tick 的移动：原版的加速度、摩擦、跳跃、飞行、游泳、潜行、疾跑 |
 | | `physics.ts` | AABB 按轴裁剪碰撞、抬步、潜行防掉落 |
@@ -291,6 +304,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/biome.test.ts` | 气候参数表、温度 / 草色、地表规则的每种条件、原版数据生成的区块（v4） |
 | `tests/spawn.test.ts` | 区块生成时放的动物和原版服务端的世界逐只对照（v11） |
 | `tests/mobs.test.ts` | 动物的身体、打、击退、AI、寻路、战利品表、存档（v11） |
+| `tests/monsters.test.ts` | 爆炸伤害、箭的飞行和原版服务端逐个对照；天黑程度、刷怪规则、难度、护甲；四种怪物的行为、刷怪和消失、存档（v11.1） |
 | `tests/vitals.test.ts` | 摔落、溺水、岩浆、着火、窒息、仙人掌、岩浆块、掉出世界、药水效果和原版服务端的猪逐 tick 对照；饥饿、消耗度、吃东西、存档（v10.4） |
 
 ## 区块的生成流程（v5）

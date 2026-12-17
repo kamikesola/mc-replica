@@ -2,6 +2,44 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v11.1 · 怪物
+
+文章：[docs/articles/v11.1-怪物.md](docs/articles/v11.1-怪物.md) · 日志：[docs/notes/v11.1-notes.md](docs/notes/v11.1-notes.md)
+
+**新增**
+
+- 僵尸、骷髅、苦力怕、蜘蛛（`src/entity/monster.ts`，继承 v11 的 `Mob`）：
+  - 找目标：每 2 tick 1/5 的概率，跟踪距离以内（僵尸 35、其他 16，潜行 × 0.8）、看得见的生存模式玩家；被打了直接还手；60 tick 看不见就跟丢
+  - 僵尸：追过来近战（3 点、冷却 20 tick、击退 0.4），护甲 2，5% 小僵尸（一群全是）；骷髅：站住绕着走、拉弓 20 tick 射一箭（困难 20 tick 一箭，否则 40）；
+    苦力怕：3 格内膨胀 30 tick 爆炸，人跑开（7 格外 / 看不见）就缩回去；蜘蛛：亮处不主动打人，2~4 格扑过去，撞墙往上爬
+  - 白天晒太阳着火（僵尸、骷髅；树荫、屋檐下不会），没目标的骷髅着火时找阴凉地方
+- 晚上刷怪、离远了消失（`entity/natural.ts`，原版 `NaturalSpawner.spawnForChunk` / `Mob.checkDespawn`）：上限 70 × 区块数 / 289，
+  离玩家 24~128 格，够暗才刷（`isDarkEnoughToSpawn`，和原版字节码对过），群系的怪物表（Worker 按 4×4×4 小格算好）
+- 天黑程度（服务端 `Level.skyDarken`）：用原版查表的 cos，“晚上”= 12542..23459（和原版能睡觉的时间一致）
+- 箭（`entity/arrow.ts`）：**和原版服务端逐 tick 对照一致**（5 支箭 × 40 tick 的位置：空中、进水、射中生物、斜着撞墙、往下射），射中的伤害一致
+- 爆炸（`entity/explosion.ts`，原版 `ServerExplosion`）：1352 条射线炸方块（按爆炸抗性），伤害和击退，掉落物 1/半径 的概率留下，地上的物品会被炸没；
+  **对生物的伤害和原版服务端一致**（12 只生物，空地、隔着石墙、台阶、栅栏、玻璃，float 相等）
+- 线段和方块求交（`entity/clip.ts`，原版 `BlockGetter.clip` + `AABB.clip`）：视线、箭、爆炸的遮挡都用它
+- 伤害：护甲（`CombatRules`）、怪物打玩家随难度变（简单 min(x/2+1, x)、困难 ×1.5、和平 0）、死亡信息“被僵尸杀死了 / 被骷髅射杀 / 被苦力怕炸死了”
+- 蜘蛛爬墙：`Player.climbing`（原版 `handleOnClimbable`），以后梯子也用它
+- 原版数据：怪物的大小、属性（攻击力、护甲、跟踪距离），箭的大小（`gen-entities.py`）；全部方块的爆炸抗性（`BlockDump.java` → `blockShapes.json` 的 `resistance`）；
+  伤害类型是否随难度变（`gen-vitals.py`）
+- 模型和贴图：僵尸 / 骷髅（人形，左手左脚镜像，新增 `Cube.mirror`）、苦力怕、蜘蛛（8 条腿、眼睛不受光照的一层），骷髅手里的弓；
+  受伤发红 / 苦力怕膨胀发白（原版 OverlayTexture，在着色器里混色）；箭（`ArrowRenderer`）；爆炸的烟
+- 怪物的战利品表：被玩家打死才有的稀有掉落（`killed_by_player`、`random_chance_with_enchanted_bonus`）；被炸掉的方块（`survives_explosion`、`explosion_decay`）
+- F3：生物 / 怪物 / 箭的数量、天黑程度；`extract-assets.py` 多拷怪物和箭的贴图
+- `tools/vanilla/make-explosion-fixture.py`：原版服务端炸 TNT、射箭，记下伤害和每 tick 的位置（`tests/fixtures/explosion11.1.json`）
+
+**修正**
+
+- 动物被箭射、被炸也会乱跑（v11 只有被玩家打才跑）；无敌时间里补的伤害差值不再击退
+
+**已知问题**
+
+- 只有四种怪物：刷怪表抽到别的（史莱姆、末影人、女巫、尸壳……）这一群就不刷，比原版少一些
+- 怪物之间不打架；不捡东西、不穿盔甲；僵尸不叫增援、不破门；没有刷怪笼
+- 区域难度不随世界时间、月相变高；弓不能给玩家用；爆炸没有声音；还没有 TNT
+
 ## v11 · 动物
 
 文章：[docs/articles/v11-动物.md](docs/articles/v11-动物.md) · 日志：[docs/notes/v11-notes.md](docs/notes/v11-notes.md)

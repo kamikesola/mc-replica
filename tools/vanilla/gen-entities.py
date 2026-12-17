@@ -9,6 +9,7 @@
   2. 生成规则：SpawnPlacements 的注册代码（放置类型、高度图、规则方法），规则方法里查的是哪个方块标签
   3. 属性（血量、速度……）：开一个原版服务端，召唤每种生物，`attribute … base get` 一个个问
   4. 动物爱吃什么（会跟着拿着它的玩家走）：物品标签 pig_food 等；武器的攻击力、攻击速度：items.json 的 attribute_modifiers
+  v11.1：加上我们做了的怪物（僵尸、骷髅、苦力怕、蜘蛛：大小、放置类型、攻击力 / 护甲 / 跟踪距离）和箭的大小
 """
 import json, os, queue, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
 
@@ -127,6 +128,18 @@ for name in sorted(creatures):
     if t.get('immune'):
         OUT[name]['immune'] = ['minecraft:' + BLOCK_FIELD[f] for f in t['immune']]
 
+# v11.1：怪物。四种的生成规则都是 Monster.checkMonsterSpawnRules（够暗、不是和平、脚下能站），不看方块标签
+MONSTERS = ('zombie', 'skeleton', 'creeper', 'spider')
+assert len({PLACEMENT[m][3] for m in MONSTERS}) == 1, '四种怪物的生成规则不一样了'
+for name in MONSTERS:
+    t, p = TYPES[name], PLACEMENT[name]
+    OUT[name] = {
+        'width': t['width'], 'height': t['height'], 'eyeHeight': t.get('eyeHeight', round(t['height'] * 0.85, 6)),
+        'placement': 'on_ground' if p[1] == on_ground else 'other:' + p[1], 'heightmap': p[2], 'rule': {'kind': 'monster'},
+    }
+# 箭（骷髅射的）：只要大小
+ARROW = {'width': TYPES['arrow']['width'], 'height': TYPES['arrow']['height']}
+
 # ---------------------------------------------------------------- 3. 属性：召唤出来读
 tmp = tempfile.mkdtemp()
 open(os.path.join(tmp, 'eula.txt'), 'w').write('eula=true\n')
@@ -160,11 +173,12 @@ def cmd(c, pat):
 
 wait_for(r'Done \(')
 cmd('tick freeze', r'(frozen|freeze)')
-for name in ('pig', 'cow', 'sheep', 'chicken'):
+for name in ('pig', 'cow', 'sheep', 'chicken') + MONSTERS:
     cmd(f'summon {name} 0 -60 0 {{Tags:["a"],NoAI:1b}}', 'Summoned')
     # 召唤出来没走过 tick 的生物，NBT 里的 attributes 是空的，所以一个个问
     OUT[name]['attributes'] = {}
-    for a in ('max_health', 'movement_speed', 'step_height', 'safe_fall_distance', 'jump_strength', 'gravity'):
+    extra = ('attack_damage', 'armor', 'follow_range', 'attack_knockback', 'knockback_resistance') if name in MONSTERS else ()
+    for a in ('max_health', 'movement_speed', 'step_height', 'safe_fall_distance', 'jump_strength', 'gravity') + extra:
         v = cmd(f'attribute @e[tag=a,limit=1] minecraft:{a} base get', r'(?:is|为) (-?[\d.E-]+)')
         OUT[name]['attributes'][a] = float(v.group(1))
     OUT[name]['health'] = float(cmd('data get entity @e[tag=a,limit=1] Health', r'entity data: ([\d.]+)f').group(1))
@@ -189,7 +203,7 @@ for item, it in json.load(open(items_report)).items():
     m = {x['type'].split(':')[1]: x['amount'] for x in mods if x.get('slot') == 'mainhand' and x['operation'] == 'add_value'}
     if 'attack_damage' in m or 'attack_speed' in m:
         weapons[item] = [m.get('attack_damage', 0.0), m.get('attack_speed', 0.0)]
-OUT = {'types': OUT, 'weapons': weapons}
+OUT = {'types': OUT, 'arrow': ARROW, 'weapons': weapons}
 
 path = os.path.join(root, 'src/entity/entities.json')
 os.makedirs(os.path.dirname(path), exist_ok=True)

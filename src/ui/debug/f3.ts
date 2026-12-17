@@ -1,3 +1,4 @@
+import { MOB_NAMES } from '../../entity/types'
 import type Control from '../../control'
 import type Core from '../../core'
 import type Terrain from '../../terrain'
@@ -144,7 +145,7 @@ export default class F3 {
       this.timeLine(),
       `状态: ${this.control.player.state}${this.control.player.onGround ? '  落地' : ''}    速度: ${this.speed()}`,
       this.vitalsLine(),
-      `动物: ${this.control.entities.mobs.length}${this.control.mobTarget ? `  准星: ${this.control.mobTarget.kind} ${Math.round(this.control.mobTarget.vitals.health * 10) / 10}♥` : ''}`,
+      `生物: ${this.control.entities.mobs.length}（怪物 ${this.control.entities.monsterCount}）  箭: ${this.control.entities.arrows.length}  天黑程度: ${this.control.skyDarken}${this.control.mobTarget ? `  准星: ${MOB_NAMES[this.control.mobTarget.kind]} ${Math.round(this.control.mobTarget.vitals.health * 10) / 10}♥` : ''}`,
       '',
       this.routerLine,
       '',

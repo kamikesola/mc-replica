@@ -104,7 +104,7 @@ function topPos(level: SpawnLevel, t: EntityTypeInfo, x: number, z: number): num
 }
 
 /** 原版 BlockState.isValidSpawn：顶面坚固、不太亮；冰只给北极熊，树叶只给鹦鹉，玻璃、屏障、岩浆块不行 */
-function validSpawnOn(s: number, type: string): boolean {
+export function validSpawnOn(s: number, type: string): boolean {
   const n = name(s)
   if (inTag(n, 'minecraft:leaves')) return type === 'parrot'
   if (n === 'minecraft:ice') return type === 'polar_bear'
@@ -113,7 +113,7 @@ function validSpawnOn(s: number, type: string): boolean {
 }
 
 /** 原版 NaturalSpawner.isValidEmptySpawnBlock：不是完整方块、不发红石信号、没有液体、不是铁轨、不危险 */
-function validEmpty(s: number, t: EntityTypeInfo): boolean {
+export function validEmpty(s: number, t: EntityTypeInfo): boolean {
   if (COLLISION[s] === 1 || isSignalSource(s) || FLUID_KIND[s] !== FluidKind.none) return false
   const n = name(s)
   if (inTag(n, 'minecraft:prevent_mob_spawning_inside')) return false
@@ -125,13 +125,13 @@ function validEmpty(s: number, t: EntityTypeInfo): boolean {
 }
 
 /** 原版 SpawnPlacementType.isSpawnPositionOk */
-function positionOk(level: SpawnLevel, t: EntityTypeInfo, type: string, x: number, y: number, z: number): boolean {
+export function positionOk(level: Pick<SpawnLevel, 'state'>, t: EntityTypeInfo, type: string, x: number, y: number, z: number): boolean {
   if (t.placement !== 'on_ground') return true
   return validSpawnOn(level.state(x, y - 1, z), type) && validEmpty(level.state(x, y, z), t) && validEmpty(level.state(x, y + 1, z), t)
 }
 
 /** 碰撞箱里有没有方块（原版 noCollision；区块生成时看不到别的实体，所以只看方块） */
-function noCollision(level: SpawnLevel, box: AABB): boolean {
+export function noCollision(level: Pick<SpawnLevel, 'state'>, box: AABB): boolean {
   for (let x = Math.floor(box.minX); x <= Math.floor(box.maxX - 1e-7); x++)
     for (let y = Math.floor(box.minY) - 1; y <= Math.floor(box.maxY - 1e-7); y++)
       for (let z = Math.floor(box.minZ); z <= Math.floor(box.maxZ - 1e-7); z++)
@@ -140,7 +140,7 @@ function noCollision(level: SpawnLevel, box: AABB): boolean {
 }
 
 /** 碰撞箱里有没有液体（原版 containsAnyLiquid：按 floor(min) .. ceil(max) 的格子） */
-function anyLiquid(level: SpawnLevel, box: AABB): boolean {
+export function anyLiquid(level: Pick<SpawnLevel, 'state'>, box: AABB): boolean {
   for (let x = Math.floor(box.minX); x < Math.ceil(box.maxX); x++)
     for (let y = Math.floor(box.minY); y < Math.ceil(box.maxY); y++)
       for (let z = Math.floor(box.minZ); z < Math.ceil(box.maxZ); z++) if (FLUID_KIND[level.state(x, y, z)] !== FluidKind.none) return true
@@ -154,7 +154,7 @@ function rulesOk(level: SpawnLevel, t: EntityTypeInfo, x: number, y: number, z: 
   const r = t.rule
   if (r.kind === 'tag') return inTag(below, `minecraft:${r.tag}`) && bright
   if (r.kind === 'turtle') return y < level.seaLevel + 4 && inTag(below, 'minecraft:sand') && bright
-  if (r.kind === 'unknown') return false // 炽足兽：下界的，我们只在主世界放
+  if (r.kind === 'unknown' || r.kind === 'monster') return false // 炽足兽：下界的，我们只在主世界放；怪物不在区块生成时放
   // 北极熊：冻洋里站在冰上，别的地方按普通动物（草方块）
   if (level.biomeInTag(level.biome(x, y, z), `minecraft:${r.biomeTag}`)) return bright && inTag(below, `minecraft:${r.tag}`)
   return inTag(below, 'minecraft:animals_spawnable_on') && bright

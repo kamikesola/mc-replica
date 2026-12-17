@@ -80,9 +80,28 @@ export default class Player {
   waterHeight = 0
   /** 脚底泡在岩浆里多深 */
   lavaHeight = 0
-  /** 眼睛在不在水里 / 岩浆里 */
+  /** 眼睛在不在水里 / 岩浆里（相机用：水下的雾、视野） */
   underWater = false
   underLava = false
+  /**
+   * 眼睛泡在水里（v10.4，原版 isEyeInFluid(WATER)）：拿“眼高 - 1/9”去比液面，水面刚没过眼睛一点点还不算。
+   * 溺水、水下挖得慢看它
+   */
+  eyeInWater = false
+
+  /** 这一 tick 起跳了（v10.4：跳一次扣 0.05 消耗度，疾跑跳 0.2） */
+  jumped = false
+  /** 这一 tick 竖直方向实际走了多少（v10.4：算摔落距离用，原版 checkFallDamage 的参数） */
+  movedY = 0
+  /** 这一 tick 竖直方向撞到了东西（落地或者顶到天花板） */
+  verticalCollision = false
+  /**
+   * 被卡住（v10.4，原版 stuckSpeedMultiplier）：蜘蛛网 0.25 / 0.05、甜浆果丛 0.8 / 0.75。
+   * 下一次移动时位移乘以它，然后速度清零
+   */
+  stuck: Vec3 | null = null
+  /** 固定的碰撞箱大小（测试里拿玩家的物理模拟原版的猪：宽 0.9 高 0.9 眼高 0.765） */
+  fixedBody: { width: number; height: number; eye: number } | null = null
 
   /** 走过的距离（视角摇晃用），以及摇晃幅度 bob（原版 Player.bob） */
   walkDist = 0
@@ -91,7 +110,7 @@ export default class Player {
   prevBob = 0
 
   get body() {
-    return POSES[this.pose]
+    return this.fixedBody ?? POSES[this.pose]
   }
 
   get inWater() {

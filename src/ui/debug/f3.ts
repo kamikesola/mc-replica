@@ -78,6 +78,13 @@ export default class F3 {
   }
 
   /** 水平速度和竖直速度（格/秒）。物理是每 tick 算的，所以直接用 tick 速度 × 20 */
+  /** v10.4：生命值、饥饿、氧气、着火、摔落距离（原版 F3 没有，调试用） */
+  private vitalsLine(): string {
+    const v = this.control.vitals
+    const r = (n: number) => Math.round(n * 100) / 100
+    return `生命 ${r(v.health)}${v.absorption ? ` +${r(v.absorption)}` : ''}  饥饿 ${v.food.foodLevel}  饱和 ${r(v.food.saturation)}  消耗 ${r(v.food.exhaustion)}  氧气 ${v.air}  着火 ${v.fireTicks}  摔落 ${r(v.fallDistance)}  难度 ${v.difficulty}`
+  }
+
   private speed(): string {
     const p = this.control.player
     const d = { x: p.pos.x - p.prevPos.x, y: p.pos.y - p.prevPos.y, z: p.pos.z - p.prevPos.z }
@@ -136,6 +143,7 @@ export default class F3 {
       this.lightLine(bx, by, bz),
       this.timeLine(),
       `状态: ${this.control.player.state}${this.control.player.onGround ? '  落地' : ''}    速度: ${this.speed()}`,
+      this.vitalsLine(),
       '',
       this.routerLine,
       '',

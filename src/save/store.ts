@@ -1,3 +1,4 @@
+import type { VitalsSave } from '../player/vitals'
 /**
  * 存档的存储（v8）：浏览器里是 IndexedDB，测试里是内存。
  *
@@ -18,6 +19,8 @@ export interface PlayerSave {
   yaw: number
   pitch: number
   flying: boolean
+  /** 生命值、饥饿、氧气、效果（v10.4） */
+  vitals?: VitalsSave
 }
 
 export interface WorldMeta {
@@ -35,6 +38,8 @@ export interface WorldMeta {
   /** 游戏模式、背包（v10；旧存档没有，按创造模式、默认物品栏） */
   mode?: 'creative' | 'survival'
   inventory?: ({ item: string; count: number } | null)[]
+  /** 难度（v10.4；旧存档没有，按普通） */
+  difficulty?: 'peaceful' | 'easy' | 'normal' | 'hard'
   /** 导入的原版存档：level.dat 里的出生点、数据版本、导入时换掉的方块 */
   vanilla?: { spawn: { x: number; y: number; z: number }; dataVersion: number; substituted: Record<string, number>; unknown: Record<string, number> }
 }

@@ -1,0 +1,204 @@
+import type Control from '../control'
+import { EFFECTS } from '../player/vitals'
+
+/**
+ * 物品栏上面的心、饥饿值、氧气泡（v10.4，对应原版 Gui.renderPlayerHealth）。
+ *
+ * 画在一张 182 × 20 像素的 canvas 上（和原版物品栏一样宽），CSS 放大成像素风。图标是自己画的 9 × 9 像素图，
+ * 不用资源包（公开版 demo 没有资源包）。规则按原版：
+ *   心        10 颗，每颗 2 点；伤害吸收的金心接在后面，满 10 颗换一行往上
+ *             中毒变绿、凋零变黑；刚受伤闪白边；生命值 ≤ 4 时每颗心随机抖一下；生命恢复时一颗颗往上跳
+ *   饥饿值    10 个鸡腿，从右往左；饥饿效果变绿；饱和度没了时偶尔抖一下
+ *   氧气泡    眼睛在水里或者氧气没满时显示，在饥饿值上面一行；快用完的那个是破泡泡
+ * 创造模式不显示（原版也是）。
+ */
+
+const W = 182
+const H = 20
+
+// 9 × 9 的像素图：. 透明，o 描边，其余字母按调色板上色
+const HEART = [
+  '.oo...oo.',
+  'oxxo.oxxo',
+  'oxwxoxxxo',
+  'oxxxxxxxo',
+  'oxxxxxxxo',
+  '.oxxxxxo.',
+  '..oxxxo..',
+  '...oxo...',
+  '....o....'
+]
+const DRUMSTICK = [
+  '....ooo..',
+  '...oxxxo.',
+  '..oxwxxxo',
+  '..oxxxxxo',
+  '..oxxxxo.',
+  '.obooxo..',
+  'obbo.o...',
+  '.oo......',
+  '.........'
+]
+const BUBBLE = [
+  '..ooooo..',
+  '.oxxxxxo.',
+  'oxwxxxxxo',
+  'oxwxxxxxo',
+  'oxxxxxxxo',
+  'oxxxxxxxo',
+  'oxxxxxxxo',
+  '.oxxxxxo.',
+  '..ooooo..'
+]
+const POP = [
+  '.........',
+  '.........',
+  '..o...o..',
+  '...oxo...',
+  '...x.x...',
+  '...oxo...',
+  '..o...o..',
+  '.........',
+  '.........'
+]
+
+type Palette = Record<string, string>
+const CONTAINER: Palette = { o: '#1a0a0a', x: '#3a3030', w: '#3a3030', b: '#3a3030' }
+const HEART_COLORS: Record<string, Palette> = {
+  normal: { o: '#1a0a0a', x: '#d81818', w: '#ff9c9c' },
+  poison: { o: '#1a0a0a', x: '#8c9a24', w: '#d2df7a' },
+  wither: { o: '#0a0a0a', x: '#2a2a2a', w: '#6a6a6a' },
+  absorb: { o: '#3a2a00', x: '#e8b820', w: '#fff0a0' }
+}
+const FOOD_COLORS: Record<string, Palette> = {
+  normal: { o: '#2a1206', x: '#b8642a', w: '#e8a060', b: '#efe6d2' },
+  hunger: { o: '#152006', x: '#6f8a2e', w: '#a8c060', b: '#c8d8a0' }
+}
+const BUBBLE_COLORS: Palette = { o: '#183870', x: '#3a7ad8', w: '#d8ecff' }
+
+/** 画一个 9 × 9 图标；half = 只画左半边（半颗心、半个鸡腿） */
+function sprite(g: CanvasRenderingContext2D, art: string[], pal: Palette, x: number, y: number, half = false): void {
+  for (let r = 0; r < 9; r++)
+    for (let c = 0; c < (half ? 5 : 9); c++) {
+      const ch = art[r][c]
+      if (ch === '.') continue
+      g.fillStyle = pal[ch] ?? pal.x
+      g.fillRect(x + c, y + r, 1, 1)
+    }
+}
+
+export default class Hud {
+  private g: CanvasRenderingContext2D
+  private last = ''
+  private useBar = document.getElementById('useBar')!
+  private fire = document.getElementById('fireOverlay')!
+
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly control: Control
+  ) {
+    this.g = canvas.getContext('2d')!
+    this.g.imageSmoothingEnabled = false
+  }
+
+  update(): void {
+    const c = this.control
+    const v = c.vitals
+    const survival = c.mode === 'survival'
+    this.canvas.classList.toggle('hidden', !survival || !c.spawned)
+    // 吃东西的进度、身上着火（屏幕下面一层火光）
+    const u = c.using
+    this.useBar.classList.toggle('hidden', !u)
+    if (u) (this.useBar.firstElementChild as HTMLElement).style.width = `${((u.total - u.remaining) / u.total) * 100}%`
+    this.fire.classList.toggle('hidden', !v.onFire || c.mode === 'creative' || v.effects.has('fire_resistance'))
+    if (!survival) return
+
+    const p = c.player
+    const t = v.tickCount
+    const low = v.health + v.absorption <= 4
+    const regen = v.effects.has('regeneration')
+    const showAir = p.eyeInWater || v.air < v.maxAir
+    // 只有会变的东西变了才重画（抖动、跳动每 tick 都变，这时候每 tick 画一次）
+    const key = [Math.ceil(v.health), Math.ceil(v.absorption), v.food.foodLevel, v.air, showAir, [...v.effects.keys()].join(), v.invulnerableTime > 10 ? Math.floor(v.invulnerableTime / 3) % 2 : -1, low || regen || v.food.saturation <= 0 ? t : 0].join('|')
+    if (key === this.last) return
+    this.last = key
+    const g = this.g
+    g.clearRect(0, 0, W, H)
+
+    // ---- 心
+    const kind = v.effects.has('wither') ? 'wither' : v.effects.has('poison') ? 'poison' : 'normal'
+    const blink = v.invulnerableTime > 10 && Math.floor(v.invulnerableTime / 3) % 2 === 1
+    const hp = Math.ceil(v.health)
+    const abs = Math.ceil(v.absorption)
+    const containers = Math.ceil(v.maxHealth / 2)
+    const total = containers + Math.ceil(abs / 2)
+    const bounce = regen ? t % Math.ceil(v.maxHealth + 5) : -1
+    for (let i = total - 1; i >= 0; i--) {
+      const x = (i % 10) * 8
+      let y = H - 9 - Math.floor(i / 10) * 10
+      if (low) y += Math.floor(Math.random() * 2)
+      if (i === bounce) y -= 2
+      const box = blink ? { ...CONTAINER, o: '#ffffff' } : CONTAINER
+      sprite(g, HEART, box, x, y)
+      if (i < containers) {
+        if (i * 2 + 1 < hp) sprite(g, HEART, HEART_COLORS[kind], x, y)
+        else if (i * 2 + 1 === hp) sprite(g, HEART, HEART_COLORS[kind], x, y, true)
+      } else {
+        const j = i - containers
+        if (j * 2 + 1 < abs) sprite(g, HEART, HEART_COLORS.absorb, x, y)
+        else if (j * 2 + 1 === abs) sprite(g, HEART, HEART_COLORS.absorb, x, y, true)
+      }
+    }
+
+    // ---- 饥饿值（从右往左）
+    const fk = v.effects.has('hunger') ? 'hunger' : 'normal'
+    const food = v.food.foodLevel
+    for (let i = 0; i < 10; i++) {
+      const x = W - 9 - i * 8
+      let y = H - 9
+      if (v.food.saturation <= 0 && t % (food * 3 + 1) === 0) y += Math.floor(Math.random() * 3) - 1
+      sprite(g, DRUMSTICK, CONTAINER, x, y)
+      if (i * 2 + 1 < food) sprite(g, DRUMSTICK, FOOD_COLORS[fk], x, y)
+      else if (i * 2 + 1 === food) sprite(g, DRUMSTICK, FOOD_COLORS[fk], x, y, true)
+    }
+
+    // ---- 氧气（原版：完整的泡 ceil((氧气 - 2) × 10 / 300) 个，后面再跟着正在破的）
+    if (showAir) {
+      const full = Math.ceil(((v.air - 2) * 10) / v.maxAir)
+      const popping = Math.ceil((v.air * 10) / v.maxAir) - full
+      for (let i = 0; i < full + popping; i++) sprite(g, i < full ? BUBBLE : POP, BUBBLE_COLORS, W - 9 - i * 8, 0)
+    }
+  }
+}
+
+/** 药水效果的小图标：右上角一排色块，显示剩余时间（原版右上角的效果图标） */
+export function effectList(control: Control): string {
+  const out: string[] = []
+  for (const [id, e] of control.vitals.effects) {
+    const info = EFFECTS[id]
+    const s = Math.ceil(e.duration / 20)
+    const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+    out.push(`<div class="effect ${info?.kind ?? ''}"><i style="background:${info?.color ?? '#888'}"></i>${EFFECT_NAMES[id] ?? id}${e.amplifier ? ' ' + ['', 'II', 'III', 'IV', 'V'][e.amplifier] : ''}<span>${time}</span></div>`)
+  }
+  return out.join('')
+}
+
+const EFFECT_NAMES: Record<string, string> = {
+  regeneration: '生命恢复',
+  absorption: '伤害吸收',
+  poison: '中毒',
+  wither: '凋零',
+  hunger: '饥饿',
+  saturation: '饱和',
+  nausea: '反胃',
+  resistance: '抗性提升',
+  fire_resistance: '抗火',
+  weakness: '虚弱',
+  slowness: '缓慢',
+  water_breathing: '水下呼吸',
+  night_vision: '夜视',
+  blindness: '失明',
+  speed: '迅捷',
+  levitation: '飘浮',
+  instant_health: '瞬间治疗'
+}

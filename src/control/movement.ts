@@ -1,5 +1,5 @@
 import Player, { PHYSICS as P, POSES } from '../player'
-import { FLUIDS, FluidKind, SOLID } from '../terrain/blocks'
+import { BLOCK_OF, FLUIDS, FluidKind, NAME_BY_BLOCK, SOLID } from '../terrain/blocks'
 import { AABB, backOffFromEdge, collide, collides, noCollision, type ShapeFn, type Vec3 } from './physics'
 
 /**
@@ -27,6 +27,10 @@ export interface MoveInput {
   /** 疾跑键按着，或者双击了前进 */
   sprint: boolean
   yaw: number
+  /** 正在吃东西（v10.4）：输入 ×0.2，不能开始疾跑（原版 LocalPlayer.aiStep 的 isUsingItem） */
+  usingItem?: boolean
+  /** 能疾跑（v10.4）：饥饿值大于 6，或者创造模式（原版 hasEnoughFoodToStartSprinting） */
+  canSprint?: boolean
 }
 
 /** 移动需要知道的世界信息 */
@@ -40,13 +44,26 @@ export interface MoveWorld {
 const f32 = Math.fround
 
 export function tickPlayer(p: Player, input: MoveInput, world: MoveWorld): void {
+  beginTick(p, world)
+  moveTick(p, input, world)
+}
+
+/**
+ * tick 的前半段：记下上一 tick 的位置，算水和岩浆（原版 Entity.baseTick 开头的 updateInWaterStateAndDoFluidPushing）。
+ * v10.4 拆出来：摔落、溺水、着火这些要在这之后、移动之前算（player/living.ts）
+ */
+export function beginTick(p: Player, world: MoveWorld): void {
   p.prevPos = { ...p.pos }
   p.prevWalkDist = p.walkDist
   p.prevBob = p.bob
+  p.jumped = false
 
   // ---- 1. 水、岩浆：泡多深，流动的水推人
   updateFluids(p, world)
+}
 
+/** tick 的后半段：姿势、疾跑、跳、travel（原版 aiStep） */
+export function moveTick(p: Player, input: MoveInput, world: MoveWorld): void {
   // ---- 2. 姿势：按着 Shift（且没在飞）就蹲下；站不起来（头顶只有 1.5 格）也保持蹲着
   const wantCrouch = input.sneak && !p.flying
   if (wantCrouch) p.pose = 'crouching'
@@ -62,11 +79,18 @@ export function tickPlayer(p: Player, input: MoveInput, world: MoveWorld): void 
     forward *= P.SNEAK_MULTIPLIER
     left *= P.SNEAK_MULTIPLIER
   }
+  // v10.4：吃东西时走得很慢（×0.2）
+  if (input.usingItem) {
+    forward *= 0.2
+    left *= 0.2
+  }
 
   // ---- 3. 疾跑：往前的输入至少 0.8（潜行时只有 0.3，所以蹲着跑不起来），不在水面
+  //      v10.4：饥饿值不超过 6 跑不起来，跑着跑着饿到 6 也会停（创造模式不管）；吃东西时不能开始跑
   const swimmingAtSurface = p.inWater && !p.underWater
-  if (!p.sprinting && input.sprint && forward >= 0.8 && !swimmingAtSurface && !p.inWater) p.sprinting = true
-  if (p.sprinting && (forward <= 1e-5 || p.horizontalCollision || swimmingAtSurface || p.pose === 'crouching')) p.sprinting = false
+  const food = input.canSprint ?? true
+  if (!p.sprinting && input.sprint && forward >= 0.8 && food && !input.usingItem && !swimmingAtSurface && !p.inWater) p.sprinting = true
+  if (p.sprinting && (forward <= 1e-5 || !food || p.horizontalCollision || swimmingAtSurface || p.pose === 'crouching')) p.sprinting = false
 
   const v = p.velocity
 
@@ -119,6 +143,7 @@ function climbOut(p: Player, y0: number, world: MoveWorld): void {
 
 /** 起跳：竖直速度设为 0.42；疾跑时再朝面向的方向推 0.2（所以疾跑跳特别远） */
 function jumpFromGround(p: Player, yaw: number): void {
+  p.jumped = true
   p.velocity.y = P.JUMP_POWER
   if (p.sprinting) {
     p.velocity.x += -Math.sin(yaw) * P.SPRINT_JUMP_BOOST
@@ -206,6 +231,12 @@ function move(p: Player, input: MoveInput, world: MoveWorld): void {
   const b = p.body
   const bb = AABB.body(p.pos, b.width, b.height)
   let m: Vec3 = { ...p.velocity }
+  // v10.4：被蜘蛛网、甜浆果丛卡住：这一步的位移乘以系数，速度清零（原版 Entity.move 开头的 stuckSpeedMultiplier）
+  if (p.stuck) {
+    m = { x: m.x * p.stuck.x, y: m.y * p.stuck.y, z: m.z * p.stuck.z }
+    p.stuck = null
+    p.velocity = { x: 0, y: 0, z: 0 }
+  }
   // 潜行防掉落：按着 Shift、没在飞、在地上
   if (input.sneak && !p.flying && p.onGround) m = backOffFromEdge(bb, m, world.shape, P.STEP_HEIGHT)
 
@@ -222,11 +253,52 @@ function move(p: Player, input: MoveInput, world: MoveWorld): void {
   const actual = Math.hypot(r.x, r.z)
   const minor = intended > 1e-5 && actual > 1e-5 && Math.acos(Math.min(1, (m.x * r.x + m.z * r.z) / (intended * actual))) < 0.13962634
   p.horizontalCollision = (hitX || hitZ) && !minor
+  p.verticalCollision = hitY
   p.onGround = hitY && m.y < 0
+  p.movedY = r.y
   if (hitX) p.velocity.x = 0
   if (hitZ) p.velocity.z = 0
-  if (hitY) p.velocity.y = 0
+  // v10.4：竖直方向撞到东西后速度怎么变，看脚下的方块（原版 Block.updateEntityMovementAfterFallOn）：
+  //   普通方块 → 竖直速度清零；黏液块 → 反弹（速度取反）；床 → 弹 0.66 倍。按着 Shift 不弹
+  if (hitY) {
+    const name = NAME_BY_BLOCK[BLOCK_OF[world.block(...onPosLegacy(p, world))]]
+    const bounce = !input.sneak && (name === 'minecraft:slime_block' ? 1 : name.endsWith('_bed') ? 0.66 : 0)
+    if (!bounce) p.velocity.y = 0
+    else if (p.velocity.y < 0) p.velocity.y = -p.velocity.y * Math.fround(bounce) // 原版 0.66F 是 float
+  }
   p.walkDist += Math.hypot(r.x, r.z) * 0.6
+}
+
+/**
+ * 脚下“踩着”的方块（原版 Entity.getOnPosLegacy = getOnPos(0.2)）：摔落伤害、黏液块反弹、岩浆块烫脚都看它。
+ *
+ * 先找支撑方块（原版 checkSupportingBlock）：脚底下薄薄一层和哪些方块的碰撞箱重叠，取方块中心离脚底最近的那个；
+ * 然后 y 换成 floor(脚底 - 0.2)（站在栅栏、墙上时不换，因为它们高 1.5 格）。
+ * 不在地上、或者找不到支撑方块，就是 floor(脚底 - 0.2) 那一格。
+ */
+export function onPosLegacy(p: Player, world: MoveWorld): [number, number, number] {
+  const b = p.body
+  const box = AABB.body(p.pos, b.width, b.height)
+  const feet = new AABB(box.minX, box.minY - 1e-6, box.minZ, box.maxX, box.minY, box.maxZ)
+  let best: [number, number, number] | null = null
+  let bestD = Infinity
+  // 原版只在落地时找支撑方块；距离一样时取坐标小的（BlockPos.compareTo：先比 y，再 z，再 x），所以按 y、z、x 的顺序找
+  if (p.onGround)
+    for (let y = Math.floor(feet.minY - 1e-7) - 1; y <= Math.floor(feet.maxY + 1e-7); y++)
+      for (let z = Math.floor(feet.minZ - 1e-7); z <= Math.floor(feet.maxZ + 1e-7); z++)
+        for (let x = Math.floor(feet.minX - 1e-7); x <= Math.floor(feet.maxX + 1e-7); x++) {
+          if (!world.shape(x, y, z).some((s) => s.move(x, y, z).intersects(feet))) continue
+          const d = (x + 0.5 - p.pos.x) ** 2 + (y + 0.5 - p.pos.y) ** 2 + (z + 0.5 - p.pos.z) ** 2
+          if (d < bestD) {
+            bestD = d
+            best = [x, y, z]
+          }
+        }
+  const y = Math.floor(p.pos.y - 0.2)
+  if (!best) return [Math.floor(p.pos.x), y, Math.floor(p.pos.z)]
+  const name = NAME_BY_BLOCK[BLOCK_OF[world.block(...best)]]
+  if (/(_fence|_wall|_fence_gate)$/.test(name)) return best
+  return [best[0], y, best[2]]
 }
 
 /** 一格流体的液面高度：上面也是同种流体 → 1，否则 量 / 9（源 8/9） */
@@ -288,7 +360,7 @@ function fluidFlow(world: MoveWorld, x: number, y: number, z: number, kind: Flui
  *   - 脚底泡在里面的深度取最大值
  *   - 把每格的水流方向加起来取平均，乘一个很小的系数（水 0.014，岩浆 0.0023）加到速度上 → 被水冲着走
  */
-function updateFluids(p: Player, world: MoveWorld): void {
+export function updateFluids(p: Player, world: MoveWorld): void {
   const b = p.body
   const bb = AABB.body(p.pos, b.width, b.height).deflate(0.001)
   const pushed = !p.flying
@@ -343,4 +415,8 @@ function updateFluids(p: Player, world: MoveWorld): void {
   const ez = Math.floor(p.pos.z)
   p.underWater = eye < ey + fluidHeight(world, ex, ey, ez, FluidKind.water)
   p.underLava = eye < ey + fluidHeight(world, ex, ey, ez, FluidKind.lava)
+  // 原版 updateFluidOnEyes：眼高减 1/9（float 的 0.11111111 转成 double）再比
+  const e2 = p.pos.y + b.eye - 0.1111111119389534
+  const y2 = Math.floor(e2)
+  p.eyeInWater = e2 < y2 + fluidHeight(world, ex, y2, ez, FluidKind.water)
 }

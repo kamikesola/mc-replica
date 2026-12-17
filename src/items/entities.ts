@@ -110,3 +110,13 @@ export function dropContents(x: number, y: number, z: number, stack: ItemStack, 
   }
   return out
 }
+
+/**
+ * 死的时候背包里的东西撒一地（v10.4，原版 Player.drop(stack, throwRandomly = true)）：从眼睛下面 0.3 格，
+ * 随机一个方向、水平速度 0..0.5、向上 0.2；40 tick 内捡不起来
+ */
+export function scatterItem(eye: Vec3, stack: ItemStack, random = Math.random): ItemEntity {
+  const f = random() * 0.5
+  const g = random() * Math.PI * 2
+  return new ItemEntity(stack, { x: eye.x, y: eye.y - 0.3, z: eye.z }, { x: -Math.sin(g) * f, y: 0.2, z: Math.cos(g) * f }, 40)
+}

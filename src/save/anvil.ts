@@ -1,3 +1,4 @@
+import type { VitalsSave } from '../player/vitals'
 import { BlockType } from '../terrain/blocks'
 import type { BlockMapper } from './blockMap'
 import { inflate, readNbt, type Nbt, type NbtCompound } from './nbt'
@@ -119,7 +120,9 @@ export interface LevelInfo {
   dayTime: number
   spawn: { x: number; y: number; z: number }
   /** 单人存档里有玩家（服务端存档的玩家在 playerdata/ 里，这里没有） */
-  player: { x: number; y: number; z: number; yaw: number; pitch: number; dimension: string; flying: boolean } | null
+  player: { x: number; y: number; z: number; yaw: number; pitch: number; dimension: string; flying: boolean; vitals: VitalsSave } | null
+  /** 难度（v10.4）：0 和平 1 简单 2 普通 3 困难 */
+  difficulty: number
   /** 存档的数据版本（1.21.4 是 4189） */
   dataVersion: number
 }
@@ -135,7 +138,22 @@ export async function readLevelDat(bytes: Uint8Array): Promise<LevelInfo> {
     const pos = p.Pos as number[]
     const rot = p.Rotation as number[]
     const abilities = p.abilities as NbtCompound | undefined
-    player = { x: pos[0], y: pos[1], z: pos[2], yaw: rot[0], pitch: rot[1], dimension: String(p.Dimension ?? 'minecraft:overworld'), flying: num(abilities?.flying) === 1 }
+    // v10.4：生命值、饥饿、氧气、着火、效果（原版 LivingEntity / Player / FoodData 的存档字段）
+    const effects: VitalsSave['effects'] = {}
+    for (const e of (p.active_effects as NbtCompound[] | undefined) ?? []) effects[String(e.id).replace('minecraft:', '')] = [num(e.amplifier), num(e.duration)]
+    const vitals: VitalsSave = {
+      health: num(p.Health ?? 20),
+      absorption: num(p.AbsorptionAmount),
+      food: num(p.foodLevel ?? 20),
+      saturation: num(p.foodSaturationLevel ?? 5),
+      exhaustion: num(p.foodExhaustionLevel),
+      foodTimer: num(p.foodTickTimer),
+      air: num(p.Air ?? 300),
+      fire: num(p.Fire ?? -20),
+      fallDistance: num(p.FallDistance),
+      effects
+    }
+    player = { x: pos[0], y: pos[1], z: pos[2], yaw: rot[0], pitch: rot[1], dimension: String(p.Dimension ?? 'minecraft:overworld'), flying: num(abilities?.flying) === 1, vitals }
   }
   return {
     name: String(d.LevelName ?? ''),
@@ -143,6 +161,7 @@ export async function readLevelDat(bytes: Uint8Array): Promise<LevelInfo> {
     dayTime: Number(d.DayTime ?? 0n),
     spawn: { x: num(d.SpawnX), y: num(d.SpawnY), z: num(d.SpawnZ) },
     player,
+    difficulty: d.Difficulty === undefined ? 2 : num(d.Difficulty),
     dataVersion: num(d.DataVersion)
   }
 }

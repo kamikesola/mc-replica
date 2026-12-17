@@ -128,6 +128,25 @@ v10.1：`recipes.ts`（`RecipeBook`：964 个工作台配方，`find(格子, 宽
 界面：右键 → `Control.onOpenScreen({ kind: 'container', x, y, z })` → `UI.openContainer`：大箱子按 `chestPartnerDir` 找另一半，
 上面 27 格是 type=right 的那一半。打开着时容器和背包的格子都走 `ContainerMenu`。箱子放法、拼接在 `placement.ts`（`chestPlacement`、`chestShape`）。
 
+## 生命值、饥饿、伤害（v10.4）
+
+规则分两层，都不碰 three.js 和 DOM：
+
+- `player/vitals.ts`：`Vitals`（生命值、伤害吸收、氧气、着火计时、摔落距离、无敌时间、药水效果）和 `FoodData`（饥饿值、饱和度、消耗度）。
+  受伤 `hurt(类型, 数值)` 按原版 `LivingEntity.hurtServer`（创造模式免疫、抗火、无敌时间只吃差值、抗性提升、先扣金心）；
+  `FoodData.tick` 按原版逐行写；效果 `tickEffects`。数在 `vitals.json`（`tools/vanilla/gen-vitals.py` 从字节码和数据导出）。
+- `player/living.ts`：`livingTick(player, vitals, 输入, 世界)`，一个 tick 里按原版 `LivingEntity.tick` 的顺序：
+  `movement.beginTick`（水、岩浆）→ 着火 / 岩浆 / 掉出世界 → 窒息 / 溺水 → 无敌时间倒数 → 药水效果 → `movement.moveTick` →
+  摔落（看 `movement.onPosLegacy` 踩着的方块）/ 岩浆块 / 碰到的方块（仙人掌、火、营火、甜浆果丛、蜘蛛网）→ 玩家的饥饿和消耗度。
+
+`movement.ts` 为此拆成 `beginTick` + `moveTick`（`tickPlayer` 还是两个连着调），并多记了 `jumped`、`movedY`、`eyeInWater`（眼高减 1/9）；
+竖直方向撞到东西后看脚下的方块决定速度（黏液块反弹、床弹 0.66），`stuck` 是蜘蛛网和浆果丛的减速。
+同一个 `livingTick` 在测试里拿来模拟原版的猪（`Player.fixedBody` 换成猪的大小，`Vitals.isPlayer = false`），和原版服务端逐 tick 对照。
+
+游戏里：`Control.tick` 调 `livingTick`；右键先“用方块”（`placeBlock` 返回有没有做事），没做事就开始吃（`using`，按住右键每 tick 减 1，到 0 吃完）；
+`vitals.dead` 时 `die()` 把背包撒出去、`onDeath` 让 UI 显示死亡界面，`respawn()` 回出生点。HUD 在 `ui/hud.ts`（自己画的 9×9 图标，不用资源包）。
+存档：`PlayerSave.vitals`，`WorldMeta.difficulty`；导入原版存档时从 `level.dat` 的 `Player` 读 `Health`、`foodLevel`、`Air`、`active_effects` 等。
+
 ## 红石（v9.1）
 
 `terrain/redstone.ts`：`Redstone` 有一个待处理队列（neighborChanged）和计划刻表。`Terrain.updateBlock` 写入后调用 `changed` + `process`，
@@ -173,6 +192,8 @@ v10.1：`recipes.ts`（`RecipeBook`：964 个工作台配方，`find(格子, 宽
 | `sky/` | `formulas.ts` | 昼夜和光照贴图的公式（v6）：timeOfDay、skyDarken、天空色、雾色、日出日落、星星位置、lightmap |
 | | `index.ts` | 天空的渲染：天空盘、日出日落扇形、太阳、月亮、星星；每帧更新光照贴图 |
 | `player/` | `index.ts` | 玩家状态（位置、上一 tick 位置、速度、姿势、水深……）、原版物理常数 `PHYSICS`、姿势表 `POSES` |
+| | `vitals.ts` | 生命值、饥饿、氧气、着火、药水效果的数据和规则（v10.4） |
+| | `living.ts` | 一个活物的完整 tick：移动 + 什么时候受什么伤（v10.4） |
 | `control/` | `index.ts` | 键鼠输入、20 TPS 循环 + 插值、镜头（眼高、摇晃、视野）、挖放方块、出生点 |
 | | `movement.ts` | 一个 tick 的移动：原版的加速度、摩擦、跳跃、飞行、游泳、潜行、疾跑 |
 | | `physics.ts` | AABB 按轴裁剪碰撞、抬步、潜行防掉落 |
@@ -202,7 +223,8 @@ v10.1：`recipes.ts`（`RecipeBook`：964 个工作台配方，`find(格子, 宽
 | | `worker/protocol.ts` | 主线程 ↔ Worker 的消息类型 |
 | | `worker/datapacks.ts` | 读取 `data/` 和 `datapacks/` |
 | | `worldgen/` | 世界生成引擎，见下 |
-| `ui/` | `index.ts` | 菜单、准星、物品栏、加载提示 |
+| `ui/` | `index.ts` | 菜单、准星、物品栏、加载提示、死亡界面 |
+| | `hud.ts` | 心、饥饿值、氧气泡、右上角的药水效果（v10.4） |
 | | `icons.ts` | 物品栏的立体方块图标 |
 | | `debug/f3.ts` | F3 调试屏（NoiseRouter 一行、内存 / 网格统计、Client Light、时间）；G、K 键 |
 | | `debug/noiseMap.ts` | M 键噪声图面板 |
@@ -249,6 +271,7 @@ v10.1：`recipes.ts`（`RecipeBook`：964 个工作台配方，`find(格子, 宽
 | `tests/movement.test.ts` | 移动速度、跳跃、飞行、潜行、抬步、碰撞、游泳，对照原版数值 |
 | `tests/feature.test.ts` | 地物排序、HashSet 顺序；矿脉、矿石、树和原版存档逐格对照（v5）；其余地物按类别和原版完整存档对照（v5.1） |
 | `tests/biome.test.ts` | 气候参数表、温度 / 草色、地表规则的每种条件、原版数据生成的区块（v4） |
+| `tests/vitals.test.ts` | 摔落、溺水、岩浆、着火、窒息、仙人掌、岩浆块、掉出世界、药水效果和原版服务端的猪逐 tick 对照；饥饿、消耗度、吃东西、存档（v10.4） |
 
 ## 区块的生成流程（v5）
 

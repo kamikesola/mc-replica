@@ -1,3 +1,4 @@
+import type { VitalsSave } from '../player/vitals'
 import { fullStateName } from '../terrain/blocks'
 import { readLevelDat, regionDir } from './anvil'
 import { BlockMapper } from './blockMap'
@@ -78,6 +79,7 @@ export class WorldSave {
       player: p ? vanillaPlayer(p) : null,
       dayTime: info.dayTime % 24000,
       daylightCycle: true,
+      difficulty: (['peaceful', 'easy', 'normal', 'hard'] as const)[info.difficulty] ?? 'normal',
       vanilla: { spawn: info.spawn, dataVersion: info.dataVersion, substituted: {}, unknown: {} }
     }
     await store.putWorld(meta)
@@ -101,7 +103,7 @@ export class WorldSave {
    */
   async save(
     edits: Map<string, Map<number, number>>,
-    state: { player: PlayerSave | null; dayTime: number; daylightCycle: boolean } & Partial<Pick<WorldMeta, 'mode' | 'inventory'>>,
+    state: { player: PlayerSave | null; dayTime: number; daylightCycle: boolean } & Partial<Pick<WorldMeta, 'mode' | 'inventory' | 'difficulty'>>,
     blockEntities?: { save(key: string): [number, BlockEntity][] | undefined }
   ): Promise<void> {
     while (this.saving) await this.saving.catch(() => {})
@@ -160,6 +162,8 @@ export function decodeEdits(c: ChunkEdits, mapper = new BlockMapper()): Map<numb
  * 原版玩家的朝向 → 我们的：原版 yaw 0 朝南（+z）、顺时针增加，pitch 正数往下看（都是角度）；
  * 我们的 yaw 0 朝北（-z）、逆时针增加，pitch 正数往上看（弧度）
  */
-export function vanillaPlayer(p: { x: number; y: number; z: number; yaw: number; pitch: number; flying: boolean }): PlayerSave {
-  return { x: p.x, y: p.y, z: p.z, yaw: Math.PI - (p.yaw * Math.PI) / 180, pitch: (-p.pitch * Math.PI) / 180, flying: p.flying }
+export function vanillaPlayer(p: { x: number; y: number; z: number; yaw: number; pitch: number; flying: boolean; vitals?: VitalsSave }): PlayerSave {
+  const out: PlayerSave = { x: p.x, y: p.y, z: p.z, yaw: Math.PI - (p.yaw * Math.PI) / 180, pitch: (-p.pitch * Math.PI) / 180, flying: p.flying }
+  if (p.vitals) out.vitals = p.vitals
+  return out
 }

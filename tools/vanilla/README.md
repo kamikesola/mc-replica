@@ -132,3 +132,24 @@ python3 tools/vanilla/make-furnace-fixture.py server-extract/META-INF/versions/1
 - `make-furnace-fixture.py` → `tests/fixtures/furnace10.3.json`。开一个超平坦的服务端，`tick freeze` 冻住，每个场景 `setblock` 一个带东西的熔炉，
   `tick step` 一点点走，每个检查点 `data get block` 读方块实体、`execute if block … [lit=true]` 看状态。
   注意 1.21.2 起服务端没人时 60 秒后会暂停（`pause-when-empty-seconds`），脚本里关掉了；熔炉的计时在 NBT 里是 short（写 `200s`）
+
+## 6. 生命值、饥饿、伤害（v10.4）
+
+同样用解开的服务端本体和库，另外要一份数据报告（物品的食物组件在里面）：
+
+```bash
+java -cp "server-extract/META-INF/versions/1.21.4/server-1.21.4.jar:server-extract/libs/*" net.minecraft.data.Main --reports --output reports-out
+python3 tools/vanilla/gen-vitals.py           server-extract/META-INF/versions/1.21.4/server-1.21.4.jar reports-out/reports/items.json
+python3 tools/vanilla/make-damage-fixture.py  server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs
+```
+
+- `gen-vitals.py` → `src/player/vitals.json`。食物（饥饿值、饱和度、吃多久、效果、剩下的碗）来自 `items.json`；
+  伤害类型的消耗度和标签来自 jar 里的 `data/minecraft/damage_type/` 和 `tags/damage_type/`；
+  其余是代码里的常数，用 `javap -c` 读：`FoodData`（构造里的 20 / 5，`tick` 里的 4、10、6、18、80、10……按顺序核对，样子变了就报错）、
+  `ServerPlayer.checkMovementStatistics`（疾跑 0.1、水里 0.01、走路 0）和 `jumpFromGround`（0.2 / 0.05）、`Block.playerDestroy`（0.005）、
+  `MobEffects` 的注册表（名字、颜色、好坏）和生命恢复 / 中毒 / 凋零的间隔（`bipush N; iload_2; ishr`）
+- `make-damage-fixture.py` → `tests/fixtures/damage10.4.json`。服务端里没有玩家，所以用猪：摔落、溺水、着火这些写在 `LivingEntity` / `Entity` 里，
+  猪和玩家走同一段代码。21 个场景，每个 tick 记生命值、伤害吸收、氧气、着火计时、摔落距离、受伤动画、高度、效果。要点：
+  - `NoAI` 的猪连重力都没有，所以用带 AI 的猪、移动速度属性设 0；带 AI 的猪在水里会往上游（随机的），溺水和岩浆的场景头顶封一块玻璃
+  - `tick step 1` 之后把 `time query gametime` 和 `data get entity` 放在同一批命令里发，游戏时间正好加 1 才记下，保证每行对应确定的 tick
+  - 刚 `forceload` 的区块要过几 tick 才开始让实体动，所以先把所有场景的区块加载好、走 100 tick 再开始

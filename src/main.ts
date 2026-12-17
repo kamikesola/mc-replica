@@ -67,6 +67,9 @@ async function start() {
     // v10：游戏模式、背包
     if (meta!.mode) control.setMode(meta!.mode)
     if (meta!.inventory) control.inventory.load(meta!.inventory)
+    // v10.4：生命值、饥饿、难度
+    if (meta!.player?.vitals) control.vitals.load(meta!.player.vitals)
+    control.difficulty = meta!.difficulty ?? 'normal'
   }
   const info = await terrain.init(meta?.seed ?? q.get('seed') ?? '42', meta?.settings ?? q.get('settings') ?? '', opened?.edits, opened?.blockEntities)
   sky.setDimension(info.settings)
@@ -78,7 +81,7 @@ start()
 function save() {
   const w = terrain.world
   if (!w || !control.spawned) return
-  w.save(terrain.edits, { player: control.saveState, dayTime: terrain.dayTime, daylightCycle: terrain.daylightCycle, mode: control.mode, inventory: control.inventory.toJSON() }, terrain.blockEntities)
+  w.save(terrain.edits, { player: control.saveState, dayTime: terrain.dayTime, daylightCycle: terrain.daylightCycle, mode: control.mode, inventory: control.inventory.toJSON(), difficulty: control.difficulty }, terrain.blockEntities)
     .then(() => ui.saves.saved())
     .catch((e) => console.error('保存失败', e))
 }

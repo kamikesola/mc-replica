@@ -3,8 +3,8 @@ import type { PlayerSave } from '../save/store'
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js'
 import Player, { PHYSICS } from '../player'
 import type Terrain from '../terrain'
-import { BLOCK_OF, BLOCKS, BlockType, COLLISION, COLLISION_SHAPES, FLUIDS, FluidKind, HARDNESS, HOTBAR, NAME_BY_BLOCK, NAME_BY_STATE, NEEDS_TOOL, propOf } from '../terrain/blocks'
-import { dropContents, ItemEntity, popResource, throwItem } from '../items/entities'
+import { BLOCK_OF, BLOCKS, BlockType, FLUIDS, FluidKind, HARDNESS, HOTBAR, NAME_BY_BLOCK, NAME_BY_STATE, NEEDS_TOOL, propOf } from '../terrain/blocks'
+import { dropContents, ItemEntity, popResource, scatterItem, throwItem } from '../items/entities'
 import { Inventory } from '../items/inventory'
 import { destroyProgress } from '../items/mining'
 import { canBreakInCreative, damageTool, isCorrectTool, miningSpeed } from '../items/tools'
@@ -13,9 +13,12 @@ import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
 import { chestPartnerDir, DIR_VEC, dirOf, placement, useBlock, type PlaceWorld } from '../terrain/placement'
 import { isConductor, useRedstone } from '../terrain/redstone'
 import { hasBlockEntity } from '../items/containers'
-import { tickPlayer, type MoveInput, type MoveWorld } from './movement'
+import { type MoveInput } from './movement'
+import { livingTick, type LivingWorld } from '../player/living'
+import { DAMAGE, EXHAUSTION, FOODS, Vitals, type Difficulty } from '../player/vitals'
 import { AABB, collides, EMPTY, FULL_CUBE, type Vec3 } from './physics'
 import { raycast, type RayHit } from './raycast'
+import { collisionBoxes } from './shapes'
 
 /** 原版默认视野 70°（竖直方向） */
 const BASE_FOV = 70
@@ -73,6 +76,15 @@ export default class Control {
    */
   /** 右键打开界面（v10.1 工作台；v10.3 箱子、木桶、熔炉：带方块的位置） */
   onOpenScreen: ((screen: { kind: 'crafting_table' } | { kind: 'container'; x: number; y: number; z: number }) => void) | null = null
+  /** 生命值、饥饿、氧气、着火、药水效果（v10.4） */
+  vitals = new Vitals()
+  /** 正在吃 / 喝的东西（v10.4，原版 useItem）：哪一格、什么、还剩几 tick */
+  using: { slot: number; item: string; remaining: number; total: number } | null = null
+  /** 死了（v10.4）：UI 显示死亡界面 */
+  onDeath: ((message: string) => void) | null = null
+  private rightDown = false
+  /** 吃完一个后要隔 4 tick 才能接着吃下一个（原版 rightClickDelay） */
+  private useDelay = 0
   /** 挖掉一块后要等几个 tick 才能挖下一块（原版 destroyDelay = 5） */
   private destroyDelay = 0
   private leftDown = false
@@ -104,7 +116,7 @@ export default class Control {
   private keys = new Set<string>()
   private lastTap: Record<string, number> = {}
   private sprintByDoubleTap = false
-  private world: MoveWorld
+  private world: LivingWorld
 
   /** 眼睛在什么里面（UI 用来切换雾） */
   get medium(): 'air' | 'water' | 'lava' {
@@ -125,7 +137,10 @@ export default class Control {
         const b = terrain.getBlock(x, y, z)
         return b === null ? FULL_CUBE : collisionBoxes(b)
       },
-      block: (x, y, z) => terrain.getBlock(x, y, z) ?? BlockType.bedrock
+      block: (x, y, z) => terrain.getBlock(x, y, z) ?? BlockType.bedrock,
+      get minY() {
+        return terrain.info?.minY ?? -64
+      }
     }
     this.initKeyboard()
     this.initMouse()
@@ -141,6 +156,16 @@ export default class Control {
     this.mode = mode
     if (mode === 'survival') this.player.flying = false
     this.mining = null
+    this.vitals.creative = mode === 'creative'
+  }
+
+  /** 难度（v10.4）：和平不饿、自动回血；简单饿到 10 点停，普通饿到 1 点停，困难会饿死 */
+  get difficulty(): Difficulty {
+    return this.vitals.difficulty
+  }
+
+  set difficulty(d: Difficulty) {
+    this.vitals.difficulty = d
   }
 
   /** 玩家脚底位置（F3、噪声图用） */
@@ -197,15 +222,19 @@ export default class Control {
   initMouse = () => {
     document.addEventListener('mousedown', (e) => {
       if (e.button === 0) this.leftDown = true
+      if (e.button === 2) this.rightDown = true
+      if (this.vitals.dead) return
+      // v10.4：右键先“用”准星对着的方块（开门、开箱子、放方块）；什么都没发生（手上是食物，或者对着空气）就开始吃
+      if (e.button === 2 && this.control.isLocked && (!this.target || !this.placeBlock())) this.startUsing()
       if (!this.control.isLocked || !this.target) return
       // 创造模式点一下就挖掉；生存模式按住左键慢慢挖（在 tick 里）
       // v10.1：创造模式拿着剑挖不动（原版 SwordItem.canAttackBlock）
       if (e.button === 0 && this.mode === 'creative' && canBreakInCreative(this.held?.item)) this.breakBlock()
-      if (e.button === 2) this.placeBlock()
       if (e.button === 1) this.pickBlock()
     })
     document.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.leftDown = false
+      if (e.button === 2) this.rightDown = false
     })
     document.addEventListener('contextmenu', (e) => e.preventDefault())
     document.addEventListener(
@@ -234,7 +263,9 @@ export default class Control {
       jump: k.has('Space'),
       sneak: k.has('ShiftLeft') || k.has('ShiftRight'),
       sprint: k.has('KeyR') || this.sprintByDoubleTap,
-      yaw: this.yaw
+      yaw: this.yaw,
+      usingItem: this.using !== null,
+      canSprint: this.mode === 'creative' || this.vitals.food.foodLevel > 6
     }
   }
 
@@ -257,7 +288,11 @@ export default class Control {
     if (this.mode !== 'survival') return
     // v10.1：要用工具的方块，手上不是对的工具就不掉东西（原版 Player.hasCorrectToolForDrops）
     const held = this.held
-    if (!NEEDS_TOOL[type] || isCorrectTool(held?.item, type)) this.dropLoot(t.x, t.y, t.z, type, held?.item)
+    // v10.4：挖掉一块加 0.005 消耗度——只在会掉东西时（原版是在 Block.playerDestroy 里加的，手上工具不对就不调用它）
+    if (!NEEDS_TOOL[type] || isCorrectTool(held?.item, type)) {
+      this.dropLoot(t.x, t.y, t.z, type, held?.item)
+      this.vitals.causeExhaustion(EXHAUSTION.mine)
+    }
     // 工具掉耐久，用完就坏了（原版 ItemStack.mineBlock → hurtAndBreak）
     if (held && !damageTool(held, HARDNESS[type])) this.inventory.slots[this.slot] = null
   }
@@ -363,7 +398,8 @@ export default class Control {
     this.drops.push(throwItem({ x: p.x, y: p.y + this.eye, z: p.z }, this.yaw, this.head.rotation.x, st))
   }
 
-  placeBlock = () => {
+  /** 右键对着方块（v10.4 起返回有没有做了什么：没做的话就轮到吃东西） */
+  placeBlock = (): boolean => {
     const t = this.target!
     // v9：右键先“用”方块（开关门、活板门、栅栏门），按着 Shift 时不用、直接放
     if (!this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) {
@@ -372,23 +408,23 @@ export default class Control {
       // v10.1：工作台打开 3×3 合成界面
       if (s !== null && NAME_BY_BLOCK[BLOCK_OF[s]] === 'minecraft:crafting_table' && this.onOpenScreen) {
         this.onOpenScreen({ kind: 'crafting_table' })
-        return
+        return true
       }
       // v10.3：箱子、木桶、熔炉打开界面（箱子上面压着能导电的方块打不开，原版 ChestBlock.isChestBlockedAt；大箱子两半都要看）
       if (s !== null && hasBlockEntity(NAME_BY_BLOCK[BLOCK_OF[s]]) && this.onOpenScreen) {
         if (!this.chestBlocked(t.x, t.y, t.z, s)) this.onOpenScreen({ kind: 'container', x: t.x, y: t.y, z: t.z })
-        return
+        return true
       }
       const used = s === null ? null : (useRedstone(s) ?? useBlock(s, this.yaw))
       if (used !== null) {
         this.setAndUpdate(t.x, t.y, t.z, used)
-        return
+        return true
       }
     }
     // v10：手上的物品放下去是哪个方块（木棍、钻石之类放不下去）
     const held = this.held
     const block = held && blockOfItem(held.item)
-    if (block === undefined || block === null) return
+    if (block === undefined || block === null) return false
     // v9：状态按原版的规则定（terrain/placement.ts）：楼梯的朝向和上下、台阶叠放、门和床放两格、火把插墙上……
     const result = placement(this.placeWorld, {
       block,
@@ -399,13 +435,14 @@ export default class Control {
       pitch: this.head.rotation.x,
       sneaking: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
     })
-    if (!result) return
+    if (!result) return false
     // 不能把方块放进自己身体里
     const b = this.player.body
     for (const [x, y, z, s] of result)
-      if (collides(this.player.pos, b.width, b.height, (bx, by, bz) => (bx === x && by === y && bz === z ? collisionBoxes(s) : EMPTY))) return
+      if (collides(this.player.pos, b.width, b.height, (bx, by, bz) => (bx === x && by === y && bz === z ? collisionBoxes(s) : EMPTY))) return false
     for (const [x, y, z, s] of result) this.terrain.updateBlock(x, y, z, s)
     if (this.mode === 'survival') this.inventory.take(this.slot, 1)
+    return true
   }
 
   /**
@@ -427,6 +464,118 @@ export default class Control {
       // 生存模式：背包里有，换到当前格子（原版 pickSlot）
       ;[slots[this.slot], slots[i]] = [slots[i], slots[this.slot]]
     } else if (this.mode === 'creative') slots[this.slot] = { item, count: 1 }
+  }
+
+  // ---------------------------------------------------------------- 吃（v10.4）
+
+  /** 开始吃手上的东西（原版 Item.use → startUsingItem）：不饿就吃不了，金苹果、紫颂果之类总能吃 */
+  private startUsing(): void {
+    const held = this.held
+    const food = held && FOODS[held.item]
+    if (!food || this.using || this.useDelay > 0 || !this.vitals.canEat(food)) return
+    this.using = { slot: this.slot, item: held.item, remaining: food.ticks, total: food.ticks }
+  }
+
+  /**
+   * 每 tick：按着右键就一直吃；换了格子、松开右键就停下（进度清零）。
+   * 剩余 tick 减到 0 吃完（原版 updateUsingItem → completeUsingItem）
+   */
+  private tickUsing(): void {
+    if (this.useDelay > 0) this.useDelay--
+    const u = this.using
+    if (!u) {
+      if (this.rightDown && this.control.isLocked && !this.vitals.dead && (!this.target || this.held?.item && FOODS[this.held.item])) this.startUsing()
+      return
+    }
+    if (!this.rightDown || !this.control.isLocked || this.vitals.dead || this.slot !== u.slot || this.held?.item !== u.item) {
+      this.using = null
+      return
+    }
+    if (--u.remaining > 0) return
+    this.using = null
+    this.useDelay = 4
+    const food = FOODS[u.item]
+    this.vitals.eat(food)
+    if (food.teleport) this.teleportRandomly(food.teleport)
+    // 生存模式：少一个；碗、玻璃瓶放回这一格（这一格还有别的就塞进背包，塞不下扔出去）
+    if (this.mode === 'survival') {
+      this.inventory.take(u.slot, 1)
+      if (food.remainder) {
+        const rest = { item: food.remainder, count: 1 }
+        if (!this.inventory.slots[u.slot]) this.inventory.slots[u.slot] = rest
+        else if (this.inventory.addStack(rest) > 0) this.throwStack(rest)
+      }
+    }
+  }
+
+  /**
+   * 紫颂果（原版 TeleportRandomlyConsumeEffect + LivingEntity.randomTeleport）：试 16 次，
+   * 每次在周围 16 格的范围里随机挑一点，往下找到能站的方块，站得下、不在液体里就传送过去
+   */
+  private teleportRandomly(diameter: number): void {
+    const p = this.player
+    const minY = this.world.minY
+    const maxY = minY + (this.terrain.info?.height ?? 384) - 1
+    for (let i = 0; i < 16; i++) {
+      const x = p.pos.x + (Math.random() - 0.5) * diameter
+      let y = Math.min(Math.max(p.pos.y + Math.floor(Math.random() * diameter) - diameter / 2, minY), maxY)
+      const z = p.pos.z + (Math.random() - 0.5) * diameter
+      const bx = Math.floor(x)
+      const bz = Math.floor(z)
+      if (this.terrain.getBlock(bx, Math.floor(y), bz) === null) continue
+      let by = Math.floor(y)
+      while (by > minY && !collisionBoxes(this.world.block(bx, by - 1, bz)).length) by--
+      if (!collisionBoxes(this.world.block(bx, by - 1, bz)).length) continue
+      y = by
+      const b = p.body
+      const pos = { x, y, z }
+      if (collides(pos, b.width, b.height, this.world.shape)) continue
+      const box = AABB.body(pos, b.width, b.height)
+      let liquid = false
+      for (let yy = Math.floor(box.minY); yy <= Math.floor(box.maxY); yy++) if (FLUIDS[this.world.block(bx, yy, bz)].kind !== FluidKind.none) liquid = true
+      if (liquid) continue
+      this.teleport(x, y, z)
+      this.vitals.fallDistance = 0
+      return
+    }
+  }
+
+  // ---------------------------------------------------------------- 死亡、重生（v10.4）
+
+  private deathHandled = false
+
+  /** 死了：背包里的东西撒一地（原版 Player.dropEquipment → Inventory.dropAll；创造模式也撒），显示死亡界面 */
+  private die(): void {
+    this.deathHandled = true
+    this.using = null
+    this.mining = null
+    // 先让 UI 关掉背包（手上、合成格子里的东西放回背包），再一起撒出去
+    this.onDeath?.(deathMessage(this.vitals.lastDamage))
+    const eye = this.eyePosition
+    this.inventory.slots.forEach((st, i) => {
+      if (!st) return
+      this.drops.push(scatterItem(eye, st))
+      this.inventory.slots[i] = null
+    })
+    if (this.cursor) {
+      this.drops.push(scatterItem(eye, this.cursor))
+      this.cursor = null
+    }
+  }
+
+  /** 重生：满血满饥饿值，回到出生点附近（原版重生点；没有床，所以总是世界出生点） */
+  respawn(): void {
+    this.vitals.respawn()
+    this.deathHandled = false
+    const p = this.player
+    p.velocity = { x: 0, y: 0, z: 0 }
+    p.flying = false
+    p.sprinting = false
+    p.stuck = null
+    this.resume = null
+    this.spawned = false
+    // 先瞬移到出生点上空，让那边的区块加载起来（死的地方可能很远），trySpawn 再找落脚的地方
+    this.teleport(this.spawnCenter.x + 0.5, p.pos.y, this.spawnCenter.z + 0.5)
   }
 
   // ---------------------------------------------------------------- 出生点
@@ -477,7 +626,7 @@ export default class Control {
   /** 存档用（v8）：玩家现在的位置、朝向、是否在飞 */
   get saveState(): PlayerSave {
     const p = this.player.pos
-    return { x: p.x, y: p.y, z: p.z, yaw: this.head.rotation.y, pitch: this.head.rotation.x, flying: this.player.flying }
+    return { x: p.x, y: p.y, z: p.z, yaw: this.head.rotation.y, pitch: this.head.rotation.x, flying: this.player.flying, vitals: this.vitals.toJSON() }
   }
 
   // ---------------------------------------------------------------- 每帧
@@ -501,10 +650,14 @@ export default class Control {
   /** 一个 tick：物理 + 镜头的平滑量 */
   private tick() {
     const p = this.player
-    tickPlayer(p, this.readInput(), this.world)
+    const v = this.vitals
+    // v10.4：移动 + 摔落、溺水、着火、饥饿（player/living.ts）
+    livingTick(p, v, this.readInput(), this.world)
+    if (v.dead && !this.deathHandled) this.die()
     this.terrain.tick()
     // v10：挖方块、地上的物品
-    if (this.mode === 'survival') this.tickMining()
+    if (this.mode === 'survival' && !v.dead) this.tickMining()
+    this.tickUsing()
     this.tickDrops()
     if (!p.sprinting) this.sprintByDoubleTap = false // 撞墙停下后，要重新双击才能再跑
 
@@ -537,6 +690,15 @@ export default class Control {
       this.camera.translateX(-Math.sin(h) * i * 0.5)
       this.camera.translateY(Math.abs(Math.cos(h) * i))
     }
+
+    // v10.4：受伤时镜头歪一下（原版 GameRenderer.bobHurt：f = sin(((受伤动画 - t) / 10)⁴ × π)，绕视线转 -14° × f）
+    const ht = this.vitals.hurtTime
+    if (ht > 0 && !this.vitals.dead) {
+      const g = Math.max(0, ht - t) / 10
+      this.camera.rotateZ((-Math.sin(g * g * g * g * Math.PI) * 14 * Math.PI) / 180)
+    }
+    // 死了：镜头往一边倒（原版死亡时整个人倒下）
+    if (this.vitals.dead) this.camera.rotateZ((-80 * Math.PI) / 180)
 
     // 视野：疾跑时变宽；眼睛在水下时变窄（原版 ×6/7）
     let fov = BASE_FOV * lerp(this.prevFovMod, this.fovMod)
@@ -573,19 +735,29 @@ export default class Control {
   }
 }
 
-/** 状态的碰撞箱（v8.1）：原版导出的形状表换成 AABB，每种形状只换一次 */
-const SHAPE_CACHE: (readonly AABB[])[] = []
-export function collisionBoxes(s: number): readonly AABB[] {
-  const id = COLLISION[s]
-  let boxes = SHAPE_CACHE[id]
-  if (!boxes) {
-    const a = COLLISION_SHAPES[id]
-    const out: AABB[] = []
-    for (let i = 0; i < a.length; i += 6) out.push(new AABB(a[i], a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5]))
-    boxes = SHAPE_CACHE[id] = id === 0 ? EMPTY : id === 1 ? FULL_CUBE : out
-  }
-  return boxes
-}
+export { collisionBoxes }
 
 /** 只是水或岩浆（不是含水的方块）：准星穿过去（v9：含水的楼梯、海草也能选中了） */
 const isPureFluid = (s: number) => NAME_BY_STATE[s] === 'minecraft:water' || NAME_BY_STATE[s] === 'minecraft:lava'
+
+/** 死亡信息（原版 death.attack.*，这里只写了会遇到的几种） */
+const DEATH_MESSAGES: Record<string, string> = {
+  fall: '摔死了',
+  stalagmite: '被石笋刺穿了',
+  drown: '淹死了',
+  lava: '试图在熔岩里游泳',
+  onFire: '被烧死了',
+  inFire: '浴火焚身',
+  hotFloor: '发现了地板是熔岩做的',
+  inWall: '在墙里窒息而亡',
+  outOfWorld: '掉出了这个世界',
+  cactus: '被戳死了',
+  sweetBerryBush: '被甜浆果丛戳死了',
+  starve: '饿死了',
+  magic: '被魔法杀死了',
+  wither: '凋零了'
+}
+function deathMessage(type: string | null): string {
+  const id = type ? (DAMAGE[type]?.message ?? type) : 'generic'
+  return '玩家' + (DEATH_MESSAGES[id] ?? '死了')
+}

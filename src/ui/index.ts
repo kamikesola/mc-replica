@@ -11,6 +11,7 @@ import { chestPartnerDir, DIR_VEC } from '../terrain/placement'
 import { maxDamage } from '../items/tools'
 import type { WorldInfo } from '../terrain/worker/protocol'
 import { $, isMobile } from '../utils'
+import Hud, { effectList } from './hud'
 import F3 from './debug/f3'
 import NoiseMap from './debug/noiseMap'
 import SavesPanel from './saves'
@@ -37,6 +38,10 @@ export default class UI {
   status = $('loadingStatus')
   hotbar = $('hotbar')
 
+  /** 心、饥饿值、氧气（v10.4） */
+  hud: Hud
+  private effectsEl = $('effects')
+  private lastEffects = ''
   private frames = 0
   private fps = 0
   private fpsTime = performance.now()
@@ -51,6 +56,7 @@ export default class UI {
     store: SaveStore
   ) {
     this.f3 = new F3(core, terrain, control)
+    this.hud = new Hud($<HTMLCanvasElement>('vitalsHud'), control)
     this.saves = new SavesPanel(store, terrain)
     this.noiseMap = new NoiseMap(terrain, control)
     this.initMenu()
@@ -59,6 +65,21 @@ export default class UI {
     // v10：游戏模式
     const mode = $<HTMLSelectElement>('modeSelect')
     mode.addEventListener('change', () => this.control.setMode(mode.value as 'creative' | 'survival'))
+    // v10.4：难度、死亡界面
+    const difficulty = $<HTMLSelectElement>('difficultySelect')
+    difficulty.addEventListener('change', () => (this.control.difficulty = difficulty.value as typeof this.control.difficulty))
+    this.control.onDeath = (message) => {
+      if (this.inventoryOpen) this.closeInventory(false)
+      this.menu.classList.add('hidden')
+      $('deathMessage').textContent = message
+      $('deathScreen').classList.remove('hidden')
+      this.control.control.unlock()
+    }
+    $('respawn').addEventListener('click', () => {
+      $('deathScreen').classList.add('hidden')
+      this.control.respawn()
+      this.control.control.lock()
+    })
   }
 
   // ---------------------------------------------------------------- 菜单
@@ -78,6 +99,7 @@ export default class UI {
     this.control.control.addEventListener('lock', () => this.menu.classList.add('hidden'))
     this.control.control.addEventListener('unlock', () => {
       if (this.inventoryOpen) return // v10：打开背包时也会松开鼠标，但不显示菜单
+      if (this.control.vitals.dead) return // v10.4：死了显示死亡界面，不显示菜单
       this.menu.classList.remove('hidden')
       this.playButton.textContent = '继续游戏'
     })
@@ -131,6 +153,7 @@ export default class UI {
     this.setDistance(this.terrain.distance)
     this.saves.refresh()
     $<HTMLSelectElement>('modeSelect').value = this.control.mode
+    $<HTMLSelectElement>('difficultySelect').value = this.control.difficulty
     const w = this.terrain.world
     if (w) $('saveStatus').textContent = `当前存档：${w.meta.name}`
   }
@@ -411,6 +434,10 @@ export default class UI {
     // 菜单里的时间滑块跟着走（菜单打开时才看得见）
     if (this.timeInput && !this.menu.classList.contains('hidden') && document.activeElement !== this.timeInput)
       this.timeInput.value = String(((this.terrain.dayTime % 24000) + 24000) % 24000)
+    // v10.4：心、饥饿值、氧气；右上角的药水效果（每秒变一次，按秒比较）
+    this.hud.update()
+    const fx = effectList(this.control)
+    if (fx !== this.lastEffects) this.effectsEl.innerHTML = this.lastEffects = fx
     this.f3.update(this.fps)
     this.noiseMap.update()
   }

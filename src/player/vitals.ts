@@ -164,6 +164,8 @@ export class Vitals {
   lastDamage: string | null = null
 
   isPlayer = true
+  /** 摔不伤（v11：鸡） */
+  fallDamageImmune = false
   /** 创造模式（原版 abilities.invulnerable）：只有掉出世界、/kill 能伤到；不饿；不摔 */
   creative = false
   difficulty: Difficulty = 'normal'
@@ -268,7 +270,7 @@ export class Vitals {
    * 创造模式（能飞的玩家）不摔。
    */
   causeFallDamage(distance: number, multiplier: number, type = 'fall'): void {
-    if (this.isPlayer && this.creative) return
+    if ((this.isPlayer && this.creative) || this.fallDamageImmune) return
     const i = Math.ceil(f32(f32(distance - 3) * multiplier))
     if (i > 0) this.hurt(type, i)
   }

@@ -1,0 +1,246 @@
+import { AABB, type Vec3 } from '../control/physics'
+import { ItemEntity } from '../items/entities'
+import type { ItemStack } from '../items/items'
+import type { LootTables } from '../items/loot'
+import type { SpawnedMob } from './spawn'
+import { DYE, Mob, randomSheepColor, type MobSave, type MobWorld } from './mob'
+import { isMobKind, type MobKind } from './types'
+
+/**
+ * 所有动物（v11）：生成、每 tick、按区块存取、掉东西。
+ *
+ * 动物属于它脚下的区块：区块没加载（或者还没点亮）时，那里的动物存起来不动；区块回来了再放回去（原版的实体区块也是这样）。
+ * 区块第一次生成时，Worker 在算光照的同时按原版放好动物（entity/spawn.ts）；放过的区块记下来，以后不再放。
+ * 存档：每个区块的动物跟着区块的改动一起存（ChunkEdits.entities），有这个字段就说明这个区块放过动物了。
+ */
+export class EntityManager {
+  mobs: Mob[] = []
+  /** 没加载的区块里的动物 */
+  private stored = new Map<string, MobSave[]>()
+  /** 放过动物的区块（第一次生成时放；读存档时有记录的也算） */
+  private spawned = new Set<string>()
+  /** 这次保存以后动物进出过的区块（要重新存） */
+  private touched = new Set<string>()
+
+  constructor(
+    private readonly env: {
+      /** 区块加载并且点亮了（动物可以动了；存着的动物可以放回来了） */
+      ready(cx: number, cz: number): boolean
+      /** 区块还在（没卸载）：不在了才把动物存起来。默认和 ready 一样 */
+      loaded?(cx: number, cz: number): boolean
+      /** 动物用的世界（Control 提供：方块、玩家在哪……） */
+      world(): MobWorld
+      /** 掉一个物品到地上 */
+      addDrop(e: ItemEntity): void
+      /** 战利品表（浏览器里是 items/lootLoader；没有就用最简单的表） */
+      loot?: { tables: LootTables; has(): boolean; load(name: string): Promise<void> }
+    }
+  ) {}
+
+  /** 读存档：区块 → 动物 */
+  load(saved: Map<string, MobSave[]>): void {
+    this.mobs = []
+    this.stored = new Map(saved)
+    this.spawned = new Set(saved.keys())
+    this.touched.clear()
+  }
+
+  wantsSpawn = (cx: number, cz: number): boolean => !this.spawned.has(`${cx},${cz}`)
+
+  /**
+   * Worker 算出来的区块生成动物：我们做了的（猪、牛、羊、鸡）放下去，别的（马、兔子……）先不要。
+   * 羊的颜色、是不是幼崽原版用的是世界的随机数（finalizeSpawn），这里按同样的概率随机：一群里第一只总是大的，后面每只 5% 是幼崽
+   */
+  onSpawns = (cx: number, cz: number, list: SpawnedMob[]): void => {
+    const key = `${cx},${cz}`
+    if (this.spawned.has(key)) return
+    this.spawned.add(key)
+    this.touched.add(key)
+    let first = true
+    for (const s of list) {
+      if (!isMobKind(s.type)) continue
+      const m = new Mob(s.type, s.x, s.y, s.z, s.yaw)
+      m.headYaw = m.prevHeadYaw = s.yaw
+      if (s.type === 'sheep') m.color = randomSheepColor()
+      if (!first && Math.random() < 0.05) {
+        m.age = -24000
+        m.syncBody()
+      }
+      first = false
+      this.mobs.push(m)
+    }
+  }
+
+  /** 新放一只（刷怪蛋、繁殖……；v11 只有调试用：浏览器控制台里 game.control.entities.summon('pig', x, y, z)） */
+  summon(kind: MobKind, x: number, y: number, z: number, yaw = 0): Mob {
+    const m = new Mob(kind, x, y, z, yaw)
+    if (kind === 'sheep') m.color = randomSheepColor()
+    this.mobs.push(m)
+    return m
+  }
+
+  tick(): void {
+    const world = this.env.world()
+    // 区块回来了：放回去
+    for (const [key, list] of this.stored) {
+      const [cx, cz] = key.split(',').map(Number)
+      if (!this.env.ready(cx, cz) || list.length === 0) continue
+      for (const s of list) this.mobs.push(Mob.load(s))
+      this.stored.set(key, [])
+    }
+    const alive: Mob[] = []
+    for (const m of this.mobs) {
+      const key = chunkKey(m.pos)
+      const [cx, cz] = keyXZ(key)
+      if (!(this.env.loaded ?? this.env.ready)(cx, cz)) {
+        // 区块卸载了：存起来
+        if (!m.dead) {
+          const l = this.stored.get(key) ?? []
+          l.push(m.toJSON())
+          this.stored.set(key, l)
+        }
+        this.touched.add(key)
+        continue
+      }
+      // 区块在但还没点亮（刚生成、或者在重算）：先不动
+      if (!this.env.ready(cx, cz)) {
+        alive.push(m)
+        continue
+      }
+      m.tick(world)
+      // 死了就掉东西（原版在 die 的那一刻掉；被打死发生在 tick 外面，所以在这里统一看）
+      if (m.dead && !m.looted) {
+        m.looted = true
+        this.dropLoot(m)
+      }
+      if (m.removed) {
+        this.touched.add(key)
+        continue
+      }
+      const nk = chunkKey(m.pos)
+      if (nk !== key) this.touched.add(key).add(nk)
+      alive.push(m)
+    }
+    this.mobs = alive
+  }
+
+  // ---------------------------------------------------------------- 掉东西
+
+  /** 死了：按战利品表掉东西（没有战利品表时用一张最简单的表代替） */
+  private async dropLoot(m: Mob): Promise<void> {
+    if (m.isBaby) return // 幼崽不掉东西（原版 shouldDropLoot）
+    const ctx = { kind: m.kind, onFire: m.onFire, color: DYE[m.color], sheared: m.sheared }
+    let stacks: ItemStack[] | null = null
+    const loot = this.env.loot
+    if (loot?.has()) {
+      await loot.load(`minecraft:entities/${m.kind}`)
+      stacks = loot.tables.entityDrops(`minecraft:entities/${m.kind}`, ctx)
+    }
+    stacks ??= fallbackDrops(m)
+    for (const st of stacks) this.spawnAt(m.pos, st)
+  }
+
+  /** 原版 Entity.spawnAtLocation：生物脚下，随机一点水平速度、向上 0.2，10 tick 后能捡 */
+  private spawnAt(p: Vec3, st: ItemStack, extra?: Vec3): void {
+    const v = { x: Math.random() * 0.2 - 0.1, y: 0.2, z: Math.random() * 0.2 - 0.1 }
+    if (extra) {
+      v.x += extra.x
+      v.y += extra.y
+      v.z += extra.z
+    }
+    this.env.addDrop(new ItemEntity(st, { x: p.x, y: p.y + (extra ? 1 : 0), z: p.z }, v, 10))
+  }
+
+  /** 剪羊毛（原版 Sheep.shear）：剪过了，按 shearing 表掉 1~3 块毛，每块多一点随机的速度 */
+  async shear(m: Mob): Promise<void> {
+    m.sheared = true
+    let stacks: ItemStack[] | null = null
+    const loot = this.env.loot
+    if (loot?.has()) {
+      await loot.load('minecraft:shearing/sheep')
+      stacks = loot.tables.entityDrops('minecraft:shearing/sheep', { kind: 'sheep', onFire: m.onFire, color: DYE[m.color], sheared: false })
+    }
+    stacks ??= [{ item: `minecraft:${DYE[m.color]}_wool`, count: 1 + Math.floor(Math.random() * 3) }]
+    for (const st of stacks)
+      for (let i = 0; i < st.count; i++) {
+        const r = Math.random
+        this.spawnAt(m.pos, { item: st.item, count: 1 }, { x: (r() - r()) * 0.1, y: r() * 0.05, z: (r() - r()) * 0.1 })
+      }
+  }
+
+  // ---------------------------------------------------------------- 选中
+
+  /**
+   * 准星对着的生物（原版 ProjectileUtil.getEntityHitResult）：视线和每只生物的碰撞箱求交，取最近的。
+   * maxDist 是攻击距离（原版 entity_interaction_range = 3）；被方块挡住的不算（调用方把 maxDist 截到方块那里）
+   */
+  pick(eye: Vec3, dir: Vec3, maxDist: number): { mob: Mob; dist: number } | null {
+    let best: { mob: Mob; dist: number } | null = null
+    for (const m of this.mobs) {
+      if (m.dead) continue
+      const b = m.body.body
+      const box = AABB.body(m.pos, b.width, b.height)
+      const t = rayBox(eye, dir, box)
+      if (t !== null && t <= maxDist && (!best || t < best.dist)) best = { mob: m, dist: t }
+    }
+    return best
+  }
+
+  // ---------------------------------------------------------------- 存档
+
+  /** 存档前：动物在的区块都要重新存 */
+  dirtyKeys(): string[] {
+    for (const m of this.mobs) this.touched.add(chunkKey(m.pos))
+    const out = [...this.touched]
+    this.touched.clear()
+    return out
+  }
+
+  /** 一个区块现在的动物；没放过动物的区块返回 undefined */
+  save(key: string): MobSave[] | undefined {
+    if (!this.spawned.has(key)) return undefined
+    const live = this.mobs.filter((m) => !m.dead && chunkKey(m.pos) === key).map((m) => m.toJSON())
+    return [...(this.stored.get(key) ?? []), ...live]
+  }
+}
+
+const chunkKey = (p: Vec3) => `${Math.floor(p.x / 16)},${Math.floor(p.z / 16)}`
+const keyXZ = (k: string) => k.split(',').map(Number) as [number, number]
+
+/** 没有战利品表（公开版的 demo）时的最简单的表：数量范围和原版的表一样，着火掉熟的 */
+function fallbackDrops(m: Mob): ItemStack[] {
+  const n = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1))
+  const meat = (raw: string, cooked: string) => (m.onFire ? cooked : raw)
+  const out: ItemStack[] = []
+  if (m.kind === 'pig') out.push({ item: meat('minecraft:porkchop', 'minecraft:cooked_porkchop'), count: n(1, 3) })
+  if (m.kind === 'cow') out.push({ item: 'minecraft:leather', count: n(0, 2) }, { item: meat('minecraft:beef', 'minecraft:cooked_beef'), count: n(1, 3) })
+  if (m.kind === 'chicken') out.push({ item: 'minecraft:feather', count: n(0, 2) }, { item: meat('minecraft:chicken', 'minecraft:cooked_chicken'), count: 1 })
+  if (m.kind === 'sheep') {
+    out.push({ item: meat('minecraft:mutton', 'minecraft:cooked_mutton'), count: n(1, 2) })
+    if (!m.sheared) out.push({ item: `minecraft:${DYE[m.color]}_wool`, count: 1 })
+  }
+  return out.filter((s) => s.count > 0)
+}
+
+/** 射线和盒子求交（slab 法），返回距离；起点在盒子里返回 0 */
+function rayBox(o: Vec3, d: Vec3, b: AABB): number | null {
+  let t0 = 0
+  let t1 = Infinity
+  for (const [oa, da, lo, hi] of [
+    [o.x, d.x, b.minX, b.maxX],
+    [o.y, d.y, b.minY, b.maxY],
+    [o.z, d.z, b.minZ, b.maxZ]
+  ]) {
+    if (Math.abs(da) < 1e-12) {
+      if (oa < lo || oa > hi) return null
+      continue
+    }
+    let a = (lo - oa) / da
+    let c = (hi - oa) / da
+    if (a > c) [a, c] = [c, a]
+    t0 = Math.max(t0, a)
+    t1 = Math.min(t1, c)
+    if (t0 > t1) return null
+  }
+  return t0
+}

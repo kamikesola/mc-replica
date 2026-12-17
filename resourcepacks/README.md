@@ -5,7 +5,7 @@
 ## 用原版 1.21.4 的方块模型和纹理
 
 1. 找到你自己的客户端 jar：`.minecraft/versions/1.21.4/1.21.4.jar`（官方启动器下载过 1.21.4 就有），它就是一个 zip。
-2. 拷出六个目录（v10 起多了物品的三个），任选一种方法：
+2. 拷出六个目录（v10 起多了物品的三个；v11 起还有动物的贴图），任选一种方法：
 
 ```text
 python3 tools/vanilla/extract-assets.py <你的 1.21.4.jar>
@@ -24,11 +24,12 @@ resourcepacks/
         items/             物品 → 模型（v10：物品图标）
         models/item/       物品模型（v10）
         textures/item/     物品纹理（v10）
+        textures/entity/   动物的贴图（v11，只要 pig/、cow/、sheep/ 三个目录和 chicken.png）
 ```
 
 3. 重启 `npm run dev`。F3 里“资源包”一行会显示 `vanilla`。
 
-没有资源包时用 v1~v7 程序画的纹理和简单形状（立方体、十字、薄片），游戏照常能玩。
+没有资源包时用 v1~v7 程序画的纹理和简单形状（立方体、十字、薄片），动物用程序画的贴图（v11），游戏照常能玩。
 
 ## 说明
 

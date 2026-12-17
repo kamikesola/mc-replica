@@ -1,3 +1,4 @@
+import type { MobSave } from '../entity/mob'
 import type { VitalsSave } from '../player/vitals'
 /**
  * 存档的存储（v8）：浏览器里是 IndexedDB，测试里是内存。
@@ -57,6 +58,10 @@ export interface ChunkEdits {
    * 没有的（v10.3 以前的存档、原版存档里没改过的区块）不覆盖原版存档里的
    */
   blockEntities?: [number, BlockEntity][]
+  /**
+   * 动物（v11）：这个区块里的动物。有这个字段（哪怕是空数组）就说明区块生成时放过动物了，以后不再放
+   */
+  entities?: MobSave[]
 }
 
 export interface SaveStore {

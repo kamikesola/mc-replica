@@ -2,6 +2,38 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v11 · 动物
+
+文章：[docs/articles/v11-动物.md](docs/articles/v11-动物.md) · 日志：[docs/notes/v11-notes.md](docs/notes/v11-notes.md)
+
+**新增**
+
+- 猪、牛、羊（16 种颜色）、鸡（`src/entity/`）：身体和受伤用 v10.4 的 `livingTick` / `Vitals`（摔落、溺水、着火都照样），鸡慢慢飘落、摔不伤
+- 区块生成时放动物（`entity/spawn.ts`，原版 `NaturalSpawner.spawnMobsForChunkGeneration`）：Worker 算光照时顺便算；
+  **和原版服务端生成的世界逐只对照**——21 个区域、336 个区块、63 只动物的种类、位置、朝向全部一致（`tests/spawn.test.ts`）。
+  没做的动物（马、兔子、狐狸……）也照样算（它们消耗随机数），只是不放出来
+- 原版数据（`tools/vanilla/gen-entities.py` → `entity/entities.json`）：19 种动物的大小、放置类型、高度图、生成规则（读 EntityType、SpawnPlacements 的字节码），
+  四种动物的属性（服务端里召唤出来问）、爱吃的东西（物品标签）、32 种武器 / 工具的攻击力和攻击速度
+- AI（`entity/mob.ts`）：在水里往上游、挨打 / 着火乱跑、跟着拿食物的玩家、小的跟着大的、羊吃草（毛长回来）、闲逛、看玩家；简化的 A* 寻路（`entity/path.ts`）
+- 打（`entity/combat.ts`，原版 Player.attack）：攻击冷却（准星下的小条）、连点只有两成伤害、跳劈暴击 ×1.5、疾跑一击多一级击退、0.1 消耗度、
+  剑掉 1 点耐久其他工具 2 点；挨打有击退、10 tick 无敌时间
+- 掉东西：生物战利品表（着火掉熟肉、羊按颜色掉毛、剪过的不掉毛），没有表时用最简单的表代替；剪刀剪羊毛（`shearing/sheep` 表，1~3 块）、桶挤牛奶、
+  牛奶桶按住右键喝（清除所有效果）
+- 模型和贴图（`entity/models.ts`、`textures.ts`、`render.ts`）：照原版的部件和盒子 UV，有原版贴图（资源包 `textures/entity/`）就用，没有就程序画；
+  走路摆腿、转头、羊吃草低头、鸡扑翅膀、受伤发红、死了倒下、小动物
+- 存档：每个区块的动物存在 `ChunkEdits.entities`；区块卸载时动物存起来，回来时放回去
+- F3 多一行（动物数量、准星对着的动物）；`tools/vanilla/extract-assets.py` 多拷动物贴图和生物 / 剪羊毛的战利品表
+
+**修正**
+
+- 战利品表 `uniform` 的整数：原版是 [round(min), round(max)] 里等概率取，v10 用 floor 几乎抽不到最大值
+
+**已知问题**
+
+- 没有怪物、运行时补刷、繁殖、拴绳、骑乘；生物之间不推挤
+- 寻路是简化的；AI 和原版只是行为像（本来就随机）
+- 导入的原版存档里的动物（`entities/*.mca`）还没读
+
 ## v10.4 · 生命值和饥饿
 
 文章：[docs/articles/v10.4-生命值和饥饿.md](docs/articles/v10.4-生命值和饥饿.md) · 日志：[docs/notes/v10.4-notes.md](docs/notes/v10.4-notes.md)

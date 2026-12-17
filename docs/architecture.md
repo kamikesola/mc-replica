@@ -147,6 +147,23 @@ v10.1：`recipes.ts`（`RecipeBook`：964 个工作台配方，`find(格子, 宽
 `vitals.dead` 时 `die()` 把背包撒出去、`onDeath` 让 UI 显示死亡界面，`respawn()` 回出生点。HUD 在 `ui/hud.ts`（自己画的 9×9 图标，不用资源包）。
 存档：`PlayerSave.vitals`，`WorldMeta.difficulty`；导入原版存档时从 `level.dat` 的 `Player` 读 `Health`、`foodLevel`、`Air`、`active_effects` 等。
 
+## 生物（v11）
+
+`entity/` 下：
+
+- `spawn.ts`：区块生成时放动物（原版 spawnMobsForChunkGeneration），纯函数，输入一个 `SpawnLevel`（方块、亮度、群系、刷怪表）。
+  游戏里在 Worker 的 `light` 任务里跑（`Terrain.wantsSpawn` 决定要不要放，结果经 `Terrain.onSpawns` 交给 EntityManager），测试里直接跑
+- `types.ts` + `entities.json`：生物的大小、放置类型、高度图、生成规则、属性、爱吃的东西，武器的攻击力（`tools/vanilla/gen-entities.py`）
+- `mob.ts`：`Mob` = `Player`（物理，`fixedBody` 换成生物大小、`mobSpeed` 换成生物速度）+ `Vitals`（受伤）+ AI（goal 选择、寻路跟随）。
+  每 tick 先 AI 出 `MoveInput`，再调 v10.4 的 `livingTick`
+- `path.ts`：简化的 A*
+- `index.ts`：`EntityManager`：所有生物、区块卸载时存起来、死了掉东西（战利品表从外面注入，Node 测试不带 Vite 的 glob）、准星选中（射线和碰撞箱）、存档
+- `combat.ts`：攻击冷却、伤害、暴击（Control.attack 用）
+- `models.ts` / `textures.ts` / `render.ts`：原版部件和盒子 UV、程序画的贴图、three.js 渲染（main.ts 每帧 `MobRenderer.update`）
+
+Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `interactMob`（剪毛、挤奶）；`mobWorld()` 把方块、玩家、掉落物交给生物。
+存档：`ChunkEdits.entities`（有这个字段就说明这个区块放过动物了），`WorldSave.save` 的第四个参数是 EntityManager。
+
 ## 红石（v9.1）
 
 `terrain/redstone.ts`：`Redstone` 有一个待处理队列（neighborChanged）和计划刻表。`Terrain.updateBlock` 写入后调用 `changed` + `process`，
@@ -194,6 +211,7 @@ v10.1：`recipes.ts`（`RecipeBook`：964 个工作台配方，`find(格子, 宽
 | `player/` | `index.ts` | 玩家状态（位置、上一 tick 位置、速度、姿势、水深……）、原版物理常数 `PHYSICS`、姿势表 `POSES` |
 | | `vitals.ts` | 生命值、饥饿、氧气、着火、药水效果的数据和规则（v10.4） |
 | | `living.ts` | 一个活物的完整 tick：移动 + 什么时候受什么伤（v10.4） |
+| `entity/` | `spawn.ts` 等 | 生物（v11）：区块生成时放动物、AI、寻路、打、模型渲染，见上面“生物（v11）” |
 | `control/` | `index.ts` | 键鼠输入、20 TPS 循环 + 插值、镜头（眼高、摇晃、视野）、挖放方块、出生点 |
 | | `movement.ts` | 一个 tick 的移动：原版的加速度、摩擦、跳跃、飞行、游泳、潜行、疾跑 |
 | | `physics.ts` | AABB 按轴裁剪碰撞、抬步、潜行防掉落 |
@@ -271,6 +289,8 @@ v10.1：`recipes.ts`（`RecipeBook`：964 个工作台配方，`find(格子, 宽
 | `tests/movement.test.ts` | 移动速度、跳跃、飞行、潜行、抬步、碰撞、游泳，对照原版数值 |
 | `tests/feature.test.ts` | 地物排序、HashSet 顺序；矿脉、矿石、树和原版存档逐格对照（v5）；其余地物按类别和原版完整存档对照（v5.1） |
 | `tests/biome.test.ts` | 气候参数表、温度 / 草色、地表规则的每种条件、原版数据生成的区块（v4） |
+| `tests/spawn.test.ts` | 区块生成时放的动物和原版服务端的世界逐只对照（v11） |
+| `tests/mobs.test.ts` | 动物的身体、打、击退、AI、寻路、战利品表、存档（v11） |
 | `tests/vitals.test.ts` | 摔落、溺水、岩浆、着火、窒息、仙人掌、岩浆块、掉出世界、药水效果和原版服务端的猪逐 tick 对照；饥饿、消耗度、吃东西、存档（v10.4） |
 
 ## 区块的生成流程（v5）

@@ -1,0 +1,157 @@
+import type { MobKind } from './types'
+
+/**
+ * 动物的模型（v11）：照原版客户端的 LayerDefinitions 写的方块（ModelPart 的 cube），
+ * 单位是 1/16 格，y 朝下（原版模型空间），每个方块按原版的“盒子 UV”展开到贴图上。
+ * 有原版贴图时（资源包里的 textures/entity/…）直接贴上去就对；没有的话 render.ts 按同样的 UV 画一张。
+ *
+ * 部件的 pivot 是旋转中心（PartPose.offset），rot 是 x、y、z 三个角（弧度，原版按 ZYX 的顺序转）。
+ * cube：[u, v, x, y, z, 宽, 高, 深, 膨胀]，u、v 是贴图上的起点（texOffs）。
+ */
+
+export type Cube = [u: number, v: number, x: number, y: number, z: number, w: number, h: number, d: number, grow?: number]
+
+export interface PartDef {
+  name: string
+  pivot: [number, number, number]
+  rot?: [number, number, number]
+  cubes: Cube[]
+}
+
+export interface ModelDef {
+  texture: string
+  size: [number, number]
+  parts: PartDef[]
+}
+
+const HALF_PI = Math.PI / 2
+
+/** 原版 QuadrupedModel.createBodyMesh 的四条腿：每条 4×legHeight×4，前后各一对 */
+function legs(h: number, front: number, hind: number, x = 3, cube: Cube = [0, 16, -2, 0, -2, 4, h, 4]): PartDef[] {
+  return [
+    { name: 'right_hind_leg', pivot: [-x, 24 - h, hind], cubes: [cube] },
+    { name: 'left_hind_leg', pivot: [x, 24 - h, hind], cubes: [cube] },
+    { name: 'right_front_leg', pivot: [-x, 24 - h, front], cubes: [cube] },
+    { name: 'left_front_leg', pivot: [x, 24 - h, front], cubes: [cube] }
+  ]
+}
+
+export const MODELS: Record<MobKind, ModelDef> = {
+  // 原版 PigModel：腿高 6，头上多一个鼻子
+  pig: {
+    texture: 'entity/pig/pig',
+    size: [64, 64],
+    parts: [
+      { name: 'head', pivot: [0, 12, -6], cubes: [[0, 0, -4, -4, -8, 8, 8, 8], [16, 16, -2, 0, -9, 4, 3, 1]] },
+      { name: 'body', pivot: [0, 11, 2], rot: [HALF_PI, 0, 0], cubes: [[28, 8, -5, -10, -7, 10, 16, 8]] },
+      ...legs(6, -5, 7)
+    ]
+  },
+  // 原版 CowModel（1.21.4，还没有牛的变种）：头带两只角，身体下面有乳房
+  cow: {
+    texture: 'entity/cow/cow',
+    size: [64, 32],
+    parts: [
+      { name: 'head', pivot: [0, 4, -8], cubes: [[0, 0, -4, -4, -6, 8, 8, 6], [22, 0, -5, -5, -4, 1, 3, 1], [22, 0, 4, -5, -4, 1, 3, 1]] },
+      { name: 'body', pivot: [0, 5, 2], rot: [HALF_PI, 0, 0], cubes: [[18, 4, -6, -10, -7, 12, 18, 10], [52, 0, -2, 2, -8, 4, 6, 1]] },
+      ...legs(12, -6, 7, 4)
+    ]
+  },
+  // 原版 SheepModel：剪过毛的样子（身体是皮），毛在 SHEEP_FUR 里另画一层
+  sheep: {
+    texture: 'entity/sheep/sheep',
+    size: [64, 32],
+    parts: [
+      { name: 'head', pivot: [0, 6, -8], cubes: [[0, 0, -3, -4, -6, 6, 6, 8]] },
+      { name: 'body', pivot: [0, 5, 2], rot: [HALF_PI, 0, 0], cubes: [[28, 8, -4, -10, -7, 8, 16, 6]] },
+      ...legs(12, -5, 7)
+    ]
+  },
+  // 原版 ChickenModel：头、嘴、肉垂各是一个部件（一起转），两条腿，两只翅膀
+  chicken: {
+    texture: 'entity/chicken',
+    size: [64, 32],
+    parts: [
+      { name: 'head', pivot: [0, 15, -4], cubes: [[0, 0, -2, -6, -2, 4, 6, 3]] },
+      { name: 'beak', pivot: [0, 15, -4], cubes: [[14, 0, -2, -4, -4, 4, 2, 2]] },
+      { name: 'red_thing', pivot: [0, 15, -4], cubes: [[14, 4, -1, -2, -3, 2, 2, 2]] },
+      { name: 'body', pivot: [0, 16, 0], rot: [HALF_PI, 0, 0], cubes: [[0, 9, -3, -4, -3, 6, 8, 6]] },
+      { name: 'right_leg', pivot: [-2, 19, 1], cubes: [[26, 0, -1, 0, -3, 3, 5, 3]] },
+      { name: 'left_leg', pivot: [1, 19, 1], cubes: [[26, 0, -1, 0, -3, 3, 5, 3]] },
+      { name: 'right_wing', pivot: [-4, 13, 0], cubes: [[24, 13, 0, 0, -3, 1, 4, 6]] },
+      { name: 'left_wing', pivot: [4, 13, 0], cubes: [[24, 13, -1, 0, -3, 1, 4, 6]] }
+    ]
+  }
+}
+
+/** 原版 SheepFurModel：比身体大一圈的毛（头 0.6、身体 1.75、腿 0.5 的膨胀），按羊的颜色染色 */
+export const SHEEP_FUR: ModelDef = {
+  texture: 'entity/sheep/sheep_fur',
+  size: [64, 32],
+  parts: [
+    { name: 'head', pivot: [0, 6, -8], cubes: [[0, 0, -3, -4, -4, 6, 6, 6, 0.6]] },
+    { name: 'body', pivot: [0, 5, 2], rot: [HALF_PI, 0, 0], cubes: [[28, 8, -4, -10, -7, 8, 16, 6, 1.75]] },
+    ...legs(12, -5, 7, 3, [0, 16, -2, 0, -2, 4, 6, 4, 0.5])
+  ]
+}
+
+/** 羊毛的颜色（原版 DyeColor.getTextureDiffuseColor；Sheep.getColor：白色是 0xE6E6E6，别的乘 0.75） */
+const DYE_RGB = [0xf9fffe, 0xf9801d, 0xc74ebd, 0x3ab3da, 0xfed83d, 0x80c71f, 0xf38baa, 0x474f52, 0x9d9d97, 0x169c9c, 0x8932b8, 0x3c44aa, 0x835432, 0x5e7c16, 0xb02e26, 0x1d1d21]
+export function woolColor(dye: number): [number, number, number] {
+  if (dye === 0) return [0xe6 / 255, 0xe6 / 255, 0xe6 / 255]
+  const c = DYE_RGB[dye]
+  return [(((c >> 16) & 255) / 255) * 0.75, (((c >> 8) & 255) / 255) * 0.75, ((c & 255) / 255) * 0.75]
+}
+
+/**
+ * 一个方块的 6 个面（原版 ModelPart.Cube）：顶点和 UV 完全照原版。
+ * 返回每个面 4 个顶点（模型空间，单位 1/16）和 4 个 UV（像素），以及这个面在世界里朝哪（给它一点明暗）
+ */
+export function cubeFaces(c: Cube): { verts: [number, number, number][]; uvs: [number, number][]; shade: number }[] {
+  const [u, v, x, y, z, w, h, d, g = 0] = c
+  const x0 = x - g
+  const y0 = y - g
+  const z0 = z - g
+  const x1 = x + w + g
+  const y1 = y + h + g
+  const z1 = z + d + g
+  const V: [number, number, number][] = [
+    [x0, y0, z0],
+    [x1, y0, z0],
+    [x1, y1, z0],
+    [x0, y1, z0],
+    [x0, y0, z1],
+    [x1, y0, z1],
+    [x1, y1, z1],
+    [x0, y1, z1]
+  ]
+  const j = u
+  const k = u + d
+  const l = u + d + w
+  const m = u + d + w + w
+  const n = u + d + w + d
+  const o = u + d + w + d + w
+  const p = v
+  const q = v + d
+  const r = v + d + h
+  // 原版 Polygon(顶点, u0, v0, u1, v1)：第 0 个顶点 (u1, v0)，第 1 个 (u0, v0)，第 2 个 (u0, v1)，第 3 个 (u1, v1)
+  const face = (ix: number[], u0: number, v0: number, u1: number, v1: number, shade: number) => ({
+    verts: ix.map((i) => V[i]),
+    uvs: [
+      [u1, v0],
+      [u0, v0],
+      [u0, v1],
+      [u1, v1]
+    ] as [number, number][],
+    shade
+  })
+  // 模型空间 y 朝下，所以 DOWN 那一面（y 最小）其实是看到的顶面
+  return [
+    face([5, 4, 0, 1], k, p, l, q, 1),
+    face([2, 3, 7, 6], l, q, m, p, 0.5),
+    face([0, 4, 7, 3], j, q, k, r, 0.6),
+    face([1, 0, 3, 2], k, q, l, r, 0.8),
+    face([6, 5, 1, 2], l, q, n, r, 0.6),
+    face([4, 5, 6, 7], n, q, o, r, 0.8)
+  ]
+}

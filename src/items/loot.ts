@@ -1,6 +1,15 @@
 import { BLOCK_OF, NAME_BY_BLOCK, propOf } from '../terrain/blocks'
 import type { ItemStack } from './items'
 import { inItemTag } from './recipes'
+import { cookingRecipe } from './smelting'
+
+/** 掉东西的那只生物（v11，实体的战利品表用）：着火了吗（掉熟肉）、羊的颜色和剪没剪过 */
+export interface LootEntity {
+  kind: string
+  onFire: boolean
+  color?: string
+  sheared?: boolean
+}
 
 /**
  * 战利品表（v10，原版 LootTable）：方块被挖掉时掉什么。原版每种方块一个 JSON（data/minecraft/loot_table/blocks/），比如：
@@ -31,6 +40,31 @@ export class LootTables {
 
   /** 挖的时候手上拿的物品（v10.1，match_tool 用） */
   private tool: string | undefined
+  /** v11：实体的表——是谁掉的 */
+  private entity: LootEntity | undefined
+
+  /**
+   * 生物死了 / 被剪毛时掉的东西（v11）：table 是表名（"minecraft:entities/pig"、"minecraft:shearing/sheep"），没有表返回 null。
+   * 表里引用别的表（羊按颜色引用 entities/sheep/white……）要先读进来（lootLoader.loadLootTable 会顺着引用读）
+   */
+  entityDrops(table: string, entity: LootEntity): ItemStack[] | null {
+    this.tool = undefined
+    this.entity = entity
+    const out = this.roll(table, -1)
+    this.entity = undefined
+    if (out === null) return null
+    const merged = new Map<string, number>()
+    for (const st of out) if (st.count > 0) merged.set(st.item, (merged.get(st.item) ?? 0) + st.count)
+    return [...merged].map(([item, count]) => ({ item, count }))
+  }
+
+  private roll(table: string, s: number): ItemStack[] | null {
+    const t = this.tables.get(table)
+    if (!t) return null
+    const out: ItemStack[] = []
+    for (const pool of (t.pools as Json[] | undefined) ?? []) this.pool(pool, s, out)
+    return out
+  }
 
   /** 方块状态 s 被挖掉时掉的东西；没有表返回 null（调用的一方决定怎么办）。tool：手上拿的物品 */
   blockDrops(s: number, tool?: string): ItemStack[] | null {
@@ -48,7 +82,7 @@ export class LootTables {
 
   private pool(pool: Json, s: number, out: ItemStack[]): void {
     if (!this.conditions(pool.conditions as Json[] | undefined, s)) return
-    const rolls = Math.floor(this.num(pool.rolls as NumberProvider))
+    const rolls = this.int(pool.rolls as NumberProvider)
     for (let r = 0; r < rolls; r++) {
       // 展开条目（alternatives 取第一个满足条件的，group 全要），按权重抽一个
       const choices: { entry: Json; weight: number }[] = []
@@ -79,15 +113,24 @@ export class LootTables {
       for (const c of children) if (!this.expand(c, s, out)) break
       return true
     }
-    if (type === 'item' || type === 'empty') {
+    if (type === 'item' || type === 'empty' || type === 'loot_table') {
       out.push({ entry: e, weight: Number(e.weight ?? 1) })
       return true
     }
-    return false // loot_table、tag、dynamic（潜影盒的内容……）：不支持
+    return false // tag、dynamic（潜影盒的内容……）：不支持
   }
 
   private create(e: Json, s: number, out: ItemStack[]): void {
     if (String(e.type).endsWith('empty')) return
+    if (String(e.type).endsWith('loot_table')) {
+      // v11：引用别的表（羊的毛按颜色）
+      const sub = typeof e.value === 'string' ? this.roll(e.value, s) : null
+      if (sub) {
+        this.functions(e.functions as Json[] | undefined, s, sub)
+        out.push(...sub)
+      }
+      return
+    }
     const stack = [{ item: String(e.name), count: 1 }]
     this.functions(e.functions as Json[] | undefined, s, stack)
     out.push(...stack)
@@ -99,7 +142,7 @@ export class LootTables {
       const name = String(f.function).replace('minecraft:', '')
       for (const st of stacks) {
         if (name === 'set_count') {
-          const n = Math.floor(this.num(f.count as NumberProvider))
+          const n = this.int(f.count as NumberProvider)
           st.count = f.add ? st.count + n : n
         } else if (name === 'limit_count') {
           const lim = f.limit as NumberProvider | { min?: NumberProvider; max?: NumberProvider }
@@ -116,7 +159,12 @@ export class LootTables {
             for (let i = 0; i < p.extra; i++) if (this.random() < p.probability) st.count++
           }
         }
-        // explosion_decay（没有爆炸）、copy_components、copy_state、set_components……不影响数量，跳过
+        else if (name === 'furnace_smelt') {
+          // v11：着火的猪掉熟猪排（按熔炉配方换成产物）
+          const r = cookingRecipe('smelting', st.item)
+          if (r) st.item = r.result
+        }
+        // explosion_decay（没有爆炸）、enchanted_count_increase（抢夺 0 级不加）、copy_components、copy_state、set_components……不影响数量，跳过
       }
     }
   }
@@ -149,9 +197,25 @@ export class LootTables {
           return (v.min === undefined || n >= Number(v.min)) && (v.max === undefined || n <= Number(v.max))
         })
       }
-      case 'entity_properties':
-        // 挖方块的那个实体（玩家）存在；带具体条件的（着火了吗、穿什么……）不支持
-        return c.entity === 'this' && Object.keys((c.predicate as Json) ?? {}).length === 0
+      case 'entity_properties': {
+        const p = (c.predicate as Json) ?? {}
+        const e = this.entity
+        // 方块表：挖方块的那个实体（玩家）存在；带具体条件的不支持
+        if (!e) return c.entity === 'this' && Object.keys(p).length === 0
+        // v11：生物的表。this = 死掉的生物：着火了吗、羊的颜色和剪没剪过；direct_attacker（武器上的附魔）：还没有附魔，不满足
+        if (c.entity !== 'this') return false
+        const flags = p.flags as Json | undefined
+        if (flags?.is_on_fire !== undefined && flags.is_on_fire !== e.onFire) return false
+        const ts = p.type_specific as Json | undefined
+        if (ts) {
+          if (String(ts.type) !== `minecraft:${e.kind}`) return false
+          if (ts.color !== undefined && ts.color !== e.color) return false
+          if (ts.sheared !== undefined && ts.sheared !== e.sheared) return false
+        }
+        return !p.equipment && !p.effects
+      }
+      case 'killed_by_player':
+        return this.entity !== undefined // v11：我们的生物只会被玩家打死（掉下来摔死不算，原版也是）
       case 'match_tool': {
         // v10.1：{"items": "minecraft:shears"} / {"items": "#minecraft:cluster_max_harvestables"}；
         // 附魔条件（{"predicates": {"minecraft:enchantments": ...}}，精准采集）还没有附魔，不满足
@@ -167,6 +231,19 @@ export class LootTables {
       default:
         return false
     }
+  }
+
+  /**
+   * 整数（原版 NumberProvider.getInt）：uniform 是 [round(min), round(max)] 里的整数，每个一样可能。
+   * v10 时这里用的是 floor(浮点数)，最大值几乎抽不到（1..3 只会出 1、2），v11 改对
+   */
+  private int(p: NumberProvider | undefined): number {
+    if (p !== undefined && typeof p === 'object' && String(p.type ?? 'minecraft:uniform').replace('minecraft:', '') === 'uniform') {
+      const min = Math.round(this.num(p.min))
+      const max = Math.round(this.num(p.max))
+      return min + Math.floor(this.random() * (max - min + 1))
+    }
+    return Math.floor(this.num(p))
   }
 
   private num(p: NumberProvider | undefined): number {

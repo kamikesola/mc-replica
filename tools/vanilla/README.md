@@ -153,3 +153,21 @@ python3 tools/vanilla/make-damage-fixture.py  server-extract/META-INF/versions/1
   - `NoAI` 的猪连重力都没有，所以用带 AI 的猪、移动速度属性设 0；带 AI 的猪在水里会往上游（随机的），溺水和岩浆的场景头顶封一块玻璃
   - `tick step 1` 之后把 `time query gametime` 和 `data get entity` 放在同一批命令里发，游戏时间正好加 1 才记下，保证每行对应确定的 tick
   - 刚 `forceload` 的区块要过几 tick 才开始让实体动，所以先把所有场景的区块加载好、走 100 tick 再开始
+
+## 7. 动物（v11）
+
+```bash
+python3 tools/vanilla/gen-entities.py         server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs reports-out/reports/items.json
+python3 tools/vanilla/make-entity-fixture.py  server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs datapacks/vanilla/worldgen
+```
+
+- `gen-entities.py` → `src/entity/entities.json`：
+  - 大小：EntityType 的注册代码（`ldc "pig"` 后面的 `sized(w, h)`、`eyeHeight(e)`、`immuneTo(...)`）
+  - 生成规则：SpawnPlacements 的注册代码（放置类型、高度图、规则方法；规则方法是 lambda，用 `javap -v` 的 BootstrapMethods 找到），
+    再看规则方法里查的方块标签（BlockTags 的字段 → 名字）
+  - 属性：服务端里召唤、`attribute <实体> <属性> base get`（冻住时 NBT 的 attributes 是空的）
+  - 爱吃的东西（物品标签 pig_food 等）、武器的攻击力 / 攻击速度（items.json 的 attribute_modifiers）
+- `make-entity-fixture.py` → `tests/fixtures/spawn11.json`：种子 42、完整地物（make-world.py 的 full 模式），forceload `areas.txt` 的 21 个区域，
+  读存档里 full 区块的动物（`entities/*.mca`）。要点：
+  - 先 `tick freeze`：forceload 的区块没人也会跑实体 tick，动物生成以后会走动
+  - `execute if loaded` 在控制台没有输出，所以隔 20 秒 `save-all flush` 一次，自己读区域文件看区块的 Status

@@ -1,3 +1,4 @@
+import type { SpawnedMob } from '../../entity/spawn'
 import type { BakedModels } from '../models/bakery'
 import type { PalettedData } from '../chunk/PalettedContainer'
 import type { SectionMeshes } from './surface'
@@ -66,9 +67,13 @@ export interface Requests {
   assemble: [{ cx: number; cz: number; protos: Proto[]; decorations: Decoration[] | null }, ChunkData]
   /**
    * 光照 + 网格（v6）：chunks 是周围 3×3 个区块的方块（先 z 后 x），返回中心区块 18×18 列的光照和每个 section 的网格。
-   * greedy=false 时不合并面（对比用）
+   * greedy=false 时不合并面（对比用）。
+   * v11：spawn=true 时顺便按原版放区块生成时的动物（第一次生成的区块才要，见 entity/spawn.ts）
    */
-  light: [{ chunks: Uint16Array[]; greedy: boolean; cx: number; cz: number }, { light: Uint8Array; meshes: SectionMeshes[]; changes: Int32Array; ms: number }]
+  light: [
+    { chunks: Uint16Array[]; greedy: boolean; cx: number; cz: number; spawn?: boolean },
+    { light: Uint8Array; meshes: SectionMeshes[]; changes: Int32Array; ms: number; spawns?: SpawnedMob[] }
+  ]
   /** 天空和雾的颜色（v6）：玩家所在位置周围的生物群系 sky_color / fog_color 按原版 CubicSampler 平均 */
   skyColors: [{ x: number; y: number; z: number }, { sky: [number, number, number]; fog: [number, number, number] }]
   /** F3 调试屏的 NoiseRouter 一行 */

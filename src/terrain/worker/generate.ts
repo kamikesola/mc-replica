@@ -10,7 +10,10 @@
 import { type NoiseSettingsInfo, Worldgen } from '../worldgen'
 import { peaksAndValleys } from '../worldgen/density/peaksAndValleys'
 import { loadPacks } from './datapacks'
-import type { Method, Params, RequestMessage, ResponseMessage, Result } from './protocol'
+import type { Method, Params, Requests, RequestMessage, ResponseMessage, Result } from './protocol'
+import { spawnForChunk, type SpawnedMob, type SpawnLevel } from '../../entity/spawn'
+import { LP } from '../light/LightEngine'
+import { BlockType } from '../blocks'
 import { chunkFromBlocks, chunkSource, generateChunk, meshChunk } from './surface'
 import { assembleTask, decorateTask, decorationBuffers, protoBuffers, protoTask } from './tasks'
 import { chunkNbt, decodeChunk } from '../../save/anvil'
@@ -109,13 +112,16 @@ const handlers: { [M in Method]: Handler<M> } = {
     settleLeaves(p.chunks, settings.height)
     const changes: number[] = []
     for (let i = 0; i < before.length; i++) if (before[i] !== p.chunks[4][i]) changes.push(i, p.chunks[4][i])
-    const r = { ...meshChunk(p.chunks, settings.height, hasSkyLight(settingsId), { greedy: p.greedy }, [p.cx * 16, settings.minY, p.cz * 16]), changes: Int32Array.from(changes) }
+    const r: Requests['light'][1] = { ...meshChunk(p.chunks, settings.height, hasSkyLight(settingsId), { greedy: p.greedy }, [p.cx * 16, settings.minY, p.cz * 16]), changes: Int32Array.from(changes), ms: 0 }
+    // v11：区块生成时放的动物（只在主世界：下界的炽足兽我们还没做）
+    if (p.spawn && settingsId.includes('overworld')) r.spawns = chunkSpawns(_wg, settingsId, settings, p.cx, p.cz, p.chunks, r.light)
     const buffers: ArrayBufferLike[] = [r.light.buffer, r.changes.buffer]
     for (const m of r.meshes) {
       if (!m) continue
       for (const part of [m.opaque, m.water]) buffers.push(part.positions.buffer, part.uv.buffer, part.info.buffer, part.light.buffer, part.indices.buffer)
     }
-    return [{ ...r, ms: performance.now() - t0 }, buffers as Transferable[]]
+    r.ms = performance.now() - t0
+    return [r, buffers as Transferable[]]
   },
 
   skyColors(wg, p) {
@@ -183,4 +189,31 @@ self.onmessage = async (e: MessageEvent<RequestMessage>) => {
     reply = { id, ok: false, error: (err as Error).message }
   }
   self.postMessage(reply, { transfer })
+}
+
+/** v11：用光照任务手上的 3×3 区块和光照，按原版放动物（entity/spawn.ts） */
+function chunkSpawns(wg: Worldgen, settingsId: string, s: NoiseSettingsInfo, cx: number, cz: number, nine: Uint16Array[], light: Uint8Array): SpawnedMob[] {
+  const biomes = wg.biomes(settingsId)
+  const level: SpawnLevel = {
+    minY: s.minY,
+    height: s.height,
+    seaLevel: s.seaLevel,
+    state: (x, y, z) => {
+      if (y < s.minY || y >= s.minY + s.height) return BlockType.air
+      const lx = x - cx * 16
+      const lz = z - cz * 16
+      return nine[(Math.floor(lz / 16) + 1) * 3 + Math.floor(lx / 16) + 1][((y - s.minY) * 16 + (lz & 15)) * 16 + (lx & 15)]
+    },
+    brightness: (x, y, z) => {
+      const v = light[((y - s.minY) * LP + z - cz * 16 + 1) * LP + x - cx * 16 + 1]
+      return Math.max(v & 15, v >> 4)
+    },
+    biome: (x, y, z) => biomes.getBiome(x, y, z),
+    creatures: (b) => {
+      const d = wg.biome(b)
+      return { spawners: d.creatures, probability: d.creatureProbability }
+    },
+    biomeInTag: (b, tag) => tag.endsWith('polar_bears_spawn_on_alternate_blocks') && /frozen_ocean$/.test(b)
+  }
+  return spawnForChunk(level, wg.seed, cx, cz)
 }

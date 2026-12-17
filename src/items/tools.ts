@@ -104,3 +104,17 @@ export function damageTool(stack: ItemStack, hardness: number): boolean {
 export function canBreakInCreative(item: string | undefined): boolean {
   return !item || !(item.endsWith('_sword') || item === 'minecraft:trident' || item === 'minecraft:mace' || item === 'minecraft:debug_stick')
 }
+
+/**
+ * 拿它打了一下（v11，原版 Item.hurtEnemy → postHurtEnemy）：剑、三叉戟、重锤掉 1 点耐久，别的工具（镐斧锹锄）掉 2 点；
+ * amount 给了就按它（剪刀剪羊毛 1 点）。坏了返回 false
+ */
+export function damageOnAttack(stack: ItemStack, amount?: number): boolean {
+  const max = maxDamage(stack.item)
+  if (!max) return true
+  const weapon = stack.item.endsWith('_sword') || stack.item === 'minecraft:trident' || stack.item === 'minecraft:mace'
+  const n = amount ?? (weapon ? 1 : TOOLS.has(stack.item) ? 2 : 0)
+  if (n === 0) return true
+  stack.damage = (stack.damage ?? 0) + n
+  return stack.damage < max
+}

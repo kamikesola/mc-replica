@@ -463,6 +463,17 @@ canvas {
   background: rgba(0, 0, 0, 0.5);
   pointer-events: none;
 }
+#attackBar {
+  position: fixed;
+  left: 50%;
+  top: calc(50% + 12px);
+  width: 16px;
+  height: 3px;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+#attackBar i,
 #useBar i {
   display: block;
   height: 100%;

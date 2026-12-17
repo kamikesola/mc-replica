@@ -11,12 +11,15 @@ const files: Record<string, () => Promise<unknown>> =
     ? {}
     : {
         ...import.meta.glob('/datapacks/*/loot_table/blocks/*.json', { import: 'default' }),
-        ...import.meta.glob('/datapacks/*/data/minecraft/loot_table/blocks/*.json', { import: 'default' })
+        ...import.meta.glob('/datapacks/*/data/minecraft/loot_table/blocks/*.json', { import: 'default' }),
+        // v11：生物死了掉什么、剪羊毛掉什么（羊按颜色有子表：entities/sheep/white……）
+        ...import.meta.glob('/datapacks/*/loot_table/{entities,shearing}/**/*.json', { import: 'default' }),
+        ...import.meta.glob('/datapacks/*/data/minecraft/loot_table/{entities,shearing}/**/*.json', { import: 'default' })
       }
 
-/** "minecraft:blocks/stone" → 加载函数 */
+/** "minecraft:blocks/stone"、"minecraft:entities/sheep/white" → 加载函数 */
 const byName = new Map<string, () => Promise<unknown>>()
-for (const [path, load] of Object.entries(files)) byName.set(`minecraft:blocks/${path.split('/').pop()!.replace('.json', '')}`, load)
+for (const [path, load] of Object.entries(files)) byName.set(`minecraft:${path.split('/loot_table/')[1].replace('.json', '')}`, load)
 
 const tables = new Map<string, Record<string, unknown>>()
 export const lootTables = new LootTables(tables)
@@ -24,9 +27,14 @@ export const lootTables = new LootTables(tables)
 /** 有没有战利品表可用 */
 export const hasLootTables = () => byName.size > 0
 
-/** 确保这张表读进来了（第一次挖某种方块时读） */
+/** 确保这张表读进来了（第一次挖某种方块时读）；v11：表里引用的别的表也一起读 */
 export async function loadLootTable(name: string): Promise<void> {
   if (tables.has(name)) return
   const load = byName.get(name)
-  if (load) tables.set(name, (await load()) as Record<string, unknown>)
+  if (!load) return
+  const t = (await load()) as Record<string, unknown>
+  tables.set(name, t)
+  // 引用别的表的条目：{"type": "minecraft:loot_table", "value": "minecraft:entities/sheep/white"}（value 是字符串的只有这种）
+  const refs = [...JSON.stringify(t).matchAll(/"value":"(minecraft:[\w/]+)"/g)].map((m) => m[1])
+  await Promise.all(refs.map((r) => loadLootTable(r)))
 }

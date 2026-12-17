@@ -141,9 +141,10 @@ for n in sorted(z.namelist()):
 FOODS = {}
 for name, it in json.load(open(items_report)).items():
     c = it['components']
-    if 'minecraft:food' not in c:
+    # v11：牛奶桶不是食物（没有 food 组件），但也是“按住右键喝”的，喝完清掉所有效果
+    if 'minecraft:food' not in c and name != 'minecraft:milk_bucket':
         continue
-    f = c['minecraft:food']
+    f = c.get('minecraft:food', {'nutrition': 0, 'saturation': 0.0, 'can_always_eat': True})
     cons = c.get('minecraft:consumable', {})
     e = {'nutrition': f['nutrition'], 'saturation': f['saturation'], 'ticks': round(cons.get('consume_seconds', 1.6) * 20)}
     if f.get('can_always_eat'):

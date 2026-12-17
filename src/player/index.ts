@@ -123,8 +123,15 @@ export default class Player {
 
   /** 当前移动速度属性：疾跑时 0.13 */
   get speedAttribute() {
+    if (this.mobSpeed !== null) return this.mobSpeed
     return PHYSICS.WALK_SPEED * (this.sprinting ? PHYSICS.SPRINT_MULTIPLIER : 1)
   }
+
+  /**
+   * 生物的速度（v11，原版 Mob.setSpeed）：MoveControl 每 tick 设成 速度系数 × movement_speed 属性。
+   * 生物用这个对象做物理时设它，玩家是 null
+   */
+  mobSpeed: number | null = null
 
   /** 状态描述（F3 用） */
   get state(): string {

@@ -4,6 +4,7 @@ import Chunk, { CHUNK_SIZE } from './chunk/Chunk'
 import Section from './chunk/Section'
 import { FluidTicker } from './fluid/FluidTicker'
 import Highlight from './highlight'
+import type { SpawnedMob } from '../entity/spawn'
 import Materials from './mesh/materials'
 import { fillLightHood } from './light/LightEngine'
 import { updateLight, type LightWorld } from './light/LightUpdater'
@@ -157,6 +158,13 @@ export default class Terrain {
     return this.modelsReady
   }
 
+  /**
+   * 区块生成时放的动物（v11）：wantsSpawn 说这个区块要不要放（第一次生成、不是导入的原版存档），
+   * 光照任务顺便按原版算出来，交给 onSpawns（EntityManager）
+   */
+  wantsSpawn: ((cx: number, cz: number) => boolean) | null = null
+  onSpawns: ((cx: number, cz: number, mobs: SpawnedMob[]) => void) | null = null
+
   /** 丢掉所有区块重新生成（玩家改动保留） */
   reload(): void {
     for (const c of this.chunks.values()) c.dispose(this.scene)
@@ -251,7 +259,13 @@ export default class Terrain {
     const generation = this.generation
     c.lighting = true
     this.pool
-      .call('light', { chunks: nine.map((n) => n.flat), greedy: this.greedy, cx: c.cx, cz: c.cz })
+      .call('light', {
+        chunks: nine.map((n) => n.flat),
+        greedy: this.greedy,
+        cx: c.cx,
+        cz: c.cz,
+        spawn: this.world?.meta.source !== 'vanilla' && (this.wantsSpawn?.(c.cx, c.cz) ?? false)
+      })
       .then((r) => {
         c.lighting = false
         if (generation !== this.generation || this.chunks.get(`${c.cx},${c.cz}`) !== c) return
@@ -263,6 +277,7 @@ export default class Terrain {
         for (let k = 0; k < r.changes.length; k += 2) c.setRaw(r.changes[k], r.changes[k + 1])
         for (let sy = 0; sy < r.meshes.length; sy++) this.setSectionMesh(c, sy, r.meshes[sy])
         this.syncBorders(c)
+        if (r.spawns) this.onSpawns?.(c.cx, c.cz, r.spawns)
       })
       .catch((e) => {
         c.lighting = false

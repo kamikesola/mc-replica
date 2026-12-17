@@ -1,0 +1,505 @@
+import Player from '../player'
+import { livingTick, type LivingWorld } from '../player/living'
+import { Vitals } from '../player/vitals'
+import type { MoveInput } from '../control/movement'
+import { BLOCK_OF, FLUID_KIND, FluidKind, NAME_BY_BLOCK } from '../terrain/blocks'
+import { findPath, standable, type PathNode } from './path'
+import { ENTITY_TYPES, type MobKind } from './types'
+
+/**
+ * 一只动物（v11）：猪、牛、羊、鸡。
+ *
+ * 身体和受伤直接用玩家那一套：Player（位置、速度、碰撞，fixedBody 换成这种动物的大小）+ Vitals（生命值、着火、溺水……），
+ * 每 tick 调 v10.4 的 livingTick。不同的是输入：玩家的输入来自键盘，动物的来自 AI（下面的 goals）。
+ *
+ * AI 照原版的 Goal 系统写，每种动物的目标和优先级（数字小的先）：
+ *   0 FloatGoal                 在水里往上游（每 tick 80% 的概率跳一下）
+ *   1 PanicGoal                 挨打了、着火了：往随机方向跑（猪 1.25 倍速、牛 2 倍、羊 1.25、鸡 1.4）
+ *   3 TemptGoal                 10 格内有玩家拿着它爱吃的：跟着走，离 2.5 格停下
+ *   4 FollowParentGoal          小的跟着大的
+ *   5 EatBlockGoal（只有羊）     低头吃草：草方块变泥土，剪过的毛长回来
+ *   6 WaterAvoidingRandomStroll 隔一阵在 10 格内随便找个地方走过去，躲着水
+ *   7 LookAtPlayerGoal          6 格内有玩家：2% 的概率看他一会儿
+ *   8 RandomLookAroundGoal      2% 的概率随便看看
+ * 同一时间“移动类”的目标只跑一个（优先级高的打断低的），“看”的目标也只跑一个。
+ *
+ * 不和原版逐 tick 一样：原版的随机数每只生物一个、寻路要复杂得多（见 path.ts），AI 本来就随机，对不上也没法对。
+ */
+
+let nextId = 1
+
+export interface MobSave {
+  kind: MobKind
+  x: number
+  y: number
+  z: number
+  yaw: number
+  vx?: number
+  vy?: number
+  vz?: number
+  health: number
+  fire?: number
+  air?: number
+  /** < 0 是幼崽：还要多少 tick 长大（原版 Age） */
+  age?: number
+  color?: number
+  sheared?: boolean
+  /** 鸡：还要多少 tick 下蛋 */
+  eggTime?: number
+}
+
+/** 羊毛的 16 种颜色（原版 DyeColor 的顺序） */
+export const DYE = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'] as const
+
+/** 原版 Sheep.getRandomSheepColor：白 81.836%、黑灰浅灰各 5%、棕 3%、粉 0.164% */
+export function randomSheepColor(r = Math.random()): number {
+  const i = Math.floor(r * 100)
+  if (i < 5) return 15
+  if (i < 10) return 7
+  if (i < 15) return 8
+  if (i < 18) return 12
+  return Math.random() * 500 < 1 ? 6 : 0
+}
+
+/** 恐慌、被诱惑、闲逛时的速度系数（原版 registerGoals 里的数） */
+const SPEED: Record<MobKind, { panic: number; tempt: number; stroll: number; parent: number }> = {
+  pig: { panic: 1.25, tempt: 1.2, stroll: 1.0, parent: 1.1 },
+  cow: { panic: 2.0, tempt: 1.25, stroll: 1.0, parent: 1.25 },
+  sheep: { panic: 1.25, tempt: 1.1, stroll: 1.0, parent: 1.1 },
+  chicken: { panic: 1.4, tempt: 1.0, stroll: 1.0, parent: 1.1 }
+}
+
+/** 动物能看到的世界：方块、玩家在哪、他手上拿着什么 */
+export interface MobWorld extends LivingWorld {
+  player: { x: number; y: number; z: number; eyeY: number; held: string | null; alive: boolean } | null
+  /** 方块变了（羊吃草） */
+  setBlock(x: number, y: number, z: number, state: number): void
+  grass: { tall: number; dirt: number }
+  /** 掉东西（鸡下蛋） */
+  drop(item: string, x: number, y: number, z: number): void
+  random(): number
+  /** 附近（8 格内）同种的大动物（幼崽跟着它走） */
+  adultNear(m: Mob): { x: number; y: number; z: number } | null
+}
+
+type Goal = 'panic' | 'tempt' | 'parent' | 'eat' | 'stroll' | null
+
+export class Mob {
+  readonly id = nextId++
+  readonly body = new Player()
+  readonly vitals = new Vitals()
+  /** 身体朝向（原版 yRot / yBodyRot，角度，0 朝南、顺时针） */
+  yaw = 0
+  prevYaw = 0
+  /** 头的朝向、抬头低头（原版 yHeadRot、xRot） */
+  headYaw = 0
+  prevHeadYaw = 0
+  pitch = 0
+  prevPitch = 0
+  /** 走路动画（原版 WalkAnimationState：position 是腿摆动的相位，speed 是幅度） */
+  walkPos = 0
+  walkSpeed = 0
+  prevWalkSpeed = 0
+  /** < 0 是幼崽 */
+  age = 0
+  color = 0
+  sheared = false
+  /** 羊吃草的动画（原版 eatAnimationTick：40 → 0） */
+  eatTick = 0
+  eggTime = 6000
+  /** 鸡扑翅膀（原版 flap / flapSpeed） */
+  flap = 0
+  prevFlap = 0
+  flapSpeed = 0
+  prevFlapSpeed = 0
+  /** 死了以后的倒地动画（原版 deathTime，到 20 消失） */
+  deathTime = 0
+  /** 最近一次被玩家打了多久了（原版 lastHurtByMob 100 tick 内恐慌） */
+  hurtByPlayer = -1
+  /** 倒地动画放完了，可以删掉了 */
+  removed = false
+  /** 死了以后掉过东西了 */
+  looted = false
+
+  private goal: Goal = null
+  private goalTicks = 0
+  private path: PathNode[] | null = null
+  private speedMod = 1
+  private lookTarget: { x: number; y: number; z: number } | null = null
+  private lookTicks = 0
+  private stuckTicks = 0
+  private lastPathDist = Infinity
+
+  constructor(
+    readonly kind: MobKind,
+    x: number,
+    y: number,
+    z: number,
+    yaw = 0
+  ) {
+    const t = ENTITY_TYPES[kind]
+    this.body.fixedBody = { width: t.width, height: t.height, eye: t.eyeHeight }
+    this.body.pos = { x, y, z }
+    this.body.prevPos = { x, y, z }
+    this.vitals.isPlayer = false
+    this.vitals.fireImmuneTicks = 1
+    // 鸡摔不伤（原版 Chicken.causeFallDamage 直接返回 false）
+    this.vitals.fallDamageImmune = kind === 'chicken'
+    this.vitals.fireTicks = -1
+    this.vitals.maxHealth = t.attributes!.max_health
+    this.vitals.health = t.health ?? this.vitals.maxHealth
+    this.yaw = this.prevYaw = this.headYaw = this.prevHeadYaw = yaw
+    if (kind === 'chicken') this.eggTime = 6000 + Math.floor(Math.random() * 6000)
+  }
+
+  get type() {
+    return ENTITY_TYPES[this.kind]
+  }
+
+  get isBaby(): boolean {
+    return this.age < 0
+  }
+
+  /** 幼崽身体一半大（原版 AgeableMob 的 getScale：0.5） */
+  get scale(): number {
+    return this.isBaby ? 0.5 : 1
+  }
+
+  get dead(): boolean {
+    return this.vitals.dead
+  }
+
+  get pos() {
+    return this.body.pos
+  }
+
+  // ---------------------------------------------------------------- 每 tick
+
+  tick(world: MobWorld): void {
+    const b = this.body
+    const v = this.vitals
+    this.prevYaw = this.yaw
+    this.prevHeadYaw = this.headYaw
+    this.prevPitch = this.pitch
+    this.prevWalkSpeed = this.walkSpeed
+    if (this.isBaby && this.age < 0) {
+      this.age++
+      if (this.age === 0) this.syncBody()
+    }
+    if (this.hurtByPlayer >= 0 && ++this.hurtByPlayer > 100) this.hurtByPlayer = -1
+
+    const input: MoveInput = { forward: 0, left: 0, jump: false, sneak: false, sprint: false, yaw: 0 }
+    b.mobSpeed = 0
+    if (!v.dead) this.ai(world, input)
+    // 我们的移动代码用玩家的朝向（弧度，0 朝北）；原版 yRot 是角度，0 朝南
+    input.yaw = Math.PI - (this.yaw * Math.PI) / 180
+    livingTick(b, v, input, world)
+
+    // 鸡：下落很慢（原版 Chicken.aiStep：往下掉时速度 ×0.6），扑翅膀
+    if (this.kind === 'chicken') {
+      this.prevFlap = this.flap
+      this.prevFlapSpeed = this.flapSpeed
+      this.flapSpeed += (b.onGround ? -1 : 4) * 0.3
+      this.flapSpeed = Math.min(Math.max(this.flapSpeed, 0), 1)
+      if (!b.onGround && b.velocity.y < 0) b.velocity.y *= 0.6
+      this.flap += this.flapSpeed * 2
+      if (!v.dead && !this.isBaby && --this.eggTime <= 0) {
+        world.drop('minecraft:egg', b.pos.x, b.pos.y, b.pos.z)
+        this.eggTime = 6000 + Math.floor(world.random() * 6000)
+      }
+    }
+
+    // 走路动画（原版 LivingEntity.calculateEntityAnimation）：这一 tick 水平走了多远 × 4，最多 1，慢慢追上去
+    const moved = Math.hypot(b.pos.x - b.prevPos.x, b.pos.z - b.prevPos.z)
+    this.walkSpeed += (Math.min(moved * 4, 1) - this.walkSpeed) * 0.4
+    this.walkPos += this.walkSpeed
+
+    if (this.eatTick > 0) this.eatTick--
+    if (v.dead && ++this.deathTime >= 20) this.removed = true
+  }
+
+  /** 幼崽长大了：碰撞箱变大 */
+  syncBody(): void {
+    const t = this.type
+    const s = this.scale
+    this.body.fixedBody = { width: t.width * s, height: t.height * s, eye: t.eyeHeight * s }
+  }
+
+  // ---------------------------------------------------------------- AI
+
+  private ai(world: MobWorld, input: MoveInput): void {
+    const b = this.body
+    const sp = SPEED[this.kind]
+    const r = world.random
+    const p = world.player
+
+    // 0. 在水里：往上游（原版 FloatGoal：水深超过“跳的阈值”就 80% 的概率按跳）
+    if (b.inWater && b.waterHeight > (b.body.eye < 0.4 ? 0.2 : 0.4) && r() < 0.8) input.jump = true
+
+    // 1. 恐慌：挨了玩家的打（100 tick 内）、着火了
+    const panic = this.hurtByPlayer >= 0 || this.vitals.onFire
+    // 3. 被诱惑：10 格内的玩家手上拿着爱吃的
+    const food = this.type.food ?? []
+    const temptedBy = p && p.alive && p.held && (food.includes(p.held) || (this.kind === 'pig' && p.held === 'minecraft:carrot_on_a_stick')) && dist2(b.pos, p) < 100 ? p : null
+
+    let want: Goal = null
+    if (panic) want = 'panic'
+    else if (temptedBy) want = 'tempt'
+    else if (this.goal && this.goal !== 'panic' && this.goal !== 'tempt') want = this.goal
+    // 有了更重要的目标，打断现在的
+    if (want !== this.goal) {
+      this.goal = want
+      this.goalTicks = 0
+      this.path = null
+    }
+
+    if (this.goal === 'panic') {
+      if (!this.path || this.path.length === 0) {
+        const t = this.randomPos(world, 5, 4, false)
+        if (t) this.navigate(world, t, sp.panic)
+      }
+    } else if (this.goal === 'tempt' && temptedBy) {
+      this.lookAt(temptedBy.x, temptedBy.eyeY, temptedBy.z)
+      if (dist2(b.pos, temptedBy) < 6.25) this.path = null
+      else if (this.goalTicks % 10 === 0 || !this.path) this.navigate(world, { x: Math.floor(temptedBy.x), y: Math.floor(temptedBy.y), z: Math.floor(temptedBy.z) }, sp.tempt)
+    } else if (this.goal === 'eat') {
+      // 羊低头吃草（原版 EatBlockGoal：40 tick，第 4 tick 吃掉）
+      if (this.goalTicks === 36) this.eatGrass(world)
+      if (this.goalTicks >= 40) this.goal = null
+    } else if (this.goal === 'stroll' || this.goal === 'parent') {
+      if (!this.path || this.path.length === 0 || this.goalTicks > 200) this.goal = null
+    } else {
+      // 没事干：按概率挑一个
+      if (this.isBaby && r() < 0.025) {
+        const parent = world.adultNear(this)
+        if (parent && dist2(b.pos, parent) > 9) {
+          this.goal = 'parent'
+          this.navigate(world, { x: Math.floor(parent.x), y: Math.floor(parent.y), z: Math.floor(parent.z) }, sp.parent)
+        }
+      }
+      // 羊：成年 1/1000、幼崽 1/50 的概率吃草（脚下是草方块或者站在草丛里）
+      if (!this.goal && this.kind === 'sheep' && r() < (this.isBaby ? 1 / 50 : 1 / 1000) && this.grassUnder(world)) {
+        this.goal = 'eat'
+        this.eatTick = 40
+        this.path = null
+      }
+      // 闲逛：原版每 120 tick 一次的概率（goal 每 2 tick 跑一次，所以是 1/60）
+      if (!this.goal && r() < 1 / 120) {
+        const t = this.randomPos(world, 10, 7, true)
+        if (t) {
+          this.goal = 'stroll'
+          this.navigate(world, t, sp.stroll)
+        }
+      }
+    }
+    this.goalTicks++
+
+    // 看：被诱惑时已经看着玩家了；否则 2% 的概率看 6 格内的玩家，或者随便看看
+    if (this.goal !== 'tempt') {
+      if (this.lookTicks > 0) {
+        this.lookTicks--
+        if (this.lookTarget) this.lookAt(this.lookTarget.x, this.lookTarget.y, this.lookTarget.z)
+      } else if (r() < 0.02) {
+        if (p && p.alive && dist2(b.pos, p) < 36) {
+          this.lookTarget = { x: p.x, y: p.eyeY, z: p.z }
+          this.lookTicks = 40 + Math.floor(r() * 40)
+        } else {
+          const a = r() * Math.PI * 2
+          this.lookTarget = { x: b.pos.x + Math.cos(a), y: b.pos.y + b.body.eye, z: b.pos.z + Math.sin(a) }
+          this.lookTicks = 20 + Math.floor(r() * 20)
+        }
+      } else this.lookTarget = null
+    }
+
+    this.followPath(input)
+    // 头跟着身体转回来（原版 BodyRotationControl / LookControl 没目标时）
+    if (!this.lookTarget && this.goal !== 'tempt') this.headYaw = approachDeg(this.headYaw, this.yaw, 10)
+    this.pitch = this.goal === 'eat' ? 0 : this.pitch
+  }
+
+  /** 头转向一个点（原版 LookControl：每 tick 最多转 10°，抬头低头最多 40°，头和身体最多差 75°） */
+  private lookAt(x: number, y: number, z: number): void {
+    const b = this.body
+    const dx = x - b.pos.x
+    const dy = y - (b.pos.y + b.body.eye)
+    const dz = z - b.pos.z
+    const yaw = (Math.atan2(dz, dx) * 180) / Math.PI - 90
+    const pitch = -(Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI
+    this.headYaw = approachDeg(this.headYaw, yaw, 10)
+    this.pitch = Math.min(Math.max(approach(this.pitch, pitch, 10), -40), 40)
+    const rel = wrapDeg(this.headYaw - this.yaw)
+    if (Math.abs(rel) > 75) this.headYaw = this.yaw + Math.sign(rel) * 75
+  }
+
+  private grassUnder(world: MobWorld): boolean {
+    const p = this.body.pos
+    const x = Math.floor(p.x)
+    const y = Math.floor(p.y)
+    const z = Math.floor(p.z)
+    const at = NAME_BY_BLOCK[BLOCK_OF[world.block(x, y, z)]]
+    const below = NAME_BY_BLOCK[BLOCK_OF[world.block(x, y - 1, z)]]
+    return at === 'minecraft:short_grass' || below === 'minecraft:grass_block'
+  }
+
+  /** 吃草：站在草丛里就吃掉草丛，否则脚下的草方块变泥土；毛长回来，幼崽长大一点（原版 Sheep.ate） */
+  private eatGrass(world: MobWorld): void {
+    const p = this.body.pos
+    const x = Math.floor(p.x)
+    const y = Math.floor(p.y)
+    const z = Math.floor(p.z)
+    if (NAME_BY_BLOCK[BLOCK_OF[world.block(x, y, z)]] === 'minecraft:short_grass') world.setBlock(x, y, z, 0)
+    else if (NAME_BY_BLOCK[BLOCK_OF[world.block(x, y - 1, z)]] === 'minecraft:grass_block') world.setBlock(x, y - 1, z, world.grass.dirt)
+    else return
+    this.sheared = false
+    if (this.isBaby) this.age = Math.min(0, this.age + 60 * 20)
+  }
+
+  /**
+   * 随便找个地方（原版 DefaultRandomPos / LandRandomPos）：试 10 次，水平 ±h、竖直 ±v 内随机一点，
+   * 往下找能站的地方；挑“走路价值”最高的（脚下是草方块最好）。avoidWater：不选水里的点
+   */
+  private randomPos(world: MobWorld, h: number, v: number, avoidWater: boolean): PathNode | null {
+    const b = this.body
+    const r = world.random
+    let best: PathNode | null = null
+    let bestScore = -Infinity
+    for (let i = 0; i < 10; i++) {
+      const x = Math.floor(b.pos.x) + Math.floor(r() * (2 * h + 1)) - h
+      let y = Math.floor(b.pos.y) + Math.floor(r() * (2 * v + 1)) - v
+      const z = Math.floor(b.pos.z) + Math.floor(r() * (2 * h + 1)) - h
+      let ok = false
+      for (let k = 0; k < 2 * v && !ok; k++, y--) ok = standable(world, x, y, z, b.body.height)
+      if (!ok) continue
+      y++
+      if (avoidWater && FLUID_KIND[world.block(x, y, z)] !== FluidKind.none) continue
+      const below = NAME_BY_BLOCK[BLOCK_OF[world.block(x, y - 1, z)]]
+      const score = below === 'minecraft:grass_block' ? 10 : 0
+      if (score > bestScore) {
+        best = { x, y, z }
+        bestScore = score
+      }
+    }
+    return best
+  }
+
+  private navigate(world: MobWorld, to: PathNode, speed: number): void {
+    const b = this.body
+    const from = { x: Math.floor(b.pos.x), y: Math.floor(b.pos.y + 0.01), z: Math.floor(b.pos.z) }
+    this.path = findPath(world, from, to, b.body.height)
+    this.speedMod = speed
+    this.stuckTicks = 0
+    this.lastPathDist = Infinity
+  }
+
+  /**
+   * 沿着路径走（原版 PathNavigation + MoveControl）：朝下一个点转身（每 tick 最多 90°），
+   * 速度 = 系数 × movement_speed 属性；下一个点比脚高 0.6 格以上就跳；到了（水平距离小于半个身宽）就看下一个点。
+   * 100 tick 没靠近就放弃
+   */
+  private followPath(input: MoveInput): void {
+    const b = this.body
+    const path = this.path
+    if (!path || path.length === 0) return
+    const w = b.body.width
+    const reach = w > 0.75 ? w / 2 : 0.75 - w / 2
+    let n = path[0]
+    while (n && Math.abs(n.x + 0.5 - b.pos.x) < reach && Math.abs(n.z + 0.5 - b.pos.z) < reach && Math.abs(n.y - b.pos.y) < 1) {
+      path.shift()
+      n = path[0]
+    }
+    if (!n) return
+    const dx = n.x + 0.5 - b.pos.x
+    const dz = n.z + 0.5 - b.pos.z
+    const dy = n.y - b.pos.y
+    const d = Math.hypot(dx, dz) + Math.abs(dy)
+    if (d < this.lastPathDist - 0.01) {
+      this.lastPathDist = d
+      this.stuckTicks = 0
+    } else if (++this.stuckTicks > 100) {
+      this.path = null
+      return
+    }
+    const target = (Math.atan2(dz, dx) * 180) / Math.PI - 90
+    this.yaw = approachDeg(this.yaw, target, 90)
+    this.headYaw = approachDeg(this.headYaw, this.yaw, 30)
+    const speed = this.speedMod * this.type.attributes!.movement_speed
+    b.mobSpeed = Math.fround(speed)
+    input.forward = speed
+    if ((dy > 0.6 && dx * dx + dz * dz < Math.max(1, w)) || (b.horizontalCollision && b.onGround)) input.jump = true
+  }
+
+  // ---------------------------------------------------------------- 挨打
+
+  /**
+   * 被玩家打（原版 LivingEntity.hurtServer 的击退部分）：受伤了就往远离玩家的方向击退 0.4，
+   * 另外武器 / 疾跑带的击退 strength 也加上（原版 knockback：水平速度减半再加，在地上竖直速度至少 0.4）
+   */
+  hurtByPlayerAttack(amount: number, from: { x: number; z: number }, extraKnockback: number, yawRad: number): boolean {
+    const hurt = this.vitals.hurt('player_attack', amount)
+    if (!hurt) return false
+    this.hurtByPlayer = 0
+    this.goal = null
+    this.path = null
+    let dx = from.x - this.body.pos.x
+    let dz = from.z - this.body.pos.z
+    while (dx * dx + dz * dz < 1e-4) {
+      dx = (Math.random() - Math.random()) * 0.01
+      dz = (Math.random() - Math.random()) * 0.01
+    }
+    this.knockback(0.4, dx, dz)
+    // 原版 Player.attack：疾跑一击 +1 的击退，方向是玩家的朝向
+    if (extraKnockback > 0) this.knockback(extraKnockback * 0.5, Math.sin(yawRad), -Math.cos(yawRad))
+    return true
+  }
+
+  knockback(strength: number, x: number, z: number): void {
+    if (strength <= 0) return
+    const v = this.body.velocity
+    const l = Math.hypot(x, z)
+    const kx = (x / l) * strength
+    const kz = (z / l) * strength
+    v.x = v.x / 2 - kx
+    v.z = v.z / 2 - kz
+    if (this.body.onGround) v.y = Math.min(0.4, v.y / 2 + strength)
+  }
+
+  /** 着火时掉熟肉（战利品表的 is_on_fire 条件） */
+  get onFire(): boolean {
+    return this.vitals.onFire
+  }
+
+  // ---------------------------------------------------------------- 存档
+
+  toJSON(): MobSave {
+    const p = this.body.pos
+    const v = this.body.velocity
+    const out: MobSave = { kind: this.kind, x: p.x, y: p.y, z: p.z, yaw: this.yaw, health: this.vitals.health }
+    if (v.x || v.y || v.z) Object.assign(out, { vx: v.x, vy: v.y, vz: v.z })
+    if (this.vitals.fireTicks > 0) out.fire = this.vitals.fireTicks
+    if (this.vitals.air < 300) out.air = this.vitals.air
+    if (this.age) out.age = this.age
+    if (this.kind === 'sheep') Object.assign(out, { color: this.color, sheared: this.sheared })
+    if (this.kind === 'chicken') out.eggTime = this.eggTime
+    return out
+  }
+
+  static load(s: MobSave): Mob {
+    const m = new Mob(s.kind, s.x, s.y, s.z, s.yaw)
+    m.body.velocity = { x: s.vx ?? 0, y: s.vy ?? 0, z: s.vz ?? 0 }
+    m.vitals.health = s.health
+    if (s.fire) m.vitals.fireTicks = s.fire
+    if (s.air !== undefined) m.vitals.air = s.air
+    m.age = s.age ?? 0
+    m.color = s.color ?? 0
+    m.sheared = s.sheared ?? false
+    if (s.eggTime) m.eggTime = s.eggTime
+    m.syncBody()
+    return m
+  }
+}
+
+const dist2 = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2
+const wrapDeg = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180
+/** 角度朝目标转，最多转 max 度（原版 Mth.rotLerp / rotateTowards） */
+export const approachDeg = (from: number, to: number, max: number) => from + Math.min(Math.max(wrapDeg(to - from), -max), max)
+const approach = (from: number, to: number, max: number) => from + Math.min(Math.max(to - from, -max), max)

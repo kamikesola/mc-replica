@@ -11,6 +11,7 @@ import { PerlinSimplexNoise } from '../noise/PerlinSimplexNoise'
  *   effects.grass_color / foliage_color          直接指定的草 / 树叶颜色（恶地、沼泽等）
  *   effects.grass_color_modifier                 "swamp"（两种绿色按噪声交替）/ "dark_forest"（偏暗）
  * v6：effects.sky_color / fog_color             天空、雾的颜色（玩家周围的群系按 CubicSampler 平均）
+ * v11：spawners.creature / creature_spawn_probability   区块生成时放的动物（默认概率 0.1）
  */
 export interface BiomeData {
   id: string
@@ -23,11 +24,14 @@ export interface BiomeData {
   grassColorModifier: 'none' | 'swamp' | 'dark_forest'
   skyColor: number
   fogColor: number
+  /** 区块生成时可能放的动物（v11） */
+  creatures: { type: string; weight: number; minCount: number; maxCount: number }[]
+  creatureProbability: number
 }
 
 /** 没有原版群系数据时的默认值（温度 0.8、湿度 0.4，和平原一样） */
 export function defaultBiome(id: string): BiomeData {
-  return { id, temperature: 0.8, downfall: 0.4, temperatureModifier: 'none', waterColor: 0x3f76e4, grassColorModifier: 'none', skyColor: 0x78a7ff, fogColor: 0xc0d8ff }
+  return { id, temperature: 0.8, downfall: 0.4, temperatureModifier: 'none', waterColor: 0x3f76e4, grassColorModifier: 'none', skyColor: 0x78a7ff, fogColor: 0xc0d8ff, creatures: [], creatureProbability: 0.1 }
 }
 
 export function parseBiome(id: string, json: unknown): BiomeData {
@@ -43,7 +47,14 @@ export function parseBiome(id: string, json: unknown): BiomeData {
     foliageColor: effects.foliage_color === undefined ? undefined : Number(effects.foliage_color),
     grassColorModifier: effects.grass_color_modifier === 'swamp' ? 'swamp' : effects.grass_color_modifier === 'dark_forest' ? 'dark_forest' : 'none',
     skyColor: Number(effects.sky_color ?? 0x78a7ff),
-    fogColor: Number(effects.fog_color ?? 0xc0d8ff)
+    fogColor: Number(effects.fog_color ?? 0xc0d8ff),
+    creatures: (((o.spawners as Record<string, unknown> | undefined)?.creature ?? []) as BiomeData['creatures']).map((c) => ({
+      type: c.type,
+      weight: c.weight,
+      minCount: c.minCount,
+      maxCount: c.maxCount
+    })),
+    creatureProbability: Number(o.creature_spawn_probability ?? 0.1)
   }
 }
 

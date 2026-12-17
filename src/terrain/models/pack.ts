@@ -17,7 +17,14 @@ import { resourceName, type PackSource } from './bakery'
 const json: Record<string, () => Promise<unknown>> =
   import.meta.env.MODE === 'public' ? {} : import.meta.glob('/resourcepacks/*/assets/minecraft/{blockstates,models/block,models/item,items}/*.json', { import: 'default' })
 const pngs: Record<string, () => Promise<unknown>> =
-  import.meta.env.MODE === 'public' ? {} : import.meta.glob('/resourcepacks/*/assets/minecraft/textures/{block,item}/*.png', { query: '?url', import: 'default' })
+  import.meta.env.MODE === 'public'
+    ? {}
+    : {
+        ...import.meta.glob('/resourcepacks/*/assets/minecraft/textures/{block,item}/*.png', { query: '?url', import: 'default' }),
+        // v11：动物的贴图（textures/entity/pig/pig.png、entity/sheep/sheep_fur.png、entity/chicken.png……）
+        ...import.meta.glob('/resourcepacks/*/assets/minecraft/textures/entity/{pig,cow,sheep}/*.png', { query: '?url', import: 'default' }),
+        ...import.meta.glob('/resourcepacks/*/assets/minecraft/textures/entity/chicken.png', { query: '?url', import: 'default' })
+      }
 
 /** "/resourcepacks/vanilla/assets/minecraft/models/block/stone.json" → ["vanilla", "models/block/stone"] */
 function split(path: string): [string, string] {

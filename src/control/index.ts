@@ -7,7 +7,7 @@ import { BLOCK_OF, BLOCKS, BlockType, FLUIDS, FluidKind, HARDNESS, HOTBAR, NAME_
 import { dropContents, ItemEntity, popResource, scatterItem, throwItem } from '../items/entities'
 import { Inventory } from '../items/inventory'
 import { destroyProgress } from '../items/mining'
-import { canBreakInCreative, damageTool, isCorrectTool, miningSpeed } from '../items/tools'
+import { canBreakInCreative, damageOnAttack, damageTool, isCorrectTool, miningSpeed } from '../items/tools'
 import { blockOfItem, itemOfBlock, type ItemStack } from '../items/items'
 import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
 import { chestPartnerDir, DIR_VEC, dirOf, placement, useBlock, type PlaceWorld } from '../terrain/placement'
@@ -16,6 +16,9 @@ import { hasBlockEntity } from '../items/containers'
 import { type MoveInput } from './movement'
 import { livingTick, type LivingWorld } from '../player/living'
 import { DAMAGE, EXHAUSTION, FOODS, Vitals, type Difficulty } from '../player/vitals'
+import { EntityManager } from '../entity'
+import type { Mob, MobWorld } from '../entity/mob'
+import { attackDamage, attackStrength, weaponStats } from '../entity/combat'
 import { AABB, collides, EMPTY, FULL_CUBE, type Vec3 } from './physics'
 import { raycast, type RayHit } from './raycast'
 import { collisionBoxes } from './shapes'
@@ -78,6 +81,13 @@ export default class Control {
   onOpenScreen: ((screen: { kind: 'crafting_table' } | { kind: 'container'; x: number; y: number; z: number }) => void) | null = null
   /** 生命值、饥饿、氧气、着火、药水效果（v10.4） */
   vitals = new Vitals()
+  /** 动物（v11） */
+  entities: EntityManager
+  /** 准星对着的动物（v11）：比方块近时它优先，左键打它、右键剪毛 / 挤奶 */
+  mobTarget: Mob | null = null
+  /** 攻击冷却（v11，原版 attackStrengthTicker）：上次攻击 / 换物品以后过了多少 tick */
+  attackTicker = 0
+  private lastHeld: string | undefined
   /** 正在吃 / 喝的东西（v10.4，原版 useItem）：哪一格、什么、还剩几 tick */
   using: { slot: number; item: string; remaining: number; total: number } | null = null
   /** 死了（v10.4）：UI 显示死亡界面 */
@@ -130,6 +140,13 @@ export default class Control {
     this.terrain = terrain
     this.head.rotation.order = 'YXZ'
     this.control = new PointerLockControls(this.head as unknown as THREE.Camera, document.body)
+    this.entities = new EntityManager({
+      ready: (cx, cz) => !!terrain.chunks.get(`${cx},${cz}`)?.light,
+      loaded: (cx, cz) => terrain.chunks.has(`${cx},${cz}`),
+      world: () => this.mobWorld(),
+      addDrop: (e) => this.drops.push(e),
+      loot: { tables: lootTables, has: hasLootTables, load: loadLootTable }
+    })
     this.world = {
       // 没加载的区块当作实心，防止掉进还没生成的地方
       // v8.1：每个状态用原版的碰撞箱（台阶、栅栏、雪层、灵魂沙……），见 collisionBoxes
@@ -224,6 +241,11 @@ export default class Control {
       if (e.button === 0) this.leftDown = true
       if (e.button === 2) this.rightDown = true
       if (this.vitals.dead) return
+      // v11：准星对着动物：左键打，右键用手上的东西（剪刀剪毛、桶挤奶）；没用上的话接着走下面（比如拿着食物就吃）
+      if (this.control.isLocked && this.mobTarget) {
+        if (e.button === 0) return this.attack(this.mobTarget)
+        if (e.button === 2 && this.interactMob(this.mobTarget)) return
+      }
       // v10.4：右键先“用”准星对着的方块（开门、开箱子、放方块）；什么都没发生（手上是食物，或者对着空气）就开始吃
       if (e.button === 2 && this.control.isLocked && (!this.target || !this.placeBlock())) this.startUsing()
       if (!this.control.isLocked || !this.target) return
@@ -654,6 +676,13 @@ export default class Control {
     // v10.4：移动 + 摔落、溺水、着火、饥饿（player/living.ts）
     livingTick(p, v, this.readInput(), this.world)
     if (v.dead && !this.deathHandled) this.die()
+    // v11：攻击冷却；换了手上的东西重新开始（原版 Player.tick 里比较主手物品）
+    this.attackTicker++
+    if (this.held?.item !== this.lastHeld) {
+      this.lastHeld = this.held?.item
+      this.attackTicker = 0
+    }
+    this.entities.tick()
     this.terrain.tick()
     // v10：挖方块、地上的物品
     if (this.mode === 'survival' && !v.dead) this.tickMining()
@@ -723,8 +752,99 @@ export default class Control {
     })
     // 射线打在面上的那一点（v9：放台阶、楼梯、门时要知道点在面上哪个位置）
     if (this.target) this.hit = [ox + dir.x * this.target.distance, oy + dir.y * this.target.distance, oz + dir.z * this.target.distance]
+    // v11：动物比方块近就选动物（攻击距离 3，创造模式 5；原版 entity_interaction_range）
+    const reach = Math.min(this.mode === 'creative' ? 5 : 3, this.target?.distance ?? Infinity)
+    this.mobTarget = this.entities.pick({ x: ox, y: oy, z: oz }, dir, reach)?.mob ?? null
+    if (this.mobTarget) this.target = null
     if (this.target) this.terrain.highlight.show(this.target.x, this.target.y, this.target.z)
     else this.terrain.highlight.hide()
+  }
+
+  // ---------------------------------------------------------------- 打动物（v11）
+
+  /** 攻击冷却的进度 0..1（原版 getAttackStrengthScale(0.5)；HUD 准星下面的小条用） */
+  get attackStrength(): number {
+    return attackStrength(this.attackTicker, weaponStats(this.held?.item).speed)
+  }
+
+  /**
+   * 左键打（原版 Player.attack，数的部分在 entity/combat.ts）：
+   * 打中了：疾跑一击多一级击退然后停止疾跑；加 0.1 消耗度；剑掉 1 点耐久，别的工具掉 2 点
+   */
+  private attack(m: Mob): void {
+    const p = this.player
+    const w = weaponStats(this.held?.item)
+    const h = attackStrength(this.attackTicker, w.speed)
+    this.attackTicker = 0
+    const a = attackDamage(w.damage, h, {
+      falling: this.vitals.fallDistance > 0,
+      onGround: p.onGround,
+      inWater: p.inWater,
+      sprinting: p.sprinting,
+      blind: this.vitals.effects.has('blindness')
+    })
+    if (a.damage <= 0) return
+    const yaw = Math.PI - this.head.rotation.y // 原版 yRot（弧度）
+    if (!m.hurtByPlayerAttack(a.damage, p.pos, a.sprintKnockback ? 1 : 0, yaw)) return
+    if (a.sprintKnockback) {
+      p.velocity.x *= 0.6
+      p.velocity.z *= 0.6
+      p.sprinting = false
+    }
+    this.vitals.causeExhaustion(0.1)
+    const held = this.held
+    if (held && this.mode === 'survival' && !damageOnAttack(held)) this.inventory.slots[this.slot] = null
+  }
+
+  /** 右键动物：剪刀剪羊毛、桶挤牛奶（原版 Sheep / Cow.mobInteract）。做了什么返回 true */
+  private interactMob(m: Mob): boolean {
+    const held = this.held
+    if (!held || m.isBaby || m.dead) return false
+    if (held.item === 'minecraft:shears' && m.kind === 'sheep' && !m.sheared) {
+      this.entities.shear(m)
+      if (this.mode === 'survival' && !damageOnAttack(held, 1)) this.inventory.slots[this.slot] = null
+      return true
+    }
+    if (held.item === 'minecraft:bucket' && m.kind === 'cow') {
+      // 原版 ItemUtils.createFilledResult：创造模式不消耗桶，背包里没有牛奶就加一桶
+      const milk = { item: 'minecraft:milk_bucket', count: 1 }
+      if (this.mode === 'creative') {
+        if (!this.inventory.slots.some((s) => s?.item === milk.item)) this.inventory.addStack(milk)
+      } else if (held.count === 1) this.inventory.slots[this.slot] = milk
+      else {
+        this.inventory.take(this.slot, 1)
+        if (this.inventory.addStack(milk) > 0) this.throwStack(milk)
+      }
+      return true
+    }
+    return false
+  }
+
+  /** 动物看到的世界（v11）：方块、玩家在哪、手上拿着什么 */
+  private mobWorld(): MobWorld {
+    const p = this.player.pos
+    return {
+      ...this.world,
+      minY: this.world.minY,
+      player: { x: p.x, y: p.y, z: p.z, eyeY: p.y + this.eye, held: this.held?.item ?? null, alive: !this.vitals.dead },
+      setBlock: (x, y, z, s) => this.terrain.updateBlock(x, y, z, s),
+      grass: GRASS,
+      drop: (item, x, y, z) => this.drops.push(new ItemEntity({ item, count: 1 }, { x, y, z }, { x: (Math.random() - Math.random()) * 0.1, y: 0.2, z: (Math.random() - Math.random()) * 0.1 }, 10)),
+      random: Math.random,
+      adultNear: (m) => {
+        let best: Mob | null = null
+        let bd = 64
+        for (const o of this.entities.mobs) {
+          if (o === m || o.kind !== m.kind || o.isBaby || o.dead) continue
+          const d = (o.pos.x - m.pos.x) ** 2 + (o.pos.y - m.pos.y) ** 2 + (o.pos.z - m.pos.z) ** 2
+          if (d < bd) {
+            bd = d
+            best = o
+          }
+        }
+        return best?.pos ?? null
+      }
+    }
   }
 
   /** 面朝方向（F3 用），和原版一样用 东南西北 */
@@ -761,3 +881,6 @@ function deathMessage(type: string | null): string {
   const id = type ? (DAMAGE[type]?.message ?? type) : 'generic'
   return '玩家' + (DEATH_MESSAGES[id] ?? '死了')
 }
+
+/** 羊吃草：草方块变成泥土 */
+const GRASS = { tall: BlockType.short_grass, dirt: BlockType.dirt }

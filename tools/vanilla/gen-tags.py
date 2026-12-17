@@ -11,7 +11,9 @@ sculk_replaceable sculk_replaceable_world_gen dripstone_replaceable_blocks coral
 lava_pool_stone_cannot_replace small_dripleaf_placeable big_dripleaf_placeable bamboo_plantable_on dead_bush_may_place_on
 mushroom_grow_block replaceable_by_mushrooms terracotta supports_vegetation mineable/pickaxe frogs_spawnable_on
 sand stone_bricks wool wool_carpets nether_carver_replaceables nylium wart_blocks soul_fire_base_blocks infiniburn_overworld fire
-fences wooden_fences walls fence_gates stairs slabs doors wooden_doors trapdoors wooden_trapdoors beds shulker_boxes'''.split()  # v9：放方块
+fences wooden_fences walls fence_gates stairs slabs doors wooden_doors trapdoors wooden_trapdoors beds shulker_boxes
+animals_spawnable_on armadillo_spawnable_on goats_spawnable_on mooshrooms_spawnable_on parrots_spawnable_on
+polar_bears_spawnable_on_alternate rabbits_spawnable_on foxes_spawnable_on wolves_spawnable_on prevent_mob_spawning_inside rails'''.split()  # v9：放方块；v11：动物生成
 cache = {}
 def expand(tag):
     if tag in cache: return cache[tag]

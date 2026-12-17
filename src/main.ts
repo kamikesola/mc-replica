@@ -19,6 +19,7 @@ import Terrain from './terrain'
 import UI from './ui'
 import { IdbStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
+import { MobRenderer } from './entity/render'
 import { WorldSave } from './save/WorldSave'
 import { fullStateName, parseState } from './terrain/blocks'
 
@@ -70,7 +71,12 @@ async function start() {
     // v10.4：生命值、饥饿、难度
     if (meta!.player?.vitals) control.vitals.load(meta!.player.vitals)
     control.difficulty = meta!.difficulty ?? 'normal'
+    // v11：动物
+    control.entities.load(opened.entities)
   }
+  // v11：区块第一次生成时按原版放动物（Worker 算光照时顺便算）
+  terrain.wantsSpawn = control.entities.wantsSpawn
+  terrain.onSpawns = control.entities.onSpawns
   const info = await terrain.init(meta?.seed ?? q.get('seed') ?? '42', meta?.settings ?? q.get('settings') ?? '', opened?.edits, opened?.blockEntities)
   sky.setDimension(info.settings)
   ui.onWorldReady(info)
@@ -81,7 +87,7 @@ start()
 function save() {
   const w = terrain.world
   if (!w || !control.spawned) return
-  w.save(terrain.edits, { player: control.saveState, dayTime: terrain.dayTime, daylightCycle: terrain.daylightCycle, mode: control.mode, inventory: control.inventory.toJSON(), difficulty: control.difficulty }, terrain.blockEntities)
+  w.save(terrain.edits, { player: control.saveState, dayTime: terrain.dayTime, daylightCycle: terrain.daylightCycle, mode: control.mode, inventory: control.inventory.toJSON(), difficulty: control.difficulty }, terrain.blockEntities, control.entities)
     .then(() => ui.saves.saved())
     .catch((e) => console.error('保存失败', e))
 }
@@ -104,6 +110,8 @@ function refreshBiomeColors(now: number) {
 // v10：地上的物品、裂纹
 const items = new ItemRenderer(core.scene, terrain)
 const crack = new CrackOverlay(core.scene, terrain)
+// v11：动物
+const mobs = new MobRenderer(core.scene, terrain)
 
 // animation
 const clock = new THREE.Clock()
@@ -120,6 +128,7 @@ const clock = new THREE.Clock()
   const f = sky.update(terrain.renderTime(control.partialTick), camera, terrain.distance, terrain.info?.minY ?? -64)
   // v10：地上的物品、挖方块的裂纹
   items.update(control.drops, control.partialTick, f.lightmap)
+  mobs.update(control.entities.mobs, control.partialTick, f.lightmap)
   crack.update(control.mining)
   core.setAirFog(f.color, f.start, f.end)
   terrain.materials.setLightmap(f.lightmap, sky.dim === 'nether')

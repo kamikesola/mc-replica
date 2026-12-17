@@ -92,6 +92,7 @@ export default class Hud {
   private last = ''
   private useBar = document.getElementById('useBar')!
   private fire = document.getElementById('fireOverlay')!
+  private attackBar = document.getElementById('attackBar')!
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -111,6 +112,10 @@ export default class Hud {
     this.useBar.classList.toggle('hidden', !u)
     if (u) (this.useBar.firstElementChild as HTMLElement).style.width = `${((u.total - u.remaining) / u.total) * 100}%`
     this.fire.classList.toggle('hidden', !v.onFire || c.mode === 'creative' || v.effects.has('fire_resistance'))
+    // v11：攻击冷却没好时，准星下面一条小进度（原版 attackIndicator：对着生物、或者冷却没满时显示）
+    const s = c.attackStrength
+    this.attackBar.classList.toggle('hidden', !!u || s >= 1)
+    if (s < 1) (this.attackBar.firstElementChild as HTMLElement).style.width = `${s * 100}%`
     if (!survival) return
 
     const p = c.player

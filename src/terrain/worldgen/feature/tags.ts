@@ -3,10 +3,13 @@
  * blockTags.json 由 tools/vanilla/gen-tags.py 从原版 jar 展开生成（嵌套的 #标签 已经展开）；方块名省略 minecraft: 前缀。
  */
 import RAW from './blockTags.json'
+import { mergeModBlockTags } from '../../../mod/content'
 
-export const TAGS: Record<string, Set<string>> = Object.fromEntries(
-  Object.entries(RAW as Record<string, string[]>).map(([k, v]) => [`minecraft:${k}`, new Set(v.map((n) => `minecraft:${n}`))])
-)
+const table = new Map<string, Set<string>>(Object.entries(RAW as Record<string, string[]>).map(([k, v]) => [`minecraft:${k}`, new Set(v.map((n) => `minecraft:${n}`))]))
+// v14：mod 的方块标签（data/<命名空间>/tags/block/），往原版标签里加方块或者定义新标签
+mergeModBlockTags(table)
+
+export const TAGS: Record<string, Set<string>> = Object.fromEntries(table)
 
 /** 方块是否在标签里；不认识的标签当成空的 */
 export function inTag(block: string, tag: string): boolean {

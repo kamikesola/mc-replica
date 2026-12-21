@@ -22,7 +22,7 @@ import type { NoiseParameters } from '../noise/NormalNoise'
  *
  * 第二种是直接把 jar 里的 data/minecraft 下的内容拷出来时常见的结构。
  */
-export type WorldgenKind = 'noise' | 'density_function' | 'noise_settings' | 'biome' | 'configured_feature' | 'placed_feature' | 'configured_carver' | 'processor_list' | 'structure'
+export type WorldgenKind = 'noise' | 'density_function' | 'noise_settings' | 'biome' | 'configured_feature' | 'placed_feature' | 'configured_carver' | 'processor_list' | 'structure' | 'biome_modifier'
 
 export interface ResourceLocation {
   kind: WorldgenKind
@@ -30,7 +30,7 @@ export interface ResourceLocation {
   id: string
 }
 
-const KINDS = 'noise|density_function|noise_settings|biome|configured_feature|placed_feature|configured_carver|processor_list'
+const KINDS = 'noise|density_function|noise_settings|biome_modifier|biome|configured_feature|placed_feature|configured_carver|processor_list'
 const WITH_NAMESPACE = new RegExp(`(?:^|/)data/([a-z0-9_.-]+)/worldgen/(${KINDS})/(.+)\\.json$`)
 const WITHOUT_NAMESPACE = new RegExp(`(?:^|/)worldgen/(${KINDS})/(.+)\\.json$`)
 /** 结构模板（v5.2，化石）：不在 worldgen 下面，是 data/<命名空间>/structure/…（我们存的是 tools/vanilla/structures-to-json.ts 转成的 JSON） */
@@ -73,6 +73,8 @@ export class Registry {
   /** v5.2：结构处理器列表、结构模板（化石） */
   readonly processorList = new Map<string, unknown>()
   readonly structure = new Map<string, unknown>()
+  /** v14：群系修改器（mod 往已有的群系里加地物，见 feature/biomeModifier.ts） */
+  readonly biomeModifier = new Map<string, unknown>()
   /** "kind|id" → 来自哪个数据包。后加载的覆盖先加载的，与原版数据包的优先级规则一致 */
   private readonly source = new Map<string, string>()
 
@@ -123,6 +125,9 @@ export class Registry {
         break
       case 'structure':
         this.structure.set(id, json)
+        break
+      case 'biome_modifier':
+        this.biomeModifier.set(id, json)
         break
     }
   }

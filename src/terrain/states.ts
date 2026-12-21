@@ -1,4 +1,5 @@
 import DEFS from './stateDefs.json'
+import { modBlocks } from '../mod/content'
 
 /**
  * 方块状态（v7）。对应原版的 BlockState / StateDefinition。
@@ -44,7 +45,9 @@ export interface StateRegistry {
   indexOf: Uint16Array
 }
 
-const RAW = DEFS as unknown as Record<string, { props: [string, string[]][]; default: Record<string, string> }>
+const RAW = { ...(DEFS as unknown as Record<string, { props: [string, string[]][]; default: Record<string, string> }>) }
+// v14：mod 方块的属性（mod.json 的 properties），和原版的放在一起
+for (const b of modBlocks()) RAW[b.id] = { props: b.props, default: b.default }
 
 /**
  * 建状态表。

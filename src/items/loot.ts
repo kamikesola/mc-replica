@@ -1,4 +1,5 @@
 import { BLOCK_OF, NAME_BY_BLOCK, propOf } from '../terrain/blocks'
+import { blockLootTable } from '../mod/content'
 import type { ItemStack } from './items'
 import { inItemTag } from './recipes'
 import { cookingRecipe } from './smelting'
@@ -76,7 +77,7 @@ export class LootTables {
     this.tool = tool
     this.explosionRadius = explosionRadius
     const name = NAME_BY_BLOCK[BLOCK_OF[s]]
-    const t = this.tables.get(name.replace('minecraft:', 'minecraft:blocks/'))
+    const t = this.tables.get(blockLootTable(name))
     if (!t) return null
     const out: ItemStack[] = []
     for (const pool of (t.pools as Json[] | undefined) ?? []) this.pool(pool, s, out)

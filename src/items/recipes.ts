@@ -1,4 +1,5 @@
 import RECIPE_DATA from './recipes.json'
+import { modData } from '../mod/content'
 import type { ItemStack } from './items'
 
 /**
@@ -189,8 +190,27 @@ function perfectMatch(ings: Ingredient[], items: string[]): boolean {
   return true
 }
 
-/** 原版的配方表 */
-export const recipeBook = new RecipeBook(RECIPE_DATA as unknown as ConstructorParameters<typeof RecipeBook>[0])
+/**
+ * v14：mod 的合成配方（data/<命名空间>/recipe/*.json，原版 1.21.4 的格式）。
+ * 原版写 minecraft:crafting_shaped / crafting_shapeless / crafting_transmute，我们的表里是 shaped / shapeless / transmute；
+ * 烧炼配方（smelting、blasting、smoking）在 smelting.ts 里，其他类型这一版不认
+ */
+export function modCraftingRecipes(): Record<string, RawRecipe> {
+  const out: Record<string, RawRecipe> = {}
+  for (const [id, json] of modData('recipe')) {
+    const r = json as Record<string, unknown>
+    const type = String(r.type ?? '').replace(/^(minecraft:)?crafting_/, '')
+    if (type !== 'shaped' && type !== 'shapeless' && type !== 'transmute') continue
+    const result = r.result as { id: string; count?: number }
+    out[id] = { ...r, type, result: { id: result.id, count: result.count ?? 1 } } as RawRecipe
+  }
+  return out
+}
+
+const RAW_RECIPES = RECIPE_DATA as unknown as ConstructorParameters<typeof RecipeBook>[0]
+
+/** 原版的配方表（v14 起加上 mod 的） */
+export const recipeBook = new RecipeBook({ ...RAW_RECIPES, recipes: { ...RAW_RECIPES.recipes, ...modCraftingRecipes() } })
 
 /** 物品标签里有没有这个物品（战利品表的 match_tool 用） */
 export const inItemTag = (tag: string, item: string) => recipeBook.itemTags[tag]?.includes(item) ?? false

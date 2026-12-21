@@ -1,5 +1,6 @@
 import { BLOCK_BY_NAME, BLOCK_OF, NAME_BY_BLOCK } from '../terrain/blocks'
 import ITEM_LIST from './itemList.json'
+import { modItems, modName, splitId } from '../mod/content'
 
 /**
  * 物品（v10）。原版的物品和方块是两套东西：
@@ -19,6 +20,11 @@ export interface ItemStack {
 
 /** 原版全部物品 → 最大堆叠数（tools/vanilla/gen-items.py，来自数据报告） */
 export const MAX_STACK = new Map<string, number>((ITEM_LIST as [string, number][]).map(([n, m]) => [n, m]))
+// v14：mod 的物品（方块物品 + mod.json 里的 items），接在原版后面
+for (const it of modItems()) {
+  if (MAX_STACK.has(it.id)) throw new Error(`物品 ${it.id} 注册了两次`)
+  MAX_STACK.set(it.id, it.maxStack)
+}
 
 export const isItem = (name: string) => MAX_STACK.has(name)
 export const maxStack = (item: string) => MAX_STACK.get(item) ?? 64
@@ -61,14 +67,18 @@ Object.assign(PICKS, {
 
 /** 物品放下去是哪个方块（默认状态）；放不下去的返回 undefined */
 export function blockOfItem(item: string): number | undefined {
-  const short = item.slice(10)
+  const [ns, short] = splitId(item)
+  // v14：mod 的方块物品就是同名的方块
+  if (ns !== 'minecraft') return isItem(item) ? BLOCK_BY_NAME[item] : undefined
   return BLOCK_BY_NAME[`minecraft:${PLACES[short] ?? short}`]
 }
 
 /** 方块（状态）对应的物品（创造模式的“选方块”）；没有返回 undefined */
 export function itemOfBlock(s: number): string | undefined {
-  const name = NAME_BY_BLOCK[BLOCK_OF[s]]?.slice(10)
-  if (!name) return undefined
+  const full = NAME_BY_BLOCK[BLOCK_OF[s]]
+  if (!full) return undefined
+  const [ns, name] = splitId(full)
+  if (ns !== 'minecraft') return isItem(full) ? full : undefined
   const short = PICKS[name] ?? name.replace(/_wall_(sign|hanging_sign|banner|skull|head|fan)$/, '_$1').replace(/_coral_wall_fan$/, '_coral_fan')
   const id = `minecraft:${short}`
   return isItem(id) ? id : undefined
@@ -76,8 +86,10 @@ export function itemOfBlock(s: number): string | undefined {
 
 /** 显示用的名字：原版的英文名（"oak_planks" → "Oak Planks"），没有翻译文件 */
 export function itemName(item: string): string {
-  return item
-    .slice(10)
+  // v14：mod 写了名字就用它的
+  const named = modName(item)
+  if (named) return named
+  return splitId(item)[1]
     .split('_')
     .map((w) => w[0].toUpperCase() + w.slice(1))
     .join(' ')

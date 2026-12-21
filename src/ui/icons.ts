@@ -2,7 +2,8 @@ import { BLOCKS, type BlockType } from '../terrain/blocks'
 import { blockOfItem } from '../items/items'
 import { resourceName } from '../terrain/models/bakery'
 import type { LoadedPack } from '../terrain/models/pack'
-import { paintAll, TEX, TEXTURE_LAYER, TINT_BY_LAYER } from '../terrain/textures/painters'
+import { paintAll, TEX, TEXTURE_LAYER, TINT_BY_LAYER, type TextureName } from '../terrain/textures/painters'
+import { modItems, splitId } from '../mod/content'
 
 /** 物品栏里的默认颜色（原版物品图标用的也是固定颜色）：草、树叶、水 */
 const ICON_TINT = [0, 0x91bd59, 0x48b518, 0x3f76e4]
@@ -83,8 +84,11 @@ export function itemIcon(item: string, pack: LoadedPack | null): Promise<string>
 }
 
 async function makeItemIcon(item: string, pack: LoadedPack | null): Promise<string> {
-  const short = item.slice(10)
-  if (pack) {
+  const [ns, short] = splitId(item)
+  // v14：mod 的物品（不是方块的）：用 mod.json 里的像素画画一个平面图标
+  const modItem = ns === 'minecraft' ? undefined : modItems().find((i) => i.id === item)
+  if (modItem?.texture && TEXTURE_LAYER[modItem.texture as TextureName]) return layerIcon(TEXTURE_LAYER[modItem.texture as TextureName])
+  if (pack && ns === 'minecraft') {
     const def = (await pack.json(`items/${short}`)) as Record<string, unknown> | undefined
     const ref = def && findModel(def)
     if (ref) {
@@ -208,6 +212,22 @@ function flatIcon(img: ImageBitmap, tint: number): string {
   return c.toDataURL()
 }
 
+/** 一层程序纹理（包括 mod 的像素画）画成平面图标，保留透明像素 */
+function layerIcon(layer: number): string {
+  pixels ??= paintAll()
+  const c = document.createElement('canvas')
+  c.width = c.height = TEX
+  const img = new ImageData(TEX, TEX)
+  img.data.set(pixels.subarray(layer * TEX * TEX * 4, (layer + 1) * TEX * TEX * 4))
+  c.getContext('2d')!.putImageData(img, 0, 0)
+  const out = document.createElement('canvas')
+  out.width = out.height = 64
+  const g = out.getContext('2d')!
+  g.imageSmoothingEnabled = false
+  g.drawImage(c, 0, 0, 64, 64)
+  return out.toDataURL()
+}
+
 /** 没有图片时：带首字母的方块 */
 function letterIcon(item: string): string {
   const c = document.createElement('canvas')
@@ -221,6 +241,6 @@ function letterIcon(item: string): string {
   g.font = 'bold 28px sans-serif'
   g.textAlign = 'center'
   g.textBaseline = 'middle'
-  g.fillText(item.slice(10, 11).toUpperCase(), 32, 34)
+  g.fillText(splitId(item)[1].slice(0, 1).toUpperCase(), 32, 34)
   return c.toDataURL()
 }

@@ -185,6 +185,21 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 弓：`items/bow.ts`（力度、视野）；Control 的 `using.kind === 'bow'`：按住时 `ticks` 增加，松开 `releaseBow` 造 `Arrow`
   （`pickup`、`crit`、`fromPlayer`），每 tick `pickUpArrows`
 
+### mod 和注册（v14）
+
+- `mod/content.ts`：mod 的格式（`ModManifest`、`ModBlockDef`、`ModItemDef`、`ModTextureDef`）和当前加载的 mod（`setMods` / `mods`）。
+  **不能 import 任何游戏模块**。帮手：`modBlocks()` / `modBlock(name)`（补全默认值）、`modItems()`、`modTextures()`、
+  `modData(dir)`（`data/<ns>/<dir>/…` → `[<ns>:<路径>, JSON]`）、`mergeModBlockTags(table)`（含 `VANILLA_TAG_INCLUDES`）、`splitId`、`blockLootTable`
+- 启动：`main.ts` → `setMods(selectMods(bundledMods(), ?mods=))` → `import('./game')`。Worker：`pool.ts` 建 Worker 后先发 `{ mods }`，
+  `worker/generate.ts` 收到后 `setMods` 再 `import('./worker')`，期间的请求排队
+- 注册：各张表在模块加载时读 mod，接在原版后面。`states.ts`（属性）、`blocks.ts`（BLOCKS、COLLISION、HARDNESS、NEEDS_TOOL）、
+  `LightEngine.ts`、`explosion.ts`（RESISTANCE）、`painters.ts`（`MOD_PAINTERS`，像素画；`MOD_CUTOUT`）、`tags.ts`、`tools.ts`、
+  `items.ts`（MAX_STACK、名字）、`recipes.ts`（`modCraftingRecipes`）、`smelting.ts`、`lootLoader.ts`
+- 世界生成：`datapacks.ts` 把每个 mod 的 `files` 当成一个数据包排在最后；`Registry.biomeModifier`；
+  `pipeline.ts` 算每个群系的地物列表时先过 `applyBiomeModifiers`（`worldgen/feature/biomeModifier.ts`）
+- 测试：`setMods` 必须在表建好之前，所以 `tests/mods.test.ts` 开头 `setMods` 后全部动态 import；
+  `tests/helpers/genChunks.ts` 在子进程里按给的 mod 生成区块，`tests/loadMods.ts` 从磁盘读 mod
+
 ### 床和梯子（v13）
 
 - `player/bed.ts`：纯函数，不碰画面。`bedAt`（点到哪一半都换成床头 + 朝向）、`checkSleep`（原版 `startSleepInBed` 的检查顺序，返回问题和要不要设重生点）、
@@ -327,6 +342,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/mobs.test.ts` | 动物的身体、打、击退、AI、寻路、战利品表、存档（v11） |
 | `tests/armor.test.ts` | 盔甲减伤和原版服务端对照；掉耐久、盔甲格、存档；弓的力度、玩家射的箭（v12） |
 | `tests/bed.test.ts` | 爬梯子、起床站在哪和原版服务端对照；睡觉的检查顺序、跳过夜晚、sleepCounter（v13） |
+| `tests/mods.test.ts` | 示例 mod 的方块、物品、纹理、标签、工具、配方、战利品表、群系修改器；带 / 不带 mod 生成区块逐格比较（v14） |
 | `tests/monsters.test.ts` | 爆炸伤害、箭的飞行和原版服务端逐个对照；天黑程度、刷怪规则、难度、护甲；四种怪物的行为、刷怪和消失、存档（v11.1） |
 | `tests/vitals.test.ts` | 摔落、溺水、岩浆、着火、窒息、仙人掌、岩浆块、掉出世界、药水效果和原版服务端的猪逐 tick 对照；饥饿、消耗度、吃东西、存档（v10.4） |
 

@@ -608,3 +608,27 @@ canvas {
   margin: 0;
   font-size: 40px;
 }
+
+/* v14：菜单里的 mod 列表 */
+#modList .mod {
+  margin: 6px 0 10px;
+}
+#modList .mod p {
+  margin: 2px 0;
+}
+.modItems {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.modItems .slot {
+  width: 40px;
+  height: 40px;
+  padding: 2px;
+  cursor: pointer;
+}
+.modItems .slot img {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+}

@@ -1,0 +1,216 @@
+/**
+ * v14：mod。用 mods/rubies（示例 mod）启动：和浏览器一样先 setMods()，再加载游戏模块
+ * （node:test 每个测试文件是单独的进程，所以这里加载的 mod 不会影响别的测试）。
+ *
+ *   注册：方块、状态、碰撞箱、破坏时间、光照、爆炸抗性、纹理、物品、名字、标签、工具
+ *   数据：合成、烧炼配方，战利品表
+ *   世界生成：红宝石矿石按 biome_modifier 加进主世界群系；原版的地物一格都不变（子进程分别带 / 不带 mod 生成，逐格比较）
+ *   存档：按名字存，读回来还是同一个方块
+ */
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { test } from 'node:test'
+import { setMods, type ModPackage } from '../src/mod/content'
+import { loadModFromDisk } from './loadMods'
+import { repoPath, vanillaPack } from './loadDatapack'
+
+const rubies = loadModFromDisk('rubies')
+setMods([rubies])
+
+const blocks = await import('../src/terrain/blocks')
+const { BLOCK_BY_NAME, BLOCK_OF, NAME_BY_BLOCK, BlockType, COLLISION, FACE_TEXTURES, HARDNESS, NEEDS_TOOL, SOLID, STATE_COUNT, fullStateName, parseState } = blocks
+const { LIGHT_BLOCK, LIGHT_EMISSION } = await import('../src/terrain/light/LightEngine')
+const { RESISTANCE } = await import('../src/entity/explosion')
+const { TEXTURE_LAYER, TINT_BY_LAYER, CUTOUT, paintAll, TEX } = await import('../src/terrain/textures/painters')
+const { blockOfItem, isItem, itemName, itemOfBlock, maxStack } = await import('../src/items/items')
+const { inTag } = await import('../src/terrain/worldgen/feature/tags')
+const { isCorrectTool, miningSpeed } = await import('../src/items/tools')
+const { recipeBook } = await import('../src/items/recipes')
+const { cookingRecipe } = await import('../src/items/smelting')
+const { LootTables } = await import('../src/items/loot')
+const content = await import('../src/mod/content')
+const { applyBiomeModifiers, biomeMatches } = await import('../src/terrain/worldgen/feature/biomeModifier')
+
+const ORE = BLOCK_BY_NAME['rubies:ruby_ore']
+const DEEP = BLOCK_BY_NAME['rubies:deepslate_ruby_ore']
+const RUBY_BLOCK = BLOCK_BY_NAME['rubies:ruby_block']
+const LAMP = BLOCK_BY_NAME['rubies:ruby_lamp']
+
+test('mod 的方块接在原版后面注册：名字 ↔ 编号，原版的编号不变', () => {
+  for (const b of [ORE, DEEP, RUBY_BLOCK, LAMP]) assert.ok(b !== undefined && b > BLOCK_BY_NAME['minecraft:stone'])
+  assert.ok(Math.min(ORE, DEEP, RUBY_BLOCK, LAMP) > Math.max(...Object.entries(BLOCK_BY_NAME).filter(([n]) => n.startsWith('minecraft:')).map(([, b]) => b)))
+  assert.equal(NAME_BY_BLOCK[ORE], 'rubies:ruby_ore')
+  assert.equal(BlockType.stone, 1) // 手写的原版编号还是原来的
+  assert.equal(BLOCK_BY_NAME['minecraft:stone'], BlockType.stone)
+  // 默认状态就是方块编号；状态名来回转
+  assert.equal(BLOCK_OF[ORE], ORE)
+  assert.equal(fullStateName(ORE), 'rubies:ruby_ore')
+  assert.equal(parseState('rubies:ruby_lamp'), LAMP)
+  assert.equal(parseState('minecraft:oak_log[axis=x]') !== undefined, true)
+  assert.equal(fullStateName(parseState('minecraft:oak_log[axis=x]')!), 'minecraft:oak_log[axis=x]')
+  assert.ok(LAMP < STATE_COUNT)
+})
+
+test('方块的属性：实心、碰撞箱、破坏时间、要工具、光照、爆炸抗性', () => {
+  assert.equal(SOLID[ORE], 1)
+  assert.equal(COLLISION[ORE], 1)
+  assert.equal(HARDNESS[ORE], 3)
+  assert.equal(HARDNESS[DEEP], 4.5)
+  assert.equal(HARDNESS[LAMP], Math.fround(0.3)) // 原版 destroyTime 也是 float
+  assert.equal(NEEDS_TOOL[ORE], 1)
+  assert.equal(NEEDS_TOOL[LAMP], 0)
+  assert.equal(LIGHT_EMISSION[LAMP], 15)
+  assert.equal(LIGHT_EMISSION[ORE], 0)
+  assert.equal(LIGHT_BLOCK[ORE], 15)
+  assert.equal(RESISTANCE[ORE], 3)
+  assert.equal(RESISTANCE[RUBY_BLOCK], 6)
+})
+
+test('纹理：像素画画在底图上（底图和原来的石头纹理一模一样），六个面都是它；红宝石有透明像素，按镂空画', () => {
+  const layer = TEXTURE_LAYER['rubies:ruby_ore' as never]
+  assert.ok(layer > 0)
+  for (let f = 0; f < 6; f++) assert.equal(FACE_TEXTURES[ORE * 6 + f], layer)
+  const px = paintAll()
+  const at = (l: number, x: number, y: number) => [...px.subarray((l * TEX * TEX + y * TEX + x) * 4, (l * TEX * TEX + y * TEX + x) * 4 + 4)]
+  const tex = rubies.manifest.textures!['rubies:ruby_ore']
+  const stone = TEXTURE_LAYER.stone
+  let kept = 0
+  let painted = 0
+  for (let y = 0; y < 16; y++)
+    for (let x = 0; x < 16; x++) {
+      const ch = tex.rows[y][x]
+      if (tex.palette[ch]) {
+        const n = parseInt(tex.palette[ch].slice(1), 16)
+        assert.deepEqual(at(layer, x, y), [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255])
+        painted++
+      } else {
+        assert.deepEqual(at(layer, x, y), at(stone, x, y))
+        kept++
+      }
+    }
+  assert.ok(kept > 100 && painted > 20)
+  assert.equal(TINT_BY_LAYER[layer] & CUTOUT, 0)
+  assert.equal(TINT_BY_LAYER[TEXTURE_LAYER['rubies:ruby' as never]] & CUTOUT, CUTOUT)
+  assert.equal(at(TEXTURE_LAYER['rubies:ruby' as never], 0, 0)[3], 0)
+})
+
+test('物品：方块物品自动注册，物品 ↔ 方块，名字用 mod 写的', () => {
+  for (const id of ['rubies:ruby', 'rubies:ruby_ore', 'rubies:deepslate_ruby_ore', 'rubies:ruby_block', 'rubies:ruby_lamp']) assert.ok(isItem(id), id)
+  assert.equal(maxStack('rubies:ruby'), 64)
+  assert.equal(blockOfItem('rubies:ruby_block'), RUBY_BLOCK)
+  assert.equal(blockOfItem('rubies:ruby'), undefined)
+  assert.equal(itemOfBlock(LAMP), 'rubies:ruby_lamp')
+  assert.equal(itemName('rubies:ruby'), '红宝石')
+  assert.equal(itemName('rubies:deepslate_ruby_ore'), '深层红宝石矿石')
+  assert.equal(itemName('minecraft:oak_planks'), 'Oak Planks')
+  // 原版的物品不受影响
+  assert.equal(blockOfItem('minecraft:redstone'), BLOCK_BY_NAME['minecraft:redstone_wire'])
+})
+
+test('标签和工具：用镐挖，矿石要铁镐（needs_iron_tool 传给了 incorrect_for_stone_tool 等）', () => {
+  assert.ok(inTag('rubies:ruby_ore', 'minecraft:mineable/pickaxe'))
+  assert.ok(inTag('rubies:ruby_lamp', '#minecraft:mineable/pickaxe'))
+  assert.ok(inTag('rubies:ruby_ore', 'minecraft:needs_iron_tool'))
+  assert.ok(inTag('minecraft:diamond_ore', 'minecraft:mineable/pickaxe')) // 原版的还在
+  assert.ok(!isCorrectTool('minecraft:stone_pickaxe', ORE))
+  assert.ok(!isCorrectTool('minecraft:wooden_pickaxe', ORE))
+  assert.ok(!isCorrectTool('minecraft:golden_pickaxe', DEEP))
+  assert.ok(isCorrectTool('minecraft:iron_pickaxe', ORE))
+  assert.ok(isCorrectTool('minecraft:diamond_pickaxe', DEEP))
+  assert.equal(miningSpeed('minecraft:iron_pickaxe', ORE), 6)
+  assert.equal(miningSpeed('minecraft:iron_shovel', ORE), 1)
+  assert.ok(isCorrectTool('minecraft:wooden_pickaxe', LAMP))
+})
+
+test('配方：9 个红宝石 → 红宝石块 → 9 个红宝石；红宝石灯；熔炉、高炉把矿石烧成红宝石', () => {
+  const R = { item: 'rubies:ruby', count: 1 }
+  assert.deepEqual(recipeBook.find(Array(9).fill(R), 3)?.result, { item: 'rubies:ruby_block', count: 1 })
+  assert.deepEqual(recipeBook.find([{ item: 'rubies:ruby_block', count: 1 }, null, null, null], 2)?.result, { item: 'rubies:ruby', count: 9 })
+  const G = { item: 'minecraft:glowstone', count: 1 }
+  assert.deepEqual(recipeBook.find([null, R, null, R, G, R, null, R, null], 3)?.result, { item: 'rubies:ruby_lamp', count: 1 })
+  assert.equal(recipeBook.find([R, R, null, null], 2), null)
+  assert.deepEqual(cookingRecipe('smelting', 'rubies:ruby_ore'), { id: 'rubies:ruby_from_smelting_ruby_ore', result: 'rubies:ruby', count: 1, time: 200, experience: 1 })
+  assert.equal(cookingRecipe('blasting', 'rubies:deepslate_ruby_ore')?.time, 100)
+  assert.equal(cookingRecipe('smoking', 'rubies:ruby_ore'), null)
+  // 原版的配方还在
+  assert.equal(recipeBook.find([{ item: 'minecraft:oak_log', count: 1 }, null, null, null], 2)?.result.item, 'minecraft:oak_planks')
+})
+
+test('战利品表：矿石掉红宝石（没有精准采集），块和灯掉自己；表名是 <命名空间>:blocks/<名字>', () => {
+  assert.equal(content.blockLootTable('rubies:ruby_ore'), 'rubies:blocks/ruby_ore')
+  assert.equal(content.blockLootTable('minecraft:stone'), 'minecraft:blocks/stone')
+  const tables = new Map(content.modData('loot_table') as [string, Record<string, unknown>][])
+  assert.deepEqual([...tables.keys()], ['rubies:blocks/deepslate_ruby_ore', 'rubies:blocks/ruby_block', 'rubies:blocks/ruby_lamp', 'rubies:blocks/ruby_ore'])
+  const loot = new LootTables(tables)
+  assert.deepEqual(loot.blockDrops(ORE, 'minecraft:iron_pickaxe'), [{ item: 'rubies:ruby', count: 1 }])
+  assert.deepEqual(loot.blockDrops(DEEP, 'minecraft:diamond_pickaxe'), [{ item: 'rubies:ruby', count: 1 }])
+  assert.deepEqual(loot.blockDrops(LAMP), [{ item: 'rubies:ruby_lamp', count: 1 }])
+  assert.equal(loot.blockDrops(BlockType.stone), null) // 没有表：照旧掉方块自己（Control 里处理）
+})
+
+test('群系修改器：按维度挑群系，加在那个阶段的最后，原来的列表不动', () => {
+  const lists = [['minecraft:a'], [], [], [], [], [], ['minecraft:ore_coal', 'minecraft:ore_iron'], ['minecraft:x']]
+  const m = [{ type: 'add_features', biomes: '#minecraft:is_overworld', features: ['rubies:ore_ruby'], step: 'underground_ores' }]
+  const out = applyBiomeModifiers('minecraft:plains', lists, m, 'minecraft:overworld')
+  assert.deepEqual(out[6], ['minecraft:ore_coal', 'minecraft:ore_iron', 'rubies:ore_ruby'])
+  assert.deepEqual(lists[6], ['minecraft:ore_coal', 'minecraft:ore_iron'])
+  assert.equal(applyBiomeModifiers('minecraft:nether_wastes', lists, m, 'minecraft:nether'), lists)
+  // 列表不够长时补上空的阶段
+  assert.deepEqual(applyBiomeModifiers('minecraft:x', [], [{ ...m[0], step: 'top_layer_modification' }], 'minecraft:overworld').length, 11)
+  assert.ok(biomeMatches('*', 'minecraft:the_end', 'minecraft:end'))
+  assert.ok(biomeMatches(['minecraft:plains', 'desert'], 'minecraft:desert', 'minecraft:overworld'))
+  assert.ok(biomeMatches('#minecraft:is_end', 'minecraft:the_end', 'minecraft:end'))
+  assert.ok(!biomeMatches('#minecraft:is_overworld', 'minecraft:the_end', 'minecraft:end'))
+  assert.throws(() => applyBiomeModifiers('minecraft:plains', lists, [{ ...m[0], step: 'nope' }], 'minecraft:overworld'), /生成阶段/)
+})
+
+test('mod.json 检查：id、命名空间、纹理大小；游戏模块加载以后再 setMods 会报错', () => {
+  assert.throws(() => setMods([]), /之前调用/)
+  const m = (extra: Partial<ModPackage['manifest']>) => ({ id: 'x', name: 'x', version: '1', ...extra })
+  assert.doesNotThrow(() => content.validateMod(rubies.manifest))
+  assert.throws(() => content.validateMod(m({ id: 'Bad-Id' })), /小写字母/)
+  assert.throws(() => content.validateMod(m({ id: 'minecraft' })), /不能是 minecraft/)
+  assert.throws(() => content.validateMod(m({ blocks: [{ id: 'stone', textures: 'stone' }] })), /命名空间/)
+  assert.throws(() => content.validateMod(m({ blocks: [{ id: 'y:stone', textures: 'stone' }] })), /自己命名空间/)
+  assert.throws(() => content.validateMod(m({ textures: { 'x:t': { palette: {}, rows: ['....'] } } })), /16 行/)
+})
+
+// ---------------------------------------------------------------- 世界生成（子进程）
+
+const vanilla = vanillaPack()
+const gen = (mods: string, chunks: string[]) => {
+  // 子进程用和这个测试一样的 tsx 加载器（tsx --test 启动时带的参数）
+  const loader = process.execArgv.filter((a) => !a.startsWith('--test'))
+  const out = execFileSync(process.execPath, [...loader, repoPath('tests/helpers/genChunks.ts'), mods, ...chunks], { encoding: 'utf8', maxBuffer: 1 << 28 })
+  const json = JSON.parse(out) as Record<string, { palette: string[]; cells: number[] }>
+  return Object.fromEntries(Object.entries(json).map(([k, v]) => [k, v.cells.map((i) => v.palette[i])]))
+}
+
+test('世界生成：红宝石矿石在主世界地下生成；原版的地物顺序不变（mod 的地物一格都不放时，和不装 mod 逐格相同）', { skip: vanilla ? false : '没有 datapacks/vanilla，跳过', timeout: 600_000 }, () => {
+  const chunks = ['0,0', '3,-2']
+  const none = gen('-', chunks)
+  const noop = gen('rubies!noop', chunks)
+  const real = gen('rubies', chunks)
+  for (const c of chunks) {
+    assert.deepEqual(noop[c], none[c], `区块 ${c}：mod 的地物不放东西时应该和原版一模一样`)
+    const rubiesHere = real[c].filter((n) => n.startsWith('rubies:')).length
+    assert.ok(rubiesHere > 5, `区块 ${c} 只有 ${rubiesHere} 格红宝石矿石`)
+  }
+  // 区块 0,0：矿石之后的地物没碰到这些格子，只差在红宝石矿石上，而且只替换了石头类（stone_ore_replaceables / deepslate_ore_replaceables）。
+  // 区块 3,-2 是繁茂洞穴：后面的苔藓、黏土地物只认石头类，红宝石矿石占了位置，它们放的地方跟着变了（原版装别的矿石 mod 也一样）
+  const c = '0,0'
+  const diff = real[c].flatMap((n, i) => (n === none[c][i] ? [] : [[none[c][i], n]]))
+  assert.ok(diff.length > 0)
+  for (const [was, now] of diff) {
+    if (now === 'rubies:ruby_ore') assert.match(was, /^minecraft:(stone|granite|diorite|andesite)$/)
+    else {
+      assert.equal(now, 'rubies:deepslate_ruby_ore')
+      assert.match(was, /^minecraft:(deepslate|tuff)/)
+    }
+  }
+})
+
+test('存档按名字存：mod 方块存成 rubies:ruby_ore，读回来是同一个状态；没装这个 mod 的游戏读到的是不认识的名字', () => {
+  assert.equal(parseState(fullStateName(DEEP)), DEEP)
+  assert.equal(parseState('othermod:thing'), undefined)
+})

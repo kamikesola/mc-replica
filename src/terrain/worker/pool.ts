@@ -1,5 +1,6 @@
 import type { Method, Params, RequestMessage, ResponseMessage, Result } from './protocol'
 import GenerateWorker from './generate?worker'
+import { mods } from '../../mod/content'
 
 /**
  * 一组地形 Worker。
@@ -25,6 +26,8 @@ export default class WorkerPool {
     for (let i = 0; i < count; i++) {
       const slot: Slot = { worker: new GenerateWorker(), busy: 0 }
       slot.worker.onmessage = (e: MessageEvent<ResponseMessage>) => this.onMessage(e.data)
+      // v14：第一条消息是 mod 列表，Worker 收到以后才加载方块表（见 generate.ts）
+      slot.worker.postMessage({ mods: mods() })
       this.slots.push(slot)
     }
   }

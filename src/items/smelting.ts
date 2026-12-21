@@ -1,4 +1,6 @@
 import SMELTING from './smelting.json'
+import RECIPE_DATA from './recipes.json'
+import { modData } from '../mod/content'
 
 /**
  * 烧炼配方和燃料（v10.3），数据由 tools/vanilla/gen-items.py 从原版 jar 生成（smelting.json）：
@@ -30,6 +32,20 @@ interface SmeltingData {
 }
 
 const DATA = SMELTING as unknown as SmeltingData
+
+/**
+ * v14：mod 的烧炼配方（data/<命名空间>/recipe/*.json，type 是 minecraft:smelting / blasting / smoking），
+ * 换成和 smelting.json 一样的一行：原料是物品、物品列表或者 #物品标签（展开成物品）
+ */
+const ITEM_TAGS = (RECIPE_DATA as unknown as { itemTags: Record<string, string[]> }).itemTags
+for (const [id, json] of modData('recipe')) {
+  const r = json as { type?: string; ingredient?: string | string[]; result?: { id: string; count?: number }; cookingtime?: number; experience?: number }
+  const kind = String(r.type ?? '').replace('minecraft:', '') as CookingKind
+  if (!['smelting', 'blasting', 'smoking'].includes(kind) || !r.ingredient || !r.result) continue
+  const inputs = (Array.isArray(r.ingredient) ? r.ingredient : [r.ingredient]).flatMap((v) => (v.startsWith('#') ? (ITEM_TAGS[v.slice(1)] ?? []) : [v]))
+  const list = (DATA.recipes[kind] ??= [])
+  list.push([id, inputs, r.result.id, r.result.count ?? 1, r.cookingtime ?? (kind === 'smelting' ? 200 : 100), r.experience ?? 0])
+}
 
 /** 原料 → 配方。原版按配方 id 的顺序找第一个对得上的（RecipeManager），这里建表时同一个原料只留第一个 */
 const BY_INPUT = {} as Record<CookingKind, Map<string, CookingRecipe>>

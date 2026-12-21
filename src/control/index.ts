@@ -28,6 +28,7 @@ import { explodedBlocks, explosionHit } from '../entity/explosion'
 import { lineOfSight } from '../entity/clip'
 import { fixedTime, serverSkyDarken } from '../sky/formulas'
 import { cos as mthCos } from '../terrain/worldgen/math/Mth'
+import { blockLootTable } from '../mod/content'
 import {
   bedAt,
   bedWorks,
@@ -395,7 +396,7 @@ export default class Control {
    * 没有战利品表（没放数据包）时掉方块自己
    */
   private async dropLoot(x: number, y: number, z: number, s: number, tool?: string) {
-    const name = NAME_BY_BLOCK[BLOCK_OF[s]].replace('minecraft:', 'minecraft:blocks/')
+    const name = blockLootTable(NAME_BY_BLOCK[BLOCK_OF[s]])
     let stacks: ItemStack[] | null = null
     if (hasLootTables()) {
       await loadLootTable(name)
@@ -1354,7 +1355,7 @@ export default class Control {
   private async dropExploded(x: number, y: number, z: number, s: number, r: number) {
     let stacks: ItemStack[] | null = null
     if (hasLootTables()) {
-      await loadLootTable(NAME_BY_BLOCK[BLOCK_OF[s]].replace('minecraft:', 'minecraft:blocks/'))
+      await loadLootTable(blockLootTable(NAME_BY_BLOCK[BLOCK_OF[s]]))
       stacks = lootTables.blockDrops(s, undefined, r)
     }
     if (stacks === null) {

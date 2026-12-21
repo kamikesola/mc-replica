@@ -4,6 +4,7 @@ import { TEXTURE_LAYER, type TextureName } from './textures/painters'
 import BLOCK_LIST from './blockList.json'
 import SHAPES_JSON from './blockShapes.json'
 import STATE_DEFS from './stateDefs.json'
+import { modBlock, modBlocks } from '../mod/content'
 
 /**
  * 方块种类。和原项目的 BlockType 一样是一个枚举，值就是存进调色板的方块 ID。
@@ -500,6 +501,25 @@ for (const name of BLOCK_LIST as string[]) {
   NAME_BY_BLOCK[b] = name
 }
 
+/**
+ * v14：mod 的方块，接在原版后面注册（编号每次启动时按加载的 mod 重新分；存档按名字存，换了 mod 也不会错位）。
+ * 纹理写的是 mod 的纹理 id（textures/painters.ts 把 mod 的像素画加进纹理表）或者游戏自带的程序纹理名
+ */
+for (const d of modBlocks()) {
+  if (BLOCK_BY_NAME[d.id] !== undefined) throw new Error(`方块 ${d.id} 注册了两次`)
+  BLOCKS.push(
+    block(d.name, d.textures.top as TextureName, d.textures.side as TextureName, d.textures.bottom as TextureName, {
+      solid: d.solid,
+      breakable: d.hardness >= 0,
+      shape: d.shape,
+      height: d.height
+    })
+  )
+  const b = BLOCKS.length - 1
+  BLOCK_BY_NAME[d.id] = b
+  NAME_BY_BLOCK[b] = d.id
+}
+
 // v13：没有资源包时床和梯子的画法（原版的床是方块实体，没有方块模型；梯子原来画成了十字）
 BLOCKS.forEach((info, b) => {
   const name = NAME_BY_BLOCK[b] ?? ''
@@ -648,11 +668,16 @@ export const SHAPE_HEIGHT: Uint8Array = Uint8Array.from(perState(Uint8Array.from
 export const COLLISION_SHAPES: readonly number[][] = SHAPES_DATA.shapes
 /** 状态 → 碰撞箱形状编号 */
 export const COLLISION: Uint16Array = Uint16Array.from({ length: STATE_COUNT }, (_, s) => {
+  const m = modBlock(NAME_BY_STATE[s])
+  // v14：mod 方块：完整方块；薄片找一个一样高的原版碰撞箱（台阶、雪层、地毯的高度都有）；十字没有碰撞箱
+  if (m) return m.shape === 'cube' ? 1 : m.shape === 'slab' ? Math.max(0, SHAPES_DATA.shapes.findIndex((b) => b.join() === `0,0,0,1,${m.height / 16},1`)) : 0
   const v = SHAPES_DATA.collision[NAME_BY_STATE[s]]
   return v === undefined ? (SOLID[s] ? 1 : 0) : perVanillaState(v, vanillaIndex(STATES, s))
 })
 /** 状态 → 破坏时间（原版 destroyTime，-1 = 挖不动：基岩、屏障……） */
 export const HARDNESS: Float32Array = Float32Array.from({ length: STATE_COUNT }, (_, s) => {
+  const m = modBlock(NAME_BY_STATE[s])
+  if (m) return m.hardness
   const v = SHAPES_DATA.hardness[NAME_BY_STATE[s]]
   return v === undefined ? 0 : perVanillaState(v, vanillaIndex(STATES, s))
 })
@@ -668,6 +693,8 @@ export const STURDY: Uint8Array = Uint8Array.from({ length: STATE_COUNT }, (_, s
 
 /** 要用对的工具挖才掉东西（v10，原版 requiresCorrectToolForDrops）：石头、矿石、黑曜石……空手挖得慢，而且什么都不掉 */
 export const NEEDS_TOOL: Uint8Array = Uint8Array.from({ length: STATE_COUNT }, (_, s) => {
+  const m = modBlock(NAME_BY_STATE[s])
+  if (m) return m.requiresTool ? 1 : 0
   const v = SHAPES_DATA.tool[NAME_BY_STATE[s]]
   return v === undefined ? 0 : perVanillaState(v, vanillaIndex(STATES, s))
 })

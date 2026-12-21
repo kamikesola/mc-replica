@@ -13,6 +13,7 @@
  * 区域里按“先 z 后 x”依次装饰，后面的看得到前面的；不同区域之间只看原型。
  * 这样结果和加载顺序无关，多个 Worker 各算各的也能拼上（同一个区域固定交给同一个 Worker，缓存才能复用）。
  */
+import { applyBiomeModifiers, type BiomeModifier } from '../worldgen/feature/biomeModifier'
 import { BLOCK_OF, BlockType, FLUID_KIND, FluidKind, fullStateName, NAME_BY_STATE, parseState, stateOf } from '../blocks'
 import type { NoiseSettingsInfo, Worldgen } from '../worldgen'
 import { blocksMotion, isLeaves, type HeightmapType, type WorldGenLevel } from '../worldgen/feature/core'
@@ -107,9 +108,12 @@ export class ChunkSource {
     const hasData = reg.placedFeature.size > 0 && biomes.possible.some((b) => reg.biome.has(b))
     this.features = hasData ? new FeatureRegistry(reg) : null
     if (this.features) {
+      // v14：群系修改器按 id 排序依次用上（mod 往群系里加的地物）
+      const modifiers = [...reg.biomeModifier].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, m]) => m as BiomeModifier)
       const featuresOf = (b: string) => {
         const json = reg.biome.get(b) as { features?: string[][] } | undefined
-        return (json?.features ?? []).map((l) => l.map((id) => (id.includes(':') ? id : `minecraft:${id}`)))
+        const lists = (json?.features ?? []).map((l) => l.map((id) => (id.includes(':') ? id : `minecraft:${id}`)))
+        return applyBiomeModifiers(b, lists, modifiers, settingsId)
       }
       for (const b of biomes.possible) this.biomeFeatures.set(b, new Set(featuresOf(b).flat()))
       this.steps = buildFeaturesPerStep(biomes.possible, featuresOf)

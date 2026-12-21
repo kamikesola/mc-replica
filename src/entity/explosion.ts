@@ -1,4 +1,5 @@
 import SHAPES_JSON from '../terrain/blockShapes.json'
+import { modBlock } from '../mod/content'
 import { BLOCK_OF, FLUID_KIND, FluidKind, NAME_BY_BLOCK, STATE_COUNT } from '../terrain/blocks'
 import { AABB, type ShapeFn, type Vec3 } from '../control/physics'
 import { clipBlocks } from './clip'
@@ -30,7 +31,7 @@ export const RESISTANCE = Float32Array.from({ length: STATE_COUNT }, (_, s) => {
   const n = NAME_BY_BLOCK[BLOCK_OF[s]]
   const fluid = FLUID_KIND[s] !== FluidKind.none
   if (/^minecraft:(cave_|void_)?air$/.test(n) && !fluid) return -1
-  return Math.max(RESISTANCE_BY_NAME[n] ?? 0, fluid ? 100 : 0)
+  return Math.max(modBlock(n)?.resistance ?? RESISTANCE_BY_NAME[n] ?? 0, fluid ? 100 : 0)
 })
 
 const f32 = Math.fround

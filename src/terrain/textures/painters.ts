@@ -12,6 +12,8 @@
  * 要染色的像素把 alpha 设成 0（TINT），着色器看到 alpha < 1 就乘颜色；草方块侧面只有上面一圈草是染色的。
  */
 
+import { modTextures, type ModTextureDef } from '../../mod/content'
+
 export const TEX = 16
 
 type RGB = [number, number, number]
@@ -1149,7 +1151,62 @@ export const PAINTERS = {
 
 export type TextureName = keyof typeof PAINTERS
 
-export const TEXTURE_NAMES = Object.keys(PAINTERS) as TextureName[]
+// ---------------------------------------------------------------- mod 的纹理（v14）
+
+type Painter = (c: Canvas, r: () => number) => void
+
+/** 纹理名 → 画法的种子（paintAll 用同一个算法：用底图的名字算，画出来的底图和原来那张一模一样） */
+function seedOf(name: string): number {
+  let seed = 0
+  for (const ch of name) seed = Math.imul(seed, 31) + ch.charCodeAt(0)
+  return seed
+}
+
+/** "#rrggbb" / "#rrggbbaa" → [r, g, b, a]；a 只认 0（透明）和不透明（这套纹理里 alpha < 255 的像素表示“要染色”，见上面的 Tint） */
+function parseColor(c: string): [number, number, number, number] {
+  const h = c.replace('#', '')
+  const n = parseInt(h.slice(0, 6), 16)
+  const a = h.length >= 8 ? parseInt(h.slice(6, 8), 16) : 255
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255, a === 0 ? 0 : 255]
+}
+
+const MOD_PAINTERS: Record<string, Painter> = {}
+/** 有透明像素、要按镂空画的 mod 纹理 */
+const MOD_CUTOUT = new Set<string>()
+
+/**
+ * mod 的像素画（mod.json 的 textures）：先画底图（自带的程序纹理或者另一张 mod 纹理），再按 16 行字符一格一格涂上去。
+ * '.' 和调色板里没有的字符：有底图时保留底图，没有底图时透明
+ */
+function pixelArt(id: string, t: ModTextureDef): Painter {
+  return (c) => {
+    if (t.base) {
+      const base = (PAINTERS as Record<string, Painter>)[t.base] ?? MOD_PAINTERS[t.base]
+      if (!base || t.base === id) throw new Error(`纹理 ${id} 的底图 ${t.base} 不存在`)
+      base(c, rng(seedOf(t.base)))
+    }
+    t.rows.forEach((row, y) =>
+      [...row].forEach((ch, x) => {
+        const col = t.palette[ch]
+        if (col) {
+          const [r, g, b, a] = parseColor(col)
+          c.set(x, y, [r, g, b], a)
+        } else if (!t.base) c.set(x, y, [0, 0, 0], 0)
+      })
+    )
+  }
+}
+for (const [id, t] of modTextures()) {
+  MOD_PAINTERS[id] = pixelArt(id, t)
+  const transparent = t.rows.some((row) => [...row].some((ch) => (!t.palette[ch] && !t.base) || (t.palette[ch] && parseColor(t.palette[ch])[3] === 0)))
+  if (transparent) MOD_CUTOUT.add(id)
+}
+
+/** 所有纹理的画法：自带的在前，mod 的接在后面 */
+const ALL_PAINTERS: Record<string, Painter> = { ...PAINTERS, ...MOD_PAINTERS }
+
+/** 所有纹理名（v14 起包括 mod 的纹理 id，类型上仍然写成 TextureName） */
+export const TEXTURE_NAMES = Object.keys(ALL_PAINTERS) as TextureName[]
 
 /** 纹理名 → 层号（从 1 开始） */
 export const TEXTURE_LAYER = Object.fromEntries(TEXTURE_NAMES.map((n, i) => [n, i + 1])) as Record<TextureName, number>
@@ -1163,9 +1220,7 @@ export function paintAll(): Uint8Array<ArrayBuffer> {
   TEXTURE_NAMES.forEach((name, i) => {
     const c = new Canvas()
     // 每张纹理用名字算出自己的种子，加新纹理不会影响旧纹理的样子
-    let seed = 0
-    for (const ch of name) seed = Math.imul(seed, 31) + ch.charCodeAt(0)
-    PAINTERS[name](c, rng(seed))
+    ALL_PAINTERS[name](c, rng(seedOf(name)))
     out.set(c.data, (i + 1) * TEX * TEX * 4)
   })
   return out
@@ -1275,5 +1330,6 @@ export const TINT_BY_LAYER: Uint8Array = (() => {
   t[TEXTURE_LAYER.soul_fire] = CUTOUT
   t[TEXTURE_LAYER.iron_bars] = CUTOUT
   t[TEXTURE_LAYER.ladder] = CUTOUT // v13
+  for (const id of MOD_CUTOUT) t[TEXTURE_LAYER[id as TextureName]] = CUTOUT // v14：mod 纹理里有透明像素的
   return t
 })()

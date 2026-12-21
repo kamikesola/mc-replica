@@ -2,6 +2,34 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v14 · 注册表和 mod
+
+文章：[docs/articles/v14-注册表和mod.md](docs/articles/v14-注册表和mod.md) · 日志：[docs/notes/v14-notes.md](docs/notes/v14-notes.md) · 写 mod：[mods/README.md](mods/README.md)
+
+**新增**
+
+- mod（`src/mod/`）：`mods/<id>/` 下的一个文件夹，`mod.json` 声明方块、物品、像素画纹理，`data/` 下放原版格式的配方、战利品表、方块标签、世界生成；
+  地址栏 `?mods=` 选择加载哪些
+- 两步启动：`main.ts` 先读 mod、再加载游戏本体（`game.ts`，原来的 main.ts）；地形 Worker 也先收到 mod 列表再加载（`worker/generate.ts` → `worker.ts`）。
+  原版先注册，mod 接在后面：方块、状态、碰撞箱、破坏时间、要工具、光照、爆炸抗性、纹理、物品、名字、标签、工具、配方、烧炼、战利品表全部走同一套表
+- 像素画纹理：16 × 16 字符 + 调色板，可以画在自带的程序纹理上（红宝石矿石 = 石头 + 红点）；有透明像素的按镂空画
+- 群系修改器（`worldgen/biome_modifier/`，`worldgen/feature/biomeModifier.ts`）：把 mod 的地物加进已有群系某个阶段的最后。
+  **原版地物位置不变**：子进程带 / 不带 mod 生成同样的区块逐格比较（`tests/mods.test.ts`）
+- 示例 mod「红宝石」（`mods/rubies/`）：红宝石矿石、深层红宝石矿石（主世界地下生成，要铁镐）、红宝石块、红宝石灯（亮度 15）、红宝石；
+  合成、熔炉、高炉配方；矿石掉红宝石
+- 菜单“Mod”：加载了哪些 mod、注册了什么；创造模式点物品拿一组
+- `mods/README.md`：写 mod 的说明
+
+**修正**
+
+- 物品 ↔ 方块、物品名、图标、战利品表的名字按命名空间处理（原来默认都是 `minecraft:`）
+
+**已知问题**
+
+- mod 只能写数据，不能写代码（自定义行为是 v16）；要放进仓库再构建（游戏里加载 zip 是 v15）
+- 有资源包时 mod 方块也用像素画；mod 还不能带 PNG 和方块模型；mod 的薄片方块只能用原版有的高度的碰撞箱
+- 群系修改器只有 add_features；群系标签只认 is_overworld / is_nether / is_end
+
 ## v13 · 床、睡觉和梯子
 
 文章：[docs/articles/v13-床、睡觉和梯子.md](docs/articles/v13-床、睡觉和梯子.md) · 日志：[docs/notes/v13-notes.md](docs/notes/v13-notes.md)

@@ -1,4 +1,5 @@
 import { LootTables } from './loot'
+import { modData } from '../mod/content'
 
 /**
  * 读方块的战利品表（v10，主线程，按需）。放在数据包里，和世界生成数据一样（见 datapacks/README.md）：
@@ -20,6 +21,8 @@ const files: Record<string, () => Promise<unknown>> =
 /** "minecraft:blocks/stone"、"minecraft:entities/sheep/white" → 加载函数 */
 const byName = new Map<string, () => Promise<unknown>>()
 for (const [path, load] of Object.entries(files)) byName.set(`minecraft:${path.split('/loot_table/')[1].replace('.json', '')}`, load)
+// v14：mod 的战利品表（data/<命名空间>/loot_table/…，已经读进来了），名字是 <命名空间>:blocks/…；也能覆盖原版的表
+for (const [id, json] of modData('loot_table')) byName.set(id, () => Promise.resolve(json))
 
 const tables = new Map<string, Record<string, unknown>>()
 export const lootTables = new LootTables(tables)
@@ -35,6 +38,6 @@ export async function loadLootTable(name: string): Promise<void> {
   const t = (await load()) as Record<string, unknown>
   tables.set(name, t)
   // 引用别的表的条目：{"type": "minecraft:loot_table", "value": "minecraft:entities/sheep/white"}（value 是字符串的只有这种）
-  const refs = [...JSON.stringify(t).matchAll(/"value":"(minecraft:[\w/]+)"/g)].map((m) => m[1])
+  const refs = [...JSON.stringify(t).matchAll(/"value":"([a-z0-9_.-]+:[\w/]+)"/g)].map((m) => m[1])
   await Promise.all(refs.map((r) => loadLootTable(r)))
 }

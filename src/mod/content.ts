@@ -1,0 +1,291 @@
+/**
+ * mod 的内容（v14）。
+ *
+ * 一个 mod 是 mods/<id>/ 下的一个文件夹：
+ *   mod.json   声明：id（也是命名空间）、名字、版本，以及要注册的方块、物品、纹理（像素画）
+ *   data/...   原版格式的数据包文件：配方、战利品表、方块标签、世界生成（configured_feature / placed_feature），
+ *              外加我们自己的 worldgen/biome_modifier（往已有的群系里加地物）
+ *
+ * 启动顺序（main.ts、worker/generate.ts）：先 setMods()，再加载游戏的其他模块。
+ * blocks.ts、items.ts、tags.ts…… 在模块加载时建表，建表时从这里读 mod 的内容，接在原版后面注册——
+ * 所以这个文件不能 import 任何游戏模块，而且 setMods() 必须在它们加载之前调用（之后再调会报错）。
+ *
+ * 这里的东西都是纯数据（能 postMessage 给 Worker），不含函数。
+ */
+
+// ---------------------------------------------------------------- 格式
+
+/** mod.json */
+export interface ModManifest {
+  /** mod 的 id，也是它的命名空间：rubies → rubies:ruby_ore。小写字母、数字、下划线 */
+  id: string
+  name: string
+  version: string
+  description?: string
+  blocks?: ModBlockDef[]
+  items?: ModItemDef[]
+  /** 纹理 id → 像素画。方块、物品的纹理写这里的 id，或者游戏自带的程序纹理名（stone、deepslate_top……） */
+  textures?: Record<string, ModTextureDef>
+}
+
+export interface ModBlockDef {
+  /** 带命名空间：rubies:ruby_ore */
+  id: string
+  /** 显示的名字（中文），默认用 id */
+  name?: string
+  /** 一个名字：六个面都一样；或者分顶面 / 侧面 / 底面（底面默认和顶面一样） */
+  textures: string | { top: string; side: string; bottom?: string }
+  /** 方块状态的属性：{ lit: ["false", "true"] }；默认状态是每个属性的第一个值，或者 default 里写的 */
+  properties?: Record<string, string[]>
+  default?: Record<string, string>
+  /** cube 完整方块（默认）、cross 两片交叉的面（花草）、slab 贴地的薄片（高度 height / 16） */
+  shape?: 'cube' | 'cross' | 'slab'
+  height?: number
+  /** 破坏时间（原版 destroyTime：石头 1.5，矿石 3，黑曜石 50，-1 挖不动），默认 1.5 */
+  hardness?: number
+  /** 爆炸抗性（原版：石头 6，黑曜石 1200），默认 6 */
+  resistance?: number
+  /** 要用对的工具才掉东西（原版 requiresCorrectToolForDrops） */
+  requiresTool?: boolean
+  /** 发光亮度 0..15（萤石 15，火把 14） */
+  light?: number
+  /** 挡光：0..15，完整方块默认 15，其他默认 0 */
+  lightBlock?: number
+  /** 自动注册同名的方块物品（默认 true）；能写最大堆叠数 */
+  item?: boolean | { maxStack?: number }
+}
+
+export interface ModItemDef {
+  id: string
+  name?: string
+  /** 最大堆叠数，默认 64 */
+  maxStack?: number
+  /** 图标用哪张纹理（默认和物品 id 同名） */
+  texture?: string
+}
+
+/**
+ * 像素画纹理：16 行、每行 16 个字符，字符在 palette 里查颜色（#rrggbb 或 #rrggbbaa）。
+ * '.' 和不在 palette 里的字符：有 base 时保留底图，没有 base 时是透明的（镂空）
+ */
+export interface ModTextureDef {
+  /** 底图：游戏自带的程序纹理（stone、deepslate_top……）或者另一张 mod 纹理 */
+  base?: string
+  palette: Record<string, string>
+  rows: string[]
+}
+
+/** 一个加载好的 mod：mod.json + data/ 下的文件（路径相对 mod 文件夹：data/rubies/recipe/ruby_block.json） */
+export interface ModPackage {
+  manifest: ModManifest
+  files: Record<string, unknown>
+}
+
+// ---------------------------------------------------------------- 当前加载的 mod
+
+let MODS: ModPackage[] = []
+let sealed = false
+
+/** 启动时调一次，必须在游戏模块加载之前 */
+export function setMods(mods: ModPackage[]): void {
+  if (sealed) throw new Error('setMods() 要在游戏模块加载之前调用：方块表、物品表已经建好了')
+  for (const m of mods) validateMod(m.manifest)
+  const ids = new Set<string>()
+  for (const m of mods) {
+    if (ids.has(m.manifest.id)) throw new Error(`mod ${m.manifest.id} 加载了两次`)
+    ids.add(m.manifest.id)
+  }
+  MODS = mods
+}
+
+/** 读 mod 列表（读过以后就不能再 setMods 了） */
+export function mods(): readonly ModPackage[] {
+  sealed = true
+  return MODS
+}
+
+const ID = /^[a-z0-9_]+$/
+const NAMESPACED = /^[a-z0-9_.-]+:[a-z0-9_./-]+$/
+
+/** 检查 mod.json：id、命名空间、纹理大小；不对就抛错（错误信息里有 mod 的 id） */
+export function validateMod(m: ModManifest): void {
+  if (!ID.test(m.id ?? '')) throw new Error(`mod 的 id 只能用小写字母、数字、下划线：${m.id}`)
+  if (m.id === 'minecraft') throw new Error('mod 的 id 不能是 minecraft')
+  for (const d of [...(m.blocks ?? []), ...(m.items ?? [])]) {
+    if (!NAMESPACED.test(d.id)) throw new Error(`${m.id}：id 要带命名空间（${m.id}:名字）：${d.id}`)
+    if (!d.id.startsWith(`${m.id}:`)) throw new Error(`${m.id}：只能注册自己命名空间下的东西：${d.id}`)
+  }
+  for (const [id, t] of Object.entries(m.textures ?? {})) {
+    if (t.rows.length !== 16 || t.rows.some((r) => [...r].length !== 16)) throw new Error(`${m.id}：纹理 ${id} 要是 16 行、每行 16 个字符`)
+  }
+}
+
+// ---------------------------------------------------------------- 方块
+
+/** 补全默认值以后的方块定义 */
+export interface ModBlock {
+  id: string
+  name: string
+  textures: { top: string; side: string; bottom: string }
+  props: [string, string[]][]
+  default: Record<string, string>
+  shape: 'cube' | 'cross' | 'slab'
+  height: number
+  solid: boolean
+  hardness: number
+  resistance: number
+  requiresTool: boolean
+  light: number
+  lightBlock: number
+  item: { maxStack: number } | null
+}
+
+export function modBlocks(): ModBlock[] {
+  return mods().flatMap((m) =>
+    (m.manifest.blocks ?? []).map((d): ModBlock => {
+      const t = typeof d.textures === 'string' ? { top: d.textures, side: d.textures } : d.textures
+      const shape = d.shape ?? 'cube'
+      const props = Object.entries(d.properties ?? {})
+      return {
+        id: d.id,
+        name: d.name ?? d.id,
+        textures: { top: t.top, side: t.side, bottom: ('bottom' in t && t.bottom) || t.top },
+        props,
+        default: Object.fromEntries(props.map(([k, v]) => [k, d.default?.[k] ?? v[0]])),
+        shape,
+        height: shape === 'slab' ? (d.height ?? 8) : 16,
+        solid: shape === 'cube',
+        hardness: d.hardness ?? 1.5,
+        resistance: d.resistance ?? 6,
+        requiresTool: d.requiresTool ?? false,
+        light: d.light ?? 0,
+        lightBlock: d.lightBlock ?? (shape === 'cube' ? 15 : 0),
+        item: d.item === false ? null : { maxStack: (typeof d.item === 'object' && d.item.maxStack) || 64 }
+      }
+    })
+  )
+}
+
+let blockCache: Map<string, ModBlock> | null = null
+/** 名字 → mod 方块（原版方块返回 undefined） */
+export function modBlock(name: string): ModBlock | undefined {
+  blockCache ??= new Map(modBlocks().map((b) => [b.id, b]))
+  return blockCache.get(name)
+}
+
+// ---------------------------------------------------------------- 物品
+
+export interface ModItem {
+  id: string
+  name: string
+  maxStack: number
+  /** 图标的纹理；方块物品没有（用方块的样子） */
+  texture: string | null
+}
+
+/** 所有 mod 物品：先是方块物品（item 没关掉的方块），再是 items 里写的 */
+export function modItems(): ModItem[] {
+  const out: ModItem[] = []
+  for (const b of modBlocks()) if (b.item) out.push({ id: b.id, name: b.name, maxStack: b.item.maxStack, texture: null })
+  for (const m of mods())
+    for (const d of m.manifest.items ?? []) out.push({ id: d.id, name: d.name ?? d.id, maxStack: d.maxStack ?? 64, texture: d.texture ?? d.id })
+  return out
+}
+
+// ---------------------------------------------------------------- 纹理
+
+export function modTextures(): [string, ModTextureDef][] {
+  return mods().flatMap((m) => Object.entries(m.manifest.textures ?? {}))
+}
+
+// ---------------------------------------------------------------- data/ 下的文件
+
+/**
+ * 某一类数据文件：data/<命名空间>/<dir>/<路径>.json → [资源 id "<命名空间>:<路径>", JSON]。
+ * dir 例如 "recipe"、"loot_table"、"tags/block"、"worldgen/biome_modifier"
+ */
+export function modData(dir: string): [string, unknown][] {
+  const re = new RegExp(`^data/([a-z0-9_.-]+)/${dir.replace(/\//g, '\\/')}/(.+)\\.json$`)
+  const out: [string, unknown][] = []
+  for (const m of mods())
+    for (const [path, json] of Object.entries(m.files)) {
+      const hit = re.exec(path)
+      if (hit) out.push([`${hit[1]}:${hit[2]}`, json])
+    }
+  return out.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+}
+
+/**
+ * 方块标签（原版格式 data/<ns>/tags/block/<路径>.json：{ "values": [...] }），合并成 标签 → 方块名。
+ * 值里的 #标签 原样留着，由用的地方展开（原版标签也是这样嵌套的）
+ */
+export function modBlockTags(): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  for (const [id, json] of modData('tags/block')) {
+    const values = ((json as { values?: (string | { id: string })[] }).values ?? []).map((v) => (typeof v === 'string' ? v : v.id))
+    out.set(id, [...(out.get(id) ?? []), ...values])
+  }
+  return out
+}
+
+/** 原版 1.21.4 里“哪些标签包含别的标签”：mod 往被包含的标签里加了方块，包含它的标签也要有 */
+export const VANILLA_TAG_INCLUDES: Record<string, string[]> = {
+  'minecraft:incorrect_for_wooden_tool': ['minecraft:needs_stone_tool', 'minecraft:needs_iron_tool', 'minecraft:needs_diamond_tool'],
+  'minecraft:incorrect_for_gold_tool': ['minecraft:needs_stone_tool', 'minecraft:needs_iron_tool', 'minecraft:needs_diamond_tool'],
+  'minecraft:incorrect_for_stone_tool': ['minecraft:needs_iron_tool', 'minecraft:needs_diamond_tool'],
+  'minecraft:incorrect_for_iron_tool': ['minecraft:needs_diamond_tool']
+}
+
+/**
+ * 把 mod 的方块标签合进一份 标签 → 方块名 的表（原地修改）：#标签 引用按表展开，
+ * 再按 VANILLA_TAG_INCLUDES 传给包含它的标签
+ */
+export function mergeModBlockTags(table: Map<string, Set<string>>): void {
+  const mod = modBlockTags()
+  if (!mod.size) return
+  const expand = (values: string[], seen = new Set<string>()): string[] =>
+    values.flatMap((v) => {
+      if (!v.startsWith('#')) return [v]
+      const t = v.slice(1)
+      if (seen.has(t)) return []
+      seen.add(t)
+      return [...(table.get(t) ?? []), ...expand(mod.get(t) ?? [], seen)]
+    })
+  for (const [tag, values] of mod) {
+    const set = table.get(tag) ?? new Set<string>()
+    for (const v of expand(values)) set.add(v)
+    table.set(tag, set)
+  }
+  for (const [outer, inner] of Object.entries(VANILLA_TAG_INCLUDES)) {
+    const added = inner.flatMap((t) => (mod.has(t) ? [...(table.get(t) ?? [])] : []))
+    if (!added.length) continue
+    const set = table.get(outer) ?? new Set<string>()
+    for (const v of added) set.add(v)
+    table.set(outer, set)
+  }
+}
+
+// ---------------------------------------------------------------- 显示名字
+
+/** mod 方块、物品的显示名字（原版的没有，用 id 拼英文名） */
+export function modName(id: string): string | undefined {
+  for (const m of mods()) {
+    const d = [...(m.manifest.blocks ?? []), ...(m.manifest.items ?? [])].find((x) => x.id === id)
+    if (d) return d.name
+  }
+  return undefined
+}
+
+// ---------------------------------------------------------------- 命名空间
+
+/** "minecraft:stone" → ["minecraft", "stone"]；没有冒号的当成 minecraft */
+export function splitId(id: string): [string, string] {
+  const i = id.indexOf(':')
+  return i < 0 ? ['minecraft', id] : [id.slice(0, i), id.slice(i + 1)]
+}
+
+/** 方块的战利品表：minecraft:stone → minecraft:blocks/stone，rubies:ruby_ore → rubies:blocks/ruby_ore */
+export function blockLootTable(block: string): string {
+  const [ns, path] = splitId(block)
+  return `${ns}:blocks/${path}`
+}

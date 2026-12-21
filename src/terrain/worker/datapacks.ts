@@ -1,4 +1,5 @@
 import type { PackInput } from '../worldgen'
+import { mods } from '../../mod/content'
 
 /**
  * Worker 从哪里拿数据包。
@@ -43,5 +44,7 @@ export async function loadPacks(): Promise<PackInput[]> {
     })
   )
   for (const [name, files] of [...byName].sort()) packs.push({ name, files })
+  // v14：mod 的 data/ 也是一个数据包，排在最后（能覆盖前面的同名文件，和原版数据包的优先级一样）
+  for (const m of mods()) packs.push({ name: `mod:${m.manifest.id}`, files: m.files })
   return packs
 }

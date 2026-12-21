@@ -1,6 +1,7 @@
 import { fullStateName, NAME_BY_STATE, STATE_COUNT, STATES } from '../blocks'
 import PROPS from './lightProps.json'
 import { vanillaIndex } from '../states'
+import { modBlock } from '../../mod/content'
 
 /**
  * 光照引擎（v6）：天空光和方块光，移植自原版 1.21.4 的 SkyLightEngine / BlockLightEngine。
@@ -33,6 +34,13 @@ import { vanillaIndex } from '../states'
 export const LIGHT_BLOCK = new Uint8Array(STATE_COUNT).fill(15)
 export const LIGHT_EMISSION = new Uint8Array(STATE_COUNT)
 for (let s = 0; s < STATE_COUNT; s++) {
+  // v14：mod 方块：挡光、发光写在 mod.json 里
+  const m = modBlock(NAME_BY_STATE[s] ?? '')
+  if (m) {
+    LIGHT_BLOCK[s] = m.lightBlock
+    LIGHT_EMISSION[s] = m.light
+    continue
+  }
   const p = (PROPS as unknown as Record<string, number[] | number[][]>)[NAME_BY_STATE[s] ?? '']
   if (!p) continue
   // v8.1：按状态的列表是原版的顺序（tools/vanilla/gen-blocks.py）

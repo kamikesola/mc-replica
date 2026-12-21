@@ -1,5 +1,6 @@
 import { BLOCK_BY_NAME, BLOCK_OF } from '../terrain/blocks'
 import TOOL_DATA from './tools.json'
+import { mergeModBlockTags } from '../mod/content'
 import type { ItemStack } from './items'
 
 /**
@@ -35,10 +36,14 @@ const data = TOOL_DATA as {
   blockTags: Record<string, string[]>
   maxDamage: Record<string, number>
 }
+// v14：mod 往 #mineable/pickaxe、#needs_iron_tool 这些标签里加的方块（needs_* 会传给包含它的 incorrect_for_*_tool）
+const toolTags = new Map(Object.entries(data.blockTags).map(([k, v]) => [k, new Set(v)]))
+mergeModBlockTags(toolTags)
+const BLOCK_TAGS: Record<string, string[]> = Object.fromEntries([...toolTags].map(([k, v]) => [k, [...v]]))
 
 /** 方块名（或标签）→ 方块编号的集合 */
 function blockSet(b: string | string[]): Set<number> {
-  const names = typeof b === 'string' ? (b.startsWith('#') ? data.blockTags[b.slice(1)] : [b]) : b
+  const names = typeof b === 'string' ? (b.startsWith('#') ? BLOCK_TAGS[b.slice(1)] : [b]) : b
   const out = new Set<number>()
   for (const n of names ?? []) {
     const id = BLOCK_BY_NAME[n]

@@ -16,6 +16,7 @@ import F3 from './debug/f3'
 import NoiseMap from './debug/noiseMap'
 import SavesPanel from './saves'
 import { sleepOverlayAlpha } from '../player/bed'
+import { modBlocks, modData, modItems, mods } from '../mod/content'
 import type { SaveStore } from '../save/store'
 
 /**
@@ -59,6 +60,7 @@ export default class UI {
     this.f3 = new F3(core, terrain, control)
     this.hud = new Hud($<HTMLCanvasElement>('vitalsHud'), control)
     this.saves = new SavesPanel(store, terrain)
+    this.renderMods()
     this.noiseMap = new NoiseMap(terrain, control)
     this.initMenu()
     this.initHotbar()
@@ -423,6 +425,46 @@ export default class UI {
   }
 
   // ---------------------------------------------------------------- 每帧
+
+  /**
+   * 菜单里的“Mod”（v14）：加载了哪些 mod、各注册了什么；创造模式下点物品，拿一组放进背包
+   */
+  private renderMods(): void {
+    const list = mods()
+    $('modsSummary').textContent = `Mod（${list.length} 个）`
+    const box = $('modList')
+    if (!list.length) {
+      box.innerHTML = '<p class="hint">没有加载 mod。</p>'
+      return
+    }
+    const esc = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+    const recipes = modData('recipe').map(([id]) => id)
+    box.innerHTML = list
+      .map((m) => {
+        const ns = `${m.manifest.id}:`
+        const blocks = modBlocks().filter((b) => b.id.startsWith(ns)).length
+        const items = modItems().filter((i) => i.id.startsWith(ns))
+        const own = recipes.filter((id) => id.startsWith(ns)).length
+        return `<div class="mod"><b>${esc(m.manifest.name)}</b> <span class="hint">${esc(m.manifest.id)} · ${esc(m.manifest.version)}</span>
+          <p class="hint">${esc(m.manifest.description ?? '')}</p>
+          <p class="hint">${blocks} 个方块、${items.length} 个物品、${own} 个配方</p>
+          <div class="modItems">${items.map((i) => `<button class="slot" data-item="${esc(i.id)}" title="${esc(i.name)}"><img alt=""></button>`).join('')}</div></div>`
+      })
+      .join('')
+    box.querySelectorAll<HTMLButtonElement>('button[data-item]').forEach((el) => {
+      const item = el.dataset.item!
+      itemIcon(item, this.terrain.pack).then((url) => (el.querySelector('img')!.src = url))
+      el.addEventListener('click', () => {
+        if (this.control.mode !== 'creative') {
+          this.actionBar('只有创造模式能直接拿 mod 的物品')
+          return
+        }
+        const max = modItems().find((i) => i.id === item)?.maxStack ?? 64
+        this.control.inventory.add(item, max)
+        this.actionBar(`拿了一组${itemName(item)}`)
+      })
+    })
+  }
 
   private lastSleepAlpha = 0
   private actionTimer = 0

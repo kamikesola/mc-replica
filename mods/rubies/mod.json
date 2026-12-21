@@ -1,0 +1,178 @@
+{
+  "id": "rubies",
+  "name": "红宝石",
+  "version": "1.0.0",
+  "description": "示例 mod：红宝石矿石（主世界地下生成）、红宝石块、会发光的红宝石灯、红宝石，以及合成和烧炼配方。",
+  "blocks": [
+    {
+      "id": "rubies:ruby_ore",
+      "name": "红宝石矿石",
+      "textures": "rubies:ruby_ore",
+      "hardness": 3,
+      "resistance": 3,
+      "requiresTool": true
+    },
+    {
+      "id": "rubies:deepslate_ruby_ore",
+      "name": "深层红宝石矿石",
+      "textures": "rubies:deepslate_ruby_ore",
+      "hardness": 4.5,
+      "resistance": 3,
+      "requiresTool": true
+    },
+    {
+      "id": "rubies:ruby_block",
+      "name": "红宝石块",
+      "textures": "rubies:ruby_block",
+      "hardness": 5,
+      "resistance": 6,
+      "requiresTool": true
+    },
+    {
+      "id": "rubies:ruby_lamp",
+      "name": "红宝石灯",
+      "textures": "rubies:ruby_lamp",
+      "hardness": 0.3,
+      "resistance": 0.3,
+      "light": 15
+    }
+  ],
+  "items": [
+    {
+      "id": "rubies:ruby",
+      "name": "红宝石"
+    }
+  ],
+  "textures": {
+    "rubies:ruby_ore": {
+      "base": "stone",
+      "palette": {
+        "R": "#f05a66",
+        "r": "#c4232f",
+        "d": "#7c0f19"
+      },
+      "rows": [
+        "................",
+        "..dr............",
+        "..dRr......dr...",
+        "...rd......dRr..",
+        "............rd..",
+        "................",
+        "......dr........",
+        "......dRr.......",
+        ".......rd.......",
+        ".dr.........dr..",
+        ".dRr........dRr.",
+        "..rd.........rd.",
+        "........dr......",
+        "........dRr.....",
+        ".........rd.....",
+        "................"
+      ]
+    },
+    "rubies:deepslate_ruby_ore": {
+      "base": "deepslate",
+      "palette": {
+        "R": "#f05a66",
+        "r": "#c4232f",
+        "d": "#7c0f19"
+      },
+      "rows": [
+        "................",
+        "..dr............",
+        "..dRr......dr...",
+        "...rd......dRr..",
+        "............rd..",
+        "................",
+        "......dr........",
+        "......dRr.......",
+        ".......rd.......",
+        ".dr.........dr..",
+        ".dRr........dRr.",
+        "..rd.........rd.",
+        "........dr......",
+        "........dRr.....",
+        ".........rd.....",
+        "................"
+      ]
+    },
+    "rubies:ruby_block": {
+      "palette": {
+        "d": "#5e0a12",
+        "m": "#a8182a",
+        "r": "#d02a3c",
+        "H": "#ff8a94"
+      },
+      "rows": [
+        "dddddddddddddddd",
+        "dmmmmmmmmmmmmmmd",
+        "dmmmrrrmmmrrrmmd",
+        "dmmHHrmmmrrrmmmd",
+        "dmrHrmmmrrrmHmmd",
+        "dmrrmmmrrrmmmrmd",
+        "dmrmmmrrrmmmrrmd",
+        "dmmmmrrrmmmrrrmd",
+        "dmmmrrrmmmrrrmmd",
+        "dmmrrrmmmrHHmmmd",
+        "dmrrrmmmrrHmmmmd",
+        "dmrrmmHrrrmmmrmd",
+        "dmrmmmrrrmmmrrmd",
+        "dmmmmrrrmmmrrrmd",
+        "dmmmmmmmmmmmmmmd",
+        "dddddddddddddddd"
+      ]
+    },
+    "rubies:ruby_lamp": {
+      "palette": {
+        "g": "#8a6a1c",
+        "G": "#d9b23a",
+        "r": "#e0453a",
+        "o": "#ff7a4a",
+        "W": "#ffe0b0"
+      },
+      "rows": [
+        "gggggggggggggggg",
+        "gGGGGGGGGGGGGGGg",
+        "gGorrrorrrorrrGg",
+        "gGrrrorrrorrroGg",
+        "gGrrorrrorrrorGg",
+        "gGrorooooooorrGg",
+        "gGorroWWWWorrrGg",
+        "gGrrroWWWWorroGg",
+        "gGrrooWWWWororGg",
+        "gGroroWWWWoorrGg",
+        "gGorroooooorrrGg",
+        "gGrrrorrrorrroGg",
+        "gGrrorrrorrrorGg",
+        "gGrorrrorrrorrGg",
+        "gGGGGGGGGGGGGGGg",
+        "gggggggggggggggg"
+      ]
+    },
+    "rubies:ruby": {
+      "palette": {
+        "d": "#6e0c16",
+        "r": "#c4232f",
+        "R": "#f2606c"
+      },
+      "rows": [
+        "......dddd......",
+        ".....drrRRd.....",
+        "....drrRRRRd....",
+        "...drrrRRRRRd...",
+        "..drrrrRRRRRRd..",
+        "..drrrrrRRRRRd..",
+        "..ddrrrrrRRRdd..",
+        "...ddrrrrrRdd...",
+        "....ddrrrrdd....",
+        ".....ddrrdd.....",
+        "......dddd......",
+        ".......dd.......",
+        "................",
+        "................",
+        "................",
+        "................"
+      ]
+    }
+  }
+}

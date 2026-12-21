@@ -186,3 +186,15 @@ python3 tools/vanilla/make-explosion-fixture.py server-extract/META-INF/versions
 - `make-explosion-fixture.py` → `tests/fixtures/explosion11.1.json`：超平坦世界、`tick freeze`，3 个 TNT（引信 1）周围放 12 只没有 AI、生命值上限 200 的生物，
   中间挡石墙、台阶、栅栏、玻璃；5 支给定位置和速度的箭。`tick step 1` 一次读生命值（爆炸伤害），之后每 `tick step 1` 读箭的位置，共 40 tick
 
+## 8. 盔甲（v12）
+
+```bash
+python3 tools/vanilla/gen-items.py          reports-out/reports/items.json server-extract/META-INF/versions/1.21.4/server-1.21.4.jar
+python3 tools/vanilla/make-armor-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs
+```
+
+- `gen-items.py` 多写一个 `src/items/armor.json`：带 `minecraft:equippable`、部位是头 / 胸 / 腿 / 脚的物品（34 种），
+  `attribute_modifiers` 里的护甲、韧性、击退抗性，`damage_resistant`，`damage_on_hurt`
+- `make-armor-fixture.py` → `tests/fixtures/armor12.json`：超平坦世界、`tick freeze`，19 只村民（没有 AI、生命值上限 200）穿上盔甲（`ArmorItems`），
+  `tick step 1` 让装备的属性生效，再 `damage <它> <伤害> <类型>`，读生命值和盔甲的耐久（村民的盔甲不掉耐久：原版只有玩家会掉）
+

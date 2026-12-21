@@ -15,11 +15,13 @@ import { isConductor, useRedstone } from '../terrain/redstone'
 import { hasBlockEntity } from '../items/containers'
 import { type MoveInput } from './movement'
 import { livingTick, type LivingWorld } from '../player/living'
-import { DAMAGE, EXHAUSTION, FOODS, Vitals, type Difficulty } from '../player/vitals'
+import { DAMAGE, damageHas, EXHAUSTION, FOODS, Vitals, type Difficulty } from '../player/vitals'
 import { EntityManager } from '../entity'
 import type { Mob, MobWorld } from '../entity/mob'
 import { mobTarget, type HostileWorld, type Monster } from '../entity/monster'
-import type { Arrow, ArrowTarget, ArrowWorld } from '../entity/arrow'
+import { Arrow, type ArrowTarget, type ArrowWorld } from '../entity/arrow'
+import { armorSlotOf, armorStats, hurtArmor } from '../items/armor'
+import { bowFov, bowPower } from '../items/bow'
 import type { NaturalWorld } from '../entity/natural'
 import type { CreatureSpawner } from '../entity/spawn'
 import { explodedBlocks, explosionHit } from '../entity/explosion'
@@ -97,7 +99,11 @@ export default class Control {
   attackTicker = 0
   private lastHeld: string | undefined
   /** 正在吃 / 喝的东西（v10.4，原版 useItem）：哪一格、什么、还剩几 tick */
-  using: { slot: number; item: string; remaining: number; total: number } | null = null
+  /**
+   * 正在用的东西（按住右键）：吃（v10.4）、拉弓（v12）。remaining / total 给 HUD 画进度；
+   * 弓没有用完的时候，ticks 是拉了多少 tick（原版 getTicksUsingItem），total 是 20（拉满）
+   */
+  using: { slot: number; item: string; remaining: number; total: number; kind?: 'eat' | 'bow'; ticks?: number } | null = null
   /** 死了（v10.4）：UI 显示死亡界面 */
   onDeath: ((message: string) => void) | null = null
   private rightDown = false
@@ -142,6 +148,10 @@ export default class Control {
   }
 
   constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera, player: Player, terrain: Terrain) {
+    // v12：护甲管用的伤害 → 身上的盔甲掉耐久（下界合金不怕火）
+    this.vitals.onArmorHurt = (type, amount) => {
+      if (this.mode === 'survival') hurtArmor(this.inventory.armor, amount, damageHas(type, 'is_fire'))
+    }
     this.scene = scene
     this.camera = camera
     this.player = player
@@ -503,6 +513,17 @@ export default class Control {
   /** 开始吃手上的东西（原版 Item.use → startUsingItem）：不饿就吃不了，金苹果、紫颂果之类总能吃 */
   private startUsing(): void {
     const held = this.held
+    // v12：拿着盔甲右键 → 穿上（和身上那件交换）
+    if (held && armorSlotOf(held.item) >= 0 && this.useDelay <= 0) {
+      if (this.inventory.equipFromHand(this.slot)) this.useDelay = 4
+      return
+    }
+    // v12：弓（原版 BowItem.use）：背包里有箭（创造模式不用箭）才能拉
+    if (held?.item === 'minecraft:bow' && !this.using && this.useDelay <= 0) {
+      if (this.mode !== 'creative' && this.arrowSlot() < 0) return
+      this.using = { slot: this.slot, item: held.item, remaining: 20, total: 20, kind: 'bow', ticks: 0 }
+      return
+    }
     const food = held && FOODS[held.item]
     if (!food || this.using || this.useDelay > 0 || !this.vitals.canEat(food)) return
     this.using = { slot: this.slot, item: held.item, remaining: food.ticks, total: food.ticks }
@@ -516,7 +537,22 @@ export default class Control {
     if (this.useDelay > 0) this.useDelay--
     const u = this.using
     if (!u) {
-      if (this.rightDown && this.control.isLocked && !this.vitals.dead && (!this.target || this.held?.item && FOODS[this.held.item])) this.startUsing()
+      if (this.rightDown && this.control.isLocked && !this.vitals.dead && (!this.target || this.held?.item && (FOODS[this.held.item] || this.held.item === 'minecraft:bow'))) this.startUsing()
+      return
+    }
+    // v12：弓：按着就一直拉（拉满 20 tick 以后不再变）；松开右键射出去（原版 releaseUsing）；换了格子就放下不射
+    if (u.kind === 'bow') {
+      if (this.vitals.dead || this.slot !== u.slot || this.held?.item !== u.item) {
+        this.using = null
+        return
+      }
+      if (!this.rightDown || !this.control.isLocked) {
+        this.using = null
+        this.releaseBow(u.ticks!)
+        return
+      }
+      u.ticks!++
+      u.remaining = Math.max(0, 20 - u.ticks!)
       return
     }
     if (!this.rightDown || !this.control.isLocked || this.vitals.dead || this.slot !== u.slot || this.held?.item !== u.item) {
@@ -584,11 +620,12 @@ export default class Control {
     // 先让 UI 关掉背包（手上、合成格子里的东西放回背包），再一起撒出去
     this.onDeath?.(deathMessage(this.vitals.lastDamage, this.vitals.lastAttacker))
     const eye = this.eyePosition
-    this.inventory.slots.forEach((st, i) => {
-      if (!st) return
-      this.drops.push(scatterItem(eye, st))
-      this.inventory.slots[i] = null
-    })
+    for (const slots of [this.inventory.slots, this.inventory.armor])
+      slots.forEach((st, i) => {
+        if (!st) return
+        this.drops.push(scatterItem(eye, st))
+        slots[i] = null
+      })
     if (this.cursor) {
       this.drops.push(scatterItem(eye, this.cursor))
       this.cursor = null
@@ -697,6 +734,8 @@ export default class Control {
     // v10：挖方块、地上的物品
     if (this.mode === 'survival' && !v.dead) this.tickMining()
     this.tickUsing()
+    this.updateArmor()
+    this.pickUpArrows()
     this.tickDrops()
     if (!p.sprinting) this.sprintByDoubleTap = false // 撞墙停下后，要重新双击才能再跑
 
@@ -706,6 +745,8 @@ export default class Control {
     // 视野：飞行 ×1.1；移动速度属性 / 0.1 → (h + 1) / 2，疾跑时 (1.3 + 1) / 2 = 1.15
     let fov = p.flying ? 1.1 : 1
     fov *= (p.speedAttribute / PHYSICS.WALK_SPEED + 1) / 2
+    // v12：拉弓时视野变窄（原版 getFieldOfViewModifier：1 - min(拉的 tick / 20, 1)² × 0.15）
+    if (this.using?.kind === 'bow') fov *= bowFov(this.using.ticks!)
     this.prevFovMod = this.fovMod
     this.fovMod += (fov - this.fovMod) * 0.5
   }
@@ -870,6 +911,99 @@ export default class Control {
     }
   }
 
+  // ---------------------------------------------------------------- 弓和盔甲（v12）
+
+  /** 背包里第一组箭（原版 Player.getProjectile：先看手上，再从第 0 格往后找） */
+  private arrowSlot(): number {
+    const held = this.inventory.slots[this.slot]
+    if (held?.item === 'minecraft:arrow') return this.slot
+    return this.inventory.slots.findIndex((s) => s?.item === 'minecraft:arrow')
+  }
+
+  /**
+   * 松开弓（原版 BowItem.releaseUsing → ProjectileWeaponItem.shoot）：力度 < 0.1 不射。
+   * 箭从眼睛下面 0.1 格出发，朝着视线方向，速度 = 力度 × 3，散布 1；拉满是暴击箭；再加上玩家自己的速度（在地上时不加竖直的）。
+   * 生存模式：用掉一支箭、弓掉 1 点耐久，射出去的箭能捡回来；创造模式：不用箭，射出去的捡不回来
+   */
+  private releaseBow(ticks: number): void {
+    const power = bowPower(ticks)
+    if (power < 0.1) return
+    const survival = this.mode === 'survival'
+    if (survival) {
+      const i = this.arrowSlot()
+      if (i < 0) return
+      this.inventory.take(i, 1)
+    }
+    const p = this.player
+    const a = new Arrow(p.pos.x, p.pos.y + this.eye - 0.1, p.pos.z, this.playerArrowTarget(), 2, '玩家')
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.head.quaternion)
+    a.shoot(dir.x, dir.y, dir.z, power * 3, 1, Math.random)
+    a.velocity.x += p.velocity.x
+    a.velocity.z += p.velocity.z
+    if (!p.onGround) a.velocity.y += p.velocity.y
+    a.crit = power === 1
+    a.fromPlayer = true
+    a.pickup = survival ? 'allowed' : 'creative'
+    this.entities.arrows.push(a)
+    this.useDelay = 4
+    if (survival) {
+      const bow = this.inventory.slots[this.slot]
+      if (bow && !damageOnAttack(bow, 1)) this.inventory.slots[this.slot] = null
+    }
+  }
+
+  /** 玩家作为箭的目标（射手自己刚射出的箭射不到自己；别人的箭能射中他） */
+  private playerTargetCache: ArrowTarget | null = null
+  private playerArrowTarget(): ArrowTarget {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const self = this
+    return (this.playerTargetCache ??= {
+      get pos() {
+        return self.player.pos
+      },
+      get width() {
+        return self.player.body.width
+      },
+      get height() {
+        return self.player.body.height
+      },
+      hurtByArrow: (d: number, a: Arrow) => {
+        if (this.vitals.dead) return false
+        const k = a.knockbackDir
+        return this.hurtByMob({ name: a.ownerName === '玩家' ? '' : (a.ownerName ?? '') }, 'arrow', d, { x: this.player.pos.x - k.x, z: this.player.pos.z - k.z })
+      }
+    } as ArrowTarget)
+  }
+
+  /**
+   * 捡箭（原版 AbstractArrow.playerTouch）：玩家的碰撞箱扩大（1, 0.5, 1）碰到插在地里的箭：
+   * 生存模式射的放进背包（放不下就不捡），创造模式射的只是消失（创造模式的人碰到才消失）
+   */
+  private pickUpArrows(): void {
+    if (this.vitals.dead) return
+    const p = this.player
+    const w = p.body.width / 2
+    const box = new AABB(p.pos.x - w - 1, p.pos.y - 0.5, p.pos.z - w - 1, p.pos.x + w + 1, p.pos.y + p.body.height + 0.5, p.pos.z + w + 1)
+    for (const a of this.entities.arrows) {
+      if (!a.pickable || !box.intersects(a.box())) continue
+      if (a.pickup === 'creative') {
+        if (this.mode === 'creative') a.removed = true
+        continue
+      }
+      if (this.mode === 'creative' || this.inventory.add('minecraft:arrow', 1) === 0) a.removed = true
+    }
+  }
+
+  /** 身上穿的盔甲 → 护甲值、韧性（每 tick；原版装备变了就重新算属性） */
+  private updateArmor(): void {
+    const st = armorStats(this.inventory.armor)
+    this.vitals.armor = st.armor
+    this.vitals.toughness = st.toughness
+    this.knockbackResistance = st.knockbackResistance
+  }
+  /** 击退抗性（v12：下界合金每件 0.1） */
+  knockbackResistance = 0
+
   // ---------------------------------------------------------------- 怪物（v11.1）
 
   /** 爆炸了（main.ts 画烟） */
@@ -916,27 +1050,22 @@ export default class Control {
         dx = (Math.random() - Math.random()) * 0.01
         dz = (Math.random() - Math.random()) * 0.01
       }
-      const l = Math.hypot(dx, dz)
-      const v = p.velocity
-      v.x = v.x / 2 - (dx / l) * 0.4
-      v.z = v.z / 2 - (dz / l) * 0.4
-      if (p.onGround) v.y = Math.min(0.4, v.y / 2 + 0.4)
+      // 原版 LivingEntity.knockback：强度 × (1 - 击退抗性)
+      const k = 0.4 * (1 - this.knockbackResistance)
+      if (k > 0) {
+        const l = Math.hypot(dx, dz)
+        const v = p.velocity
+        v.x = v.x / 2 - (dx / l) * k
+        v.z = v.z / 2 - (dz / l) * k
+        if (p.onGround) v.y = Math.min(0.4, v.y / 2 + k)
+      }
     }
     return true
   }
 
   /** 箭能射中的：玩家（创造模式射中了也不受伤，箭弹开）和所有活着的生物 */
   private arrowWorld(): ArrowWorld {
-    const player: ArrowTarget = {
-      pos: this.player.pos,
-      width: this.player.body.width,
-      height: this.player.body.height,
-      hurtByArrow: (d: number, a: Arrow) => {
-        if (this.vitals.dead) return false
-        const k = a.knockbackDir
-        return this.hurtByMob({ name: a.ownerName ?? '' }, 'arrow', d, { x: this.player.pos.x - k.x, z: this.player.pos.z - k.z })
-      }
-    }
+    const player = this.playerArrowTarget()
     return {
       shape: this.world.shape,
       block: this.world.block,

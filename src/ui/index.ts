@@ -234,6 +234,11 @@ export default class UI {
           c.cursor = cursor
           drop(dropped)
         }
+      } else if (el.dataset.a !== undefined) {
+        // v12：盔甲格
+        const a = Number(el.dataset.a)
+        if (e.shiftKey) inv.quickMoveArmor(a)
+        else c.cursor = inv.clickArmor(a, c.cursor)
       } else if (el.dataset.c !== undefined) {
         const i = Number(el.dataset.c)
         if (e.shiftKey) {
@@ -341,6 +346,8 @@ export default class UI {
     const menu = containerTitle ? this.container : null
     if (!containerTitle) this.container = null
     document.querySelector('#inventory .craft')!.classList.toggle('hidden', !!menu)
+    // v12：盔甲格只在背包里有（工作台、箱子界面没有，和原版一样）
+    $('armorGrid').classList.toggle('hidden', width === 3 || !!menu)
     $('containerGrid').classList.toggle('hidden', menu?.kind !== 'chest')
     $('furnaceArea').classList.toggle('hidden', menu?.kind !== 'furnace')
     if (menu?.kind === 'chest')
@@ -374,6 +381,7 @@ export default class UI {
     this.fillSlots(document.querySelectorAll('#invMain .slot'), inv.slice(9))
     this.fillSlots(document.querySelectorAll('#invBar .slot'), inv.slice(0, 9))
     this.fillSlots(document.querySelectorAll('#craftGrid .slot'), this.craft.slots)
+    this.fillSlots(document.querySelectorAll('#armorGrid .slot'), [...this.control.inventory.armor].reverse())
     this.fillSlots([$('craftResult')], [this.craft.result()])
     this.fillSlots([$('invCursor')], [this.control.cursor])
     const menu = this.container
@@ -405,7 +413,7 @@ export default class UI {
 
     // v10：物品栏（背包的前 9 格）有变化时重画
     const inv = this.control.inventory.slots
-    const key = inv.map((st) => (st ? `${st.item}*${st.count}*${st.damage ?? 0}` : '')).join() + `|${this.control.cursor?.item}*${this.control.cursor?.count}|${this.control.slot}`
+    const key = [...inv, ...this.control.inventory.armor].map((st) => (st ? `${st.item}*${st.count}*${st.damage ?? 0}` : '')).join() + `|${this.control.cursor?.item}*${this.control.cursor?.count}|${this.control.slot}`
     if (key !== this.lastHotbar) {
       this.lastHotbar = key
       this.fillSlots(this.hotbar.querySelectorAll('.slot'), inv.slice(0, 9))

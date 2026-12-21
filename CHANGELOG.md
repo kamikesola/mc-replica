@@ -2,6 +2,29 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v12 · 盔甲和弓
+
+文章：[docs/articles/v12-盔甲和弓.md](docs/articles/v12-盔甲和弓.md) · 日志：[docs/notes/v12-notes.md](docs/notes/v12-notes.md)
+
+**新增**
+
+- 盔甲（`src/items/armor.ts`）：34 种能穿的东西（`gen-items.py` → `armor.json`，来自数据报告的 equippable / attribute_modifiers / damage_resistant 组件），
+  四件加起来的护甲值、韧性、击退抗性
+- 减伤（原版 `CombatRules`）加上韧性：**和原版服务端对照一致**（19 种 盔甲 × 伤害类型 × 伤害，float 相等，`tests/fixtures/armor12.json`）
+- 盔甲掉耐久：每件 max(1, floor(伤害 / 4))，下界合金不怕火、鞘翅不掉（和原版字节码对过：只有玩家的盔甲会掉，`Player` 重写了 `hurtArmor`）
+- 背包的盔甲格（头、胸、腿、脚）：只放对的部位、一格一件；Shift 点直接穿上 / 脱下；拿着盔甲右键穿上（和身上的交换）
+- HUD：心上面一排护甲图标；击退抗性（下界合金）
+- 弓（`src/items/bow.ts`）：按住右键拉、松开射；力度 (f² + 2f) / 3，拉不到 3 tick 不射；拉满是暴击箭（6~10 点）；视野变窄 15%；
+  生存模式用箭、弓掉耐久，射出去的箭能走过去捡回来；创造模式不用箭；玩家射死的生物算“被玩家打死”
+- 存档：背包 40 格（后 4 格是盔甲，旧存档也能读）；死了盔甲一起撒出来
+- `tools/vanilla/make-armor-fixture.py`
+
+**已知问题**
+
+- 没有附魔、皮革染色、纹饰、铁砧修复；没有盾牌、弩、三叉戟；光灵箭、药箭不认
+- 没有第一人称手上的物品（拉弓只看得到视野变化和进度条）；看不到自己穿的盔甲；怪物不穿盔甲
+- 鞘翅能穿不能飞；戴南瓜没有遮挡视野
+
 ## v11.1 · 怪物
 
 文章：[docs/articles/v11.1-怪物.md](docs/articles/v11.1-怪物.md) · 日志：[docs/notes/v11.1-notes.md](docs/notes/v11.1-notes.md)

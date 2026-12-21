@@ -14,6 +14,8 @@ import { ARROW_SIZE } from './types'
  *        撞到方块：插进去，往回退 0.05 格，速度清零
  *   3. 速度 × 0.99（在水里 × 0.6），然后竖直速度 - 0.05
  * 插在地里：方块没了就掉下来；插 1200 tick（1 分钟）消失。骷髅的箭捡不起来（原版 pickup = DISALLOWED）。
+ * v12：玩家用弓射的箭插在地里以后，走过去能捡回来（pickup = ALLOWED；创造模式射的只是消失，不给东西）；
+ *      拉满弓射出的是暴击箭：伤害再加 nextInt(伤害 / 2 + 2)。
  * 运动和命中用原版服务端对照过（tests/fixtures/explosion11.1.json 里的 arrows）。
  */
 
@@ -52,6 +54,12 @@ export class Arrow {
   removed = false
   /** 还没离开射手的碰撞箱（原版 leftOwner）：这之前射不到射手 */
   private leftOwner = false
+  /** 能不能捡（v12，原版 Pickup）：骷髅的不能；玩家生存模式射的能；创造模式射的只有创造模式的人碰到会消失 */
+  pickup: 'disallowed' | 'allowed' | 'creative' = 'disallowed'
+  /** 暴击箭（v12：拉满弓） */
+  crit = false
+  /** 玩家射的（v12：射死的生物算“被玩家打死”，会还手） */
+  fromPlayer = false
 
   constructor(
     x: number,
@@ -187,7 +195,8 @@ export class Arrow {
   private hitTarget(t: ArrowTarget): void {
     const v = this.velocity
     // 原版：速度的长度先变成 float，再乘基础伤害（double），向上取整
-    const damage = Math.ceil(Math.min(Math.max(Math.fround(Math.hypot(v.x, v.y, v.z)) * this.baseDamage, 0), 2147483647))
+    let damage = Math.ceil(Math.min(Math.max(Math.fround(Math.hypot(v.x, v.y, v.z)) * this.baseDamage, 0), 2147483647))
+    if (this.crit) damage += Math.floor(Math.random() * (Math.floor(damage / 2) + 2))
     if (t.hurtByArrow(damage, this)) {
       this.removed = true
       return
@@ -213,6 +222,11 @@ export class Arrow {
     this.stuckIn = { x, y, z, state }
     this.shake = 7
     this.life = 0
+  }
+
+  /** 玩家碰到能不能捡（原版 playerTouch：插在地里、不抖了） */
+  get pickable(): boolean {
+    return this.inGround && this.shake <= 0 && this.pickup !== 'disallowed'
   }
 
   /** 被射中的生物往箭飞的方向退（原版 calculateHorizontalHurtKnockbackDirection：水平速度方向） */

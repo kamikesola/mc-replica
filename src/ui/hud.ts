@@ -14,7 +14,7 @@ import { EFFECTS } from '../player/vitals'
  */
 
 const W = 182
-const H = 20
+const H = 30
 
 // 9 × 9 的像素图：. 透明，o 描边，其余字母按调色板上色
 const HEART = [
@@ -38,6 +38,18 @@ const DRUMSTICK = [
   'obbo.o...',
   '.oo......',
   '.........'
+]
+// v12：护甲（原版 hud/armor_full / armor_half / armor_empty，一件胸甲的样子）
+const CHESTPLATE = [
+  'oo.....oo',
+  'oxoo.ooxo',
+  'oxwxoxxxo',
+  '.oxxxxxo.',
+  '.oxwxxxo.',
+  '.oxxxxxo.',
+  '.oxwxxxo.',
+  '.oxxxxxo.',
+  '..ooooo..'
 ]
 const BUBBLE = [
   '..ooooo..',
@@ -75,6 +87,7 @@ const FOOD_COLORS: Record<string, Palette> = {
   hunger: { o: '#152006', x: '#6f8a2e', w: '#a8c060', b: '#c8d8a0' }
 }
 const BUBBLE_COLORS: Palette = { o: '#183870', x: '#3a7ad8', w: '#d8ecff' }
+const ARMOR_COLORS: Palette = { o: '#1e1e1e', x: '#c6c6c6', w: '#ffffff' }
 
 /** 画一个 9 × 9 图标；half = 只画左半边（半颗心、半个鸡腿） */
 function sprite(g: CanvasRenderingContext2D, art: string[], pal: Palette, x: number, y: number, half = false): void {
@@ -124,7 +137,7 @@ export default class Hud {
     const regen = v.effects.has('regeneration')
     const showAir = p.eyeInWater || v.air < v.maxAir
     // 只有会变的东西变了才重画（抖动、跳动每 tick 都变，这时候每 tick 画一次）
-    const key = [Math.ceil(v.health), Math.ceil(v.absorption), v.food.foodLevel, v.air, showAir, [...v.effects.keys()].join(), v.invulnerableTime > 10 ? Math.floor(v.invulnerableTime / 3) % 2 : -1, low || regen || v.food.saturation <= 0 ? t : 0].join('|')
+    const key = [v.armor, Math.ceil(v.health), Math.ceil(v.absorption), v.food.foodLevel, v.air, showAir, [...v.effects.keys()].join(), v.invulnerableTime > 10 ? Math.floor(v.invulnerableTime / 3) % 2 : -1, low || regen || v.food.saturation <= 0 ? t : 0].join('|')
     if (key === this.last) return
     this.last = key
     const g = this.g
@@ -171,7 +184,19 @@ export default class Hud {
     if (showAir) {
       const full = Math.ceil(((v.air - 2) * 10) / v.maxAir)
       const popping = Math.ceil((v.air * 10) / v.maxAir) - full
-      for (let i = 0; i < full + popping; i++) sprite(g, i < full ? BUBBLE : POP, BUBBLE_COLORS, W - 9 - i * 8, 0)
+      for (let i = 0; i < full + popping; i++) sprite(g, i < full ? BUBBLE : POP, BUBBLE_COLORS, W - 9 - i * 8, H - 19)
+    }
+
+    // ---- 护甲（v12，原版 Gui.renderArmor：心的上面一排，有护甲才画；每 2 点一件，单数是半件）
+    const armor = v.armor
+    if (armor > 0) {
+      const y = H - 9 - Math.ceil(total / 10) * 10
+      for (let i = 0; i < 10; i++) {
+        const x = i * 8
+        sprite(g, CHESTPLATE, CONTAINER, x, y)
+        if (i * 2 + 1 < armor) sprite(g, CHESTPLATE, ARMOR_COLORS, x, y)
+        else if (i * 2 + 1 === armor) sprite(g, CHESTPLATE, ARMOR_COLORS, x, y, true)
+      }
     }
   }
 }

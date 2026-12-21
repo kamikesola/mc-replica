@@ -363,6 +363,27 @@ canvas {
   gap: 14px;
   margin: 0 0 12px 60px;
 }
+/* v12：盔甲格（合成格子左边一列，空着时显示部位） */
+#inventory .armorcol {
+  display: grid;
+  gap: 4px;
+  margin-right: 40px;
+}
+#inventory .armorcol.hidden {
+  display: none;
+}
+#inventory .armorcol .slot span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.25);
+  font-size: 14px;
+  pointer-events: none;
+}
+#inventory .armorcol .slot img[src] ~ span {
+  display: none;
+}
 #inventory .craft .arrow {
   font-size: 26px;
   color: #8b8b8b;
@@ -445,11 +466,11 @@ canvas {
   color: #d6dbe0;
 }
 
-/* v10.4：心、饥饿值、氧气（ui/hud.ts 画在 182 × 20 的 canvas 上，放大 2.4 倍和物品栏一样宽） */
+/* v10.4：心、饥饿值、氧气（ui/hud.ts 画在 182 × 30 的 canvas 上，放大 2.4 倍和物品栏一样宽；v12 多一排护甲） */
 #vitalsHud {
   display: block;
   width: 436px;
-  height: 48px;
+  height: 72px;
   margin: 0 auto 4px;
   image-rendering: pixelated;
 }

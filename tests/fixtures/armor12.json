@@ -1,0 +1,21 @@
+[
+  {"armor": [null, null, null, null], "base": 0, "type": "mob_attack", "amount": 10, "health": 190.0, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:leather_boots", "minecraft:leather_leggings", "minecraft:leather_chestplate", "minecraft:leather_helmet"], "base": 0, "type": "mob_attack", "amount": 10, "health": 190.8, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:golden_boots", "minecraft:golden_leggings", "minecraft:golden_chestplate", "minecraft:golden_helmet"], "base": 0, "type": "mob_attack", "amount": 5, "health": 196.7, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:chainmail_boots", "minecraft:chainmail_leggings", "minecraft:chainmail_chestplate", "minecraft:chainmail_helmet"], "base": 0, "type": "arrow", "amount": 6, "health": 196.16, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:iron_boots", "minecraft:iron_leggings", "minecraft:iron_chestplate", "minecraft:iron_helmet"], "base": 0, "type": "mob_attack", "amount": 10, "health": 194.0, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:iron_boots", "minecraft:iron_leggings", "minecraft:iron_chestplate", "minecraft:iron_helmet"], "base": 0, "type": "mob_attack", "amount": 4, "health": 198.08, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:iron_boots", "minecraft:iron_leggings", "minecraft:iron_chestplate", "minecraft:iron_helmet"], "base": 0, "type": "mob_attack", "amount": 25, "health": 178.0, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:iron_boots", "minecraft:iron_leggings", "minecraft:iron_chestplate", "minecraft:iron_helmet"], "base": 0, "type": "mob_attack", "amount": 3, "health": 198.62, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:diamond_boots", "minecraft:diamond_leggings", "minecraft:diamond_chestplate", "minecraft:diamond_helmet"], "base": 0, "type": "mob_attack", "amount": 10, "health": 197.0, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:diamond_boots", "minecraft:diamond_leggings", "minecraft:diamond_chestplate", "minecraft:diamond_helmet"], "base": 0, "type": "mob_attack", "amount": 30, "health": 185.0, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:netherite_boots", "minecraft:netherite_leggings", "minecraft:netherite_chestplate", "minecraft:netherite_helmet"], "base": 0, "type": "mob_attack", "amount": 30, "health": 186.8, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:netherite_boots", "minecraft:netherite_leggings", "minecraft:netherite_chestplate", "minecraft:netherite_helmet"], "base": 0, "type": "lava", "amount": 10, "health": 197.2, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:iron_boots", "minecraft:iron_leggings", "minecraft:iron_chestplate", "minecraft:iron_helmet"], "base": 0, "type": "lava", "amount": 10, "health": 194.0, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:iron_boots", "minecraft:iron_leggings", "minecraft:iron_chestplate", "minecraft:iron_helmet"], "base": 0, "type": "fall", "amount": 10, "health": 190.0, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:iron_boots", "minecraft:iron_leggings", "minecraft:iron_chestplate", "minecraft:iron_helmet"], "base": 0, "type": "starve", "amount": 5, "health": 195.0, "durability": [0, 0, 0, 0]},
+  {"armor": [null, null, "minecraft:iron_chestplate", null], "base": 0, "type": "mob_attack", "amount": 1, "health": 199.22, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:diamond_boots", null, "minecraft:iron_chestplate", "minecraft:turtle_helmet"], "base": 0, "type": "explosion", "amount": 17.5, "health": 185.3, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:diamond_boots", "minecraft:diamond_leggings", "minecraft:diamond_chestplate", "minecraft:diamond_helmet"], "base": 0, "type": "mob_attack", "amount": 2.5, "health": 199.4375, "durability": [0, 0, 0, 0]},
+  {"armor": ["minecraft:leather_boots", "minecraft:leather_leggings", "minecraft:leather_chestplate", "minecraft:leather_helmet"], "base": 0, "type": "player_attack", "amount": 7, "health": 193.98, "durability": [0, 0, 0, 0]}
+]

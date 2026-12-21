@@ -1,3 +1,4 @@
+import { armorSlotOf } from './armor'
 import { maxStack, type ItemStack } from './items'
 
 /** 两组东西能不能叠在一起：同一种物品，耐久也一样（v10.1：工具用过以后就不一样了） */
@@ -41,6 +42,8 @@ export function clickSlot(slots: (ItemStack | null)[], i: number, cursor: ItemSt
  */
 export class Inventory {
   readonly slots: (ItemStack | null)[] = new Array(36).fill(null)
+  /** 身上穿的（v12，原版 Inventory.armor）：0 脚、1 腿、2 胸、3 头 */
+  readonly armor: (ItemStack | null)[] = new Array(4).fill(null)
 
   /** 放进去，返回放不下的个数 */
   add(item: string, count: number): number {
@@ -97,17 +100,67 @@ export class Inventory {
   quickMove(i: number): void {
     const s = this.slots[i]
     if (!s) return
+    // v12：能穿的、那个部位还空着 → 直接穿上（原版 InventoryMenu.quickMoveStack 先看盔甲格）
+    const a = armorSlotOf(s.item)
+    if (a >= 0 && !this.armor[a]) {
+      this.armor[a] = withCount(s, 1)
+      this.slots[i] = s.count > 1 ? withCount(s, s.count - 1) : null
+      return
+    }
     this.slots[i] = null
     const left = i < 9 ? this.addStack(s, 9, 36) : this.addStack(s, 0, 9)
     if (left) this.slots[i] = withCount(s, left)
   }
 
-  /** 存档用 */
+  /**
+   * 背包界面里点盔甲格（v12，原版 ArmorSlot：只放得进这个部位的东西，一格只放一件）。
+   * 手上空：拿下来；手上是这个部位的：放上去（手上原来那件换回手上）；别的东西：点了没反应
+   */
+  clickArmor(a: number, cursor: ItemStack | null): ItemStack | null {
+    const worn = this.armor[a]
+    if (!cursor) {
+      this.armor[a] = null
+      return worn
+    }
+    if (armorSlotOf(cursor.item) !== a) return cursor
+    if (worn && cursor.count > 1) return cursor // 手上一组、格子里有东西：换不了
+    this.armor[a] = withCount(cursor, 1)
+    if (cursor.count > 1) return withCount(cursor, cursor.count - 1)
+    return worn
+  }
+
+  /** Shift + 点盔甲格：脱下来放进背包（先背包三排，再物品栏），放不下就不动 */
+  quickMoveArmor(a: number): void {
+    const s = this.armor[a]
+    if (!s) return
+    this.armor[a] = null
+    let left = this.addStack(s, 9, 36)
+    if (left) left = this.addStack(withCount(s, left), 0, 9)
+    if (left) this.armor[a] = s
+  }
+
+  /**
+   * 右键拿着盔甲（原版 Equippable.swapWithEquipmentSlot）：穿上；那个部位已经有了就和手上的交换。
+   * 返回有没有穿上
+   */
+  equipFromHand(i: number): boolean {
+    const s = this.slots[i]
+    const a = armorSlotOf(s?.item)
+    if (!s || a < 0) return false
+    const worn = this.armor[a]
+    if (worn && (s.count > 1 || sameItem(worn, s))) return false
+    this.armor[a] = withCount(s, 1)
+    this.slots[i] = s.count > 1 ? withCount(s, s.count - 1) : worn
+    return true
+  }
+
+  /** 存档用：前 36 个是背包，后 4 个是身上穿的（v12；以前的存档只有 36 个） */
   toJSON(): (ItemStack | null)[] {
-    return this.slots.map((s) => (s ? { ...s } : null))
+    return [...this.slots, ...this.armor].map((s) => (s ? { ...s } : null))
   }
 
   load(slots: (ItemStack | null)[] | undefined): void {
     for (let i = 0; i < 36; i++) this.slots[i] = slots?.[i] ? { ...slots[i]! } : null
+    for (let i = 0; i < 4; i++) this.armor[i] = slots?.[36 + i] ? { ...slots[36 + i]! } : null
   }
 }

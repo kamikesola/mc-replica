@@ -1,3 +1,4 @@
+import { damageAfterArmor } from '../items/armor'
 import DATA from './vitals.json'
 
 /**
@@ -166,8 +167,12 @@ export class Vitals {
   lastDamage: string | null = null
   /** 最后一次是谁打的（v11.1：死亡信息“被僵尸杀死了”；生物的中文名） */
   lastAttacker: string | null = null
-  /** 护甲值（v11.1，原版 armor 属性：僵尸 2；玩家还没有盔甲，是 0） */
+  /** 护甲值（v11.1，原版 armor 属性：僵尸 2；v12：玩家穿的盔甲加起来，Control 每 tick 更新） */
   armor = 0
+  /** 盔甲韧性（v12：钻石每件 2、下界合金每件 3） */
+  toughness = 0
+  /** 护甲管用的伤害打到身上时（v12：玩家的盔甲掉耐久，原版 hurtArmor）：伤害是减伤前的 */
+  onArmorHurt: ((type: string, amount: number) => void) | null = null
 
   isPlayer = true
   /** 摔不伤（v11：鸡） */
@@ -267,14 +272,14 @@ export class Vitals {
   }
 
   /**
-   * 护甲（v11.1，原版 CombatRules.getDamageAfterAbsorb，盔甲韧性 0）：
-   * 有效护甲 = clamp(护甲 - 伤害 / 2, 护甲 × 0.2, 20)，减伤 有效护甲 / 25。摔落、饿死这些无视护甲
+   * 护甲（v11.1，原版 CombatRules.getDamageAfterAbsorb；v12 加上韧性，见 items/armor.ts）：
+   * 有效护甲 = clamp(护甲 - 伤害 / (2 + 韧性 / 4), 护甲 × 0.2, 20)，减伤 有效护甲 / 25。摔落、饿死这些无视护甲
    */
   private afterArmor(type: string, amount: number): number {
-    if (this.armor <= 0 || damageHas(type, 'bypasses_armor')) return amount
-    const a = f32(this.armor)
-    const eff = Math.min(Math.max(f32(a - f32(amount / 2)), f32(a * f32(0.2))), 20)
-    return f32(amount * f32(1 - f32(eff / 25)))
+    if (damageHas(type, 'bypasses_armor')) return amount
+    this.onArmorHurt?.(type, amount)
+    if (this.armor <= 0) return amount
+    return damageAfterArmor(amount, this.armor, this.toughness)
   }
 
   /** 抗性提升：每级减 20%（原版 getDamageAfterMagicAbsorb；饿死无视效果，掉出世界无视抗性） */

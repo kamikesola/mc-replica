@@ -562,7 +562,7 @@ export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; h
       hurtByArrow(d: number, a: Arrow): boolean {
         if (m.dead) return false
         const k = a.knockbackDir
-        return m.hurtBy('arrow', d, { from: { x: m.pos.x - k.x, z: m.pos.z - k.z }, by: a.ownerName ?? undefined })
+        return m.hurtBy('arrow', d, { from: { x: m.pos.x - k.x, z: m.pos.z - k.z }, by: a.ownerName ?? undefined, byPlayer: a.fromPlayer })
       }
     }
     targets.set(m, t)

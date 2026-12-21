@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-物品数据（v10 / v10.1），从数据报告和原版 jar 生成：
+物品数据（v10 / v10.1 / v12），从数据报告和原版 jar 生成：
 
   python3 tools/vanilla/gen-items.py <generated/reports/items.json> <1.21.4 的 jar（客户端或服务端都行）>
 
@@ -8,6 +8,8 @@
   src/items/itemList.json  全部物品（1385 种）的名字和最大堆叠数（v10）
   src/items/tools.json     工具（v10.1）：数据报告里 minecraft:tool 组件的规则（哪些方块挖得快、哪些能掉东西），
                            规则里用到的方块标签展开成方块名；耐久（minecraft:max_damage）
+  src/items/armor.json     能穿戴的物品（v12）：minecraft:equippable 的部位，attribute_modifiers 里的护甲 / 韧性 / 击退抗性，
+                           damage_resistant（下界合金不怕火），damage_on_hurt（鞘翅不因受伤掉耐久）
   src/items/recipes.json   工作台配方（v10.1）：data/minecraft/recipe/ 里的 crafting_shaped / crafting_shapeless /
                            crafting_transmute，配方里用到的物品标签展开成物品名
 
@@ -87,6 +89,27 @@ for k, v in items.items():
     tools[k] = tool
 dump('tools.json', {'tools': tools, 'blockTags': block_tags, 'maxDamage': max_damage})
 print(f'{len(tools)} 种工具，{len(block_tags)} 个方块标签，{len(max_damage)} 种有耐久的物品')
+
+# ---------------------------------------------------------------- v12：盔甲（能穿戴的物品）
+armor = {}
+for k, v in items.items():
+    c = v['components']
+    eq = c.get('minecraft:equippable')
+    if not eq or eq['slot'] not in ('head', 'chest', 'legs', 'feet'):
+        continue
+    a = {'slot': eq['slot']}
+    for m in c.get('minecraft:attribute_modifiers', {}).get('modifiers', []):
+        name = {'minecraft:armor': 'armor', 'minecraft:armor_toughness': 'toughness', 'minecraft:knockback_resistance': 'knockbackResistance'}.get(m['type'])
+        if name and m['amount'] and m['operation'] == 'add_value':
+            a[name] = m['amount']
+    dr = c.get('minecraft:damage_resistant')
+    if dr:
+        a['resistantTo'] = dr['types'].lstrip('#').replace('minecraft:', '')
+    if eq.get('damage_on_hurt') is False:
+        a['noDamageOnHurt'] = True
+    armor[k] = a
+dump('armor.json', armor)
+print(f'{len(armor)} 种能穿戴的物品')
 
 # ---------------------------------------------------------------- v10.1：配方
 item_tags = {}

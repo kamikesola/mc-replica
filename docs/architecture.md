@@ -177,6 +177,14 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 伤害：`Vitals.hurt(类型, 伤害, 是谁)`：玩家被怪物伤到时按难度变（`scaleForDifficulty`），`armor` 字段减伤，`lastAttacker` 给死亡信息
 - 天黑程度：`sky/formulas.ts` 的 `serverSkyDarken`（和客户端画天空用的 `skyDarken` 不是一回事）
 
+### 盔甲和弓（v12）
+
+- `items/armor.ts`：`ARMOR`（`armor.json`）、`armorStats`（四件加起来）、`damageAfterArmor`（减伤公式，Vitals 用）、`hurtArmor`（掉耐久）
+- `Inventory.armor`：4 格（0 脚 … 3 头），`clickArmor` / `quickMoveArmor` / `equipFromHand`；`toJSON` 是 36 + 4 格
+- `Vitals`：`armor`、`toughness` 由 Control 每 tick 从身上的盔甲算好；`onArmorHurt` 钩子让 Control 给盔甲掉耐久
+- 弓：`items/bow.ts`（力度、视野）；Control 的 `using.kind === 'bow'`：按住时 `ticks` 增加，松开 `releaseBow` 造 `Arrow`
+  （`pickup`、`crit`、`fromPlayer`），每 tick `pickUpArrows`
+
 ## 红石（v9.1）
 
 `terrain/redstone.ts`：`Redstone` 有一个待处理队列（neighborChanged）和计划刻表。`Terrain.updateBlock` 写入后调用 `changed` + `process`，
@@ -304,6 +312,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/biome.test.ts` | 气候参数表、温度 / 草色、地表规则的每种条件、原版数据生成的区块（v4） |
 | `tests/spawn.test.ts` | 区块生成时放的动物和原版服务端的世界逐只对照（v11） |
 | `tests/mobs.test.ts` | 动物的身体、打、击退、AI、寻路、战利品表、存档（v11） |
+| `tests/armor.test.ts` | 盔甲减伤和原版服务端对照；掉耐久、盔甲格、存档；弓的力度、玩家射的箭（v12） |
 | `tests/monsters.test.ts` | 爆炸伤害、箭的飞行和原版服务端逐个对照；天黑程度、刷怪规则、难度、护甲；四种怪物的行为、刷怪和消失、存档（v11.1） |
 | `tests/vitals.test.ts` | 摔落、溺水、岩浆、着火、窒息、仙人掌、岩浆块、掉出世界、药水效果和原版服务端的猪逐 tick 对照；饥饿、消耗度、吃东西、存档（v10.4） |
 

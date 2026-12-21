@@ -201,6 +201,54 @@ canvas {
   text-shadow: 0 1px 2px #000;
   margin-bottom: 6px;
 }
+/* v13：快捷栏上方的提示（原版 overlay message：显示 3 秒，最后 1 秒淡出） */
+#actionBar {
+  min-height: 1.2em;
+  margin-bottom: 4px;
+  text-shadow: 0 1px 2px #000;
+  transition: opacity 1s linear;
+}
+#actionBar.fade {
+  opacity: 0;
+}
+/* v13：左下角的系统消息（原版聊天栏：10 秒后淡出） */
+#chat {
+  position: fixed;
+  left: 8px;
+  bottom: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+}
+#chat div {
+  padding: 2px 6px;
+  background: rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 2px #000;
+  transition: opacity 1s linear;
+}
+#chat div.fade {
+  opacity: 0;
+}
+/* v13：睡觉时屏幕变暗（原版 #101020，透明度在 ui/index.ts 里按 sleepCounter 算） */
+#sleepOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+  background: #101020;
+  opacity: 0;
+}
+#sleepScreen {
+  position: fixed;
+  inset: auto 0 150px 0;
+  z-index: 16;
+  display: flex;
+  justify-content: center;
+}
+#sleepScreen button {
+  width: 200px;
+}
 #hotbar {
   display: flex;
   gap: 4px;

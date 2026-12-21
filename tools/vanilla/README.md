@@ -198,3 +198,16 @@ python3 tools/vanilla/make-armor-fixture.py server-extract/META-INF/versions/1.2
 - `make-armor-fixture.py` → `tests/fixtures/armor12.json`：超平坦世界、`tick freeze`，19 只村民（没有 AI、生命值上限 200）穿上盔甲（`ArmorItems`），
   `tick step 1` 让装备的属性生效，再 `damage <它> <伤害> <类型>`，读生命值和盔甲的耐久（村民的盔甲不掉耐久：原版只有玩家会掉）
 
+## 9. 梯子和床（v13）
+
+```bash
+python3 tools/vanilla/gen-tags.py           <解包的 jar 目录>
+python3 tools/vanilla/make-climb-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs
+python3 tools/vanilla/make-bed-fixture.py   server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs
+```
+
+- `gen-tags.py` 多导出三个方块标签：`climbable`（能爬）、`invalid_spawn_inside`（起床、重生不能站进去）、`fire`（危险方块）
+- `make-climb-fixture.py` → `tests/fixtures/climb13.json`：超平坦世界、`tick freeze`，搭梯子、藤蔓、梯子上方的活板门，
+  召唤 5 个给定位置和速度的盔甲架，每 `tick step 1` 读一次 Pos，共 40 tick
+- `make-bed-fixture.py` → `tests/fixtures/bed13.json`：12 种床边的场景，召唤带 `SleepingX/Y/Z` 的村民（召唤出来就睡在床上），
+  `damage <它> 0` 让它醒（`hurtServer` 一开头就 `stopSleeping`），读 Pos 和 Rotation

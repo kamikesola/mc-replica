@@ -130,7 +130,8 @@ export interface BlockInfo {
    * 不是 cube 的方块都不实心，也不挡住相邻方块的面。
    */
   /** multiface（v5.1）：发光地衣、幽匿脉络、藤蔓——贴在旁边实心方块的面上；旁边没有实心方块时画成十字 */
-  shape: 'cube' | 'slab' | 'cross' | 'multiface' | 'none'
+  /** bed（v13）：床垫 + 两条腿，按 facing、part 摆；ladder（v13）：贴着墙的一片 */
+  shape: 'cube' | 'slab' | 'cross' | 'multiface' | 'none' | 'bed' | 'ladder'
   /** slab 的高度（1/16 格） */
   height: number
 }
@@ -499,6 +500,13 @@ for (const name of BLOCK_LIST as string[]) {
   NAME_BY_BLOCK[b] = name
 }
 
+// v13：没有资源包时床和梯子的画法（原版的床是方块实体，没有方块模型；梯子原来画成了十字）
+BLOCKS.forEach((info, b) => {
+  const name = NAME_BY_BLOCK[b] ?? ''
+  if (name.endsWith('_bed')) Object.assign(info, { shape: 'bed', textures: { top: 'bed_top_foot', side: 'bed_side', bottom: 'planks' } })
+  if (name === 'minecraft:ladder') Object.assign(info, { shape: 'ladder', textures: { top: 'ladder', side: 'ladder', bottom: 'ladder' } })
+})
+
 /** 方块种类数（含所有流体状态；v8.1 起包括原版全部方块） */
 export const BLOCK_COUNT = BLOCKS.length
 
@@ -620,12 +628,12 @@ export const SOLID: Uint8Array = perState(Uint8Array.from({ length: BLOCK_COUNT 
 
 export const isSolid = (b: number) => SOLID[b] === 1
 
-/** 形状（v5）：0 完整方块，1 slab（雪层、地毯），2 十字（藤蔓等） */
+/** 形状（v5）：0 完整方块，1 slab（雪层、地毯），2 十字（藤蔓等），3 多面，4 不画，5 床，6 梯子（v13） */
 for (const b of [BlockType.vine, BlockType.glow_lichen, BlockType.sculk_vein]) BLOCKS[b].shape = 'multiface'
 export const SHAPE: Uint8Array = perState(
   Uint8Array.from({ length: BLOCK_COUNT }, (_, b) => {
     const s = BLOCKS[b]?.shape
-    return s === 'slab' ? 1 : s === 'cross' ? 2 : s === 'multiface' ? 3 : s === 'none' ? 4 : 0
+    return s === 'slab' ? 1 : s === 'cross' ? 2 : s === 'multiface' ? 3 : s === 'none' ? 4 : s === 'bed' ? 5 : s === 'ladder' ? 6 : 0
   })
 )
 /** slab 的高度（1/16 格） */

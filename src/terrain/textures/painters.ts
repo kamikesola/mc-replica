@@ -511,6 +511,51 @@ function rootedDirt(c: Canvas, r: () => number) {
 }
 
 /** 苔藓地毯 */
+// ---------------------------------------------------------------- v13：床、梯子
+
+/** 床上的被子（原版红色的床：深红色，有几道褶子） */
+const BED_RED = 0xa12722
+function bedBlanket(c: Canvas, r: () => number, y0: number, y1: number) {
+  for (let y = y0; y < y1; y++)
+    for (let x = 0; x < TEX; x++) {
+      const fold = (x + y * 3) % 11 === 0 ? 0.82 : 1
+      c.set(x, y, shade(hex(BED_RED), fold * (0.93 + r() * 0.1)))
+    }
+}
+function bedSheet(c: Canvas, r: () => number, y0: number, y1: number) {
+  for (let y = y0; y < y1; y++) for (let x = 0; x < TEX; x++) c.set(x, y, shade(hex(0xe2e2dc), 0.94 + r() * 0.08))
+}
+/** 床头顶面：上面（v 小的那头，也就是床头）是白色的枕头，下面是被子。mesher 把 v = 0 对准床头 */
+function bedTopHead(c: Canvas, r: () => number) {
+  bedSheet(c, r, 0, 16)
+  for (let y = 2; y < 7; y++) for (let x = 2; x < 14; x++) c.set(x, y, shade(hex(0xf4f4f0), 0.95 + r() * 0.06))
+  for (let x = 2; x < 14; x++) c.set(x, 7, hex(0xb9b9b2))
+  bedBlanket(c, r, 9, 16)
+}
+/** 床脚顶面：整块被子，靠床脚那头（v 大）往下折 */
+function bedTopFoot(c: Canvas, r: () => number) {
+  bedBlanket(c, r, 0, 16)
+  for (let x = 0; x < TEX; x++) c.set(x, 15, shade(hex(BED_RED), 0.75))
+}
+/** 床的侧面（mesher 按世界坐标取，床垫 y = 3..9 像素对应纹理的第 7..12 行）：上面被子，下面白床单，再下面是床架 */
+function bedSide(c: Canvas, r: () => number) {
+  bedBlanket(c, r, 0, 10)
+  bedSheet(c, r, 10, 13)
+  for (let y = 13; y < 16; y++) for (let x = 0; x < TEX; x++) c.set(x, y, shade(hex(0x8f6c3e), 0.9 + r() * 0.1))
+}
+/** 梯子：透明底，两根竖杆、每 4 行一根横档（cutout） */
+function ladder(c: Canvas, r: () => number) {
+  sprite(0x8f6c3e, (set) => {
+    for (let y = 0; y < TEX; y++) {
+      set(2, y, 0.9)
+      set(3, y)
+      set(12, y)
+      set(13, y, 0.9)
+    }
+    for (let y = 1; y < TEX; y += 4) for (let x = 4; x < 12; x++) set(x, y, 1.05)
+  })(c, r)
+}
+
 const carpet = (color: number) => (c: Canvas, r: () => number) => {
   speckle(c, hex(color), 0.1, r)
   blotches(c, () => shade(hex(color), 0.8), 10, 2, r)
@@ -1092,6 +1137,11 @@ export const PAINTERS = {
   end_stone: rocky(0xdcdca0, 0.88, 1.06),
   chorus_plant: rocky(0x6a4a6a, 0.8, 1.25),
   chorus_flower: rocky(0x9a7a9a, 0.85, 1.15),
+  // v13
+  bed_top_head: bedTopHead,
+  bed_top_foot: bedTopFoot,
+  bed_side: bedSide,
+  ladder,
   end_gateway: spawner,
   iron_bars: ironBars,
   bubble_column: bubbles
@@ -1224,5 +1274,6 @@ export const TINT_BY_LAYER: Uint8Array = (() => {
   t[TEXTURE_LAYER.fire] = CUTOUT
   t[TEXTURE_LAYER.soul_fire] = CUTOUT
   t[TEXTURE_LAYER.iron_bars] = CUTOUT
+  t[TEXTURE_LAYER.ladder] = CUTOUT // v13
   return t
 })()

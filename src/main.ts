@@ -62,6 +62,7 @@ async function start() {
   if (opened) {
     terrain.world = opened.world
     control.resume = meta!.player
+    control.respawnPoint = meta!.player?.spawn ?? null // v13：床
     if (meta!.vanilla && !meta!.player) control.spawnCenter = { x: meta!.vanilla.spawn.x, z: meta!.vanilla.spawn.z }
     terrain.dayTime = meta!.dayTime
     terrain.daylightCycle = meta!.daylightCycle

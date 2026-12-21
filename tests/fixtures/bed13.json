@@ -1,0 +1,628 @@
+{
+ "cases": [
+  {
+   "name": "空地，朝北，脸朝南",
+   "head": [
+    0,
+    -60,
+    0
+   ],
+   "facing": "north",
+   "yaw": 0,
+   "blocks": [
+    [
+     0,
+     -60,
+     0,
+     "red_bed[facing=north,part=head,occupied=false]"
+    ],
+    [
+     0,
+     -60,
+     1,
+     "red_bed[facing=north,part=foot,occupied=false]"
+    ]
+   ],
+   "pos": [
+    1.5,
+    -60.0,
+    0.5
+   ],
+   "yRot": 89.99999
+  },
+  {
+   "name": "空地，朝北，脸朝西",
+   "head": [
+    12,
+    -60,
+    0
+   ],
+   "facing": "north",
+   "yaw": 90,
+   "blocks": [
+    [
+     12,
+     -60,
+     0,
+     "red_bed[facing=north,part=head,occupied=false]"
+    ],
+    [
+     12,
+     -60,
+     1,
+     "red_bed[facing=north,part=foot,occupied=false]"
+    ]
+   ],
+   "pos": [
+    13.5,
+    -60.0,
+    0.5
+   ],
+   "yRot": 89.99999
+  },
+  {
+   "name": "空地，朝东",
+   "head": [
+    24,
+    -60,
+    0
+   ],
+   "facing": "east",
+   "yaw": 0,
+   "blocks": [
+    [
+     24,
+     -60,
+     0,
+     "red_bed[facing=east,part=head,occupied=false]"
+    ],
+    [
+     23,
+     -60,
+     0,
+     "red_bed[facing=east,part=foot,occupied=false]"
+    ]
+   ],
+   "pos": [
+    24.5,
+    -60.0,
+    -0.5
+   ],
+   "yRot": -4.94156e-06
+  },
+  {
+   "name": "前两个位置被墙挡住",
+   "head": [
+    36,
+    -60,
+    0
+   ],
+   "facing": "south",
+   "yaw": 180,
+   "blocks": [
+    [
+     36,
+     -60,
+     0,
+     "red_bed[facing=south,part=head,occupied=false]"
+    ],
+    [
+     36,
+     -60,
+     -1,
+     "red_bed[facing=south,part=foot,occupied=false]"
+    ],
+    [
+     37,
+     -60,
+     0,
+     "stone"
+    ],
+    [
+     37,
+     -59,
+     0,
+     "stone"
+    ],
+    [
+     37,
+     -60,
+     -1,
+     "stone"
+    ],
+    [
+     37,
+     -59,
+     -1,
+     "stone"
+    ]
+   ],
+   "pos": [
+    37.5,
+    -60.0,
+    -1.5
+   ],
+   "yRot": 26.564838
+  },
+  {
+   "name": "四周全被围住 → 站到床上",
+   "head": [
+    48,
+    -60,
+    0
+   ],
+   "facing": "west",
+   "yaw": 0,
+   "blocks": [
+    [
+     48,
+     -60,
+     0,
+     "red_bed[facing=west,part=head,occupied=false]"
+    ],
+    [
+     49,
+     -60,
+     0,
+     "red_bed[facing=west,part=foot,occupied=false]"
+    ],
+    [
+     48,
+     -60,
+     -1,
+     "stone"
+    ],
+    [
+     48,
+     -59,
+     -1,
+     "stone"
+    ],
+    [
+     49,
+     -60,
+     -1,
+     "stone"
+    ],
+    [
+     49,
+     -59,
+     -1,
+     "stone"
+    ],
+    [
+     50,
+     -60,
+     -1,
+     "stone"
+    ],
+    [
+     50,
+     -59,
+     -1,
+     "stone"
+    ],
+    [
+     50,
+     -60,
+     0,
+     "stone"
+    ],
+    [
+     50,
+     -59,
+     0,
+     "stone"
+    ],
+    [
+     50,
+     -60,
+     1,
+     "stone"
+    ],
+    [
+     50,
+     -59,
+     1,
+     "stone"
+    ],
+    [
+     49,
+     -60,
+     1,
+     "stone"
+    ],
+    [
+     49,
+     -59,
+     1,
+     "stone"
+    ],
+    [
+     48,
+     -60,
+     1,
+     "stone"
+    ],
+    [
+     48,
+     -59,
+     1,
+     "stone"
+    ],
+    [
+     47,
+     -60,
+     1,
+     "stone"
+    ],
+    [
+     47,
+     -59,
+     1,
+     "stone"
+    ],
+    [
+     47,
+     -60,
+     0,
+     "stone"
+    ],
+    [
+     47,
+     -59,
+     0,
+     "stone"
+    ],
+    [
+     47,
+     -60,
+     -1,
+     "stone"
+    ],
+    [
+     47,
+     -59,
+     -1,
+     "stone"
+    ]
+   ],
+   "pos": [
+    48.5,
+    -59.4375,
+    0.5
+   ],
+   "yRot": -90.0
+  },
+  {
+   "name": "第一个位置是下半台阶",
+   "head": [
+    60,
+    -60,
+    0
+   ],
+   "facing": "north",
+   "yaw": 0,
+   "blocks": [
+    [
+     60,
+     -60,
+     0,
+     "red_bed[facing=north,part=head,occupied=false]"
+    ],
+    [
+     60,
+     -60,
+     1,
+     "red_bed[facing=north,part=foot,occupied=false]"
+    ],
+    [
+     61,
+     -60,
+     0,
+     "stone_slab[type=bottom,waterlogged=false]"
+    ]
+   ],
+   "pos": [
+    61.5,
+    -59.5,
+    0.5
+   ],
+   "yRot": 89.99999
+  },
+  {
+   "name": "第一个位置有甜浆果丛（危险，先跳过）",
+   "head": [
+    72,
+    -60,
+    0
+   ],
+   "facing": "north",
+   "yaw": 0,
+   "blocks": [
+    [
+     72,
+     -60,
+     0,
+     "red_bed[facing=north,part=head,occupied=false]"
+    ],
+    [
+     72,
+     -60,
+     1,
+     "red_bed[facing=north,part=foot,occupied=false]"
+    ],
+    [
+     73,
+     -60,
+     0,
+     "sweet_berry_bush[age=0]"
+    ]
+   ],
+   "pos": [
+    73.5,
+    -60.0,
+    1.5
+   ],
+   "yRot": 135.0
+  },
+  {
+   "name": "四周全是甜浆果丛、床上方被挡住 → 只好站进浆果丛",
+   "head": [
+    84,
+    -60,
+    0
+   ],
+   "facing": "east",
+   "yaw": 0,
+   "blocks": [
+    [
+     84,
+     -60,
+     0,
+     "red_bed[facing=east,part=head,occupied=false]"
+    ],
+    [
+     83,
+     -60,
+     0,
+     "red_bed[facing=east,part=foot,occupied=false]"
+    ],
+    [
+     84,
+     -60,
+     -1,
+     "sweet_berry_bush[age=0]"
+    ],
+    [
+     83,
+     -60,
+     -1,
+     "sweet_berry_bush[age=0]"
+    ],
+    [
+     82,
+     -60,
+     -1,
+     "sweet_berry_bush[age=0]"
+    ],
+    [
+     82,
+     -60,
+     0,
+     "sweet_berry_bush[age=0]"
+    ],
+    [
+     82,
+     -60,
+     1,
+     "sweet_berry_bush[age=0]"
+    ],
+    [
+     83,
+     -60,
+     1,
+     "sweet_berry_bush[age=0]"
+    ],
+    [
+     84,
+     -60,
+     1,
+     "sweet_berry_bush[age=0]"
+    ],
+    [
+     85,
+     -60,
+     1,
+     "sweet_berry_bush[age=0]"
+    ],
+    [
+     85,
+     -60,
+     0,
+     "sweet_berry_bush[age=0]"
+    ],
+    [
+     85,
+     -60,
+     -1,
+     "sweet_berry_bush[age=0]"
+    ],
+    [
+     84,
+     -59,
+     0,
+     "stone"
+    ],
+    [
+     83,
+     -59,
+     0,
+     "stone"
+    ]
+   ],
+   "pos": [
+    84.5,
+    -60.0,
+    -0.5
+   ],
+   "yRot": -4.94156e-06
+  },
+  {
+   "name": "上下铺：睡上铺，站到下铺旁边的地上",
+   "head": [
+    96,
+    -59,
+    0
+   ],
+   "facing": "north",
+   "yaw": 0,
+   "blocks": [
+    [
+     96,
+     -60,
+     0,
+     "red_bed[facing=north,part=head,occupied=false]"
+    ],
+    [
+     96,
+     -60,
+     1,
+     "red_bed[facing=north,part=foot,occupied=false]"
+    ],
+    [
+     96,
+     -59,
+     0,
+     "red_bed[facing=north,part=head,occupied=false]"
+    ],
+    [
+     96,
+     -59,
+     1,
+     "red_bed[facing=north,part=foot,occupied=false]"
+    ]
+   ],
+   "pos": [
+    97.5,
+    -60.0,
+    0.5
+   ],
+   "yRot": 89.99999
+  },
+  {
+   "name": "第一个位置是关着的下半活板门",
+   "head": [
+    108,
+    -60,
+    0
+   ],
+   "facing": "south",
+   "yaw": 0,
+   "blocks": [
+    [
+     108,
+     -60,
+     0,
+     "red_bed[facing=south,part=head,occupied=false]"
+    ],
+    [
+     108,
+     -60,
+     -1,
+     "red_bed[facing=south,part=foot,occupied=false]"
+    ],
+    [
+     107,
+     -60,
+     0,
+     "oak_trapdoor[facing=north,half=bottom,open=false,powered=false,waterlogged=false]"
+    ]
+   ],
+   "pos": [
+    107.5,
+    -59.8125,
+    0.5
+   ],
+   "yRot": -90.0
+  },
+  {
+   "name": "第一个位置头顶有上半台阶（站不下）",
+   "head": [
+    120,
+    -60,
+    0
+   ],
+   "facing": "west",
+   "yaw": 270,
+   "blocks": [
+    [
+     120,
+     -60,
+     0,
+     "red_bed[facing=west,part=head,occupied=false]"
+    ],
+    [
+     121,
+     -60,
+     0,
+     "red_bed[facing=west,part=foot,occupied=false]"
+    ],
+    [
+     120,
+     -59,
+     1,
+     "stone_slab[type=top,waterlogged=false]"
+    ]
+   ],
+   "pos": [
+    120.5,
+    -60.0,
+    -0.5
+   ],
+   "yRot": -4.94156e-06
+  },
+  {
+   "name": "第一个位置是梯子（梯子不算地面，往下找）",
+   "head": [
+    132,
+    -60,
+    0
+   ],
+   "facing": "north",
+   "yaw": 0,
+   "blocks": [
+    [
+     132,
+     -60,
+     0,
+     "red_bed[facing=north,part=head,occupied=false]"
+    ],
+    [
+     132,
+     -60,
+     1,
+     "red_bed[facing=north,part=foot,occupied=false]"
+    ],
+    [
+     134,
+     -60,
+     0,
+     "stone"
+    ],
+    [
+     133,
+     -60,
+     0,
+     "ladder[facing=west,waterlogged=false]"
+    ]
+   ],
+   "pos": [
+    133.5,
+    -60.0,
+    0.5
+   ],
+   "yRot": 89.99999
+  }
+ ]
+}

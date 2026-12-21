@@ -55,7 +55,9 @@ export const PHYSICS = {
 /** 姿势：站立 / 潜行。不同姿势碰撞箱高度和眼高不同 */
 export const POSES = {
   standing: { width: 0.6, height: 1.8, eye: 1.62 },
-  crouching: { width: 0.6, height: 1.5, eye: 1.27 }
+  crouching: { width: 0.6, height: 1.5, eye: 1.27 },
+  /** v13：躺在床上（原版 Pose.SLEEPING：0.2 × 0.2，眼睛高 0.2） */
+  sleeping: { width: 0.2, height: 0.2, eye: 0.2 }
 } as const
 export type Pose = keyof typeof POSES
 
@@ -70,6 +72,8 @@ export default class Player {
   onGround = false
   /** 这一 tick 水平方向撞到了东西 */
   horizontalCollision = false
+  /** 贴着墙斜着走、方向只偏了一点点（原版 minorHorizontalCollision，只影响疾跑停不停） */
+  minorHorizontalCollision = false
   flying = false
   sprinting = false
   pose: Pose = 'standing'

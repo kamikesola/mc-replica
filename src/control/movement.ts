@@ -1,5 +1,6 @@
 import Player, { PHYSICS as P, POSES } from '../player'
-import { BLOCK_OF, FLUIDS, FluidKind, NAME_BY_BLOCK, SOLID } from '../terrain/blocks'
+import { BLOCK_OF, FLUIDS, FluidKind, NAME_BY_BLOCK, propOf, SOLID } from '../terrain/blocks'
+import { inTag } from '../terrain/worldgen/feature/tags'
 import { AABB, backOffFromEdge, collide, collides, noCollision, type ShapeFn, type Vec3 } from './physics'
 
 /**
@@ -42,6 +43,30 @@ export interface MoveWorld {
 }
 
 const f32 = Math.fround
+
+/**
+ * 能爬的方块（v13，原版 LivingEntity.onClimbable）：脚下那一格（blockPosition）在 #climbable 标签里
+ * （梯子、藤蔓、脚手架、垂泪藤、缠怨藤、洞穴藤蔓），或者是打开的、下面是同一朝向梯子的活板门（trapdoorUsableAsLadder）。
+ * 返回方块名（死亡信息“从梯子上摔了下来”用），不能爬返回 null
+ */
+/** 原版写的是 0.15F，转成 double 是 0.15000000596046448 */
+const CLIMB_MAX = Math.fround(0.15)
+
+export function climbableAt(world: MoveWorld, pos: Vec3): string | null {
+  const x = Math.floor(pos.x)
+  const y = Math.floor(pos.y)
+  const z = Math.floor(pos.z)
+  const s = world.block(x, y, z)
+  const full = NAME_BY_BLOCK[BLOCK_OF[s]]
+  if (!full) return null
+  const name = full.slice(10)
+  if (inTag(full, 'climbable')) return name
+  if (name.endsWith('_trapdoor') && String(propOf(s, 'open')) === 'true') {
+    const below = world.block(x, y - 1, z)
+    if (NAME_BY_BLOCK[BLOCK_OF[below]] === 'minecraft:ladder' && String(propOf(below, 'facing')) === String(propOf(s, 'facing'))) return 'ladder'
+  }
+  return null
+}
 
 export function tickPlayer(p: Player, input: MoveInput, world: MoveWorld): void {
   beginTick(p, world)
@@ -90,7 +115,7 @@ export function moveTick(p: Player, input: MoveInput, world: MoveWorld): void {
   const swimmingAtSurface = p.inWater && !p.underWater
   const food = input.canSprint ?? true
   if (!p.sprinting && input.sprint && forward >= 0.8 && food && !input.usingItem && !swimmingAtSurface && !p.inWater) p.sprinting = true
-  if (p.sprinting && (forward <= 1e-5 || !food || p.horizontalCollision || swimmingAtSurface || p.pose === 'crouching')) p.sprinting = false
+  if (p.sprinting && (forward <= 1e-5 || !food || (p.horizontalCollision && !p.minorHorizontalCollision) || swimmingAtSurface || p.pose === 'crouching')) p.sprinting = false
 
   const v = p.velocity
 
@@ -219,14 +244,19 @@ function travel(p: Player, left: number, forward: number, input: MoveInput, worl
         ? P.AIR_SPRINT_SPEED
         : P.AIR_SPEED
   moveRelative(p, speed, left, forward, input.yaw)
-  // v11.1：爬墙（原版 handleOnClimbable：水平 ±0.15、往下最快 0.15；撞墙或按跳 → 往上 0.2）
-  if (p.climbing && !p.flying) {
-    v.x = Math.min(Math.max(v.x, -0.15), 0.15)
-    v.z = Math.min(Math.max(v.z, -0.15), 0.15)
-    v.y = Math.max(v.y, -0.15)
+  // v11.1：爬墙（蜘蛛）；v13：梯子、藤蔓（原版 handleOnClimbable：水平 ±0.15、往下最快 0.15；按着潜行不往下滑；撞墙或按跳 → 往上 0.2）
+  const before = p.climbing ? 'wall' : climbableAt(world, p.pos)
+  if (before && !p.flying) {
+    v.x = Math.min(Math.max(v.x, -CLIMB_MAX), CLIMB_MAX)
+    v.z = Math.min(Math.max(v.z, -CLIMB_MAX), CLIMB_MAX)
+    v.y = Math.max(v.y, -CLIMB_MAX)
+    // 原版 isSuppressingSlidingDownLadder：玩家按着潜行（脚手架除外）
+    if (v.y < 0 && input.sneak && before !== 'scaffolding') v.y = 0
   }
   move(p, input, world)
-  if (p.climbing && !p.flying && (p.horizontalCollision || input.jump)) v.y = 0.2
+  // 移动以后再看一次在不在梯子上（原版又调了一次 onClimbable）
+  const after = p.climbing || climbableAt(world, p.pos) !== null
+  if (after && !p.flying && (p.horizontalCollision || input.jump)) v.y = 0.2
   v.x *= drag
   v.z *= drag
   v.y = (v.y - P.GRAVITY) * f32(P.VERTICAL_DRAG)
@@ -259,7 +289,9 @@ function move(p: Player, input: MoveInput, world: MoveWorld): void {
   const intended = Math.hypot(m.x, m.z)
   const actual = Math.hypot(r.x, r.z)
   const minor = intended > 1e-5 && actual > 1e-5 && Math.acos(Math.min(1, (m.x * r.x + m.z * r.z) / (intended * actual))) < 0.13962634
-  p.horizontalCollision = (hitX || hitZ) && !minor
+  // v13：原版这是两个字段，horizontalCollision 不管偏多少都算撞墙（梯子靠它往上爬），minor 只用来决定疾跑停不停
+  p.horizontalCollision = hitX || hitZ
+  p.minorHorizontalCollision = p.horizontalCollision && minor
   p.verticalCollision = hitY
   p.onGround = hitY && m.y < 0
   p.movedY = r.y

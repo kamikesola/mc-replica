@@ -171,3 +171,64 @@ export const ceil = (v: number) => Math.ceil(v)
 export function nextIntBetween(random: { nextInt(b: number): number }, min: number, max: number): number {
   return min >= max ? min : random.nextInt(max - min + 1) + min
 }
+
+// ---------------------------------------------------------------- atan2（v13）
+
+const F64 = new Float64Array(1)
+const I64 = new BigInt64Array(F64.buffer)
+const bitsOf = (d: number) => ((F64[0] = d), I64[0])
+const fromBits = (b: bigint) => ((I64[0] = b), F64[0])
+/** 原版 FRAC_BIAS = Double.longBitsToDouble(4805340802404319232L)：加上它以后，低 32 位就是查表的下标 */
+const FRAC_BIAS = fromBits(4805340802404319232n)
+const ASIN_TAB = new Float64Array(257)
+const COS_TAB = new Float64Array(257)
+for (let i = 0; i < 257; i++) {
+  const a = Math.asin(i / 256)
+  COS_TAB[i] = Math.cos(a)
+  ASIN_TAB[i] = a
+}
+
+/** 原版 Mth.fastInvSqrt：1/√x 的快速近似（那个有名的魔数，double 版） */
+export function fastInvSqrt(x: number): number {
+  const half = 0.5 * x
+  const y = fromBits(6910469410427058090n - (bitsOf(x) >> 1n))
+  return y * (1.5 - half * y * y)
+}
+
+/**
+ * 原版 Mth.atan2：查表 + 三次修正，不是 Math.atan2，差一点点。
+ * 起床、重生时脸朝床的方向用它（LivingEntity.stopSleeping、ServerPlayer.RespawnPosAngle）
+ */
+export function atan2(y: number, x: number): number {
+  const d = x * x + y * y
+  if (Number.isNaN(d)) return NaN
+  const negY = y < 0
+  if (negY) y = -y
+  const negX = x < 0
+  if (negX) x = -x
+  const swap = y > x
+  if (swap) [x, y] = [y, x]
+  const inv = fastInvSqrt(d)
+  x *= inv
+  y *= inv
+  const e = FRAC_BIAS + y
+  const i = Number(BigInt.asIntN(32, bitsOf(e)))
+  const asin = ASIN_TAB[i]
+  const cos = COS_TAB[i]
+  const h = e - FRAC_BIAS
+  const k = y * cos - x * h
+  const l = (6 + k * k) * k * 0.16666666666666666
+  let m = asin + l
+  if (swap) m = 1.5707963267948966 - m
+  if (negX) m = 3.141592653589793 - m
+  if (negY) m = -m
+  return m
+}
+
+/** 原版 Mth.wrapDegrees(double)：换到 [-180, 180) */
+export function wrapDegrees(d: number): number {
+  let r = d % 360
+  if (r >= 180) r -= 360
+  if (r < -180) r += 360
+  return r
+}

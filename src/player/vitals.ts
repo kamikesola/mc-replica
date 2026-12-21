@@ -165,6 +165,8 @@ export class Vitals {
   dead = false
   /** 最后一次受的伤（死亡信息用） */
   lastDamage: string | null = null
+  /** 最后爬过的东西（v13：梯子、藤蔓……；落地就清掉）：摔死时的死亡信息用 */
+  lastClimbable: string | null = null
   /** 最后一次是谁打的（v11.1：死亡信息“被僵尸杀死了”；生物的中文名） */
   lastAttacker: string | null = null
   /** 护甲值（v11.1，原版 armor 属性：僵尸 2；v12：玩家穿的盔甲加起来，Control 每 tick 更新） */
@@ -184,6 +186,8 @@ export class Vitals {
   naturalRegeneration = true
   /** 生命值变化时 HUD 用（原版 Gui 里的 lastHealth / healthBlinkTime） */
   onHurt: ((type: string, amount: number) => void) | null = null
+  /** v13：受伤之前（过了免疫、和平模式 0 伤害、抗火这几关以后，原版在这里 stopSleeping）。Control 用它把玩家叫醒 */
+  beforeHurt: (() => void) | null = null
 
   get isHurt(): boolean {
     return this.health > 0 && this.health < this.maxHealth
@@ -240,6 +244,7 @@ export class Vitals {
     }
     if (this.isPlayer && amount === 0) return false
     if (damageHas(type, 'is_fire') && this.effects.has('fire_resistance')) return false
+    this.beforeHurt?.()
     amount = f32(Math.max(amount, 0))
     if (this.invulnerableTime > 10 && !damageHas(type, 'bypasses_cooldown')) {
       if (amount <= this.lastHurt) return false

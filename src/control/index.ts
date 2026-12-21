@@ -1,16 +1,16 @@
 import * as THREE from 'three'
-import type { PlayerSave } from '../save/store'
+import type { PlayerSave, RespawnPoint } from '../save/store'
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js'
 import Player, { PHYSICS } from '../player'
 import type Terrain from '../terrain'
-import { BLOCK_OF, BLOCKS, BlockType, FLUIDS, FluidKind, HARDNESS, HOTBAR, NAME_BY_BLOCK, NAME_BY_STATE, NEEDS_TOOL, propOf } from '../terrain/blocks'
+import { BLOCK_OF, BLOCKS, BlockType, FLUIDS, FluidKind, HARDNESS, HOTBAR, NAME_BY_BLOCK, NAME_BY_STATE, NEEDS_TOOL, parseState, propOf, SOLID, withState } from '../terrain/blocks'
 import { dropContents, ItemEntity, popResource, scatterItem, throwItem } from '../items/entities'
 import { Inventory } from '../items/inventory'
 import { destroyProgress } from '../items/mining'
 import { canBreakInCreative, damageOnAttack, damageTool, isCorrectTool, miningSpeed } from '../items/tools'
 import { blockOfItem, itemOfBlock, type ItemStack } from '../items/items'
 import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
-import { chestPartnerDir, DIR_VEC, dirOf, placement, useBlock, type PlaceWorld } from '../terrain/placement'
+import { chestPartnerDir, DIR_VEC, dirOf, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
 import { isConductor, useRedstone } from '../terrain/redstone'
 import { hasBlockEntity } from '../items/containers'
 import { type MoveInput } from './movement'
@@ -18,7 +18,7 @@ import { livingTick, type LivingWorld } from '../player/living'
 import { DAMAGE, damageHas, EXHAUSTION, FOODS, Vitals, type Difficulty } from '../player/vitals'
 import { EntityManager } from '../entity'
 import type { Mob, MobWorld } from '../entity/mob'
-import { mobTarget, type HostileWorld, type Monster } from '../entity/monster'
+import { mobTarget, Monster, type HostileWorld } from '../entity/monster'
 import { Arrow, type ArrowTarget, type ArrowWorld } from '../entity/arrow'
 import { armorSlotOf, armorStats, hurtArmor } from '../items/armor'
 import { bowFov, bowPower } from '../items/bow'
@@ -28,6 +28,26 @@ import { explodedBlocks, explosionHit } from '../entity/explosion'
 import { lineOfSight } from '../entity/clip'
 import { fixedTime, serverSkyDarken } from '../sky/formulas'
 import { cos as mthCos } from '../terrain/worldgen/math/Mth'
+import {
+  bedAt,
+  bedWorks,
+  checkSleep,
+  fallbackStandUp,
+  findStandUpPosition,
+  footOf,
+  isBed,
+  lookAtYaw,
+  nextMorning,
+  PLAYER_BODY,
+  SET_SPAWN_MESSAGE,
+  SLEEP_MESSAGES,
+  sleepPos,
+  SPAWN_NOT_VALID_MESSAGE,
+  tickSleepCounter,
+  DEEP_SLEEP,
+  type BedState,
+  type Facing
+} from '../player/bed'
 import { attackDamage, attackStrength, weaponStats } from '../entity/combat'
 import { AABB, collides, EMPTY, FULL_CUBE, type Vec3 } from './physics'
 import { raycast, type RayHit } from './raycast'
@@ -152,6 +172,10 @@ export default class Control {
     this.vitals.onArmorHurt = (type, amount) => {
       if (this.mode === 'survival') hurtArmor(this.inventory.armor, amount, damageHas(type, 'is_fire'))
     }
+    // v13：受伤会把人弄醒（原版 hurtServer 一开头 stopSleeping，伤害被无敌时间挡掉也一样；sleepCounter 不动，接着淡出）
+    this.vitals.beforeHurt = () => {
+      if (this.sleeping) this.stopSleeping()
+    }
     this.scene = scene
     this.camera = camera
     this.player = player
@@ -260,7 +284,7 @@ export default class Control {
     document.addEventListener('mousedown', (e) => {
       if (e.button === 0) this.leftDown = true
       if (e.button === 2) this.rightDown = true
-      if (this.vitals.dead) return
+      if (this.vitals.dead || this.sleeping) return
       // v11：准星对着动物：左键打，右键用手上的东西（剪刀剪毛、桶挤奶）；没用上的话接着走下面（比如拿着食物就吃）
       if (this.control.isLocked && this.mobTarget) {
         if (e.button === 0) return this.attack(this.mobTarget)
@@ -297,14 +321,15 @@ export default class Control {
 
   /** 这一 tick 的输入 */
   private readInput(): MoveInput {
-    const k = this.keys
+    // v13：躺在床上动不了（原版 Player.isImmobile）
+    const k = this.sleeping ? new Set<string>() : this.keys
     const axis = (a: string, b: string) => (k.has(a) ? 1 : 0) - (k.has(b) ? 1 : 0)
     return {
       forward: axis('KeyW', 'KeyS'),
       left: axis('KeyA', 'KeyD'),
       jump: k.has('Space'),
       sneak: k.has('ShiftLeft') || k.has('ShiftRight'),
-      sprint: k.has('KeyR') || this.sprintByDoubleTap,
+      sprint: k.has('KeyR') || (!this.sleeping && this.sprintByDoubleTap),
       yaw: this.yaw,
       usingItem: this.using !== null,
       canSprint: this.mode === 'creative' || this.vitals.food.foodLevel > 6
@@ -447,6 +472,11 @@ export default class Control {
     if (!this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) {
       const s = this.terrain.getBlock(t.x, t.y, t.z)
       // v9.1：拉杆、按钮、中继器
+      // v13：床 → 睡觉（或者在下界、末地爆炸）
+      if (s !== null && isBed(s)) {
+        this.useBed(t.x, t.y, t.z)
+        return true
+      }
       // v10.1：工作台打开 3×3 合成界面
       if (s !== null && NAME_BY_BLOCK[BLOCK_OF[s]] === 'minecraft:crafting_table' && this.onOpenScreen) {
         this.onOpenScreen({ kind: 'crafting_table' })
@@ -617,8 +647,9 @@ export default class Control {
     this.deathHandled = true
     this.using = null
     this.mining = null
+    if (this.sleeping) this.stopSleeping()
     // 先让 UI 关掉背包（手上、合成格子里的东西放回背包），再一起撒出去
-    this.onDeath?.(deathMessage(this.vitals.lastDamage, this.vitals.lastAttacker))
+    this.onDeath?.(deathMessage(this.vitals.lastDamage, this.vitals.lastAttacker, this.vitals.lastClimbable))
     const eye = this.eyePosition
     for (const slots of [this.inventory.slots, this.inventory.armor])
       slots.forEach((st, i) => {
@@ -632,7 +663,10 @@ export default class Control {
     }
   }
 
-  /** 重生：满血满饥饿值，回到出生点附近（原版重生点；没有床，所以总是世界出生点） */
+  /**
+   * 重生：满血满饥饿值。v13：有床的重生点就去床边（原版 ServerPlayer.findRespawnPositionAndUseSpawnBlock），
+   * 先瞬移过去等区块加载好，trySpawn 再看床还在不在、旁边能不能站；否则回世界出生点附近
+   */
   respawn(): void {
     this.vitals.respawn()
     this.deathHandled = false
@@ -643,8 +677,132 @@ export default class Control {
     p.stuck = null
     this.resume = null
     this.spawned = false
+    this.bedRespawn = this.respawnPoint
+    if (this.bedRespawn) {
+      this.teleport(this.bedRespawn.x + 0.5, this.bedRespawn.y + 1, this.bedRespawn.z + 0.5)
+      return
+    }
     // 先瞬移到出生点上空，让那边的区块加载起来（死的地方可能很远），trySpawn 再找落脚的地方
     this.teleport(this.spawnCenter.x + 0.5, p.pos.y, this.spawnCenter.z + 0.5)
+  }
+
+  // ---------------------------------------------------------------- 床（v13，规则在 player/bed.ts）
+
+  /** 正在睡的床：床头的位置和朝向；null 是醒着 */
+  sleeping: { head: [number, number, number]; facing: Facing } | null = null
+  /** 原版 sleepCounter：睡着时 0 → 100（屏幕慢慢变暗）；被叫醒后从 100 数到 110（淡出） */
+  sleepCounter = 0
+  /** 重生点（原版 respawnPosition + respawnAngle）：床头的位置，设的时候人脸朝哪（原版角度） */
+  respawnPoint: RespawnPoint | null = null
+  /** 死了以后要去床边重生：等那边的区块加载好再找站的地方 */
+  private bedRespawn: RespawnPoint | null = null
+  /** 提示文字：'actionbar' 在快捷栏上方（原版 displayClientMessage(…, true)），'chat' 在左下角（系统消息） */
+  onMessage: ((text: string, where: 'actionbar' | 'chat') => void) | null = null
+  /** 躺下 / 起来：UI 显示或者收起“离开床”按钮 */
+  onSleep: ((sleeping: boolean) => void) | null = null
+
+  /** 原版 Level.isDay：时间不固定（不是下界、末地）而且 skyDarken < 4 */
+  get isDay(): boolean {
+    return fixedTime(this.terrain.info?.settings ?? '') === null && this.skyDarken < 4
+  }
+
+  /** 右键床（原版 BedBlock.useWithoutItem） */
+  private useBed(x: number, y: number, z: number): void {
+    const b = bedAt(this.world, x, y, z)
+    if (!b) return
+    // 下界、末地：床（两半都）没了，在床头那一格的中心爆炸，威力 5，带火（原版“刻意的游戏设计”）
+    if (!bedWorks(this.terrain.info?.settings ?? '')) {
+      const [fx, fy, fz] = footOf(b)
+      this.setAndUpdate(b.head[0], b.head[1], b.head[2], BlockType.air)
+      if (isBed(this.world.block(fx, fy, fz))) this.setAndUpdate(fx, fy, fz, BlockType.air)
+      this.explode(null, b.head[0] + 0.5, b.head[1] + 0.5, b.head[2] + 0.5, 5, { fire: true, damage: 'bad_respawn_point' })
+      return
+    }
+    if (b.occupied) {
+      this.onMessage?.(SLEEP_MESSAGES.occupied, 'actionbar')
+      return
+    }
+    if (this.sleeping || this.vitals.dead) return
+    const monsters = this.entities.mobs.filter((m) => m instanceof Monster && !m.dead).map((m) => AABB.body(m.pos, m.body.body.width, m.body.body.height))
+    const { problem, setSpawn } = checkSleep(this.world, b, { natural: true, isDay: this.isDay, creative: this.mode === 'creative', pos: this.player.pos, monsters })
+    if (setSpawn) this.setRespawn(b.head)
+    if (problem) {
+      if (SLEEP_MESSAGES[problem]) this.onMessage?.(SLEEP_MESSAGES[problem], 'actionbar')
+      return
+    }
+    this.startSleeping(b)
+  }
+
+  /** 原版 ServerPlayer.setRespawnPosition：换了位置才提示“已设置重生点”；朝向每次都更新 */
+  private setRespawn(head: [number, number, number]): void {
+    const [x, y, z] = head
+    const old = this.respawnPoint
+    this.respawnPoint = { x, y, z, angle: Math.fround(vanillaYaw(this.yaw)) }
+    if (!old || old.x !== x || old.y !== y || old.z !== z) this.onMessage?.(SET_SPAWN_MESSAGE, 'chat')
+  }
+
+  /** 躺下（原版 LivingEntity.startSleeping + Player.startSleepInBed）：床变成“已占用”，人躺到床头，速度清零 */
+  private startSleeping(b: BedState): void {
+    const s = this.world.block(...b.head)
+    this.setAndUpdate(b.head[0], b.head[1], b.head[2], withState(s, { occupied: 'true' }))
+    const p = this.player
+    p.pose = 'sleeping'
+    p.sprinting = false
+    p.pos = sleepPos(b.head)
+    p.prevPos = { ...p.pos }
+    p.velocity = { x: 0, y: 0, z: 0 }
+    this.sleeping = { head: b.head, facing: b.facing }
+    this.sleepCounter = 0
+    this.using = null
+    this.mining = null
+    this.onSleep?.(true)
+  }
+
+  /**
+   * 起来（原版 LivingEntity.stopSleeping）：床还在的话变回“没人睡”，在床边找地方站（找不到就站到床头上面），脸朝床；
+   * 然后站起来。sleepCounter 由调用的地方决定（被叫醒的话设成 100，从全黑淡出）
+   */
+  stopSleeping(): void {
+    const bed = this.sleeping
+    if (!bed) return
+    const p = this.player
+    const s = this.world.block(...bed.head)
+    if (isBed(s)) {
+      this.setAndUpdate(bed.head[0], bed.head[1], bed.head[2], withState(s, { occupied: 'false' }))
+      const facing = String(propOf(s, 'facing')) as Facing
+      const v = findStandUpPosition(this.world, PLAYER_BODY, bed.head, facing, vanillaYaw(this.yaw)) ?? fallbackStandUp(bed.head)
+      this.teleport(v.x, v.y, v.z)
+      this.setVanillaRotation(lookAtYaw(v, bed.head))
+    }
+    p.pose = 'standing'
+    this.sleeping = null
+    this.onSleep?.(false)
+  }
+
+  /** 原版 Player.stopSleepInBed：起来，sleepCounter = 立刻 ? 0 : 100 */
+  wakeUp(immediately = false): void {
+    if (!this.sleeping) return
+    this.stopSleeping()
+    this.sleepCounter = immediately ? 0 : 100
+  }
+
+  /** 每 tick：跳过夜晚 → 数 sleepCounter、天亮了醒来 → 床没了就起来 */
+  private tickSleep(): void {
+    // 原版 ServerLevel.tick：所有玩家都睡熟了（≥ 100 tick）→ 开着昼夜循环的话跳到第二天早上；不管开没开都叫醒
+    if (this.sleeping && this.sleepCounter >= DEEP_SLEEP) {
+      if (this.terrain.daylightCycle) this.terrain.dayTime = nextMorning(this.terrain.dayTime)
+      this.wakeUp()
+    }
+    // 原版 Player.tick
+    this.sleepCounter = tickSleepCounter(this.sleepCounter, !!this.sleeping)
+    if (this.sleeping && this.isDay) this.wakeUp()
+    // 原版 LivingEntity.tick：checkBedExists（床被挖掉、炸掉）
+    if (this.sleeping && !isBed(this.world.block(...this.sleeping.head))) this.stopSleeping()
+  }
+
+  /** 用原版的 yRot（角度）设朝向，抬头低头归零 */
+  private setVanillaRotation(yRot: number): void {
+    this.head.rotation.set(0, ((180 - yRot) * Math.PI) / 180, 0)
   }
 
   // ---------------------------------------------------------------- 出生点
@@ -662,7 +820,33 @@ export default class Control {
       this.teleport(r0.x, r0.y, r0.z)
       this.head.rotation.set(r0.pitch, r0.yaw, 0)
       this.player.flying = r0.flying
-      return !!this.terrain.getChunk(Math.floor(r0.x), Math.floor(r0.z))?.light
+      const ready = !!this.terrain.getChunk(Math.floor(r0.x), Math.floor(r0.z))?.light
+      // v13：存档时正在睡觉 → 进游戏时从床上起来（原版会接着睡；这里直接起床，免得床一直是“已被占用”）
+      if (ready && r0.sleeping) {
+        const [x, y, z] = r0.sleeping
+        const b = bedAt(this.world, x, y, z)
+        this.sleeping = { head: [x, y, z], facing: b?.facing ?? 'north' }
+        this.stopSleeping()
+      }
+      return ready
+    }
+    // v13：在床边重生
+    const bed = this.bedRespawn
+    if (bed) {
+      if (!this.terrain.getChunk(bed.x, bed.z)?.light) return false
+      this.bedRespawn = null
+      const s = this.world.block(bed.x, bed.y, bed.z)
+      const v = isBed(s) && bedWorks(info.settings) ? findStandUpPosition(this.world, PLAYER_BODY, [bed.x, bed.y, bed.z], String(propOf(s, 'facing')) as Facing, bed.angle) : null
+      if (v) {
+        this.teleport(v.x, v.y, v.z)
+        this.setVanillaRotation(lookAtYaw(v, [bed.x, bed.y, bed.z]))
+        return true
+      }
+      // 床没了 / 被挡住：提示，忘掉这个重生点，回世界出生点（原版 TeleportTransition.missingRespawnBlock）
+      this.respawnPoint = null
+      this.onMessage?.(SPAWN_NOT_VALID_MESSAGE, 'chat')
+      this.teleport(this.spawnCenter.x + 0.5, this.player.pos.y, this.spawnCenter.z + 0.5)
+      return false
     }
     const { x: sx, z: sz } = this.spawnCenter
     for (let r = 0; r <= 48; r += 4) {
@@ -695,7 +879,18 @@ export default class Control {
   /** 存档用（v8）：玩家现在的位置、朝向、是否在飞 */
   get saveState(): PlayerSave {
     const p = this.player.pos
-    return { x: p.x, y: p.y, z: p.z, yaw: this.head.rotation.y, pitch: this.head.rotation.x, flying: this.player.flying, vitals: this.vitals.toJSON() }
+    return {
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      yaw: this.head.rotation.y,
+      pitch: this.head.rotation.x,
+      flying: this.player.flying,
+      vitals: this.vitals.toJSON(),
+      // v13：重生点、正在睡的床
+      ...(this.respawnPoint ? { spawn: this.respawnPoint } : {}),
+      ...(this.sleeping ? { sleeping: this.sleeping.head } : {})
+    }
   }
 
   // ---------------------------------------------------------------- 每帧
@@ -720,6 +915,8 @@ export default class Control {
   private tick() {
     const p = this.player
     const v = this.vitals
+    // v13：睡觉（原版 ServerLevel.tick 开头跳过夜晚，Player.tick 开头数 sleepCounter、天亮了醒来，LivingEntity.tick 床没了就醒）
+    this.tickSleep()
     // v10.4：移动 + 摔落、溺水、着火、饥饿（player/living.ts）
     livingTick(p, v, this.readInput(), this.world)
     if (v.dead && !this.deathHandled) this.die()
@@ -732,8 +929,8 @@ export default class Control {
     this.entities.tick()
     this.terrain.tick()
     // v10：挖方块、地上的物品
-    if (this.mode === 'survival' && !v.dead) this.tickMining()
-    this.tickUsing()
+    if (this.mode === 'survival' && !v.dead && !this.sleeping) this.tickMining()
+    if (!this.sleeping) this.tickUsing()
     this.updateArmor()
     this.pickUpArrows()
     this.tickDrops()
@@ -758,6 +955,13 @@ export default class Control {
     const eye = lerp(this.prevEye, this.eye)
     this.camera.position.set(lerp(p.prevPos.x, p.pos.x), lerp(p.prevPos.y, p.pos.y) + eye, lerp(p.prevPos.z, p.pos.z))
     this.camera.quaternion.copy(this.head.quaternion)
+    // v13：躺在床上（原版 Camera.setup）：朝着床脚的方向平视（床的朝向 − 180°），再往上抬 0.3
+    if (this.sleeping) {
+      const y = (180 - (FACING_YROT[this.sleeping.facing] - 180)) * (Math.PI / 180)
+      this.camera.quaternion.setFromEuler(new THREE.Euler(0, y, 0, 'YXZ'))
+      this.camera.position.y += 0.3
+      return
+    }
 
     // 视角摇晃（原版 GameRenderer.bobView）：随走过的距离左右晃、上下颠，幅度是 bob
     if (this.bobbing) {
@@ -791,6 +995,12 @@ export default class Control {
 
   /** 射线从眼睛出发（不带摇晃），方向是头的朝向 */
   private updateTarget() {
+    if (this.sleeping) {
+      this.target = null
+      this.mobTarget = null
+      this.terrain.highlight.hide()
+      return
+    }
     const p = this.player
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.head.quaternion)
     const t = this.acc / PHYSICS.TICK
@@ -1077,8 +1287,12 @@ export default class Control {
    * 爆炸（v11.1，原版 ServerExplosion.explode；数在 entity/explosion.ts）：
    * 先算哪些方块会炸掉，再伤到周围的生物（伤害、往外推），最后把方块炸掉、按战利品表掉东西（每样 1 / 半径 的概率留下）。
    * 地上的物品被炸到也会没（原版物品只有 5 点生命值）
+   *
+   * v13：source 可以是 null（下界的床），damage 是伤害类型（苦力怕 player_explosion，床 bad_respawn_point）；
+   * fire：炸掉的每一格，1/3 的概率在“这格是空气、下面是实心方块”时点火（原版 createFire；下面是灵魂沙、灵魂土就是灵魂火）
    */
-  private explode(source: Monster, x: number, y: number, z: number, r: number): void {
+  private explode(source: Monster | null, x: number, y: number, z: number, r: number, opts: { fire?: boolean; damage?: string } = {}): void {
+    const damage = opts.damage ?? 'player_explosion'
     const info = this.terrain.info
     const center = { x, y, z }
     const blocks = explodedBlocks({ block: this.world.block, minY: info?.minY ?? -64, maxY: (info?.minY ?? -64) + (info?.height ?? 384) }, x, y, z, r, Math.random)
@@ -1087,7 +1301,7 @@ export default class Control {
     const p = this.player
     const hp = explosionHit(shape, center, r, p.pos, p.pos.y + this.eye, p.body.width, p.body.height)
     if (hp) {
-      this.hurtByMob(source, 'player_explosion', hp.damage, null)
+      this.hurtByMob(source ?? { name: '' }, damage, hp.damage, null)
       if (!(this.mode === 'creative' && p.flying)) {
         p.velocity.x += hp.push.x
         p.velocity.y += hp.push.y
@@ -1099,7 +1313,7 @@ export default class Control {
       const b = m.body.body
       const h = explosionHit(shape, center, r, m.pos, m.pos.y + b.eye, b.width, b.height)
       if (!h) continue
-      m.hurtBy('player_explosion', h.damage, { by: source.name })
+      m.hurtBy(damage, h.damage, source ? { by: source.name } : {})
       m.body.velocity.x += h.push.x
       m.body.velocity.y += h.push.y
       m.body.velocity.z += h.push.z
@@ -1126,6 +1340,14 @@ export default class Control {
       this.setAndUpdate(bx, by, bz, BlockType.air)
       this.dropExploded(bx, by, bz, s, r)
     }
+    if (opts.fire)
+      for (const [bx, by, bz] of blocks) {
+        if (Math.floor(Math.random() * 3) !== 0) continue
+        const below = this.terrain.getBlock(bx, by - 1, bz)
+        if (this.terrain.getBlock(bx, by, bz) !== BlockType.air || below === null || !SOLID[below]) continue
+        const soul = /soul_(sand|soil)$/.test(NAME_BY_BLOCK[BLOCK_OF[below]])
+        this.setAndUpdate(bx, by, bz, parseState(soul ? 'minecraft:soul_fire' : 'minecraft:fire')!)
+      }
     this.onExplode?.(x, y, z, r)
   }
 
@@ -1221,12 +1443,29 @@ const DEATH_MESSAGES: Record<string, string> = {
   magic: '被魔法杀死了',
   wither: '凋零了'
 }
-function deathMessage(type: string | null, by: string | null): string {
+/** 从什么上摔下来（v13，原版 death.fell.accident.*，zh_cn） */
+const FELL_FROM: Record<string, string> = {
+  ladder: '梯子',
+  vine: '藤蔓',
+  weeping_vines: '垂泪藤',
+  weeping_vines_plant: '垂泪藤',
+  twisting_vines: '缠怨藤',
+  twisting_vines_plant: '缠怨藤',
+  scaffolding: '脚手架'
+}
+
+/** 原版 Direction.toYRot：南 0、西 90、北 180、东 270 */
+const FACING_YROT: Record<Facing, number> = { south: 0, west: 90, north: 180, east: 270 }
+
+function deathMessage(type: string | null, by: string | null, climbed: string | null = null): string {
   const id = type ? (DAMAGE[type]?.message ?? type) : 'generic'
+  if (id === 'fall' && climbed) return `玩家从${FELL_FROM[climbed] ?? '某个可攀爬物'}上摔了下来`
   // v11.1：被怪物杀死（原版 death.attack.mob / arrow / explosion.player，zh_cn）
   if (by && id === 'mob') return `玩家被${by}杀死了`
   if (by && id === 'arrow') return `玩家被${by}射杀`
   if (by && id === 'explosion.player') return `玩家被${by}炸死了`
+  // v13：下界、末地里睡觉（原版 death.attack.badRespawnPoint，链接文字加方括号）
+  if (id === 'badRespawnPoint') return '玩家被[刻意的游戏设计]杀死了'
   if (id === 'explosion' || id === 'explosion.player') return '玩家爆炸了'
   return '玩家' + (DEATH_MESSAGES[id] ?? '死了')
 }

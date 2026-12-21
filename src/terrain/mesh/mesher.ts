@@ -1,7 +1,8 @@
-import { BLOCK_OF, BlockType, FACE_MASK, FLUID_KIND, FLUIDS, FluidKind, SHAPE, SHAPE_HEIGHT, SOLID, STATE_COUNT } from '../blocks'
+import { BLOCK_OF, BlockType, FACE_MASK, FLUID_KIND, FLUIDS, FluidKind, propOf, SHAPE, SHAPE_HEIGHT, SOLID, STATE_COUNT } from '../blocks'
+import { TEXTURE_LAYER } from '../textures/painters'
 import { LIGHT_BLOCK, LIGHT_EMISSION } from '../light/LightEngine'
 import type { BakedPart, BakedQuad } from '../models/bakery'
-import { FACE_LOOKS, fluidLayer, MODELS, OCCLUDES, OFFSET_MAX, OFFSET_TYPE, PACK_LAYER0, PROC_FACE, SKIPS_SAME, SPLIT, TINT_ALPHA, tintFor, USE_MODEL, worldUV } from '../models'
+import { FACE_LOOKS, fluidLayer, MODELS, OCCLUDES, OFFSET_MAX, OFFSET_TYPE, PACK_LAYER0, PROC_FACE, procTint, SKIPS_SAME, SPLIT, TINT_ALPHA, tintFor, USE_MODEL, worldUV } from '../models'
 import { getSeed } from '../worldgen/math/Mth'
 import { LegacyRandomSource } from '../worldgen/random/LegacyRandomSource'
 
@@ -595,6 +596,10 @@ function shapedBlocks(out: Builder, blocks: Uint16Array, light: Uint8Array | und
           }
         } else if (shape === 3 && multiface(out, blocks, b, x, y, z, own)) {
           continue
+        } else if (shape === 5) {
+          bedBlock(out, b, x, y, z, own)
+        } else if (shape === 6) {
+          ladderBlock(out, b, x, y, z, own)
         } else {
           const look = FACE_LOOKS[PROC_FACE[b * 6] - 1]
           const x0 = x * S
@@ -616,6 +621,95 @@ function shapedBlocks(out: Builder, blocks: Uint16Array, light: Uint8Array | und
           }
         }
       }
+}
+
+// ---------------------------------------------------------------- v13：床、梯子（没有资源包时）
+
+const FULL_AO = [255, 255, 255, 255]
+/** 一个面的“样子”：程序纹理 layer，按世界坐标贴（和完整方块一样） */
+const plainLook = (layer: number) => [layer, procTint(layer), 1, 0, 0, 1, 0, 0]
+
+/** 盒子（方块内坐标，单位格）的一个面：4 个角按 rectCorners 的顺序；uv 不给就按世界坐标贴 */
+function boxFace(out: Builder, x: number, y: number, z: number, box: number[], face: number, layer: number, light: number[], uv?: number[]): void {
+  const S = POSITION_SCALE
+  const axis = face >> 1
+  const u = (axis + 1) % 3
+  const v = (axis + 2) % 3
+  const positive = (face & 1) === 1
+  const base = [x, y, z]
+  const corners: number[] = []
+  for (let c = 0; c < 4; c++) {
+    const pt = [0, 0, 0]
+    pt[axis] = positive ? box[axis + 3] : box[axis]
+    pt[u] = c & 1 ? box[u + 3] : box[u]
+    pt[v] = c & 2 ? box[v + 3] : box[v]
+    corners.push(...pt.map((q, i) => Math.round((base[i] + q) * S)))
+  }
+  const look = plainLook(layer)
+  out.rect(corners, uv ?? lookUV(look, face, corners), face, layer, look[1], FULL_AO, positive, false, light)
+}
+
+const BED_FACING: Record<string, number> = { north: 0, east: 1, south: 2, west: 3 }
+/** 床的“本地坐标”（床头朝北、单位像素）→ 方块内坐标（单位格），按朝向转 */
+function bedToBlock(r: number, lx: number, lz: number): [number, number] {
+  const [x, z] = r === 0 ? [lx, lz] : r === 2 ? [16 - lx, 16 - lz] : r === 1 ? [16 - lz, lx] : [lz, 16 - lx]
+  return [x / 16, z / 16]
+}
+/** 反过来：方块内坐标（格）→ 床的本地坐标（像素） */
+function blockToBed(r: number, x: number, z: number): [number, number] {
+  x *= 16
+  z *= 16
+  return r === 0 ? [x, z] : r === 2 ? [16 - x, 16 - z] : r === 1 ? [z, 16 - x] : [16 - z, x]
+}
+
+/**
+ * 床（v13）：原版的床是方块实体（BedRenderer），没有方块模型，所以没有资源包、有资源包都走这里。
+ * 床垫 y = 3..9 像素、铺满一格；床头那一半的两条腿在床头两角，床脚那一半的在床脚两角（3×3×3 像素）。
+ * 顶面按床的朝向转：床头的枕头朝着床头。两半挨着的那个面不画。程序纹理不分颜色，所有颜色的床都画成红色
+ */
+function bedBlock(out: Builder, b: number, x: number, y: number, z: number, light: number[]): void {
+  const r = BED_FACING[String(propOf(b, 'facing'))] ?? 0
+  const head = String(propOf(b, 'part')) === 'head'
+  const rotBox = (lx0: number, ly0: number, lz0: number, lx1: number, ly1: number, lz1: number) => {
+    const [ax, az] = bedToBlock(r, lx0, lz0)
+    const [bx, bz] = bedToBlock(r, lx1, lz1)
+    return [Math.min(ax, bx), ly0 / 16, Math.min(az, bz), Math.max(ax, bx), ly1 / 16, Math.max(az, bz)]
+  }
+  // 两半挨着的那一面：床头朝北时，床头那一半的南面（+z，face 5）、床脚那一半的北面（-z，face 4），再按朝向转
+  const INNER = [
+    [5, 0, 4, 1],
+    [4, 1, 5, 0]
+  ][head ? 0 : 1][r]
+  const mattress = rotBox(0, 3, 0, 16, 9, 16)
+  for (let face = 0; face < 6; face++) {
+    if (face === INNER) continue
+    if (face === 3) {
+      // 顶面：每个角换回床的本地坐标算 uv（v = 0 是床头那头）
+      const top = TEXTURE_LAYER[head ? 'bed_top_head' : 'bed_top_foot']
+      const uv: number[] = []
+      for (let c = 0; c < 4; c++) {
+        const [lx, lz] = blockToBed(r, c & 2 ? mattress[3] : mattress[0], c & 1 ? mattress[5] : mattress[2])
+        uv.push(lx / 16, lz / 16)
+      }
+      boxFace(out, x, y, z, mattress, face, top, light, uv)
+    } else boxFace(out, x, y, z, mattress, face, TEXTURE_LAYER[face === 2 ? 'planks' : 'bed_side'], light)
+  }
+  const lz = head ? 0 : 13
+  for (const lx of [0, 13]) {
+    const leg = rotBox(lx, 0, lz, lx + 3, 3, lz + 3)
+    for (let face = 0; face < 6; face++) if (face !== 3) boxFace(out, x, y, z, leg, face, TEXTURE_LAYER.planks, light)
+  }
+}
+
+/** 梯子（v13，没有资源包时）：离贴着的那面墙 0.8 像素的一片，正反两面都画（原版 ladder.json 的 z = 15.2） */
+function ladderBlock(out: Builder, b: number, x: number, y: number, z: number, light: number[]): void {
+  const f = String(propOf(b, 'facing'))
+  const d = 0.8 / 16
+  // 朝北的梯子贴在南边的墙上
+  const plane =
+    f === 'north' ? [0, 0, 1 - d, 1, 1, 1 - d] : f === 'south' ? [0, 0, d, 1, 1, d] : f === 'east' ? [d, 0, 0, d, 1, 1] : [1 - d, 0, 0, 1 - d, 1, 1]
+  const axis = f === 'north' || f === 'south' ? 2 : 0
+  for (const positive of [0, 1]) boxFace(out, x, y, z, plane, axis * 2 + positive, TEXTURE_LAYER.ladder, light)
 }
 
 /** 多面方块：每个贴着的面画一片；一片都没画返回 false */

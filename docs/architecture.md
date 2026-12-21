@@ -185,6 +185,19 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 弓：`items/bow.ts`（力度、视野）；Control 的 `using.kind === 'bow'`：按住时 `ticks` 增加，松开 `releaseBow` 造 `Arrow`
   （`pickup`、`crit`、`fromPlayer`），每 tick `pickUpArrows`
 
+### 床和梯子（v13）
+
+- `player/bed.ts`：纯函数，不碰画面。`bedAt`（点到哪一半都换成床头 + 朝向）、`checkSleep`（原版 `startSleepInBed` 的检查顺序，返回问题和要不要设重生点）、
+  `tickSleepCounter` / `sleepOverlayAlpha`、`nextMorning`、`findStandUpPosition` + `safeDismount`（原版 `BedBlock` / `DismountHelper`）、`lookAtYaw`
+- Control：`useBed`（右键床；下界、末地 → `explode(null, …, { fire, damage: 'bad_respawn_point' })`）、`startSleeping` / `stopSleeping` / `wakeUp`、
+  每 tick 开头 `tickSleep`（跳过夜晚 → 计数、天亮醒 → 床没了就起来）；`sleeping` 时 `readInput` 是空的、不挖不用、镜头朝床脚。
+  `respawnPoint`（存进 `PlayerSave.spawn`），`respawn` 时 `bedRespawn` 等区块加载好再在 `trySpawn` 里找站的地方。
+  `onMessage(文字, 'actionbar' | 'chat')`、`onSleep(躺下了吗)` 给 UI
+- `Vitals.beforeHurt`：过了免疫这几关、真要扣血之前（原版在这里 `stopSleeping`），Control 用它把人叫醒
+- 梯子：`movement.ts` 的 `climbableAt`（`#climbable` 或梯子上方同朝向打开的活板门），ground travel 里在 `move` 前后各看一次；
+  `living.ts` 清摔落距离、记 `Vitals.lastClimbable`（死亡信息）。`Player.minorHorizontalCollision` 单独一个字段
+- 画法：`blocks.ts` 的 shape 多了 `bed`（5）、`ladder`（6），`mesher.ts` 的 `bedBlock` / `ladderBlock`
+
 ## 红石（v9.1）
 
 `terrain/redstone.ts`：`Redstone` 有一个待处理队列（neighborChanged）和计划刻表。`Terrain.updateBlock` 写入后调用 `changed` + `process`，
@@ -313,6 +326,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/spawn.test.ts` | 区块生成时放的动物和原版服务端的世界逐只对照（v11） |
 | `tests/mobs.test.ts` | 动物的身体、打、击退、AI、寻路、战利品表、存档（v11） |
 | `tests/armor.test.ts` | 盔甲减伤和原版服务端对照；掉耐久、盔甲格、存档；弓的力度、玩家射的箭（v12） |
+| `tests/bed.test.ts` | 爬梯子、起床站在哪和原版服务端对照；睡觉的检查顺序、跳过夜晚、sleepCounter（v13） |
 | `tests/monsters.test.ts` | 爆炸伤害、箭的飞行和原版服务端逐个对照；天黑程度、刷怪规则、难度、护甲；四种怪物的行为、刷怪和消失、存档（v11.1） |
 | `tests/vitals.test.ts` | 摔落、溺水、岩浆、着火、窒息、仙人掌、岩浆块、掉出世界、药水效果和原版服务端的猪逐 tick 对照；饥饿、消耗度、吃东西、存档（v10.4） |
 

@@ -1,6 +1,6 @@
 import type Player from '.'
 import { AABB } from '../control/physics'
-import { beginTick, moveTick, onPosLegacy, updateFluids, type MoveInput, type MoveWorld } from '../control/movement'
+import { beginTick, climbableAt, moveTick, onPosLegacy, updateFluids, type MoveInput, type MoveWorld } from '../control/movement'
 import { BLOCK_OF, COLLISION, NAME_BY_BLOCK, propOf } from '../terrain/blocks'
 import { EXHAUSTION, type Vitals } from './vitals'
 
@@ -131,6 +131,15 @@ export function livingTick(p: Player, v: Vitals, input: MoveInput, world: Living
     if (v.health < v.maxHealth && v.tickCount % 20 === 0) v.heal(1)
     if (v.food.saturation < 20 && v.tickCount % 20 === 0) v.food.saturation = Math.fround(v.food.saturation + 1)
     if (v.food.needsFood && v.tickCount % 10 === 0) v.food.foodLevel++
+  }
+
+  // ---- 3.5 v13：在梯子、藤蔓上（或者蜘蛛贴着墙）不算摔落（原版 handleOnClimbable 里 resetFallDistance）；
+  //          记下最后爬的是什么，摔死时说“从梯子上摔了下来”（原版 lastClimbablePos / FallLocation），落地以后忘掉
+  if (p.onGround) v.lastClimbable = null
+  const climb = p.climbing ? 'wall' : climbableAt(world, p.pos)
+  if (climb && !p.flying) {
+    v.fallDistance = 0
+    if (climb !== 'wall') v.lastClimbable = climb
   }
 
   // ---- 4. 移动

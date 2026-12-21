@@ -15,6 +15,7 @@ import Hud, { effectList } from './hud'
 import F3 from './debug/f3'
 import NoiseMap from './debug/noiseMap'
 import SavesPanel from './saves'
+import { sleepOverlayAlpha } from '../player/bed'
 import type { SaveStore } from '../save/store'
 
 /**
@@ -80,6 +81,27 @@ export default class UI {
       this.control.respawn()
       this.control.control.lock()
     })
+    // v13：提示文字、睡觉
+    this.control.onMessage = (text, where) => (where === 'actionbar' ? this.actionBar(text) : this.chat(text))
+    this.control.onSleep = (sleeping) => {
+      $('sleepScreen').classList.toggle('hidden', !sleeping)
+      if (sleeping) {
+        if (this.inventoryOpen) this.closeInventory(false)
+        this.control.control.unlock() // 原版躺下时打开 InBedChatScreen，鼠标松开
+      } else if (!this.control.vitals.dead) this.control.control.lock() // 点“离开床”是用户操作，能直接锁鼠标；被叫醒锁不上就显示菜单（见 unlock）
+    }
+    $('leaveBed').addEventListener('click', () => this.control.wakeUp())
+    // 被叫醒时（天亮、跳过夜晚、受伤）不是用户操作，浏览器不让锁鼠标 → 显示菜单，点“继续游戏”
+    document.addEventListener('pointerlockerror', () => {
+      if (!this.control.vitals.dead && !this.inventoryOpen) {
+        this.menu.classList.remove('hidden')
+        this.playButton.textContent = '继续游戏'
+      }
+    })
+    // 躺着时按 Esc 也是离开床（原版 InBedChatScreen.onClose）
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && this.control.sleeping) this.control.wakeUp()
+    })
   }
 
   // ---------------------------------------------------------------- 菜单
@@ -100,6 +122,7 @@ export default class UI {
     this.control.control.addEventListener('unlock', () => {
       if (this.inventoryOpen) return // v10：打开背包时也会松开鼠标，但不显示菜单
       if (this.control.vitals.dead) return // v10.4：死了显示死亡界面，不显示菜单
+      if (this.control.sleeping) return // v13：躺在床上显示“离开床”按钮，不显示菜单
       this.menu.classList.remove('hidden')
       this.playButton.textContent = '继续游戏'
     })
@@ -401,6 +424,29 @@ export default class UI {
 
   // ---------------------------------------------------------------- 每帧
 
+  private lastSleepAlpha = 0
+  private actionTimer = 0
+
+  /** 快捷栏上方的提示（v13，原版 Gui.setOverlayMessage）：显示 3 秒，最后 1 秒淡出 */
+  actionBar(text: string): void {
+    const el = $('actionBar')
+    el.textContent = text
+    el.classList.remove('fade')
+    clearTimeout(this.actionTimer)
+    this.actionTimer = window.setTimeout(() => el.classList.add('fade'), 2000)
+  }
+
+  /** 左下角的系统消息（v13，原版聊天栏）：10 秒后 1 秒淡出，最多留 5 条 */
+  chat(text: string): void {
+    const box = $('chat')
+    const line = document.createElement('div')
+    line.textContent = text
+    box.append(line)
+    while (box.children.length > 5) box.firstElementChild!.remove()
+    setTimeout(() => line.classList.add('fade'), 9000)
+    setTimeout(() => line.remove(), 10000)
+  }
+
   update = () => {
     // 帧率：每秒统计一次
     this.frames++
@@ -442,6 +488,9 @@ export default class UI {
     // 菜单里的时间滑块跟着走（菜单打开时才看得见）
     if (this.timeInput && !this.menu.classList.contains('hidden') && document.activeElement !== this.timeInput)
       this.timeInput.value = String(((this.terrain.dayTime % 24000) + 24000) % 24000)
+    // v13：睡觉时屏幕变暗
+    const sleepAlpha = sleepOverlayAlpha(this.control.sleepCounter)
+    if (sleepAlpha !== this.lastSleepAlpha) $('sleepOverlay').style.opacity = String((this.lastSleepAlpha = sleepAlpha))
     // v10.4：心、饥饿值、氧气；右上角的药水效果（每秒变一次，按秒比较）
     this.hud.update()
     const fx = effectList(this.control)

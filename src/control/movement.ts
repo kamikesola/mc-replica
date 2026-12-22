@@ -348,17 +348,17 @@ export function onPosLegacy(p: Player, world: MoveWorld): [number, number, numbe
 }
 
 /** 一格流体的液面高度：上面也是同种流体 → 1，否则 量 / 9（源 8/9） */
-function fluidHeight(world: MoveWorld, x: number, y: number, z: number, kind: FluidKind): number {
+export function fluidHeight(world: Pick<MoveWorld, 'block'>, x: number, y: number, z: number, kind: FluidKind): number {
   const f = FLUIDS[world.block(x, y, z)]
   if (f.kind !== kind) return 0
-  return FLUIDS[world.block(x, y + 1, z)].kind === kind ? 1 : f.amount / 9
+  return FLUIDS[world.block(x, y + 1, z)].kind === kind ? 1 : f32(f.amount / 9)
 }
 
 /** 这一点在水里还是岩浆里（按液面高度，v18：经验球、投掷物用） */
 export function fluidAt(world: Pick<MoveWorld, 'block'>, x: number, y: number, z: number): 'water' | 'lava' | null {
   const [bx, by, bz] = [Math.floor(x), Math.floor(y), Math.floor(z)]
   const f = FLUIDS[world.block(bx, by, bz)]
-  if (f.kind === FluidKind.none || y >= by + fluidHeight(world as MoveWorld, bx, by, bz, f.kind)) return null
+  if (f.kind === FluidKind.none || y >= by + fluidHeight(world, bx, by, bz, f.kind)) return null
   return f.kind === FluidKind.water ? 'water' : 'lava'
 }
 
@@ -367,26 +367,26 @@ export function fluidAt(world: Pick<MoveWorld, 'block'>, x: number, y: number, z
  * 旁边是空的而下面有同种流体（瀑布边上），按“下面那格的高度 - 8/9”算。
  * 下落的流体贴着墙时，方向再加上一个很大的向下分量。
  */
-function fluidFlow(world: MoveWorld, x: number, y: number, z: number, kind: FluidKind): Vec3 {
+export function fluidFlow(world: Pick<MoveWorld, 'block'>, x: number, y: number, z: number, kind: FluidKind): Vec3 {
   const self = FLUIDS[world.block(x, y, z)]
-  const own = self.amount / 9
+  const own = f32(self.amount / 9)
   let dx = 0
   let dz = 0
   for (const [sx, sz] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
     const b = world.block(x + sx, y, z + sz)
     const f = FLUIDS[b]
     if (f.kind !== FluidKind.none && f.kind !== kind) continue // 别的流体不影响
-    let h = f.kind === kind ? f.amount / 9 : 0
+    let h = f.kind === kind ? f32(f.amount / 9) : 0
     let g = 0
     if (h === 0) {
       if (!SOLID[b]) {
         const below = FLUIDS[world.block(x + sx, y - 1, z + sz)]
         if (below.kind === kind || below.kind === FluidKind.none) {
-          h = below.kind === kind ? below.amount / 9 : 0
-          if (h > 0) g = own - (h - 0.8888889)
+          h = below.kind === kind ? f32(below.amount / 9) : 0
+          if (h > 0) g = f32(own - f32(h - f32(0.8888889)))
         }
       }
-    } else if (h > 0) g = own - h
+    } else if (h > 0) g = f32(own - h)
     dx += sx * g
     dz += sz * g
   }

@@ -48,7 +48,7 @@ function fakeWorld() {
   const xp = new Experience()
   const xpDrops: [number, number, number, number][] = []
   const state = { x: 0.5, y: 5, z: 0.5, health: 10, mode: 'survival' as 'survival' | 'creative', sneaking: false, held: null as ItemStack | null, time: 0, consumed: 0 }
-  const weather = { kind: 'clear' as 'clear' | 'rain' | 'thunder', ticks: undefined as number | undefined, bolts: [] as [number, number, number, boolean][], mobs: [] as [string, number, number, number][], cycle: true, snow: 1 }
+  const weather = { kind: 'clear' as 'clear' | 'rain' | 'thunder', ticks: undefined as number | undefined, booms: [] as [number, number, number, number, boolean][], bolts: [] as [number, number, number, boolean][], mobs: [] as [string, number, number, number][], cycle: true, snow: 1 }
   const player = {
     get x() {
       return state.x
@@ -114,7 +114,8 @@ function fakeWorld() {
       weather.bolts.push([x, y, z, visualOnly])
       return true
     },
-    summon: (kind, x, y, z) => /^(pig|zombie)$/.test(kind) && !!weather.mobs.push([kind, x, y, z]),
+    explode: (x, y, z, power, fire) => void weather.booms.push([x, y, z, power, fire]),
+    summon: (kind, x, y, z) => /^(pig|zombie|tnt)$/.test(kind) && !!weather.mobs.push([kind, x, y, z]),
     rules: { doWeatherCycle: { type: 'boolean', get: () => weather.cycle, set: (v) => void (weather.cycle = !!v) }, snowAccumulationHeight: { type: 'number', get: () => weather.snow, set: (v) => void (weather.snow = Number(v)) } }
   }
   return { bridge, state, weather, messages, drops, inventory, chunks, xp, xpDrops }
@@ -369,6 +370,28 @@ test('天气的命令和接口（v20）：/weather、/summon、/gamerule、mc.wo
   assert.equal(host.emit('lightning', { x: 0, y: 120, z: 0 }).cancelled, true)
   assert.equal(host.emit('lightning', { x: 0, y: 70, z: 0 }).cancelled, false)
   delete (globalThis as Record<string, unknown>).seen
+})
+
+test('钓鱼、爆炸的接口（v21）：fish 事件能改钓到的东西、能拦；mc.world.explode；/summon tnt', () => {
+  const w = fakeWorld()
+  const host = new ScriptHost(w.bridge)
+  assert.deepEqual(host.input('/summon tnt ~ ~5 ~'), ['放了一个点着的 TNT'])
+  assert.deepEqual(w.weather.mobs, [['tnt', 0.5, 10, 0.5]])
+  host.load([scriptMod('lucky', `
+    mc.on('fish', (e) => {
+      if (!e.openWater) return e.cancel()
+      if (e.items[0].id === 'minecraft:cod') e.items = [{ id: 'minecraft:diamond', count: 2 }]
+    })
+    mc.command('boom', (a) => { mc.world.explode(1, 2, 3, a[0], { fire: true }) })
+  `)])
+  const fish = (id: string, openWater: boolean) => host.emit('fish', { x: 0, y: 0, z: 0, items: [{ id, count: 1 }], rod: { id: 'minecraft:fishing_rod', count: 1 }, openWater })
+  assert.deepEqual(fish('minecraft:cod', true).items, [{ id: 'minecraft:diamond', count: 2 }])
+  assert.deepEqual(fish('minecraft:salmon', true).items, [{ id: 'minecraft:salmon', count: 1 }])
+  assert.equal(fish('minecraft:cod', false).cancelled, true)
+  host.input('/boom 6')
+  assert.deepEqual(w.weather.booms, [[1, 2, 3, 6, true]])
+  assert.match(host.input('/boom 99').join(), /^$/)
+  assert.match(w.messages.at(-1)![1], /威力/)
 })
 
 test('内置命令：/give、/tp（~ 相对坐标）、/time、/gamerule randomTickSpeed；不认识的命令、聊天', () => {

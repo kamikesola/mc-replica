@@ -10,7 +10,7 @@ const BLOCKS_FLOW = Uint8Array.from({ length: STATE_COUNT }, (_, s) => {
   if (SOLID[s]) return 1
   const logged = propOf(s, 'waterlogged')
   if (logged === 'true') return 0
-  return logged === 'false' || isSolidBlock(s) || /_door$|_sign$|^minecraft:(ladder|sugar_cane|bubble_column|nether_portal|end_portal|structure_void)$/.test(NAME_BY_STATE[s]) ? 1 : 0
+  return logged === 'false' || (isSolidBlock(s) && !/^minecraft:(cobweb|bamboo_sapling)$/.test(NAME_BY_STATE[s])) || /_door$|_sign$|^minecraft:(ladder|sugar_cane|bubble_column|nether_portal|end_portal|structure_void)$/.test(NAME_BY_STATE[s]) ? 1 : 0
 })
 
 /**

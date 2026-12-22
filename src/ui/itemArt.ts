@@ -21,7 +21,20 @@ const SHAPES: Record<string, string[]> = {
   lump: ['................', '................', '................', '......kkkk......', '....kkllmmkk....', '...kllllmmmmk...', '..klllmmmmmddk..', '..kllmmmkmmmdk..', '..klmmmmmmmddk..', '...kmmkmmmddk...', '...kmmmmmdddk...', '....kkddddkk....', '......kkkk......', '................', '................', '................'],
   stick: ['................', '................', '.............ss.', '............sst.', '...........sst..', '..........sst...', '.........sst....', '........sst.....', '.......sst......', '......sst.......', '.....sst........', '....sst.........', '...sst..........', '..sst...........', '..tt............', '................'],
   flint_and_steel: ['................', '................', '...kkkkk........', '..klmmmmk.......', '.klmkkkmmk......', '.kmk...kmdk.....', '.kmk....kk......', '.kmk............', '.kmmk....yyy....', '..kmdk..yffgy...', '...kk..yfffggy..', '.......yffgggy..', '........yfggy...', '.........yyy....', '................', '................'],
-  arrow: ['................', '............kkk.', '...........kllk.', '..........kllk..', '.........sskk...', '........sst.....', '.......sst......', '......sst.......', '.....sst........', '....sst.........', '..wwst..........', '.wwwtw..........', '.ww.ww..........', '..www...........', '................', '................']
+  arrow: ['................', '............kkk.', '...........kllk.', '..........kllk..', '.........sskk...', '........sst.....', '.......sst......', '......sst.......', '.....sst........', '....sst.........', '..wwst..........', '.wwwtw..........', '.ww.ww..........', '..www...........', '................', '................'],
+  // v21
+  bucket: ['................', '................', '................', '..kkkkkkkkkkkk..', '.kllcccccccclmk.', '.kmkccccccccckk.', '.klmkkkkkkkkmmk.', '..klllmmmmmmdk..', '..klllmmmmmmdk..', '..klllmmmmmmdk..', '...kllmmmmmdk...', '...kllmmmmmdk...', '...kllmmmmmdk...', '....kkkkkkkk....', '................', '................'],
+  rod: ['.............ss.', '............ssw.', '...........sst.w', '..........sst..w', '.........sst...w', '........sst....w', '.......sst.....w', '......sst......w', '.....sst......w.', '....sst......w..', '...sst......w...', '..gst......kk...', '.ggg.......kk...', '.gg.............', '................', '................'],
+  fish: ['................', '................', '...........kkkk.', '.........kkmmmk.', '.kk....kkllmmdk.', '.kmk..kllllmkdk.', '.kmmkkllllmmmdk.', '..kmmlllllmmddk.', '..kmmmllmmmmdk..', '.kmmkkmmmmmdk...', '.kmk..kddddk....', '.kk....kkkk.....', '................', '................', '................', '................'],
+  puffer: ['................', '.....k..k..k....', '...k.kkkkkk..k..', '....kllllmmk....', '..kkllllmmmmkk..', '...klkllmmkmk...', '.k.kllllmmmmk.k.', '..kkmmwwwwmmkk..', '...kmwwwwwwmk...', '..k.kwwwwwwk.k..', '.....kkwwkk.....', '....k..kk..k....', '................', '................', '................', '................'],
+  bottle: ['................', '......kkkk......', '......kssk......', '......kttk......', '.......kk.......', '......klmk......', '......klmk......', '.....kl..mk.....', '....klccccmk....', '...klccccccmk...', '...klccccccmk...', '...klccccccmk...', '...kmccccccdk...', '....kmccccdk....', '.....kkkkkk.....', '................'],
+  bone: ['................', '...........kk...', '..........kllk..', '..........kllkk.', '..........kllllk', '.........kllllk.', '........kllmkk..', '.......kllmk....', '......kllmk.....', '.....kllmk......', '..kkkllmk.......', '.kllllmk........', 'kllllmk.........', '.kkllk..........', '..kllk..........', '...kk...........'],
+  string: ['................', '................', '..........ll....', '........ll..l...', '.......l....l...', '......l....l....', '.....l...ll.....', '....l..ll.......', '...l.ll....l....', '...ll....ll.....', '.......ll..l....', '.....ll...l.....', '...ll...ll......', '..l..lll........', '...ll...........', '................'],
+  hide: ['................', '...k......kk....', '..kmkkkkkkmmk...', '..kllllmmmmmdk..', '...klllmmmmdk...', '...kllmmmmmdk...', '...klmmmmmmdk...', '...klmmmmmmdk...', '...klmmmmmmmdk..', '..kllmmmmmmmdk..', '..kmmmmmmmmddk..', '..kmmkkkkkddk...', '...kk.....kk....', '................', '................', '................'],
+  tag: ['................', '..........kk....', '.........kllk...', '........kl..lk..', '.......kll..mk..', '......kllllmmk..', '.....klllmmmdk..', '....klllmmmdk...', '...klllmmmdk....', '..klllmmmdk.....', '.klllmmmdk......', '.kmmmmmdk.......', '..kmmmdk........', '...kddk.........', '....kk..........', '................'],
+  saddle: ['................', '................', '................', '...kk......kkk..', '..kllkkkkkkllmk.', '..kllllmmmmmmdk.', '..klmmmmmmmmddk.', '...kmmmmmmmddk..', '...kmmmkkkkkk...', '...kmmdk.k......', '....kmdk.k......', '....kddk.k......', '.....kk.fff.....', '........f.f.....', '........fff.....', '................'],
+  shell: ['................', '................', '.....kkkkk......', '...kkllmmmkk....', '..kllwwwmmmdk...', '..klwwllwwmmdk..', '.kllwllllwmmdk..', '.kmwwlkklwmmdk..', '.kmwwllklwwmdk..', '.kmmwwwwwwmmdkk.', '..kmmmwwmmmddmk.', '..kkmmmmmmddmmk.', '....kkkkkkkkkk..', '................', '................', '................'],
+  bowl: ['................', '................', '................', '................', '................', '..kkkkkkkkkkkk..', '.kddddddddddddk.', '.kldddddddddddk.', '.kllmmmmmmmmmdk.', '..kllmmmmmmmdk..', '...kllmmmmmdk...', '....kkmmmmkk....', '......kkkk......', '................', '................', '................']
 }
 const COMMON: Record<string, string> = { s: '#8a6436', t: '#5c4122', w: '#e6e6e6', p: '#efe6cf', f: '#5b5b5b', g: '#3a3a3a', y: '#161616' }
 /** 材料：[亮, 本色, 暗, 描边] */
@@ -36,7 +49,8 @@ const MATERIAL: Record<string, [string, string, string, string]> = {
   chainmail: ['#c4c4c4', '#8d8d8d', '#646464', '#2f2f2f'],
   turtle: ['#8be06f', '#4fae44', '#33762f', '#173a18']
 }
-const SINGLE: Record<string, [string, [string, string, string, string]]> = {
+/** 形状、颜色，还有个别字母换别的颜色（桶里装的东西 c） */
+const SINGLE: Record<string, [string, [string, string, string, string], Record<string, string>?]> = {
   book: ['book', ['#b78a56', '#8a5a2c', '#6a4220', '#3a2210']],
   enchanted_book: ['book', ['#d08cff', '#8a3fc4', '#642a94', '#31124c']],
   lapis_lazuli: ['lump', ['#7f9cff', '#2f55d4', '#1f3a9c', '#101d52']],
@@ -58,20 +72,46 @@ const SINGLE: Record<string, [string, [string, string, string, string]]> = {
   flint: ['lump', ['#6f6f6f', '#474747', '#333333', '#141414']],
   fire_charge: ['lump', ['#ffb04a', '#8a3a14', '#4a1d0c', '#1d0a04']],
   bow: ['bow', MATERIAL.wooden],
-  arrow: ['arrow', MATERIAL.stone]
+  arrow: ['arrow', MATERIAL.stone],
+  // v21
+  bucket: ['bucket', MATERIAL.iron, { c: '#6b6b6b' }],
+  water_bucket: ['bucket', MATERIAL.iron, { c: '#3f63e0' }],
+  lava_bucket: ['bucket', MATERIAL.iron, { c: '#f07a18' }],
+  milk_bucket: ['bucket', MATERIAL.iron, { c: '#ffffff' }],
+  powder_snow_bucket: ['bucket', MATERIAL.iron, { c: '#dceef8' }],
+  fishing_rod: ['rod', MATERIAL.wooden, { k: '#c03028' }],
+  cod: ['fish', ['#dcc59a', '#b89563', '#8c6d44', '#4a3820']],
+  cooked_cod: ['fish', ['#f2e2c0', '#d8bb84', '#a88850', '#5c4726']],
+  salmon: ['fish', ['#d8584e', '#a83a38', '#5f6b4e', '#33241f']],
+  cooked_salmon: ['fish', ['#f0a070', '#d0744a', '#9c5030', '#4e2414']],
+  tropical_fish: ['fish', ['#ffb04a', '#f0781e', '#ffffff', '#5a2a0c']],
+  pufferfish: ['puffer', ['#ffe37a', '#eab52a', '#b8841a', '#5c420c']],
+  glass_bottle: ['bottle', ['#ffffff', '#cfe4ea', '#a4c2cc', '#5c7680'], { c: '#00000000' }],
+  potion: ['bottle', ['#ffffff', '#cfe4ea', '#a4c2cc', '#5c7680'], { c: '#3f63e0' }],
+  bone: ['bone', ['#f4f1e2', '#d2ccb4', '#a8a288', '#5e5a48']],
+  string: ['string', ['#e8e8e8', '#c8c8c8', '#a0a0a0', '#606060']],
+  leather: ['hide', MATERIAL.leather],
+  name_tag: ['tag', ['#e8d9b0', '#c8b080', '#9a8458', '#52432a']],
+  saddle: ['saddle', ['#c87a3a', '#9c5424', '#6e3814', '#331806']],
+  nautilus_shell: ['shell', ['#f6d9cc', '#dba894', '#b07a68', '#5e3a30']],
+  bowl: ['bowl', MATERIAL.wooden],
+  ink_sac: ['lump', ['#4c4c58', '#2a2a34', '#1a1a20', '#08080c']],
+  gunpowder: ['lump', ['#8c8c8c', '#646464', '#484848', '#242424']],
+  rotten_flesh: ['lump', ['#c07a50', '#98502e', '#5f6a34', '#3a2012']]
 }
 
 /** 画得出来就返回图片地址，画不出来返回 null */
 export function itemArt(short: string): string | null {
   let shape: string | undefined
   let colors: [string, string, string, string] | undefined
-  if (SINGLE[short]) [shape, colors] = SINGLE[short]
+  let extra: Record<string, string> | undefined
+  if (SINGLE[short]) [shape, colors, extra] = SINGLE[short]
   else {
     const m = /^([a-z]+)_(sword|pickaxe|axe|shovel|hoe|helmet|chestplate|leggings|boots)$/.exec(short)
     if (m) [shape, colors] = [m[2], MATERIAL[m[1]]]
   }
   if (!shape || !colors) return null
-  const palette: Record<string, string> = { ...COMMON, l: colors[0], m: colors[1], d: colors[2], k: colors[3] }
+  const palette: Record<string, string> = { ...COMMON, l: colors[0], m: colors[1], d: colors[2], k: colors[3], ...extra }
   const c = document.createElement('canvas')
   c.width = c.height = 16
   const g = c.getContext('2d')!

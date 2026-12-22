@@ -24,7 +24,7 @@ import { cloudColor, timeOfDay } from './sky/formulas'
 import { LightningRenderer, RainRenderer } from './weather/render'
 import { IdbStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
-import { ArrowRenderer, ExplosionFx, MobRenderer, OrbRenderer, SparkleFx, SweepFx, ThrownRenderer } from './entity/render'
+import { ArrowRenderer, ExplosionFx, HookRenderer, MobRenderer, OrbRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
 import { WorldSave } from './save/WorldSave'
 import { fullStateName, parseState } from './terrain/blocks'
 import { modCatalog, mods } from './mod/content'
@@ -153,6 +153,11 @@ control.onSparkle = (x, y, z, kind) => sparkles.add(x, y, z, kind)
 // v19：横扫的刀光
 const sweeps = new SweepFx(core.scene)
 control.onSweep = (x, y, z) => sweeps.add(x, y, z)
+// v21：点着的 TNT、浮标和鱼线、烟和水花
+const tnts = new TntRenderer(core.scene, terrain)
+const hook = new HookRenderer(core.scene, terrain)
+const puffs = new PuffFx(core.scene)
+control.onPuff = (x, y, z, kind) => puffs.add(x, y, z, kind)
 
 // v20：雨雪、闪电、云
 const rain = new RainRenderer(core.scene, terrain)
@@ -183,6 +188,9 @@ const clock = new THREE.Clock()
   thrown.update(control.entities.thrown, control.partialTick, f.lightmap)
   sparkles.update(dt * 20)
   sweeps.update(dt * 20)
+  tnts.update(control.entities.tnts, control.partialTick, f.lightmap)
+  hook.update(control.hook, control.partialTick, camera, f.lightmap)
+  puffs.update(dt * 20)
   crack.update(control.mining)
   core.setAirFog(f.color, f.start, f.end)
   // v20：天气。眼睛在水里也看得到水面外的雨；雾用现在这一刻的（水里是蓝的）

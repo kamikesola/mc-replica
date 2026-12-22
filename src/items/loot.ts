@@ -1,6 +1,7 @@
 import { BLOCK_OF, NAME_BY_BLOCK, propOf } from '../terrain/blocks'
 import { blockLootTable } from '../mod/content'
-import { enchantLevel } from './enchant'
+import { enchantLevel, enchantWithLevels } from './enchant'
+import { maxDamage } from './tools'
 import type { ItemStack } from './items'
 import { inItemTag } from './recipes'
 import { cookingRecipe } from './smelting'
@@ -19,6 +20,19 @@ export interface LootEntity {
 }
 
 /** v19：挖方块用的东西：带附魔的一组，或者只是物品名 */
+/** v21：钓鱼的表要看的：海之眷顾几级、是不是开阔水面（宝藏）、什么群系（丛林里能钓到竹子） */
+export interface FishingContext {
+  luck: number
+  open: boolean
+  biome?: string
+}
+
+/** 原版 RandomSource 里战利品表用到的 */
+export interface LootRandom {
+  nextInt(bound: number): number
+  nextFloat(): number
+}
+
 export type LootTool = ItemStack | string | undefined | null
 
 /**
@@ -35,6 +49,7 @@ export type LootTool = ItemStack | string | undefined | null
  */
 
 type Json = Record<string, unknown>
+const f32 = Math.fround
 type NumberProvider = number | { type?: string; min?: NumberProvider; max?: NumberProvider; n?: NumberProvider; p?: NumberProvider; value?: NumberProvider }
 
 export class LootTables {
@@ -74,6 +89,25 @@ export class LootTables {
     return [...merged].map(([item, count]) => ({ item, count }))
   }
 
+  /** v21：钓鱼（"minecraft:gameplay/fishing"） */
+  private hook: FishingContext | undefined
+  /** 原版的随机数（只有和原版对照的测试给） */
+  private rng: LootRandom | undefined
+
+  /** 钓上来什么（v21）：一次一样，带着磨损和附魔。没有表返回 null */
+  fishing(ctx: FishingContext, rng?: LootRandom, table = 'minecraft:gameplay/fishing'): ItemStack[] | null {
+    this.tool = 'minecraft:fishing_rod'
+    this.enchanted = null
+    this.explosionRadius = undefined
+    this.entity = undefined
+    this.hook = ctx
+    this.rng = rng ?? { nextInt: (n) => Math.floor(this.random() * n), nextFloat: () => this.random() }
+    const out = this.roll(table, -1)
+    this.hook = undefined
+    this.rng = undefined
+    return out && out.filter((st) => st.count > 0)
+  }
+
   private roll(table: string, s: number): ItemStack[] | null {
     const t = this.tables.get(table)
     if (!t) return null
@@ -107,7 +141,7 @@ export class LootTables {
       for (const e of (pool.entries as Json[]) ?? []) this.expand(e, s, choices)
       if (!choices.length) continue
       const total = choices.reduce((a, c) => a + c.weight, 0)
-      let k = this.random() * total
+      let k = !this.rng ? this.random() * total : choices.length > 1 ? this.rng.nextInt(total) : 0
       const pick = choices.find((c) => (k -= c.weight) < 0) ?? choices[choices.length - 1]
       this.create(pick.entry, s, out)
     }
@@ -132,7 +166,9 @@ export class LootTables {
       return true
     }
     if (type === 'item' || type === 'empty' || type === 'loot_table') {
-      out.push({ entry: e, weight: Number(e.weight ?? 1) })
+      // v21：运气改变权重（原版 getWeight：权重 + 品质 × 运气）；减到 0 就抽不到
+      const weight = this.hook ? Math.max(Math.floor(Number(e.weight ?? 1) + Number(e.quality ?? 0) * this.hook.luck), 0) : Number(e.weight ?? 1)
+      if (weight > 0) out.push({ entry: e, weight })
       return true
     }
     return false // tag、dynamic（潜影盒的内容……）：不支持
@@ -158,8 +194,17 @@ export class LootTables {
     for (const f of fns ?? []) {
       if (!this.conditions(f.conditions as Json[] | undefined, s)) continue
       const name = String(f.function).replace('minecraft:', '')
-      for (const st of stacks) {
-        if (name === 'set_count') {
+      for (const [i, st] of stacks.entries()) {
+        if (name === 'set_damage') {
+          // v21：磨损：还剩多少耐久（0..1）
+          const max = maxDamage(st.item)
+          const left = Math.min(Math.max(this.float(f.damage as NumberProvider), 0), 1)
+          const lost = Math.floor(f32(f32(1 - left) * max))
+          if (lost > 0) st.damage = lost
+        } else if (name === 'enchant_with_levels') {
+          const rng = this.rng ?? { nextInt: (n: number) => Math.floor(this.random() * n), nextFloat: () => this.random() }
+          stacks[i] = enchantWithLevels(rng, st, this.int(f.levels as NumberProvider))
+        } else if (name === 'set_count') {
           const n = this.int(f.count as NumberProvider)
           st.count = f.add ? st.count + n : n
         } else if (name === 'limit_count') {
@@ -256,6 +301,9 @@ export class LootTables {
       case 'entity_properties': {
         const p = (c.predicate as Json) ?? {}
         const e = this.entity
+        // v21：浮标在不在开阔水面
+        const hook = p.type_specific as Json | undefined
+        if (this.hook && String(hook?.type) === 'minecraft:fishing_hook') return hook!.in_open_water === undefined || hook!.in_open_water === this.hook.open
         // 方块表：挖方块的那个实体（玩家）存在；带具体条件的不支持
         if (!e) return c.entity === 'this' && Object.keys(p).length === 0
         // v11：生物的表。this = 死掉的生物：着火了吗、羊的颜色和剪没剪过；v19：direct_attacker 主手的附魔（火焰附加的剑）
@@ -295,7 +343,13 @@ export class LootTables {
         const list = Array.isArray(p.items) ? (p.items as string[]) : [String(p.items)]
         return list.some((i) => (i.startsWith('#') ? inItemTag(i.slice(1), tool) : i === tool))
       }
-      // entity_properties、location_check……：方块表里很少用到，当作不满足
+      case 'location_check': {
+        // v21：只认群系（丛林里钓得到竹子）
+        const p = (c.predicate as Json) ?? {}
+        const want = Array.isArray(p.biomes) ? (p.biomes as string[]) : p.biomes === undefined ? null : [String(p.biomes)]
+        return !!want && Object.keys(p).length === 1 && !!this.hook?.biome && want.includes(this.hook.biome)
+      }
+      // entity_properties 里别的条件……：方块表里很少用到，当作不满足
       default:
         return false
     }
@@ -312,6 +366,13 @@ export class LootTables {
       return min + Math.floor(this.random() * (max - min + 1))
     }
     return Math.floor(this.num(p))
+  }
+
+  /** 原版 UniformGenerator.getFloat（全程 float） */
+  private float(p: NumberProvider): number {
+    if (typeof p === 'number' || !this.rng || p.min === undefined) return f32(this.num(p))
+    const min = f32(this.num(p.min))
+    return f32(f32(this.rng.nextFloat() * f32(f32(this.num(p.max)) - min)) + min)
   }
 
   private num(p: NumberProvider | undefined): number {

@@ -1,6 +1,6 @@
-import { AABB, collide, noCollision, type ShapeFn, type Vec3 } from '../control/physics'
+import { AABB, noCollision, type ShapeFn, type Vec3 } from '../control/physics'
 import { modBlocks } from '../mod/content'
-import { BLOCK_OF, NAME_BY_BLOCK } from '../terrain/blocks'
+import { frictionUnder, moveEntity, pushOut } from './move'
 
 /**
  * 经验球（v18，原版 ExperienceOrb，1.21.4）。
@@ -17,6 +17,7 @@ import { BLOCK_OF, NAME_BY_BLOCK } from '../terrain/blocks'
 
 const f32 = Math.fround
 const SIZE = 0.5
+const BOX = { width: SIZE, height: SIZE, below: f32(0.999999) }
 const EYE = f32(SIZE * f32(0.85))
 
 /** 每个球能装的点数（原版 getExperienceValue 里的一串数） */
@@ -29,15 +30,6 @@ export const orbValue = (n: number): number => VALUES.find((v) => n >= v) ?? 1
 export const orbIcon = (value: number): number => {
   const i = VALUES.findIndex((v) => value >= v)
   return i < 0 ? 0 : 10 - i
-}
-
-/** 方块的摩擦（原版 Block.friction，不写的都是 0.6） */
-const FRICTION: Record<string, number> = {
-  'minecraft:ice': 0.98,
-  'minecraft:packed_ice': 0.98,
-  'minecraft:frosted_ice': 0.98,
-  'minecraft:blue_ice': 0.989,
-  'minecraft:slime_block': 0.8
 }
 
 /** 经验球眼里的玩家 */
@@ -105,7 +97,7 @@ export class ExperienceOrb {
       v.y = f32(0.2)
       v.z = (r() - r()) * 0.2
     }
-    if (!noCollision(this.box, w.shape)) this.pushOut(w)
+    if (!noCollision(this.box, w.shape)) pushOut(p, v, this.box, w)
     if (this.ticks % 20 === 1) this.scan(w)
     if (this.following && !w.player) this.following = false
     if (this.following) {
@@ -126,34 +118,9 @@ export class ExperienceOrb {
     }
 
     const before = v.y
-    const m = collide(this.box, v, w.shape, 0, this.onGround)
-    // 原版 Entity.move：被挡住、剩下的又太短（长度² ≤ 1e-7）就干脆不动，所以贴地滑到最后会一下停住
-    const moved = m.x * m.x + m.y * m.y + m.z * m.z
-    if (moved > 1e-7 || v.x * v.x + v.y * v.y + v.z * v.z - moved < 1e-7) {
-      p.x += m.x
-      p.y += m.y
-      p.z += m.z
-    }
-    this.onGround = m.y !== v.y && v.y < 0
-    if (Math.abs(m.x - v.x) > 1e-5) v.x = 0
-    if (Math.abs(m.z - v.z) > 1e-5) v.z = 0
-    const name = (dy: number) => NAME_BY_BLOCK[BLOCK_OF[w.block(Math.floor(p.x), Math.floor(p.y - dy), Math.floor(p.z))]]
-    if (this.onGround && name(0.2) === 'minecraft:slime_block') {
-      // 粘液块：先弹（不是生物的 × 0.8），弹得很低的时候粘一下（原版 SlimeBlock.stepOn）
-      const bounce = Math.abs(v.y) * 0.8
-      if (bounce < 0.1) {
-        v.x *= 0.4 + bounce * 0.2
-        v.z *= 0.4 + bounce * 0.2
-      }
-    }
-    // 灵魂沙、蜂蜜块上走得慢（原版 getBlockSpeedFactor）
-    const on = name(0)
-    if (/:(soul_sand|honey_block)$/.test(on) || (!/:(water|bubble_column)$/.test(on) && /:(soul_sand|honey_block)$/.test(name(0.500001)))) {
-      v.x *= f32(0.4)
-      v.z *= f32(0.4)
-    }
+    moveEntity(this, BOX, w)
     let f = f32(0.98)
-    if (this.onGround) f = f32(f32(FRICTION[name(0.500001)] ?? 0.6) * f32(0.98))
+    if (this.onGround) f = f32(f32(frictionUnder(w, p, BOX.below)) * f32(0.98))
     v.x *= f
     v.y *= 0.98
     v.z *= f
@@ -179,35 +146,6 @@ export class ExperienceOrb {
   /** 能不能并进编号 id、大小 value 的球：编号差是 40 的倍数才行（原版这样让一大堆球最多剩 40 个，又不会一下全变成一个） */
   canMerge(id: number, value: number): boolean {
     return !this.removed && (this.id - id) % 40 === 0 && this.value === value
-  }
-
-  /** 原版 moveTowardsClosestSpace：四面和上面，挑最近的、没被整块堵住的那边 */
-  private pushOut(w: OrbWorld): void {
-    const p = this.pos
-    const b = this.box
-    const y = (b.minY + b.maxY) / 2
-    const [bx, by, bz] = [Math.floor(p.x), Math.floor(y), Math.floor(p.z)]
-    const [fx, fy, fz] = [p.x - bx, y - by, p.z - bz]
-    const full = (x: number, yy: number, z: number) => w.shape(x, yy, z).some((s) => s.minX <= 0 && s.minY <= 0 && s.minZ <= 0 && s.maxX >= 1 && s.maxY >= 1 && s.maxZ >= 1)
-    let best: [number, number, number] = [0, 1, 0]
-    let bd = Infinity
-    for (const [d, dir] of [
-      [fz, [0, 0, -1]],
-      [1 - fz, [0, 0, 1]],
-      [fx, [-1, 0, 0]],
-      [1 - fx, [1, 0, 0]],
-      [1 - fy, [0, 1, 0]]
-    ] as [number, [number, number, number]][]) {
-      if (d < bd && !full(bx + dir[0], by + dir[1], bz + dir[2])) {
-        bd = d
-        best = dir
-      }
-    }
-    const s = w.random() * 0.2 + 0.1
-    const v = this.velocity
-    v.x = best[0] ? best[0] * s : v.x * 0.75
-    v.y = best[1] ? best[1] * s : v.y * 0.75
-    v.z = best[2] ? best[2] * s : v.z * 0.75
   }
 }
 

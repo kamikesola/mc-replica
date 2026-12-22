@@ -21,6 +21,8 @@ import { DIR_NAMES, DIR_VEC, Dir, inTag, neighborUpdates, opposite, type PlaceWo
 export interface RedstoneWorld extends PlaceWorld {
   /** 写一格（会重建网格、更新光照、记改动） */
   set(x: number, y: number, z: number, s: number): void
+  /** v21：通电的 TNT 点着了（方块已经拿掉） */
+  prime?(x: number, y: number, z: number): void
 }
 
 const nameOf = (s: number) => (NAME_BY_STATE[s] ?? '').slice(10)
@@ -291,7 +293,12 @@ export class Redstone {
   /** 原版 neighborChanged：周围变了，这一格要不要变 */
   private neighborChanged(x: number, y: number, z: number, s: number): void {
     const name = nameOf(s)
-    if (isWire(s)) {
+    if (name === 'tnt') {
+      // v21：放下的那一刻、周围变了的时候，有信号就点着（原版 TntBlock.onPlace / neighborChanged）
+      if (!hasNeighborSignal(this.w, x, y, z)) return
+      this.set(x, y, z, BlockType.air)
+      this.w.prime?.(x, y, z)
+    } else if (isWire(s)) {
       // 强度和连接一起更新（连接也看斜上 / 斜下的红石线，6 个邻居的形状更新管不到）
       const next = withState(wireShape(this.w, x, y, z, s), { power: wireStrength(this.w, x, y, z) })
       if (next !== s) this.set(x, y, z, next)

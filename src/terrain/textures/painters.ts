@@ -826,6 +826,20 @@ const coralFan = (color: number) =>
 
 // ---------------------------------------------------------------- v5.2：下界、末地、气泡柱
 
+/** TNT（v21）：一捆红色的炸药棒，中间一圈白纸条，上面写着字；顶上是一根根的头和引线 */
+const tntStick = (x: number) => [0.72, 1, 1.12, 0.86][x % 4]
+const TNT_LETTERS = ['###.#..#.###', '.#..##.#..#.', '.#..#.##..#.', '.#..#..#..#.']
+const tntSide = (c: Canvas, r: () => number) =>
+  c.fill((x, y) => {
+    if (y >= 5 && y <= 10) return TNT_LETTERS[y - 6]?.[x - 2] === '#' ? hex(0x2a2220) : shade(hex(0xe6e0d2), y === 5 || y === 10 ? 0.84 : 0.96 + r() * 0.06)
+    return shade(hex(0xc8321e), tntStick(x) * (0.93 + r() * 0.1) * (y === 15 ? 0.75 : 1))
+  })
+const tntTop = (c: Canvas, r: () => number) =>
+  c.fill((x, y) => {
+    const [u, v] = [(x % 4) - 1.5, (y % 4) - 1.5]
+    const d = Math.hypot(u, v)
+    return d < 0.8 ? shade(hex(0x5a5248), 0.9 + r() * 0.2) : d < 1.9 ? shade(hex(0xc8321e), 0.9 + r() * 0.14) : hex(0x6e1a10)
+  })
 const netherrack = (c: Canvas, r: () => number) => {
   speckle(c, hex(0x6e2a2a), 0.12, r)
   blotches(c, () => shade(hex(0x6e2a2a), 0.7 + r() * 0.1), 14, 2, r)
@@ -1279,6 +1293,9 @@ export const PAINTERS = {
   weathered_copper: rocky(0x6b9970, 0.88, 1.1),
   oxidized_copper: rocky(0x51a385, 0.88, 1.1),
   lightning_rod: lightningRod,
+  // v21
+  tnt_side: tntSide,
+  tnt_top: tntTop,
   ...CROPS
 } satisfies Record<string, (c: Canvas, r: () => number) => void>
 

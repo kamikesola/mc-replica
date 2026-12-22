@@ -17,6 +17,8 @@ const YAW = { north: 0, west: Math.PI / 2, south: Math.PI, east: -Math.PI / 2 }
 
 class World {
   cells = new Map<string, number>()
+  primed: string[] = []
+  prime = (x: number, y: number, z: number) => void this.primed.push(`${x},${y},${z}`)
   rs = new Redstone(this)
   get = (x: number, y: number, z: number) => this.cells.get(`${x},${y},${z}`) ?? (y < 0 ? BlockType.stone : BlockType.air)
   set = (x: number, y: number, z: number, s: number) => void this.cells.set(`${x},${y},${z}`, s)
@@ -191,4 +193,19 @@ test('门：按钮按下门开（两半一起），石头按钮 20 tick 后弹�
   w.ticks(1)
   assert.equal(w.prop(1, 0, 1, 'powered'), 'false')
   assert.equal(w.prop(0, 0, 0, 'open'), 'false')
+})
+
+test('TNT（v21）：拉杆一拉就点着，放在通着电的地方马上就着；没电的不动', () => {
+  const w = new World()
+  w.place('lever', [0, -1, 0], Dir.up)
+  for (const x of [1, 2]) w.place('redstone_wire', [x, -1, 0], Dir.up)
+  w.place('tnt', [3, -1, 0], Dir.up)
+  w.place('tnt', [6, -1, 0], Dir.up)
+  assert.deepEqual(w.primed, [])
+  w.use(0, 0, 0)
+  assert.deepEqual(w.primed, ['3,0,0'])
+  assert.equal(w.name(3, 0, 0), 'air')
+  assert.equal(w.name(6, 0, 0), 'tnt[unstable=false]')
+  w.place('tnt', [3, -1, 0], Dir.up)
+  assert.deepEqual(w.primed, ['3,0,0', '3,0,0'])
 })

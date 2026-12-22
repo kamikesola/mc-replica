@@ -5,10 +5,10 @@ import Player, { PHYSICS } from '../player'
 import type Terrain from '../terrain'
 import { BLOCK_OF, BLOCKS, BlockType, FLUIDS, FluidKind, HARDNESS, HOTBAR, NAME_BY_BLOCK, NAME_BY_STATE, NEEDS_TOOL, parseState, propOf, SOLID, withState } from '../terrain/blocks'
 import { dropContents, ItemEntity, popResource, scatterItem, throwItem } from '../items/entities'
-import { Inventory } from '../items/inventory'
+import { Inventory, sameItem, withCount } from '../items/inventory'
 import { destroyProgress } from '../items/mining'
 import { canBreakInCreative, damageOnAttack, damageTool, isCorrectTool, miningSpeed, wear } from '../items/tools'
-import { blockOfItem, itemOfBlock, type ItemStack } from '../items/items'
+import { blockOfItem, isItem, itemOfBlock, maxStack, type ItemStack } from '../items/items'
 import { builtinLoot } from '../items/builtinLoot'
 import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
 import { chestPartnerDir, DIR_VEC, dirOf, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
@@ -24,13 +24,16 @@ import { Arrow, type ArrowTarget, type ArrowWorld } from '../entity/arrow'
 import { armorSlotOf, armorStats, hurtArmor } from '../items/armor'
 import { bowFov, bowPower } from '../items/bow'
 import { Experience } from '../player/xp'
-import { blockXp } from '../entity/orb'
+import { blockXp, ExperienceOrb } from '../entity/orb'
 import { ignitable, isFire } from '../terrain/fire'
 import type { WeatherKind } from '../weather/cycle'
 import type { LightningBolt } from '../weather/lightning'
 import { isAnimalKind, isMonsterKind } from '../entity/types'
+import { castHook, FishingHook, mathRandom, pullHooked, reelVelocity, type HookFx, type HookTarget, type HookWorld } from '../entity/fishing'
+import { chainFuse, TNT_POWER, TNT_SIZE, type PrimedTnt } from '../entity/tnt'
+import { bucketLiquid, holdsWater, isSource, pour, scoop, useCauldron } from '../items/bucket'
 import { bottleXp, chicksFromEgg, THROWN, ThrownItem, thrownKind, type ThrownWorld } from '../entity/thrown'
-import { ammoUse, attributeValue, enchantAttributes, enchantBlockXp, enchantDamage, enchantKnockback, hasEnchantEffect, postAttack, projectileFire, xpRepair, type EnchantContext, type Equipment, type PostAttack, type Slot } from '../items/enchant'
+import { ammoUse, attributeValue, enchantAttributes, enchantBlockXp, enchantDamage, enchantKnockback, fishingLuck, fishingSpeed, hasEnchantEffect, postAttack, projectileFire, xpRepair, type EnchantContext, type Equipment, type PostAttack, type Slot } from '../items/enchant'
 import type { NaturalWorld } from '../entity/natural'
 import type { CreatureSpawner } from '../entity/spawn'
 import { explodedBlocks, explosionHit } from '../entity/explosion'
@@ -218,6 +221,8 @@ export default class Control {
         random: Math.random
       }),
       thrownWorld: () => this.thrownWorld(),
+      moverWorld: () => this.world,
+      explodeTnt: (t) => this.explodeTnt(t),
       natural: () => this.naturalWorld()
     })
     this.world = {
@@ -243,6 +248,7 @@ export default class Control {
       difficulty: () => ['peaceful', 'easy', 'normal', 'hard'].indexOf(this.difficulty),
       randomTickSpeed: () => this.scripts?.ticker.speed ?? 3,
       onBolt: (b: LightningBolt) => this.struck(b),
+      prime: (x: number, y: number, z: number) => void this.entities.primeTnt(x, y, z),
       living: (x: number, y: number, z: number) => this.livingNear(x, y, z),
       beforeStrike: (x: number, y: number, z: number) => !this.scripts?.listens('lightning') || !this.scripts.emit('lightning', { x, y, z }).cancelled
     })
@@ -380,7 +386,15 @@ export default class Control {
       setWeather: (kind, ticks) => this.terrain.weather.state.set(kind, this.terrain.weather.random, ticks),
       isRainingAt: (x, y, z) => this.terrain.weather.rainingAt(x, y, z),
       strikeLightning: (x, y, z, visualOnly) => this.terrain.weather.strike(x, y, z, visualOnly) !== null,
+      explode: (x, y, z, power, fire) => this.explode(null, x, y, z, power, { fire, damage: 'explosion' }),
       summon: (kind, x, y, z) => {
+        // v21：点着的 TNT 也能放
+        if (kind === 'tnt') {
+          const t = this.entities.primeTnt(0, 0, 0)
+          t.pos = { x, y, z }
+          t.prevPos = { x, y, z }
+          return true
+        }
         if (!isAnimalKind(kind) && !isMonsterKind(kind)) return false
         this.entities.summon(kind, x, y, z, Math.random() * 360)
         return true
@@ -394,6 +408,8 @@ export default class Control {
     doWeatherCycle: { type: 'boolean', get: () => this.terrain.weather.cycle, set: (v) => (this.terrain.weather.cycle = !!v) },
     doDaylightCycle: { type: 'boolean', get: () => this.terrain.daylightCycle, set: (v) => (this.terrain.daylightCycle = !!v) },
     doFireTick: { type: 'boolean', get: () => this.terrain.fire.enabled, set: (v) => (this.terrain.fire.enabled = !!v) },
+    // v21：打开以后 TNT 炸掉的方块也只留 1 / 4
+    tntExplosionDropDecay: { type: 'boolean', get: () => this.tntDecay, set: (v) => (this.tntDecay = !!v) },
     snowAccumulationHeight: { type: 'number', get: () => this.terrain.weather.snowLayers, set: (v) => (this.terrain.weather.snowLayers = Math.max(0, Math.min(8, Number(v)))) }
   }
 
@@ -447,6 +463,12 @@ export default class Control {
     if (held?.item !== 'minecraft:flint_and_steel' && held?.item !== 'minecraft:fire_charge') return false
     const s = this.terrain.getBlock(t.x, t.y, t.z)
     if (s === null) return false
+    // v21：点 TNT（原版 TntBlock.useItemOn，点到哪一面都行）
+    if (NAME_BY_STATE[s] === 'minecraft:tnt') {
+      this.primeAt(t.x, t.y, t.z)
+      this.useUpIgniter(held)
+      return true
+    }
     if (propOf(s, 'lit') === 'false' && propOf(s, 'waterlogged') !== 'true' && /(campfire|candle|candle_cake)$/.test(NAME_BY_STATE[s])) this.setAndUpdate(t.x, t.y, t.z, withState(s, { lit: true }))
     else {
       const [x, y, z] = [t.x + t.nx, t.y + t.ny, t.z + t.nz]
@@ -567,6 +589,8 @@ export default class Control {
     if (type === null || !BLOCKS[BLOCK_OF[type]].breakable) return
     // v16：mod 脚本的 breakBlock 事件；cancel 就不挖掉（不掉东西、工具不掉耐久）
     if (this.scripts?.listens('breakBlock') && this.scripts.emit('breakBlock', { x: t.x, y: t.y, z: t.z, block: blockInfo(type), item: this.heldInfo() }).cancelled) return
+    // v21：unstable 的 TNT（只有命令放得出来）一挖就着
+    if (NAME_BY_STATE[type] === 'minecraft:tnt' && propOf(type, 'unstable') === 'true' && this.mode === 'survival') return this.primeAt(t.x, t.y, t.z)
     // v10.3：箱子、熔炉里的东西撒出来（创造模式也撒，原版 Containers.dropContents 不看游戏模式）
     const be = this.terrain.blockEntities.remove(t.x, t.y, t.z)
     if (be) for (const st of be.items) if (st) this.drops.push(...dropContents(t.x, t.y, t.z, st))
@@ -665,16 +689,14 @@ export default class Control {
 
   /** 地上的物品：物理、被捡起来（原版 Player.touch → ItemEntity.playerTouch：玩家的碰撞箱四周放大 1、上下 0.5） */
   private tickDrops() {
-    const inWater = (p: Vec3) => {
-      const b = this.terrain.getBlock(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))
-      return b !== null && FLUIDS[b].kind === FluidKind.water
-    }
     const pb = AABB.body(this.player.pos, this.player.body.width, this.player.body.height)
     const reach = new AABB(pb.minX - 1, pb.minY - 0.5, pb.minZ - 1, pb.maxX + 1, pb.maxY + 0.5, pb.maxZ + 1)
     for (const d of this.drops) {
       // 没加载的区块里的物品不动
       if (this.terrain.getBlock(Math.floor(d.pos.x), Math.floor(d.pos.y), Math.floor(d.pos.z)) === null) continue
-      d.tick(this.world.shape, inWater)
+      d.tick(this.world)
+      if (d.mergeTick) d.mergeWith(this.drops)
+      if (d.removed) continue
       // v20：掉进火里、岩浆里的东西烧掉（下界合金的不怕）
       const at = this.terrain.getBlock(Math.floor(d.pos.x), Math.floor(d.pos.y), Math.floor(d.pos.z))
       if (at !== null && !/netherite|ancient_debris/.test(d.stack.item)) {
@@ -736,6 +758,8 @@ export default class Control {
         if (!this.chestBlocked(t.x, t.y, t.z, s)) this.onOpenScreen({ kind: 'container', x: t.x, y: t.y, z: t.z })
         return true
       }
+      // v21：炼药锅
+      if (s !== null && this.useCauldronAt(t.x, t.y, t.z, s)) return true
       // v17：甜浆果丛摘果子
       if (s !== null && this.pickBerries(t.x, t.y, t.z, s)) return true
       const used = s === null ? null : (useRedstone(s) ?? useBlock(s, this.yaw))
@@ -773,7 +797,11 @@ export default class Control {
       if (this.scripts.emit('placeBlock', { x, y, z, block: blockInfo(s), item: this.heldInfo() }).cancelled) return true
     }
     for (const [x, y, z, s] of result) this.terrain.updateBlock(x, y, z, s)
-    if (this.mode === 'survival') this.inventory.take(this.slot, 1)
+    if (this.mode === 'survival') {
+      // v21：细雪桶放下去还剩一个桶
+      if (held?.item === 'minecraft:powder_snow_bucket') this.inventory.slots[this.slot] = { item: 'minecraft:bucket', count: 1 }
+      else this.inventory.take(this.slot, 1)
+    }
     return true
   }
 
@@ -858,8 +886,10 @@ export default class Control {
   // ---------------------------------------------------------------- 吃（v10.4）
 
   /** 开始吃手上的东西（原版 Item.use → startUsingItem）：不饿就吃不了，金苹果、紫颂果之类总能吃 */
-  private startUsing(): void {
+  private startUsing(fresh = true): void {
     const held = this.held
+    // v21：桶、鱼竿（按住不放不会一直倒来倒去、一直甩）
+    if (fresh && (this.useBucket() || this.useRod())) return
     // v12：拿着盔甲右键 → 穿上（和身上那件交换）
     if (held && armorSlotOf(held.item) >= 0 && this.useDelay <= 0) {
       if (this.inventory.equipFromHand(this.slot)) this.useDelay = 4
@@ -886,7 +916,7 @@ export default class Control {
     if (this.useDelay > 0) this.useDelay--
     const u = this.using
     if (!u) {
-      if (this.rightDown && this.control.isLocked && !this.vitals.dead && (!this.target || this.held?.item && (FOODS[this.held.item] || this.held.item === 'minecraft:bow' || thrownKind(this.held.item)))) this.startUsing()
+      if (this.rightDown && this.control.isLocked && !this.vitals.dead && (!this.target || this.held?.item && (FOODS[this.held.item] || this.held.item === 'minecraft:bow' || thrownKind(this.held.item)))) this.startUsing(false)
       return
     }
     // v12：弓：按着就一直拉（拉满 20 tick 以后不再变）；松开右键射出去（原版 releaseUsing）；换了格子就放下不射
@@ -1265,6 +1295,8 @@ export default class Control {
     if (this.mode === 'survival' && !v.dead && !this.sleeping) this.tickMining()
     if (!this.sleeping) this.tickUsing()
     this.updateArmor()
+    this.tickHook()
+    for (const t of this.entities.tnts) this.onPuff?.(t.pos.x, t.pos.y + 1, t.pos.z, 'smoke')
     this.pickUpArrows()
     this.pickUpXp()
     this.tickDrops()
@@ -1468,15 +1500,7 @@ export default class Control {
       return true
     }
     if (held.item === 'minecraft:bucket' && m.kind === 'cow') {
-      // 原版 ItemUtils.createFilledResult：创造模式不消耗桶，背包里没有牛奶就加一桶
-      const milk = { item: 'minecraft:milk_bucket', count: 1 }
-      if (this.mode === 'creative') {
-        if (!this.inventory.slots.some((s) => s?.item === milk.item)) this.inventory.addStack(milk)
-      } else if (held.count === 1) this.inventory.slots[this.slot] = milk
-      else {
-        this.inventory.take(this.slot, 1)
-        if (this.inventory.addStack(milk) > 0) this.throwStack(milk)
-      }
+      this.swapHeld('minecraft:milk_bucket')
       return true
     }
     return false
@@ -1604,6 +1628,192 @@ export default class Control {
         const { x, y, z } = t.pos
         if (t.kind === 'experience_bottle') this.entities.dropXp(x, y, z, bottleXp())
         if (t.kind === 'egg') for (let n = chicksFromEgg(); n > 0; n--) this.entities.summonBaby('chicken', x, y, z, 0)
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- 桶（v21）
+
+  /**
+   * 手上的一个换成 item（原版 ItemUtils.createFilledResult）：只有一个就地换，一组就少一个、新的放进背包（放不下扔出去）；
+   * 创造模式手上的不变，背包里没有 item 才加一个
+   */
+  private swapHeld(item: string): void {
+    const st = { item, count: 1 }
+    const slots = this.inventory.slots
+    if (this.mode === 'creative') {
+      if (!slots.some((s) => s?.item === item)) this.inventory.addStack(st)
+    } else if (this.held!.count === 1) slots[this.slot] = st
+    else {
+      this.inventory.take(this.slot, 1)
+      if (this.inventory.addStack(st) > 0) this.throwStack(st)
+    }
+  }
+
+  private useCauldronAt(x: number, y: number, z: number, s: number): boolean {
+    const held = this.held
+    if (!held) return false
+    const above = this.terrain.getBlock(x, y + 1, z)
+    const r = useCauldron(s, held.item, above !== null && FLUIDS[above].kind === FluidKind.water)
+    if (!r) return false
+    if (r.state !== s) this.setAndUpdate(x, y, z, r.state)
+    if (r.item !== held.item) this.swapHeld(r.item)
+    this.useDelay = 4
+    return true
+  }
+
+  /** 倒水、倒岩浆、舀起来（原版 BucketItem.use）；规则在 items/bucket.ts */
+  private useBucket(): boolean {
+    const held = this.held
+    const liquid = bucketLiquid(held?.item)
+    if ((!liquid && held?.item !== 'minecraft:bucket') || this.useDelay > 0) return false
+    // 空桶能对着水面、岩浆面；满桶的视线穿过它们
+    const p = this.eyePosition
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.head.quaternion)
+    const t = raycast(p.x, p.y, p.z, dir.x, dir.y, dir.z, this.reach, (x, y, z) => {
+      const b = this.terrain.getBlock(x, y, z)
+      return b !== null && b !== BlockType.air && (!isPureFluid(b) || (!liquid && isSource(b)))
+    })
+    if (!t) return false
+    const s = this.terrain.getBlock(t.x, t.y, t.z)!
+    if (!liquid) {
+      const r = scoop(s, this.mode === 'creative')
+      if (!r) return false
+      this.setAndUpdate(t.x, t.y, t.z, r.state)
+      this.swapHeld(r.item)
+      this.useDelay = 4
+      return true
+    }
+    // 能含水的方块：水倒在它自己这一格；倒不进去（双层台阶）、或者倒的是岩浆，就倒在点到的那一面外面
+    const cells: [number, number, number][] = [[t.x + t.nx, t.y + t.ny, t.z + t.nz]]
+    if (liquid === 'water' && holdsWater(s)) cells.unshift([t.x, t.y, t.z])
+    for (const [x, y, z] of cells) {
+      const old = this.terrain.getBlock(x, y, z)
+      const r = old === null ? null : pour(old, liquid)
+      if (!r) continue
+      if (liquid === 'water' && /nether/.test(this.terrain.info?.settings ?? '')) for (let i = 0; i < 8; i++) this.onPuff?.(x + Math.random(), y + Math.random(), z + Math.random(), 'smoke')
+      else {
+        if (r.broken) void this.dropLoot(x, y, z, old!)
+        if (r.state !== old) this.setAndUpdate(x, y, z, r.state)
+      }
+      if (this.mode === 'survival') this.inventory.slots[this.slot] = { item: 'minecraft:bucket', count: 1 }
+      this.useDelay = 4
+      return true
+    }
+    return false
+  }
+
+  // ---------------------------------------------------------------- TNT（v21）
+
+  /** 冒烟、水花（game.ts 画） */
+  onPuff: ((x: number, y: number, z: number, kind: 'smoke' | HookFx) => void) | null = null
+
+  /** 玩家点着这一格的 TNT */
+  private primeAt(x: number, y: number, z: number): void {
+    this.setAndUpdate(x, y, z, BlockType.air)
+    this.entities.primeTnt(x, y, z, undefined, true)
+  }
+
+  /** 引线到头（原版 PrimedTnt.explode）：4 级，炸掉的方块全都掉东西（游戏规则 tntExplosionDropDecay 默认关） */
+  private explodeTnt(t: PrimedTnt): void {
+    const { x, y, z } = t.center
+    this.explode(null, x, y, z, TNT_POWER, { damage: t.byPlayer ? 'player_explosion' : 'explosion', decay: this.tntDecay })
+  }
+  private tntDecay = false
+
+  // ---------------------------------------------------------------- 钓鱼（v21）
+
+  /** 甩出去的浮标 */
+  hook: FishingHook | null = null
+
+  /** 鱼竿（原版 FishingRodItem.use）：没甩就甩出去，甩了就收回来 */
+  private useRod(): boolean {
+    const held = this.held
+    if (held?.item !== 'minecraft:fishing_rod' || this.useDelay > 0) return false
+    this.useDelay = 4
+    if (this.hook) {
+      const wear = this.reel(this.hook, held)
+      this.hook = null
+      if (this.mode === 'survival' && wear > 0 && !damageOnAttack(held, wear)) this.inventory.slots[this.slot] = null
+      return true
+    }
+    void loadLootTable('minecraft:gameplay/fishing')
+    const p = this.player.pos
+    const c = castHook({ x: p.x, y: p.y + this.eye, z: p.z }, vanillaYaw(this.yaw), (-this.head.rotation.x * 180) / Math.PI)
+    this.hook = new FishingHook(c.pos, c.velocity, fishingLuck(held), fishingSpeed(held))
+    return true
+  }
+
+  /** 收线（原版 FishingHook.retrieve）：钩着东西就拽过来，正咬着就钓上来；返回鱼竿掉几点耐久 */
+  private reel(h: FishingHook, rod: ItemStack): number {
+    const p = this.player.pos
+    let wear = 0
+    if (h.hooked) {
+      pullHooked(h, p)
+      wear = h.hooked.item ? 3 : 5
+    } else if (h.nibble > 0) {
+      this.land(h, rod)
+      wear = 1
+    }
+    return h.onGround ? 2 : wear
+  }
+
+  /** 钓上来：从浮标那里飞过来，每样东西 1..6 点经验掉在玩家身边 */
+  private land(h: FishingHook, rod: ItemStack): void {
+    const biome = this.terrain.climateAt(Math.floor(h.pos.x), Math.floor(h.pos.z))?.id
+    let stacks = lootTables.fishing({ luck: h.luck, open: h.open, biome }) ?? []
+    if (this.scripts?.listens('fish')) {
+      const e = this.scripts.emit('fish', { x: h.pos.x, y: h.pos.y, z: h.pos.z, items: stacks.map((st) => itemInfo(st)!), rod: itemInfo(rod)!, openWater: h.open })
+      if (e.cancelled) return
+      // 脚本改过 items 就按改过的；没动过的保留磨损
+      stacks = e.items.filter((i) => isItem(i.id)).map((i) => {
+        const same = stacks.find((st) => st.item === i.id && st.count === i.count)
+        return same ?? { item: i.id, count: Math.max(1, Math.min(Math.floor(i.count), maxStack(i.id))) }
+      })
+    }
+    const p = this.player.pos
+    for (const st of stacks) {
+      this.drops.push(new ItemEntity(st, h.pos, reelVelocity(h.pos, p), 0))
+      this.entities.orbs.push(new ExperienceOrb(p.x, p.y + 0.5, p.z + 0.5, 1 + Math.floor(Math.random() * 6)))
+    }
+  }
+
+  /** 每 tick：浮标自己动；人死了、换了东西、走远了就收掉 */
+  private tickHook(): void {
+    const h = this.hook
+    if (!h) return
+    if (this.vitals.dead || this.held?.item !== 'minecraft:fishing_rod' || h.tooFar(this.player.pos)) {
+      this.hook = null
+      return
+    }
+    h.tick(this.hookWorld())
+    if (h.removed) this.hook = null
+  }
+
+  private hookWorld(): HookWorld {
+    return {
+      ...this.world,
+      rainingAt: (x, y, z) => this.terrain.weather.rainingAt(x, y, z),
+      seesSky: (x, y, z) => (this.terrain.lightAt(x, y, z)?.sky ?? 15) >= 15,
+      targets: () => [
+        ...this.entities.mobs.filter((m) => !m.dead).map((m): HookTarget => ({
+          get pos() {
+            return m.pos
+          },
+          get velocity() {
+            return m.body.velocity
+          },
+          width: m.body.body.width,
+          height: m.body.body.height,
+          gone: () => m.dead || m.removed
+        })),
+        ...this.drops.map((d): HookTarget => ({ pos: d.pos, velocity: d.vel, width: ItemEntity.SIZE, height: ItemEntity.SIZE, gone: () => d.removed, item: true }))
+      ],
+      random: mathRandom,
+      fx: (kind, x, y, z, n) => {
+        const count = kind === 'enter' || kind === 'bite' ? 8 : kind === 'trail' ? 2 : n
+        const spread = kind === 'bite' || kind === 'enter' ? 0.25 : kind === 'splash' ? 0.1 : 0.03
+        for (let i = 0; i < count; i++) this.onPuff?.(x + (Math.random() - 0.5) * 2 * spread, y, z + (Math.random() - 0.5) * 2 * spread, kind)
       }
     }
   }
@@ -1791,6 +2001,10 @@ export default class Control {
       shape: this.world.shape,
       block: this.world.block,
       rainingAt: this.world.rainingAt,
+      // v21：着火的箭射中 TNT
+      onHitBlock: (a, x, y, z, s) => {
+        if (a.burning && NAME_BY_STATE[s] === 'minecraft:tnt') this.primeAt(x, y, z)
+      },
       targets: () => [...(this.vitals.dead ? [] : [player]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget)]
     }
   }
@@ -1801,9 +2015,10 @@ export default class Control {
    * 地上的物品被炸到也会没（原版物品只有 5 点生命值）
    *
    * v13：source 可以是 null（下界的床），damage 是伤害类型（苦力怕 player_explosion，床 bad_respawn_point）；
+   * decay = false（v21，TNT）：炸掉的方块全都掉东西，不按 1 / 半径 丢掉
    * fire：炸掉的每一格，1/3 的概率在“这格是空气、下面是实心方块”时点火（原版 createFire；下面是灵魂沙、灵魂土就是灵魂火）
    */
-  private explode(source: Monster | null, x: number, y: number, z: number, r: number, opts: { fire?: boolean; damage?: string } = {}): void {
+  private explode(source: Monster | null, x: number, y: number, z: number, r: number, opts: { fire?: boolean; damage?: string; decay?: boolean } = {}): void {
     const damage = opts.damage ?? 'player_explosion'
     const info = this.terrain.info
     const center = { x, y, z }
@@ -1838,10 +2053,25 @@ export default class Control {
       m.body.velocity.y += h.push.y
       m.body.velocity.z += h.push.z
     }
+    // v21：点着的 TNT 不怕炸，只会被推开（方向按脚下算，它没有眼睛）；经验球和掉落物一样只有 5 点生命值
+    for (const t of this.entities.tnts) {
+      const h = t.removed ? null : explosionHit(shape, center, r, t.pos, t.pos.y, TNT_SIZE.width, TNT_SIZE.height)
+      if (!h) continue
+      t.velocity.x += h.push.x
+      t.velocity.y += h.push.y
+      t.velocity.z += h.push.z
+    }
+    for (const o of this.entities.orbs) {
+      const h = explosionHit(shape, center, r, o.pos, o.pos.y + 0.425, 0.5, 0.5)
+      if (h && h.damage >= 5) o.removed = true
+    }
     this.drops = this.drops.filter((d) => {
       const h = explosionHit(shape, center, r, d.pos, d.pos.y + 0.2125, 0.25, 0.25)
       if (!h) return true
-      if (h.damage >= 5) return false
+      if (h.damage >= 5) {
+        d.removed = true
+        return false
+      }
       d.vel.x += h.push.x
       d.vel.y += h.push.y
       d.vel.z += h.push.z
@@ -1852,15 +2082,20 @@ export default class Control {
       const j = Math.floor(Math.random() * (i + 1))
       ;[blocks[i], blocks[j]] = [blocks[j], blocks[i]]
     }
+    const lost: [number, number, number, number][] = []
     for (const [bx, by, bz] of blocks) {
       const s = this.terrain.getBlock(bx, by, bz)
       if (s === null || s === BlockType.air || !BLOCKS[BLOCK_OF[s]].breakable) continue
       const be = this.terrain.blockEntities.remove(bx, by, bz)
       if (be) for (const st of be.items) if (st) this.drops.push(...dropContents(bx, by, bz, st))
       if (be?.kind === 'furnace') this.dropFurnaceXp(be, bx + 0.5, by + 0.5, bz + 0.5)
-      this.setAndUpdate(bx, by, bz, BlockType.air)
-      this.dropExploded(bx, by, bz, s, r)
+      // 网格等这一帧结束一起重建（v21：TNT 一炸两三百格）
+      this.terrain.updateBlock(bx, by, bz, BlockType.air, false)
+      // v21：旁边的 TNT 点着，引线很短，也不掉东西（原版 TntBlock.wasExploded）
+      if (NAME_BY_STATE[s] === 'minecraft:tnt') this.entities.primeTnt(bx, by, bz, chainFuse(), opts.damage === 'player_explosion')
+      else lost.push([bx, by, bz, s])
     }
+    void this.dropExploded(lost, opts.decay === false ? undefined : r)
     if (opts.fire)
       for (const [bx, by, bz] of blocks) {
         if (Math.floor(Math.random() * 3) !== 0) continue
@@ -1872,18 +2107,36 @@ export default class Control {
     this.onExplode?.(x, y, z, r)
   }
 
-  private async dropExploded(x: number, y: number, z: number, s: number, r: number) {
-    let stacks: ItemStack[] | null = null
-    if (hasLootTables()) {
-      await loadLootTable(blockLootTable(NAME_BY_BLOCK[BLOCK_OF[s]]))
-      stacks = lootTables.blockDrops(s, undefined, r)
+  /**
+   * 炸掉的方块掉东西：r 给了就每样 1 / r 的概率留下。同样的东西先并成一堆再掉（原版 addOrAppendStack，一堆最多 16 个），
+   * 不然 TNT 炸一下石头地上就是一百多个掉落物
+   */
+  private async dropExploded(lost: [number, number, number, number][], r?: number): Promise<void> {
+    const loot = hasLootTables()
+    if (loot) await Promise.all([...new Set(lost.map(([, , , s]) => blockLootTable(NAME_BY_BLOCK[BLOCK_OF[s]])))].map(loadLootTable))
+    const keep = () => r === undefined || Math.random() <= 1 / r
+    const piles: { at: [number, number, number]; st: ItemStack }[] = []
+    for (const [x, y, z, s] of lost) {
+      let stacks = loot ? lootTables.blockDrops(s, undefined, r) : null
+      stacks ??= builtinLoot(s, undefined)?.filter(keep) ?? null
+      if (stacks === null) {
+        const item = itemOfBlock(s)
+        stacks = item && keep() ? [{ item, count: 1 }] : []
+      }
+      for (const st of stacks) {
+        let left = st.count
+        const max = Math.min(16, maxStack(st.item))
+        for (const p of piles) {
+          if (left <= 0) break
+          const n = sameItem(p.st, st) ? Math.min(left, max - p.st.count) : 0
+          if (n <= 0) continue
+          p.st = withCount(p.st, p.st.count + n)
+          left -= n
+        }
+        if (left > 0) piles.push({ at: [x, y, z], st: withCount(st, left) })
+      }
     }
-    stacks ??= builtinLoot(s, undefined)?.filter(() => Math.random() <= 1 / r) ?? null
-    if (stacks === null) {
-      const item = itemOfBlock(s)
-      stacks = item && Math.random() <= 1 / r ? [{ item, count: 1 }] : []
-    }
-    for (const st of stacks) if (st.count > 0) this.drops.push(popResource(x, y, z, st))
+    for (const { at, st } of piles) this.drops.push(popResource(...at, st))
   }
 
   /** 刷怪看到的世界（还没出生、没有地形信息时不刷） */

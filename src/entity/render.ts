@@ -3,6 +3,9 @@ import type Terrain from '../terrain'
 import { itemIcon } from '../ui/icons'
 import type { Arrow } from './arrow'
 import { orbIcon, type ExperienceOrb } from './orb'
+import type { FishingHook, HookFx } from './fishing'
+import type { PrimedTnt } from './tnt'
+import { Canvas, PAINTERS, rng, type TextureName } from '../terrain/textures/painters'
 import type { ThrownItem } from './thrown'
 import type { Mob } from './mob'
 import { Monster } from './monster'
@@ -72,7 +75,7 @@ export class MobRenderer {
       const tex = new THREE.CanvasTexture(canvas)
       tex.magFilter = THREE.NearestFilter
       tex.minFilter = THREE.NearestFilter
-      tex.colorSpace = THREE.SRGBColorSpace
+      tex.colorSpace = THREE.NoColorSpace
       tex.flipY = false
       this.textures.set(def.texture, (t = tex))
       this.terrain.pack?.image(def.texture).then((img) => {
@@ -167,7 +170,7 @@ export class MobRenderer {
             const tex = new THREE.Texture(img)
             tex.magFilter = THREE.NearestFilter
             tex.minFilter = THREE.NearestFilter
-            tex.colorSpace = THREE.SRGBColorSpace
+            tex.colorSpace = THREE.NoColorSpace
             tex.needsUpdate = true
             resolve(tex)
           }
@@ -308,10 +311,10 @@ export class MobRenderer {
     const l = this.terrain.lightAt(Math.floor(x), Math.floor(y + p.body.eye), Math.floor(z))
     const i = ((l?.sky ?? 15) * 16 + (l?.block ?? 0)) * 3
     const rgb = [lightmap[i] / 255, lightmap[i + 1] / 255, lightmap[i + 2] / 255]
-    for (const mat of b.materials) mat.color.setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace)
+    for (const mat of b.materials) mat.color.setRGB(rgb[0], rgb[1], rgb[2])
     if (b.furMaterial) {
       const w = woolColor(m.color)
-      b.furMaterial.color.setRGB(rgb[0] * w[0], rgb[1] * w[1], rgb[2] * w[2], THREE.SRGBColorSpace)
+      b.furMaterial.color.setRGB(rgb[0] * w[0], rgb[1] * w[1], rgb[2] * w[2])
     }
     if (m.vitals.hurtTime > 0 || m.dead) b.overlay.set(1, 0, 0, 0.3)
     else if (white > 0) b.overlay.set(1, 1, 1, white * 0.75)
@@ -450,7 +453,7 @@ export class ArrowRenderer {
     const tex = new THREE.CanvasTexture(canvas)
     tex.magFilter = THREE.NearestFilter
     tex.minFilter = THREE.NearestFilter
-    tex.colorSpace = THREE.SRGBColorSpace
+    tex.colorSpace = THREE.NoColorSpace
     tex.flipY = false
     this.material = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.1, side: THREE.DoubleSide })
     this.terrain.pack?.image('entity/projectiles/arrow').then((img) => {
@@ -492,7 +495,7 @@ export class ArrowRenderer {
       light ??= [lightmap[i] / 255, lightmap[i + 1] / 255, lightmap[i + 2] / 255]
     }
     // 所有箭共用一个材质：用第一支箭那里的亮度（够用了）
-    if (light) this.material.color.setRGB(light[0], light[1], light[2], THREE.SRGBColorSpace)
+    if (light) this.material.color.setRGB(light[0], light[1], light[2])
   }
 }
 
@@ -515,11 +518,15 @@ function paintArrow(): HTMLCanvasElement {
 
 // ---------------------------------------------------------------- 经验球、投掷物、小心心（v18）
 
+/**
+ * 贴图不标 sRGB（v21 改对的）：我们的画面直接写 sRGB（core/index.ts 关掉了颜色管理），标了的话采样时会先转成线性，画出来偏暗——
+ * 以前掉落物、生物、箭、经验球都暗了一截
+ */
 const pixelTexture = (image: HTMLCanvasElement | HTMLImageElement): THREE.Texture => {
   const t = new THREE.Texture(image)
   t.magFilter = THREE.NearestFilter
   t.minFilter = THREE.NearestFilter
-  t.colorSpace = THREE.SRGBColorSpace
+  t.colorSpace = THREE.NoColorSpace
   t.needsUpdate = true
   return t
 }
@@ -582,7 +589,7 @@ export class OrbRenderer {
       const l = this.terrain.lightAt(Math.floor(x), Math.floor(y + 0.25), Math.floor(z))
       const [r, g, b] = lightColor(lightmap, l?.sky ?? 15, Math.min(15, (l?.block ?? 0) + 7))
       const f = (o.age + t) / 2
-      sp.material.color.setRGB(((Math.sin(f) + 1) / 2) * r, g, ((Math.sin(f + 4.1887903) + 1) / 10) * b, THREE.SRGBColorSpace)
+      sp.material.color.setRGB(((Math.sin(f) + 1) / 2) * r, g, ((Math.sin(f + 4.1887903) + 1) / 10) * b)
     }
   }
 }
@@ -656,7 +663,7 @@ export class ThrownRenderer {
       const lp = (a: number, b: number) => a + (b - a) * t
       sp.position.set(lp(o.prevPos.x, o.pos.x), lp(o.prevPos.y, o.pos.y) + 0.125, lp(o.prevPos.z, o.pos.z))
       const l = this.terrain.lightAt(Math.floor(sp.position.x), Math.floor(sp.position.y), Math.floor(sp.position.z))
-      sp.material.color.setRGB(...lightColor(lightmap, l?.sky ?? 15, l?.block ?? 0), THREE.SRGBColorSpace)
+      sp.material.color.setRGB(...lightColor(lightmap, l?.sky ?? 15, l?.block ?? 0))
     }
   }
 }
@@ -774,6 +781,171 @@ function paintArt(rows: string[], palette: Record<string, string>): HTMLCanvasEl
     })
   )
   return c
+}
+
+// ---------------------------------------------------------------- TNT、浮标（v21）
+
+/** 没有资源包时的方块纹理，画到一张 16 × 16 的画布上 */
+function paintBlock(name: TextureName): HTMLCanvasElement {
+  const c = Object.assign(document.createElement('canvas'), { width: 16, height: 16 })
+  const p = new Canvas()
+  ;(PAINTERS as Record<string, (c: Canvas, r: () => number) => void>)[name](p, rng(7))
+  const img = new ImageData(16, 16)
+  img.data.set(p.data)
+  c.getContext('2d')!.putImageData(img, 0, 0)
+  return c
+}
+
+/**
+ * 点着的 TNT（原版 TntRenderer）：一个 TNT 方块，每 5 tick 白一下，最后 10 tick 鼓起来。
+ * 白的那一下是在外面再套一个半透明的白盒子
+ */
+export class TntRenderer {
+  private readonly group = new THREE.Group()
+  private readonly meshes = new Map<PrimedTnt, THREE.Group>()
+  private readonly box = new THREE.BoxGeometry(0.98, 0.98, 0.98).translate(0, 0.49, 0)
+  private readonly flash = new THREE.BoxGeometry(0.985, 0.985, 0.985).translate(0, 0.49, 0)
+  private readonly white = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 })
+  private readonly textures: Record<'side' | 'top' | 'bottom', THREE.Texture>
+
+  constructor(
+    scene: THREE.Scene,
+    private readonly terrain: Terrain
+  ) {
+    scene.add(this.group)
+    const make = (face: string, name: TextureName) => {
+      const canvas = paintBlock(name)
+      const t = pixelTexture(canvas)
+      terrain.pack?.image(`block/tnt_${face}`).then((img) => {
+        if (!img) return
+        canvas.getContext('2d')!.drawImage(img, 0, 0, 16, 16)
+        t.needsUpdate = true
+      })
+      return t
+    }
+    this.textures = { side: make('side', 'tnt_side'), top: make('top', 'tnt_top'), bottom: make('bottom', 'tnt_top') }
+  }
+
+  update(list: PrimedTnt[], t: number, lightmap: Uint8Array): void {
+    const alive = new Set(list)
+    for (const [o, g] of this.meshes) {
+      if (alive.has(o)) continue
+      this.group.remove(g)
+      for (const m of (g.children[0] as THREE.Mesh).material as THREE.Material[]) m.dispose()
+      this.meshes.delete(o)
+    }
+    for (const o of list) {
+      let g = this.meshes.get(o)
+      if (!g) {
+        g = new THREE.Group()
+        const mat = (map: THREE.Texture) => new THREE.MeshBasicMaterial({ map })
+        const { side, top, bottom } = this.textures
+        g.add(new THREE.Mesh(this.box, [mat(side), mat(side), mat(top), mat(bottom), mat(side), mat(side)]), new THREE.Mesh(this.flash, this.white))
+        this.meshes.set(o, g)
+        this.group.add(g)
+      }
+      const lp = (a: number, b: number) => a + (b - a) * t
+      g.position.set(lp(o.prevPos.x, o.pos.x), lp(o.prevPos.y, o.pos.y), lp(o.prevPos.z, o.pos.z))
+      g.scale.setScalar(o.swell(t))
+      g.children[1].visible = o.white
+      const l = this.terrain.lightAt(Math.floor(g.position.x), Math.floor(g.position.y + 0.5), Math.floor(g.position.z))
+      const [r, gr, b] = lightColor(lightmap, l?.sky ?? 15, l?.block ?? 0)
+      // 朝向不同的面亮度不一样，和放着的方块一致：东西 0.6、上 1、下 0.5、南北 0.8
+      ;((g.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial[]).forEach((m, i) => {
+        const k = [0.6, 0.6, 1, 0.5, 0.8, 0.8][i]
+        m.color.setRGB(r * k, gr * k, b * k)
+      })
+    }
+  }
+}
+
+/** 浮标和鱼线（原版 FishingHookRenderer）：浮标是朝着镜头的小图；线分 16 段，中间往下垂一点 */
+export class HookRenderer {
+  private readonly sprite: THREE.Sprite
+  private readonly line: THREE.Line
+  private readonly points = new Float32Array(17 * 3)
+
+  constructor(
+    scene: THREE.Scene,
+    private readonly terrain: Terrain
+  ) {
+    const canvas = paintArt(['...bb...', '...bb...', '..rrrr..', '.rrRRrr.', '.rrRRrr.', '.wwwwww.', '..wwww..', '...ww...'], { r: '#c8281e', R: '#f06050', w: '#f2f2f2', b: '#4a3a2a' })
+    const tex = pixelTexture(canvas)
+    terrain.pack?.image('entity/fishing_hook').then((img) => {
+      if (!img) return
+      canvas.getContext('2d')!.clearRect(0, 0, 8, 8)
+      canvas.getContext('2d')!.drawImage(img, 0, 0, 8, 8)
+      tex.needsUpdate = true
+    })
+    this.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, alphaTest: 0.1 }))
+    this.sprite.scale.setScalar(0.5)
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(this.points, 3))
+    this.line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x000000 }))
+    this.line.frustumCulled = false
+    this.sprite.visible = this.line.visible = false
+    scene.add(this.sprite, this.line)
+  }
+
+  update(h: FishingHook | null, t: number, camera: THREE.Camera, lightmap: Uint8Array): void {
+    this.sprite.visible = this.line.visible = !!h
+    if (!h) return
+    const lp = (a: number, b: number) => a + (b - a) * t
+    const [x, y, z] = [lp(h.prevPos.x, h.pos.x), lp(h.prevPos.y, h.pos.y), lp(h.prevPos.z, h.pos.z)]
+    this.sprite.position.set(x, y + 0.125, z)
+    const l = this.terrain.lightAt(Math.floor(x), Math.floor(y + 0.1), Math.floor(z))
+    ;(this.sprite.material as THREE.SpriteMaterial).color.setRGB(...lightColor(lightmap, l?.sky ?? 15, l?.block ?? 0))
+    // 线的另一头在屏幕右下角（第一人称手拿鱼竿的地方）
+    const hand = new THREE.Vector3(0.42, -0.24, -0.6).applyQuaternion(camera.quaternion).add(camera.position)
+    const [dx, dy, dz] = [hand.x - x, hand.y - y - 0.25, hand.z - z]
+    for (let i = 0; i <= 16; i++) {
+      const f = i / 16
+      this.points[i * 3] = x + dx * f
+      this.points[i * 3 + 1] = y + 0.25 + dy * (f * f + f) * 0.5
+      this.points[i * 3 + 2] = z + dz * f
+    }
+    this.line.geometry.attributes.position.needsUpdate = true
+  }
+}
+
+/** 小点点：TNT 引线的烟、鱼游过来的气泡、溅起来的水花 */
+export class PuffFx {
+  private readonly group = new THREE.Group()
+  private readonly list: { sprite: THREE.Sprite; age: number; life: number; v: [number, number, number]; gravity: number }[] = []
+  private readonly smoke = pixelTexture(paintArt(['..xx..', '.xxxx.', 'xxxxxx', 'xxxxxx', '.xxxx.', '..xx..'], { x: '#4a4a4a' }))
+  private readonly drop = pixelTexture(paintArt(['.xx.', 'xwxx', 'xxxx', '.xx.'], { x: '#7fa8f0', w: '#e8f2ff' }))
+
+  constructor(scene: THREE.Scene) {
+    scene.add(this.group)
+  }
+
+  add(x: number, y: number, z: number, kind: 'smoke' | HookFx): void {
+    if (this.list.length > 400) return
+    const smoke = kind === 'smoke'
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: smoke ? this.smoke : this.drop, alphaTest: 0.1 }))
+    sprite.position.set(x, y, z)
+    sprite.scale.setScalar(smoke ? 0.18 : 0.09)
+    this.group.add(sprite)
+    const r = () => (Math.random() - 0.5) * 0.06
+    const up = { smoke: 0.05, bubble: 0.02, trail: 0.03, splash: 0.12, bite: 0.18, enter: 0.16 }[kind]
+    this.list.push({ sprite, age: 0, life: smoke ? 14 : 12, v: [r(), up * (0.7 + Math.random() * 0.6), r()], gravity: smoke ? 0 : 0.02 })
+  }
+
+  /** dt：经过了多少 tick */
+  update(dt: number): void {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const p = this.list[i]
+      p.age += dt
+      p.v[1] -= p.gravity * dt
+      p.sprite.position.x += p.v[0] * dt
+      p.sprite.position.y += p.v[1] * dt
+      p.sprite.position.z += p.v[2] * dt
+      if (p.age < p.life) continue
+      this.group.remove(p.sprite)
+      p.sprite.material.dispose()
+      this.list.splice(i, 1)
+    }
+  }
 }
 
 // ---------------------------------------------------------------- 爆炸

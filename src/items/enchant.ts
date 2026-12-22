@@ -153,6 +153,14 @@ const TABLE = [...new Set([...data.table, ...modTag('enchantment', 'minecraft:no
   .map((id) => ENCHANTMENTS.get(id))
   .filter((e): e is Enchantment => !!e)
 
+/** 战利品里随机附魔能出的（原版 #on_random_loot，v21：钓上来的弓、鱼竿、附魔书）：附魔台里的那些，再加几种宝藏附魔 */
+const LOOT_POOL = [...new Set([...TABLE, ...['binding_curse', 'vanishing_curse', 'frost_walker', 'mending', ...modTag('enchantment', 'minecraft:on_random_loot').filter((v) => !v.startsWith('#'))].map((id) => ENCHANTMENTS.get(ns(id)))])].filter((e): e is Enchantment => !!e)
+
+/** 按 level 级随机附魔（原版 EnchantmentHelper.enchantItem）；书变成附魔书 */
+export function enchantWithLevels(r: Omit<TableRandom, 'setSeed'>, st: ItemStack, level: number): ItemStack {
+  return applyTable(st, selectEnchantments(r, st, level, LOOT_POOL).map(([e, l]) => [e.id, l]))
+}
+
 export const BOOKSHELF_TRANSMITTER = new Set(data.transmitter)
 
 /** 附魔能力（原版 minecraft:enchantable）：越高越容易出好的；0 上不了附魔台 */
@@ -334,6 +342,9 @@ export const ammoUse = (bow: ItemStack | null | undefined, ammo: string): number
 export const enchantBlockXp = (tool: ItemStack | null | undefined, n: number): number => Math.trunc(itemValue('block_experience', tool, n, {}))
 /** n 点经验能修几点耐久（经验修补：× 2） */
 export const xpRepair = (st: ItemStack, n: number): number => Math.trunc(itemValue('repair_with_xp', st, n, {}))
+/** 钓鱼（v21）：海之眷顾加几点运气；饵钓少等几 tick（每级 5 秒） */
+export const fishingLuck = (rod: ItemStack | null | undefined): number => Math.trunc(itemValue('fishing_luck_bonus', rod, 0, {}))
+export const fishingSpeed = (rod: ItemStack | null | undefined): number => Math.trunc(f32(itemValue('fishing_time_reduction', rod, 0, {}) * 20))
 export const hasEnchantEffect = (st: ItemStack | null | undefined, component: string): boolean => [...active(st)].some(([e]) => `minecraft:${component}` in e.effects)
 
 /** 射出去的箭要着火几秒（火矢） */
@@ -465,7 +476,7 @@ function optionCost(r: TableRandom, slot: number, shelves: number): number {
 }
 
 /** 原版 selectEnchantment：先按附魔能力把等级晃一晃，抽一个，然后一次比一次难地再抽 */
-function selectEnchantments(r: TableRandom, st: ItemStack, cost: number): [Enchantment, number][] {
+function selectEnchantments(r: Omit<TableRandom, 'setSeed'>, st: ItemStack, cost: number, from: readonly Enchantment[] = TABLE): [Enchantment, number][] {
   const v = enchantability(st.item)
   if (v <= 0) return []
   cost += 1 + r.nextInt(Math.trunc(v / 4) + 1) + r.nextInt(Math.trunc(v / 4) + 1)
@@ -473,7 +484,7 @@ function selectEnchantments(r: TableRandom, st: ItemStack, cost: number): [Encha
   cost = Math.max(1, Math.floor(f32(cost + f32(cost * f)) + 0.5))
   // 每种附魔取这个等级够得着的最高一级
   let pool: [Enchantment, number][] = []
-  for (const e of TABLE) {
+  for (const e of from) {
     if (!e.primary.has(st.item) && st.item !== BOOK) continue
     for (let l = e.maxLevel; l >= 1; l--)
       if (cost >= e.minCost(l) && cost <= e.maxCost(l)) {

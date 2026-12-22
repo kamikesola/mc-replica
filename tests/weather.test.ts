@@ -10,7 +10,7 @@ import { serverSkyDarken, skyColor, skyDarken, cloudColor, lightmap } from '../s
 import { FULL_CUBE } from '../src/control/physics'
 import { Mob, type MobWorld } from '../src/entity/mob'
 import { darkEnoughToSpawn, Monster } from '../src/entity/monster'
-import { BLOCK_OF, BlockType, fullStateName, parseState, propOf } from '../src/terrain/blocks'
+import { BLOCK_OF, BlockType, fullStateName, parseState, propOf, NAME_BY_BLOCK } from '../src/terrain/blocks'
 import Chunk from '../src/terrain/chunk/Chunk'
 import { Redstone } from '../src/terrain/redstone'
 import { BURN_ODDS, Fire, fireState, IGNITE_ODDS, ignitable, isFire, type FireWorld } from '../src/terrain/fire'
@@ -492,4 +492,18 @@ test('天气系统：雷暴里每个区块每 tick 十万分之一的机会落�
   assert.ok(sys.levels(0.5).flash > 1)
   sys.active = false
   assert.deepEqual([sys.isRaining, sys.rainingAt(0, 0, 0), sys.levels(1).rain], [false, false, 0])
+})
+
+test('火烧到 TNT（v21）：点着它，不是烧没了', () => {
+  let primed = 0
+  for (let seed = 0; seed < 40; seed++) {
+    const w = world({ blocks: [[0, -1, 0, 'netherrack'], [1, 0, 0, 'tnt'], [0, 0, 0, 'fire']] }, false)
+    const at: string[] = []
+    new Fire({ ...w, prime: (x, y, z) => at.push(`${x},${y},${z}`) } as FireWorld, rnd(1)).burn(0, 0, 0, w.get(0, 0, 0), rnd(seed))
+    const gone = NAME_BY_BLOCK[BLOCK_OF[w.get(1, 0, 0)]] !== 'minecraft:tnt'
+    assert.deepEqual(at, gone ? ['1,0,0'] : [])
+    if (gone) primed++
+  }
+  // 原版 TNT 的“多容易烧掉”是 100，侧面 300 分之 100
+  assert.ok(primed > 5 && primed < 25, `${primed}`)
 })

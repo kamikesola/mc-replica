@@ -1,5 +1,6 @@
 import { LootTables } from './loot'
 import { modData } from '../mod/content'
+import FISHING from './fishingLoot.json'
 
 /**
  * 读方块的战利品表（v10，主线程，按需）。放在数据包里，和世界生成数据一样（见 datapacks/README.md）：
@@ -33,7 +34,9 @@ export const hasLootTables = () => byName.size > 0
 /** 确保这张表读进来了（第一次挖某种方块时读）；v11：表里引用的别的表也一起读 */
 export async function loadLootTable(name: string): Promise<void> {
   if (tables.has(name)) return
-  const load = byName.get(name)
+  // v21：钓鱼的表自己带了一份；数据包、mod 里有就用它们的
+  const own = (FISHING as Record<string, unknown>)[name]
+  const load = byName.get(name) ?? (own ? () => Promise.resolve(own) : undefined)
   if (!load) return
   const t = (await load()) as Record<string, unknown>
   tables.set(name, t)

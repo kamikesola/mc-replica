@@ -11,10 +11,11 @@
  *   mc.on('tick', ...)                               每个游戏 tick（一秒 20 次）
  *   mc.on('chat', ...)                               在聊天栏里说话（不是命令；cancel 就不显示）
  *   mc.on('weather', ...)                            天气变了：e.weather 是 'clear' | 'rain' | 'thunder'（v20）
+ *   mc.on('fish', ...)                               钓上来了：e.items 能改（换成别的、清空），cancel 就什么都没有（v21）
  *   mc.on('lightning', ...)                          要落雷了：e.x / y / z，cancel 就不落（v20）
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.command('grow', (args, ctx) => '回复', { usage, description })
- *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon
+ *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'）/ explode
  *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / heal / consumeHeld / teleport / message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
@@ -85,6 +86,8 @@ export interface GameBridge {
   strikeLightning(x: number, y: number, z: number, visualOnly: boolean): boolean
   /** 放一只生物；没有这种返回 false */
   summon(kind: string, x: number, y: number, z: number): boolean
+  /** v21：炸一下；fire：炸完点火 */
+  explode(x: number, y: number, z: number, power: number, fire: boolean): void
   /** 游戏规则（randomTickSpeed 以外的） */
   rules: Record<string, { type: 'boolean' | 'number'; get(): boolean | number; set(v: boolean | number): void }>
 }
@@ -124,6 +127,7 @@ export interface ScriptEvents {
   chat: Cancellable & { text: string }
   weather: { weather: WeatherKind }
   lightning: Cancellable & { x: number; y: number; z: number }
+  fish: Cancellable & { x: number; y: number; z: number; items: ItemInfo[]; rod: ItemInfo; openWater: boolean }
 }
 export type EventName = keyof ScriptEvents
 /** 事件里除了 cancel 以外的字段（游戏这边传进来的） */
@@ -141,7 +145,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning']
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish']
 
 // ---------------------------------------------------------------- 工具
 
@@ -482,14 +486,14 @@ export class ScriptHost {
       'summon',
       (args) => {
         const kind = (args[0] ?? '').replace('minecraft:', '')
-        if (!kind || (args.length !== 1 && args.length !== 4)) throw new Error('用法：/summon <生物|lightning_bolt> [x y z]')
+        if (!kind || (args.length !== 1 && args.length !== 4)) throw new Error('用法：/summon <生物|tnt|lightning_bolt> [x y z]')
         const p = g.player()
         const [x, y, z] = args.length === 4 ? coords(args.slice(1), p) : [p.x, p.y, p.z]
         if (kind === 'lightning_bolt') return g.strikeLightning(x, y, z, false) ? '劈了一道闪电' : '闪电被拦住了'
         if (!g.summon(kind, x, y, z)) throw new Error(`没有这种生物：${args[0]}`)
-        return `放了一只 ${kind}`
+        return kind === 'tnt' ? '放了一个点着的 TNT' : `放了一只 ${kind}`
       },
-      { usage: '<生物|lightning_bolt> [x y z]', description: '放生物、劈闪电' }
+      { usage: '<生物|tnt|lightning_bolt> [x y z]', description: '放生物、点着的 TNT，劈闪电' }
     )
   }
 
@@ -613,6 +617,11 @@ export class ScriptHost {
       },
       summon(kind: string, x: number, y: number, z: number) {
         if (!g.summon(String(kind).replace('minecraft:', ''), num(x, 'x'), num(y, 'y'), num(z, 'z'))) throw new Error(`没有这种生物：${kind}`)
+      },
+      explode(x: number, y: number, z: number, power = 4, opts: { fire?: boolean } = {}) {
+        const r = num(power, '威力')
+        if (r <= 0 || r > 32) throw new Error(`威力要在 0 到 32 之间：${r}`)
+        g.explode(num(x, 'x'), num(y, 'y'), num(z, 'z'), r, !!opts.fire)
       },
       get randomTickSpeed() {
         return host.ticker.speed

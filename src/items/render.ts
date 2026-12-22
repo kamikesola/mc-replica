@@ -32,7 +32,7 @@ export class ItemRenderer {
               const tex = new THREE.Texture(img)
               tex.magFilter = THREE.NearestFilter
               tex.minFilter = THREE.NearestFilter
-              tex.colorSpace = THREE.SRGBColorSpace
+              tex.colorSpace = THREE.NoColorSpace
               tex.needsUpdate = true
               resolve(tex)
             }
@@ -74,7 +74,7 @@ export class ItemRenderer {
       // 亮度：光照贴图里 (方块光, 天空光) 那一格
       const l = this.terrain.lightAt(Math.floor(x), Math.floor(y + 0.1), Math.floor(z))
       const i = ((l?.sky ?? 15) * 16 + (l?.block ?? 0)) * 3
-      sp.material.color.setRGB(lightmap[i] / 255, lightmap[i + 1] / 255, lightmap[i + 2] / 255, THREE.SRGBColorSpace)
+      sp.material.color.setRGB(lightmap[i] / 255, lightmap[i + 1] / 255, lightmap[i + 2] / 255)
     }
   }
 }

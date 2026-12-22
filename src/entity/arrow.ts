@@ -39,6 +39,8 @@ export interface ArrowWorld {
   rainingAt?(x: number, y: number, z: number): boolean
   /** 这一段路上可能射中的（玩家、生物） */
   targets(): ArrowTarget[]
+  /** v21：插进方块（着火的箭点着 TNT） */
+  onHitBlock?(a: Arrow, x: number, y: number, z: number, state: number): void
 }
 
 export class Arrow {
@@ -148,7 +150,7 @@ export class Arrow {
       this.hitTarget(hit.target)
     } else {
       this.pos = end
-      if (block) this.hitBlock(block.bx, block.by, block.bz, world.block(block.bx, block.by, block.bz))
+      if (block) this.hitBlock(block.bx, block.by, block.bz, world.block(block.bx, block.by, block.bz), world)
     }
     if (this.removed) return
     if (!this.inGround) {
@@ -227,7 +229,8 @@ export class Arrow {
   }
 
   /** 原版 onHitBlock：往回退 0.05 格（按速度的符号），速度清零，插进去，抖 7 tick */
-  private hitBlock(x: number, y: number, z: number, state: number): void {
+  private hitBlock(x: number, y: number, z: number, state: number, world?: ArrowWorld): void {
+    world?.onHitBlock?.(this, x, y, z, state)
     const v = this.velocity
     // 原版 scale(0.05F)：float 的 0.05
     const k = Math.fround(0.05)

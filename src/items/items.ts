@@ -49,7 +49,8 @@ const PLACES: Record<string, string> = {
   glow_berries: 'cave_vines',
   cocoa_beans: 'cocoa',
   torchflower_seeds: 'torchflower_crop',
-  pitcher_pod: 'pitcher_crop'
+  pitcher_pod: 'pitcher_crop',
+  powder_snow_bucket: 'powder_snow'
 }
 /** 反过来：方块 → 拿到的物品（原版 getCloneItemStack：贴墙的火把是火把，红石线是红石粉……） */
 const PICKS: Record<string, string> = Object.fromEntries(Object.entries(PLACES).map(([i, b]) => [b, i]))

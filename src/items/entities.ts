@@ -1,6 +1,7 @@
-import { AABB, collide, type ShapeFn, type Vec3 } from '../control/physics'
-import { withCount } from './inventory'
-import type { ItemStack } from './items'
+import { AABB, noCollision, type Vec3 } from '../control/physics'
+import { fluidPush, frictionUnder, moveEntity, type MoverWorld, pushOut, stuckIn } from '../entity/move'
+import { sameItem, withCount } from './inventory'
+import { maxStack, type ItemStack } from './items'
 
 /**
  * 掉在地上的物品（v10，原版 ItemEntity）：一个 0.25 × 0.25 的小盒子，有重力、会被方块挡住、落地会弹一下、在地上滑一段停下来。
@@ -21,6 +22,7 @@ export class ItemEntity {
   removed = false
   /** 原版物品实体只有 5 点生命值：火每 tick 1 点、岩浆 4 点、闪电 5 点（v20） */
   health = 5
+  private stuck: Vec3 | null = null
 
   constructor(
     public stack: ItemStack,
@@ -38,38 +40,74 @@ export class ItemEntity {
     return AABB.body(this.pos, ItemEntity.SIZE, ItemEntity.SIZE)
   }
 
+  /** 给 entity/move.ts 用（经验球、TNT 那边叫 velocity） */
+  get velocity(): Vec3 {
+    return this.vel
+  }
+
   /**
-   * 原版 ItemEntity.tick：
-   *   在水里往上浮（速度 × 0.99，向上加一点），否则重力 0.04
-   *   移动并碰撞；摩擦：空中 0.98，地上 0.6（方块的滑度）× 0.98；落地时竖直速度 × -0.5（弹一下）
+   * 原版 ItemEntity.tick（v21 起和原版逐 tick 对照过）：
+   *   水流推着走 → 在水里慢慢往上浮（岩浆里也是，更黏），否则重力 0.04 → 卡在方块里就往外挤
+   *   移动并碰撞；摩擦：空中 0.98，地上再乘方块的滑度；落地弹一下 → 水流再推一次
    */
-  tick(shape: ShapeFn, inWater: (p: Vec3) => boolean): void {
+  tick(w: MoverWorld): void {
     this.prev = { ...this.pos }
     if (this.pickupDelay > 0) this.pickupDelay--
-    if (inWater({ x: this.pos.x, y: this.pos.y + 0.1, z: this.pos.z })) {
-      this.vel.x *= 0.99
-      this.vel.z *= 0.99
-      this.vel.y = this.vel.y * 0.99 + (this.vel.y < 0.06 ? 5e-4 : 0)
-    } else this.vel.y -= 0.04
-    const moved = !this.onGround || this.vel.x * this.vel.x + this.vel.z * this.vel.z > 1e-5 || this.age % 4 === 0
-    if (moved) {
-      const m = collide(this.box, this.vel, shape, 0, this.onGround)
-      this.pos.x += m.x
-      this.pos.y += m.y
-      this.pos.z += m.z
-      this.onGround = m.y !== this.vel.y && this.vel.y < 0
-      if (m.x !== this.vel.x) this.vel.x = 0
-      if (m.z !== this.vel.z) this.vel.z = 0
-      if (m.y !== this.vel.y) this.vel.y = 0
-      const f = this.onGround ? 0.6 * 0.98 : 0.98
-      this.vel.x *= f
-      this.vel.y *= 0.98
-      this.vel.z *= f
-      if (this.onGround && this.vel.y < 0) this.vel.y *= -0.5
+    const v = this.vel
+    const { water, lava } = fluidPush(this, BOX, w)
+    if (water > f32(0.1) || lava > f32(0.1)) {
+      const k = f32(water > f32(0.1) ? 0.99 : 0.95)
+      v.x *= k
+      v.y += v.y < f32(0.06) ? f32(5e-4) : 0
+      v.z *= k
+    } else v.y -= 0.04
+    const inside = !noCollision(this.box.deflate(1e-7), w.shape)
+    if (inside) pushOut(this.pos, v, this.box, { shape: w.shape, random: Math.random })
+    if (!this.onGround || v.x * v.x + v.z * v.z > f32(1e-5) || this.age % 4 === 0) {
+      if (inside) {
+        this.pos.x += v.x
+        this.pos.y += v.y
+        this.pos.z += v.z
+      } else moveEntity(this, BOX, w, this.stuck)
+      this.stuck = stuckIn(this.pos, BOX, w)
+      const f = this.onGround ? f32(f32(frictionUnder(w, this.pos, BOX.below)) * f32(0.98)) : f32(0.98)
+      v.x *= f
+      v.y *= 0.98
+      v.z *= f
+      if (this.onGround && v.y < 0) v.y *= -0.5
     }
+    fluidPush(this, BOX, w)
     if (++this.age >= 6000) this.removed = true
   }
+
+  /** 这一 tick 要不要找旁边的合并（原版：动了格子的每 2 tick，没动的每 40 tick） */
+  get mergeTick(): boolean {
+    const a = this.prev
+    const b = this.pos
+    const moved = Math.floor(a.x) !== Math.floor(b.x) || Math.floor(a.y) !== Math.floor(b.y) || Math.floor(a.z) !== Math.floor(b.z)
+    return this.age % (moved ? 2 : 40) === 0
+  }
+
+  /** 和旁边（水平 0.5 格）同样的东西合成一堆；少的并进多的（原版 mergeWithNeighbours） */
+  mergeWith(all: readonly ItemEntity[]): void {
+    const ok = (e: ItemEntity) => !e.removed && e.stack.count < maxStack(e.stack.item)
+    if (!ok(this)) return
+    const b = this.box
+    const near = new AABB(b.minX - 0.5, b.minY, b.minZ - 0.5, b.maxX + 0.5, b.maxY, b.maxZ + 0.5)
+    for (const o of all) {
+      if (o === this || !ok(o) || !sameItem(o.stack, this.stack) || o.stack.count + this.stack.count > maxStack(o.stack.item) || !near.intersects(o.box)) continue
+      const [to, from] = o.stack.count < this.stack.count ? [this, o] : [o, this]
+      to.stack = withCount(to.stack, to.stack.count + from.stack.count)
+      to.pickupDelay = Math.max(to.pickupDelay, from.pickupDelay)
+      to.age = Math.min(to.age, from.age)
+      from.removed = true
+      if (from === this) return
+    }
+  }
 }
+
+const f32 = Math.fround
+const BOX = { width: ItemEntity.SIZE, height: ItemEntity.SIZE, below: f32(0.999999) }
 
 /**
  * 方块掉东西（原版 Block.popResource）：方块中心附近 ±0.25 的随机位置，往上 0.2、水平随机 ±0.1 的速度

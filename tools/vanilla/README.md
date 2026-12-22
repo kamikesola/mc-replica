@@ -241,6 +241,17 @@ python3 tools/vanilla/make-ench-fixture.py server-extract/META-INF/versions/1.21
 
 第二步写出 `tests/fixtures/ench19.json`，约 1 分钟：在服务端进程里打开真的附魔台、铁砧、砂轮菜单，放东西进去，读出结果和要花的等级。
 
+## 桶、TNT、钓鱼（v21）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/WeatherDump.java tools/vanilla/FishDump.java
+python3 tools/vanilla/make-fishing-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+不到 1 分钟。写出 `tests/fixtures/fishing21.json`，还有 `src/terrain/forceSolid.json`（写明算不算实心的方块）、`src/items/fishingLoot.json`（钓鱼的四张战利品表）。
+在服务端进程里直接放出点着的 TNT、掉落物、浮标，一 tick 一 tick 记位置；每个方块状态各倒一次水、一次岩浆、舀一次；钓鱼的表用 0、1、2……的种子各抽一次。
+跑之前 `/tick freeze`，不然摆好的水会自己流开。
+
 ## 天气（v20）
 
 ```bash

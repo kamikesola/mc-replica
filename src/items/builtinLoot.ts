@@ -90,8 +90,9 @@ export function builtinLoot(s: number, tool: LootTool, random: () => number = Ma
   else if (n === 'cocoa') add('cocoa_beans', age === 2 ? 3 : 1)
   else if (n === 'sweet_berry_bush') add('sweet_berries', age === 3 ? between(2, 3) + between(0, fortune) : age === 2 ? between(1, 2) + between(0, fortune) : 0)
   else if (n === 'farmland') add('dirt')
-  else if (n === 'short_grass' || n === 'fern') {
-    if (shears) add(n)
+  else if (/^(short_grass|fern|tall_grass|large_fern)$/.test(n)) {
+    // 两格高的剪下来是两份矮的
+    if (shears) add(n === 'tall_grass' ? 'short_grass' : n === 'large_fern' ? 'fern' : n, /^(tall|large)/.test(n) ? 2 : 1)
     else if (random() < 0.125) add('wheat_seeds', 1 + between(0, fortune * 2))
   } else if (n === 'gravel') add(random() < [0.1, 0.14285715, 0.25, 1][Math.min(fortune, 3)] ? 'flint' : 'gravel')
   else if (n === 'snow') {

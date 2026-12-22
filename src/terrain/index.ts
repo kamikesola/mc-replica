@@ -73,7 +73,8 @@ export default class Terrain {
   /** 红石（v9.1）：信号、计划刻（火把、中继器、按钮……） */
   redstone = new Redstone({
     get: (x, y, z) => this.getBlock(x, y, z),
-    set: (x, y, z, s) => this.setBlock(x, y, z, s)
+    set: (x, y, z, s) => this.setBlock(x, y, z, s),
+    prime: (x, y, z) => this.hooks.prime?.(x, y, z)
   })
 
   /**
@@ -134,7 +135,8 @@ export default class Terrain {
       setQuiet: (x, y, z, s) => t.setQuiet(x, y, z, s),
       rainingAt: (x, y, z) => t.weather.rainingAt(x, y, z),
       difficulty: () => t.hooks.difficulty(),
-      humid: (x, _y, z) => HUMID_BIOMES.has(t.climateAt(x, z)?.id ?? '')
+      humid: (x, _y, z) => HUMID_BIOMES.has(t.climateAt(x, z)?.id ?? ''),
+      prime: (x, y, z) => t.hooks.prime?.(x, y, z)
     }))(this)
   )
 
@@ -148,7 +150,9 @@ export default class Terrain {
     /** 这一列附近看得到天的生物 */
     living: null as ((x: number, y: number, z: number) => [number, number, number][]) | null,
     /** 要落雷了；返回 false 就不落（mod） */
-    beforeStrike: null as ((x: number, y: number, z: number) => boolean) | null
+    beforeStrike: null as ((x: number, y: number, z: number) => boolean) | null,
+    /** v21：这一格的 TNT 点着了（红石、火）；方块已经没了 */
+    prime: null as ((x: number, y: number, z: number) => void) | null
   }
 
   /** v20：天气 */

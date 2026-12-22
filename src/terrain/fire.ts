@@ -17,7 +17,7 @@ import type { RandomSource } from './worldgen/random/RandomSource'
  *
  * 随机数的用法和原版一样，tests/weather.test.ts 用同一个种子的结果逐格对照（消耗的个数也对）。
  *
- * 没做：TNT 被火点着（还没有点着的 TNT 这种实体，现在只是被烧掉）；幽匿、下界传送门。
+ * v21：烧到 TNT 就点着它。没做：幽匿、下界传送门。
  */
 export interface FireWorld {
   get(x: number, y: number, z: number): number | null
@@ -30,11 +30,14 @@ export interface FireWorld {
   difficulty(): number
   /** 这里的群系火灭得快（原版标签 #increased_fire_burnout：丛林、沼泽、雪山……） */
   humid(x: number, y: number, z: number): boolean
+  /** v21：烧掉的是 TNT：点着 */
+  prime?(x: number, y: number, z: number): void
 }
 
 const block = (n: string) => BLOCK_BY_NAME[`minecraft:${n}`]
 const FIRE = block('fire')
 const SOUL_FIRE = block('soul_fire')
+const TNT = block('tnt')
 const AIR = BlockType.air
 
 /** 状态 → 多容易点着 / 多容易烧掉（原版 igniteOdds / burnOdds；含水的不烧） */
@@ -185,10 +188,12 @@ export class Fire {
   /** 原版 checkBurnOut：这个方块这次有没有被烧掉 */
   private burnOut(x: number, y: number, z: number, chance: number, r: RandomSource, age: number): void {
     const w = this.w
-    const odds = BURN_ODDS[at(w, x, y, z)]
+    const s = at(w, x, y, z)
+    const odds = BURN_ODDS[s]
     if (r.nextInt(chance) >= odds) return
     if (r.nextInt(age + 10) < 5 && !w.rainingAt(x, y, z)) this.light(x, y, z, Math.min(15, age + (r.nextInt(5) >> 2)))
     else w.set(x, y, z, AIR)
+    if (BLOCK_OF[s] === TNT) w.prime?.(x, y, z)
   }
 
   /** 原版 getIgniteOdds：这一格是空气才行，看六面最容易点着的那个 */

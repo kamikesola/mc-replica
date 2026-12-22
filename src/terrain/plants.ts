@@ -1,4 +1,5 @@
 import { COLLISION, COLLISION_SHAPES, FLUIDS, FluidKind, NAME_BY_STATE, propOf, STATE_COUNT, STURDY } from './blocks'
+import FORCE_SOLID from './forceSolid.json'
 import { canSurvive, isAir, type WorldGenLevel } from './worldgen/feature/core'
 import { inTag } from './worldgen/feature/tags'
 
@@ -34,8 +35,13 @@ for (let s = 0; s < STATE_COUNT; s++) {
   NEEDS_SUPPORT[s] = 1
 }
 
-/** 原版 BlockState.isSolid（calculateSolid）：碰撞箱外框的平均边长 ≥ 0.7291666 或者高 ≥ 1。作物、地毯不算，台阶、栅栏算 */
+/** 原版写明了算不算实心的（v21，从原版导出）：告示牌、压力板、灯笼……算，杜鹃花丛、梯子、末地烛、雪层……不算；脚手架的碰撞箱是活的，也不算 */
+const FORCED = new Map<string, boolean>([...FORCE_SOLID.on.map((n) => [`minecraft:${n}`, true] as const), ...[...FORCE_SOLID.off, 'scaffolding'].map((n) => [`minecraft:${n}`, false] as const)])
+
+/** 原版 BlockState.isSolid（calculateSolid）：写明了的照写的；其他的看碰撞箱，外框的平均边长 ≥ 0.7291666 或者高 ≥ 1。作物、地毯不算，台阶、栅栏算 */
 export function isSolidBlock(s: number): boolean {
+  const forced = FORCED.get(NAME_BY_STATE[s])
+  if (forced !== undefined) return forced
   const a = COLLISION_SHAPES[COLLISION[s]]
   if (!a.length) return false
   const lo = [1, 1, 1]

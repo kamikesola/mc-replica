@@ -10,6 +10,8 @@ import { Arrow, type ArrowWorld } from './arrow'
 import { awardXp, ExperienceOrb, type OrbWorld } from './orb'
 import { mixWool } from './breed'
 import type { ThrownItem, ThrownWorld } from './thrown'
+import type { MoverWorld } from './move'
+import { PrimedTnt, TNT_FUSE } from './tnt'
 import { shouldDespawn, spawnMonsters, type NaturalWorld } from './natural'
 import { isAnimalKind, isMonsterKind, type MobKind } from './types'
 
@@ -30,6 +32,8 @@ export class EntityManager {
   /** 经验球、扔出去的鸡蛋 / 雪球 / 附魔之瓶（v18，和箭一样不存档） */
   orbs: ExperienceOrb[] = []
   thrown: ThrownItem[] = []
+  /** 点着的 TNT（v21，也不存档） */
+  tnts: PrimedTnt[] = []
   /** 没加载的区块里的动物 */
   private stored = new Map<string, MobSave[]>()
   /** 放过动物的区块（第一次生成时放；读存档时有记录的也算） */
@@ -54,6 +58,9 @@ export class EntityManager {
       /** v18：经验球、投掷物看到的世界 */
       orbWorld?(): Omit<OrbWorld, 'orbs'>
       thrownWorld?(): ThrownWorld
+      /** v21：TNT 看到的世界；炸了 */
+      moverWorld?(): MoverWorld
+      explodeTnt?(t: PrimedTnt): void
       /** v11.1：刷怪要的世界；返回 null 就不刷（比如还没出生） */
       natural?(): NaturalWorld | null
     }
@@ -65,6 +72,7 @@ export class EntityManager {
     this.arrows = []
     this.orbs = []
     this.thrown = []
+    this.tnts = []
     this.stored = new Map([...saved, ...(strays ?? [])])
     this.spawned = new Set(saved.keys())
     this.touched.clear()
@@ -164,6 +172,12 @@ export class EntityManager {
       for (const t of this.thrown) t.tick(tw)
       this.thrown = this.thrown.filter((t) => !t.removed)
     }
+    // v21：点着的 TNT（炸的时候会点着别的，加在后面，下一 tick 才动）
+    if (this.tnts.length && this.env.moverWorld) {
+      const w = this.env.moverWorld()
+      for (const t of [...this.tnts]) if (this.env.ready(Math.floor(t.pos.x / 16), Math.floor(t.pos.z / 16)) && t.tick(w)) this.env.explodeTnt?.(t)
+      this.tnts = this.tnts.filter((t) => !t.removed)
+    }
     if (this.orbs.length && this.env.orbWorld) {
       const ow = { ...this.env.orbWorld(), orbs: this.orbs }
       for (const o of this.orbs) if (!o.removed && this.env.ready(Math.floor(o.pos.x / 16), Math.floor(o.pos.z / 16))) o.tick(ow)
@@ -179,6 +193,13 @@ export class EntityManager {
     let n = 0
     for (const m of this.mobs) if (m instanceof Monster && !m.dead) n++
     return n
+  }
+
+  /** 这一格的 TNT 点着了（v21）；fuse 不写是 80 tick */
+  primeTnt(x: number, y: number, z: number, fuse = TNT_FUSE, byPlayer = false): PrimedTnt {
+    const t = new PrimedTnt(x + 0.5, y, z + 0.5, fuse, undefined, byPlayer)
+    this.tnts.push(t)
+    return t
   }
 
   // ---------------------------------------------------------------- 经验、繁殖（v18）

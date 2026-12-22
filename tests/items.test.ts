@@ -70,18 +70,18 @@ test('挖掘进度：泥土 15 tick；石头空手 150 tick（而且不掉东西
 })
 
 test('地上的物品：掉下来停在地面上，落地后滑一段停住；方块掉的东西从方块中心附近出来', () => {
-  const ground = (_x: number, y: number) => (y < 64 ? FULL_CUBE : EMPTY)
+  const G = { shape: (_x: number, y: number) => (y < 64 ? FULL_CUBE : EMPTY), block: (_x: number, y: number) => (y < 64 ? BlockType.stone : BlockType.air) }
   const e = popResource(0, 70, 0, { item: 'minecraft:dirt', count: 1 }, () => 0.5)
   assert.equal(e.pos.y, 70.5 - 0.125)
-  for (let i = 0; i < 100; i++) e.tick(ground, () => false)
+  for (let i = 0; i < 100; i++) e.tick(G)
   assert.ok(Math.abs(e.pos.y - 64) < 1e-6, `y = ${e.pos.y}`)
   assert.ok(e.onGround)
   const x = e.pos.x
-  e.tick(ground, () => false)
+  e.tick(G)
   assert.ok(Math.abs(e.pos.x - x) < 1e-3)
   // 6000 tick 后消失
   const f = new ItemEntity({ item: 'minecraft:dirt', count: 1 }, { x: 0, y: 64, z: 0 }, { x: 0, y: 0, z: 0 })
-  for (let i = 0; i < 6000; i++) f.tick(ground, () => false)
+  for (let i = 0; i < 6000; i++) f.tick(G)
   assert.ok(f.removed)
 })
 

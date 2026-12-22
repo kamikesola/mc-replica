@@ -198,6 +198,17 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - `items/builtinLoot.ts`：没有原版战利品表时庄稼、树叶、草掉什么
 - `worldgen/feature/tree.ts`：`setDirtAt` 走 `setLog`（泥土算进原木集合）；`updateLeaves` 按 Java HashSet 的顺序取（`JavaPosSet`），所以结果和绝对坐标有关
 
+### 桶、TNT 和钓鱼（v21）
+
+- `entity/move.ts`：不是活物的东西共用的移动（原版 `Entity.move` 里它们用得到的部分）：`moveEntity`（碰撞、粘液块、灵魂沙）、`fluidPush`（水流推，返回泡了多深）、`stuckIn`（蜘蛛网）、`pushOut`（卡在方块里）。经验球、掉落物、TNT、浮标都走它；玩家和生物还是 `control/movement.ts`。`MoverSize.below`：掉落物、经验球看脚下 0.999999 格，别的看 0.500001 格
+- `items/bucket.ts`：纯函数。`pour(状态, 水/岩浆)`、`scoop(状态)`、`useCauldron(状态, 物品)` 只说结果，写世界、换手上的东西在 `Control.useBucket / useCauldronAt / swapHeld`（挤牛奶也用 `swapHeld`）
+- `terrain/forceSolid.json`：原版写明“算实心 / 不算实心”的方块（导出的），`plants.isSolidBlock` 先看它再看碰撞箱。桶、流体、耕地、仙人掌共用
+- 点 TNT 的入口：`EntityManager.primeTnt`。红石（`Redstone.neighborChanged`）和火（`Fire.burnOut`）拿掉方块以后调 `Terrain.hooks.prime`；玩家、着火的箭走 `Control.primeAt`；被炸到的在 `Control.explode` 里直接点，引线 `chainFuse`
+- `Control.explode(…, { decay: false })`：TNT 炸掉的方块全都掉东西。掉落物先并成堆（最多 16 个一堆）再放出来，网格等这一帧结束一起重建
+- `entity/fishing.ts`：`FishingHook` 只通过 `HookWorld` 看世界，随机数从外面给（测试里换成原版的种子）。`Control.hook` 是甩出去的那一个，`tickHook` 每 tick 看该不该收
+- 钓上来什么：`LootTables.fishing`，表在 `items/fishingLoot.json`（原版格式，数据包和 mod 的同名表优先）。给了 `rng` 就和原版一样消耗随机数
+- 画：`TntRenderer`、`HookRenderer`、`PuffFx` 在 `entity/render.ts`。贴图一律 `NoColorSpace`：画面直接写 sRGB，标了 sRGB 会偏暗
+
 ### 天气和火（v20）
 
 - `weather/index.ts`：`WeatherSystem`，由 `Terrain` 拿着，`Terrain.tick` 最先跑它。只通过 `WeatherWorld` 读写世界；游戏那边要插手的（难度、随机刻速度、闪电伤人、mod 拦截）在 `Terrain.hooks`，`Control` 填
@@ -422,6 +433,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/growth.test.ts` | 作物、树苗、草、树叶……和原版服务端同一个种子逐格对照（含 612 棵树）；canSurvive 对照；树的参数；树叶腐烂、支撑没了、播种、内置战利品表、水冲不掉耕地（v17） |
 | `tests/xp.test.ts` | 经验等级、经验球和投掷物的轨迹、挖矿经验、羊毛混色、喂幼崽和原版服务端对照；繁殖、冷却、熔炉经验、打死生物给多少（v18） |
 | `tests/enchant.test.ts` | 附魔台、铁砧、砂轮、伤害、减伤、属性和原版服务端对照（1384 条）；三个界面、耐久、时运、抢夺（v19） |
+| `tests/fishing.test.ts` | 点着的 TNT、掉落物、浮标逐 tick 和原版服务端对照；每个状态的倒和舀、开阔水面、甩竿、收线、8500 次钓鱼的战利品；炼药锅、掉落物合并（v21） |
 | `tests/weather.test.ts` | 天气循环、降水、天黑程度、积雪结冰、火、闪电和原版服务端对照；着火和下雨、雷暴刷怪、闪电苦力怕、避雷针的红石、存档、颜色（v20） |
 | `tests/scripts.test.ts` | 随机刻的挑格子公式和原版对照、范围、跳过；示例 mod「魔法花园」的每个事件和命令；内置命令、聊天；脚本出错、命令重名、mc.world；包里的脚本（v16）。用假的世界（真的 Chunk） |
 | `tests/modzip.test.ts` | 读 ZIP、PNG（各种格式和滤波）、纹理缩放、包 → mod、数据包、装不了的包、启动时选 mod；用 zip 里的 mod 和数据包完整启动（v15）。测试用的 zip / PNG 由 `tests/helpers/fileFormats.ts` 现场生成 |

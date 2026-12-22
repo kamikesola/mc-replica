@@ -98,7 +98,8 @@ gems/
 都是原版 1.21.4 的格式：
 
 - **配方** `recipe/`：`minecraft:crafting_shaped`、`crafting_shapeless`、`crafting_transmute`、`smelting`、`blasting`、`smoking`。原料写物品 id、id 的列表或 `#物品标签`
-- **战利品表** `loot_table/blocks/<方块名>.json`：方块 `<ns>:<名字>` 用 `<ns>:blocks/<名字>`。没有表时挖掉的方块掉它自己
+- **战利品表** `loot_table/blocks/<方块名>.json`：方块 `<ns>:<名字>` 用 `<ns>:blocks/<名字>`。没有表时挖掉的方块掉它自己。
+  钓鱼用原版的四张表（`minecraft:gameplay/fishing`，以及它引用的 `fishing/fish`、`junk`、`treasure`），放 `data/minecraft/loot_table/gameplay/fishing/fish.json` 就能换掉（v21）
 - **方块标签** `tags/block/`：`{ "values": [...] }`，和原版的标签合并（不覆盖）。挖掘用到的：
   `minecraft:mineable/pickaxe`（axe、shovel、hoe）决定用什么工具挖得快；
   `minecraft:needs_stone_tool` / `needs_iron_tool` / `needs_diamond_tool` 决定至少要什么等级（配合 `requiresTool`）
@@ -169,6 +170,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `tick` | 每个游戏 tick（一秒 20 次） | `tick`（第几个） | 不能 |
 | `chat` | 在聊天栏里说话（不是命令） | `text` | 能：不显示 |
 | `weather` | 天气变了（v20） | `weather`：`'clear'` `'rain'` `'thunder'` | 不能 |
+| `fish` | 钓上来了，还没飞过来（v21） | `x y z`（浮标在哪） `items`（能改：换成别的、清空） `rod` `openWater` | 能：什么都没有，鱼竿照样掉耐久 |
 | `lightning` | 要落雷了（v20） | `x y z`（落在哪） | 能：不落 |
 
 `block` 是 `{ id: 'minecraft:oak_stairs', props: { facing: 'east', … }, state: 'minecraft:oak_stairs[facing=east,…]' }`，
@@ -185,8 +187,8 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
 也可以 `ctx.reply(文字)` 回好几行。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
 你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、
-`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|lightning_bolt> [x y z]`、
-`/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`）。
+`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|tnt|lightning_bolt> [x y z]`、
+`/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`、`tntExplosionDropDecay`）。
 
 ### 世界和玩家
 
@@ -201,7 +203,8 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `mc.world.weather`、`mc.world.setWeather(天气, tick 数?)` | 现在的天气，能写：`'clear'` `'rain'` `'thunder'`；时长不给就按原版的范围随机（v20） |
 | `mc.world.isRainingAt(x, y, z)` | 这一格淋不淋得到雨：在下雨、头顶没东西、不是下雪的地方（v20） |
 | `mc.world.strikeLightning(x, y, z, { visualOnly }?)` | 劈一道闪电；`visualOnly: true` 只有样子，不伤人不点火（v20） |
-| `mc.world.summon(生物, x, y, z)` | 放一只生物：`pig` `cow` `sheep` `chicken` `zombie` `skeleton` `creeper` `spider`（v20） |
+| `mc.world.summon(生物, x, y, z)` | 放一只生物：`pig` `cow` `sheep` `chicken` `zombie` `skeleton` `creeper` `spider`（v20），`tnt` 是点着的 TNT（v21） |
+| `mc.world.explode(x, y, z, 威力?, { fire }?)` | 炸一下，威力默认 4（TNT），最大 32；`fire: true` 炸完点火（v21） |
 | `mc.player.x / y / z` | 脚的位置 |
 | `mc.player.health / maxHealth / food` | 生命值（20 = 10 颗心）、饥饿值 |
 | `mc.player.mode / sneaking / heldItem` | `'creative'` 或 `'survival'`、按着 Shift 没有、手上的东西 |

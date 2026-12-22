@@ -185,6 +185,19 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 弓：`items/bow.ts`（力度、视野）；Control 的 `using.kind === 'bow'`：按住时 `ticks` 增加，松开 `releaseBow` 造 `Arrow`
   （`pickup`、`crit`、`fromPlayer`），每 tick `pickUpArrows`
 
+### 脚本 mod（v16）
+
+- `mod/script.ts`：`ScriptHost`。`load(mods())` 按 id 顺序用 `new Function('mc', 源代码)` 运行每个 mod 的脚本，给它一个自己的 `mc` 对象；
+  加载到一半抛错时撤掉这个 mod 已经登记的东西。`emit(事件, 字段)` 按登记顺序调处理函数，返回带 `cancelled` 的事件对象；
+  处理函数抛错时每个 mod 每个地方只在聊天栏报一次（`onError` → mod 列表）。`input(文字)` 是聊天栏：`/` 开头走命令。
+- 游戏这边只通过 `GameBridge`（`Control.scriptBridge()`）：读写方块（状态编号）、掉落物、给物品、玩家、消息、区块、时间。脚本看到的方块是 `{ id, props, state }`
+- 事件在 `control/index.ts` 里发：`placeBlock`（右键）开头 `useBlock`，放之前 `placeBlock`；`breakBlock` 开头；鼠标右键没用掉时 `useItem`（在吃、拉弓之前）；
+  `tickUsing` 吃完 `eat`；`attack` 算完伤害、还没扣血时（能改 `damage`）；`tick()` 里 `scripts.tick()`（`tick` 事件 + 随机刻）。没人听的事件不准备事件对象
+- `terrain/randomTick.ts`：`RandomTicker`，原版 `ServerLevel.tickChunk` 的随机刻：区块中心离玩家 < 128 格，每个 section 挑 `speed` 格，原版的 LCG；
+  用调色板跳过没有会随机刻的方块的 section。只有 `mc.onRandomTick` 登记的方块会随机刻，一个都没有时不跑
+- 聊天栏：`ui/index.ts` 的 `initChat`、`openChat`、`closeChat`（T、/、回车、Esc、上下键），`#chatInput`
+- 装带脚本的 mod：`installMods` 里 `confirm(scriptWarning(…))`；`ModCatalogEntry.script`、`scriptError`
+
 ### 在游戏里装 mod（v15）
 
 - `mod/zip.ts`：`readZip(数据, 过滤)` 读中央目录，只认不压缩和 deflate；`inflate` 用 `DecompressionStream`（PNG 也用它）
@@ -357,6 +370,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/armor.test.ts` | 盔甲减伤和原版服务端对照；掉耐久、盔甲格、存档；弓的力度、玩家射的箭（v12） |
 | `tests/bed.test.ts` | 爬梯子、起床站在哪和原版服务端对照；睡觉的检查顺序、跳过夜晚、sleepCounter（v13） |
 | `tests/mods.test.ts` | 示例 mod 的方块、物品、纹理、标签、工具、配方、战利品表、群系修改器；带 / 不带 mod 生成区块逐格比较（v14） |
+| `tests/scripts.test.ts` | 随机刻的挑格子公式和原版对照、范围、跳过；示例 mod「魔法花园」的每个事件和命令；内置命令、聊天；脚本出错、命令重名、mc.world；包里的脚本（v16）。用假的世界（真的 Chunk） |
 | `tests/modzip.test.ts` | 读 ZIP、PNG（各种格式和滤波）、纹理缩放、包 → mod、数据包、装不了的包、启动时选 mod；用 zip 里的 mod 和数据包完整启动（v15）。测试用的 zip / PNG 由 `tests/helpers/fileFormats.ts` 现场生成 |
 | `tests/monsters.test.ts` | 爆炸伤害、箭的飞行和原版服务端逐个对照；天黑程度、刷怪规则、难度、护甲；四种怪物的行为、刷怪和消失、存档（v11.1） |
 | `tests/vitals.test.ts` | 摔落、溺水、岩浆、着火、窒息、仙人掌、岩浆块、掉出世界、药水效果和原版服务端的猪逐 tick 对照；饥饿、消耗度、吃东西、存档（v10.4） |

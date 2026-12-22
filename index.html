@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>mc-replica v15</title>
+    <title>mc-replica v16</title>
   </head>
   <body>
     <!-- 游戏画面（canvas）由 Core 插入到 body 里；下面是 UI，由 src/ui 控制 -->
@@ -11,7 +11,7 @@
     <!-- 菜单：没锁定鼠标时显示 -->
     <div id="menu">
       <div class="panel">
-        <h1>mc-replica <span class="ver">v15</span></h1>
+        <h1>mc-replica <span class="ver">v16</span></h1>
         <p class="sub">用 TypeScript 复刻 Minecraft Java 版 1.21.4 · 地形来自原版密度函数</p>
         <p id="worldInfo" class="info"></p>
 
@@ -51,7 +51,7 @@
           <label class="file">添加 mod 或数据包（.zip）<input type="file" id="modZip" accept=".zip,.jar" multiple /></label>
           <label class="file">添加 mod 文件夹（里面有 mod.json 或 pack.mcmeta）<input type="file" id="modDir" webkitdirectory multiple /></label>
           <p id="modStatus" class="hint"></p>
-          <p class="hint">写法见仓库里的 mods/README.md。装的 mod 存在这个浏览器里。地址栏 <code>?mods=</code> 一个都不加载（mod 出问题时用）。</p>
+          <p class="hint">写法见仓库里的 mods/README.md。装的 mod 存在这个浏览器里。带脚本的 mod 能完全控制游戏，只装信任的。地址栏 <code>?mods=</code> 一个都不加载（mod 出问题、游戏卡住时用）。游戏里按 T 聊天、按 / 输命令（/help 看有哪些）。</p>
         </details>
 
         <details>
@@ -91,8 +91,10 @@
     <!-- v10.4：身上着火时屏幕下面的火光；右上角的药水效果；死亡界面 -->
     <div id="fireOverlay" class="hidden"></div>
     <div id="effects"></div>
-    <!-- v13：左下角的系统消息（已设置重生点）；睡觉时屏幕变暗、“离开床”按钮 -->
+    <!-- v13：左下角的系统消息（已设置重生点）；睡觉时屏幕变暗、“离开床”按钮；v16 起也显示命令的回复 -->
     <div id="chat"></div>
+    <!-- v16：聊天栏输入（T 打开，/ 打开命令） -->
+    <input id="chatInput" class="hidden" maxlength="256" spellcheck="false" autocomplete="off" placeholder="说点什么，或者输入 /help 看命令" />
     <div id="sleepOverlay"></div>
     <div id="sleepScreen" class="hidden"><button id="leaveBed">离开床</button></div>
     <div id="deathScreen" class="hidden">

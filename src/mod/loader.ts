@@ -7,6 +7,8 @@ import type { ModManifest, ModPackage } from './content'
  */
 const manifests = import.meta.glob('/mods/*/mod.json', { eager: true, import: 'default' }) as Record<string, ModManifest>
 const files = import.meta.glob('/mods/*/data/**/*.json', { eager: true, import: 'default' }) as Record<string, unknown>
+// v16：脚本（mod.json 的 script），按文本读进来
+const scripts = import.meta.glob('/mods/*/**/*.js', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>
 
 /** 仓库里所有的 mod，按文件夹名排序 */
 export function bundledMods(): ModPackage[] {
@@ -15,6 +17,8 @@ export function bundledMods(): ModPackage[] {
     .map(([path, manifest]) => {
       const dir = path.slice(0, -'mod.json'.length) // "/mods/rubies/"
       const own = Object.fromEntries(Object.entries(files).flatMap(([p, json]) => (p.startsWith(dir) ? [[p.slice(dir.length), json]] : [])))
-      return { manifest, files: own }
+      const script = manifest.script === undefined ? undefined : scripts[dir + manifest.script]
+      if (manifest.script !== undefined && script === undefined) throw new Error(`mod ${manifest.id}：mod.json 里写了 script: ${manifest.script}，但文件夹里没有这个文件`)
+      return script === undefined ? { manifest, files: own } : { manifest, files: own, script }
     })
 }

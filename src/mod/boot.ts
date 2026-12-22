@@ -33,7 +33,8 @@ export function chooseMods(
         ...(file ? { file } : {}),
         enabled: !disabled.has(id),
         loaded: false,
-        ...(overrides ? { overrides } : {})
+        ...(overrides ? { overrides } : {}),
+        ...(pkg.script !== undefined ? { script: true } : {})
       }
     })
   }

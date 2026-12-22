@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:wheat_seeds",
+    "minecraft:glowstone_dust"
+  ],
+  "result": {
+    "id": "garden:magic_bean",
+    "count": 2
+  }
+}

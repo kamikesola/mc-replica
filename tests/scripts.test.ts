@@ -1,0 +1,442 @@
+/**
+ * v16：脚本 mod 和随机刻。
+ *
+ * 游戏本体（Control）要 three.js 和浏览器，这里不 new 它，而是给 ScriptHost 一个假的世界（GameBridge）：
+ * 方块存在真的 Chunk 里（随机刻要遍历区块的 section），玩家、背包、聊天栏是几个简单的对象。
+ * Control 里调事件的地方（右键、挖、放、吃、打、tick）在浏览器里检查。
+ */
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { setMods, validateMod, type ModPackage } from '../src/mod/content'
+import { loadModFromDisk } from './loadMods'
+import { makeZip } from './helpers/fileFormats'
+
+const garden = loadModFromDisk('garden')
+// 方块表在模块加载时建好，要先 setMods 再加载游戏模块
+setMods([garden])
+const { parseState, fullStateName } = await import('../src/terrain/blocks')
+const { default: Chunk } = await import('../src/terrain/chunk/Chunk')
+const { RandomTicker } = await import('../src/terrain/randomTick')
+const { ScriptHost, blockInfo } = await import('../src/mod/script')
+type Bridge = import('../src/mod/script').GameBridge
+type ItemStack = import('../src/items/items').ItemStack
+
+const S = (name: string) => {
+  const s = parseState(name)
+  assert.ok(s !== undefined, name)
+  return s
+}
+
+/** 假的世界：一个 3×3 区块的小岛（y 0..31），y=4 是草方块，下面是石头 */
+function fakeWorld() {
+  const chunks = new Map<string, InstanceType<typeof Chunk>>()
+  for (let cx = -1; cx <= 1; cx++)
+    for (let cz = -1; cz <= 1; cz++) {
+      const c = new Chunk(cx, cz, 0, 32)
+      for (let x = 0; x < 16; x++)
+        for (let z = 0; z < 16; z++) {
+          for (let y = 0; y < 4; y++) c.set(x, y, z, S('minecraft:stone'))
+          c.set(x, 4, z, S('minecraft:grass_block[snowy=false]'))
+        }
+      chunks.set(`${cx},${cz}`, c)
+    }
+  const chunkAt = (x: number, z: number) => chunks.get(`${Math.floor(x / 16)},${Math.floor(z / 16)}`)
+  const messages: [string, string][] = []
+  const drops: [number, number, number, ItemStack][] = []
+  const inventory: ItemStack[] = []
+  const state = { x: 0.5, y: 5, z: 0.5, health: 10, mode: 'survival' as 'survival' | 'creative', sneaking: false, held: null as ItemStack | null, time: 0, consumed: 0 }
+  const player = {
+    get x() {
+      return state.x
+    },
+    get y() {
+      return state.y
+    },
+    get z() {
+      return state.z
+    },
+    get health() {
+      return state.health
+    },
+    maxHealth: 20,
+    food: 20,
+    get mode() {
+      return state.mode
+    },
+    get sneaking() {
+      return state.sneaking
+    },
+    get held() {
+      return state.held
+    },
+    setHealth: (h: number) => void (state.health = Math.min(Math.max(h, 0), 20)),
+    consumeHeld: (n: number) => {
+      if (state.mode === 'survival') state.consumed += n
+    },
+    teleport: (x: number, y: number, z: number) => Object.assign(state, { x, y, z })
+  }
+  const bridge: Bridge = {
+    getBlock: (x, y, z) => {
+      const c = chunkAt(x, z)
+      return c ? c.get(((x % 16) + 16) % 16, y, ((z % 16) + 16) % 16) : null
+    },
+    setBlock: (x, y, z, s) => {
+      const c = chunkAt(x, z)
+      if (!c) return false
+      c.set(((x % 16) + 16) % 16, y, ((z % 16) + 16) % 16, s)
+      return true
+    },
+    dropItem: (x, y, z, st) => void drops.push([x, y, z, st]),
+    give: (st) => void inventory.push(st),
+    message: (text, where) => void messages.push([where, text]),
+    player: () => player,
+    chunks: () => chunks.values(),
+    getTime: () => state.time,
+    setTime: (t) => void (state.time = t)
+  }
+  return { bridge, state, messages, drops, inventory, chunks }
+}
+
+/** 一个只有脚本的 mod */
+const scriptMod = (id: string, script: string): ModPackage => ({ manifest: { id, name: id, version: '1', script: 'main.js' }, files: {}, script })
+
+/** 临时换掉 Math.random */
+function withRandom<T>(r: number, f: () => T): T {
+  const old = Math.random
+  Math.random = () => r
+  try {
+    return f()
+  } finally {
+    Math.random = old
+  }
+}
+
+// ---------------------------------------------------------------- 随机刻
+
+test('随机刻：挑格子的公式和原版 ServerLevel.getBlockRandomPos 一样', () => {
+  // 原版（Java int 运算）：randValue = randValue * 3 + 1013904223; k = randValue >> 2
+  const java = (seed: number, n: number) => {
+    let r = BigInt(seed)
+    const out: number[][] = []
+    for (let i = 0; i < n; i++) {
+      r = BigInt.asIntN(32, r * 3n + 1013904223n)
+      const k = Number(r >> 2n)
+      out.push([k & 15, (k >> 16) & 15, (k >> 8) & 15])
+    }
+    return out
+  }
+  for (const seed of [0, 1, -1, 123456789, -2147483648, 2147483647]) {
+    const t = new RandomTicker(seed)
+    assert.deepEqual(Array.from({ length: 50 }, () => t.nextPos()), java(seed, 50), String(seed))
+  }
+})
+
+test('随机刻：每个 section 挑 randomTickSpeed 格；离玩家 128 格以外、没有会随机刻的方块的 section 跳过', () => {
+  const stone = S('minecraft:stone')
+  const ticking = new Uint8Array(stone + 1)
+  ticking[stone] = 1
+  // 整个 section 都是石头：每 tick 每个 section 正好 3 次
+  const full = new Chunk(0, 0, 0, 32)
+  for (let i = 0; i < 4096; i++) full.setRaw(i, stone)
+  const t = new RandomTicker(42)
+  const hits: number[][] = []
+  assert.equal(t.tick([full], 8, 8, ticking, (x, y, z) => void hits.push([x, y, z])), 3)
+  assert.ok(hits.every(([x, y, z]) => x >= 0 && x < 16 && y >= 0 && y < 16 && z >= 0 && z < 16))
+  // 第二个 section 是空气（调色板里没有石头）：跳过，所以 LCG 也没有多走
+  const t2 = new RandomTicker(42)
+  t2.nextPos(), t2.nextPos(), t2.nextPos()
+  assert.deepEqual(t.nextPos(), t2.nextPos())
+  // speed 改成 10、0
+  t.speed = 10
+  assert.equal(t.tick([full], 8, 8, ticking, () => {}), 10)
+  t.speed = 0
+  assert.equal(t.tick([full], 8, 8, ticking, () => {}), 0)
+  // 区块中心 (8, 8) 离玩家正好 128 格：不算（原版 < 16384）
+  t.speed = 3
+  assert.equal(t.tick([full], 8 + 128, 8, ticking, () => {}), 0)
+  assert.equal(t.tick([full], 8 + 127.9, 8, ticking, () => {}), 3)
+})
+
+test('随机刻：平均一格每 4096 / 3 tick 被挑中一次，每格都挑得到', () => {
+  const stone = S('minecraft:stone')
+  const ticking = new Uint8Array(stone + 1)
+  ticking[stone] = 1
+  const c = new Chunk(0, 0, 0, 16)
+  for (let i = 0; i < 4096; i++) c.setRaw(i, stone)
+  const count = new Uint32Array(4096)
+  const t = new RandomTicker(7)
+  const ticks = 4096 * 20
+  for (let i = 0; i < ticks; i++) t.tick([c], 8, 8, ticking, (x, y, z) => void count[(y * 16 + z) * 16 + x]++)
+  // 每格期望 60 次。原版的 LCG 没有真随机那么匀：这个种子下最少 24 次、最多 111 次（真随机大约 33..90），
+  // 但每格都会被挑到。这里只检查总数和“都挑到了”
+  assert.equal(count.reduce((a, b) => a + b, 0), ticks * 3)
+  assert.ok(Math.min(...count) > 0, `${Math.min(...count)}..${Math.max(...count)}`)
+})
+
+// ---------------------------------------------------------------- 示例 mod「魔法花园」
+
+function gardenHost() {
+  const w = fakeWorld()
+  const host = new ScriptHost(w.bridge)
+  assert.deepEqual(host.load([garden]), ['garden'])
+  return { ...w, host }
+}
+
+test('魔法花园：加载、种魔豆（只能种在泥土、草的顶面）、魔杖催熟', () => {
+  const { host, state, messages } = gardenHost()
+  assert.ok(host.active)
+  assert.deepEqual(messages, [])
+  const grass = S('minecraft:grass_block[snowy=false]')
+  const use = (x: number, y: number, z: number, face: 'up' | 'north', item: string | null) => {
+    state.held = item ? { item, count: 5 } : null
+    const s = w0(host, x, y, z)
+    return host.emit('useBlock', { x, y, z, face, block: blockInfo(s), item: item ? { id: item, count: 5 } : null })
+  }
+  const w0 = (h: typeof host, x: number, y: number, z: number) => (h as unknown as { game: Bridge }).game.getBlock(x, y, z)!
+  const get = (x: number, y: number, z: number) => fullStateName(w0(host, x, y, z))
+  // 顶面：种下去，生存模式用掉一颗，事件被 cancel（不会再去放方块、吃东西）
+  assert.equal(w0(host, 2, 4, 2), grass)
+  assert.equal(use(2, 4, 2, 'up', 'garden:magic_bean').cancelled, true)
+  assert.equal(get(2, 5, 2), 'garden:bean_sprout')
+  assert.equal(state.consumed, 1)
+  // 侧面、石头上：不管
+  assert.equal(use(3, 4, 3, 'north', 'garden:magic_bean').cancelled, false)
+  assert.equal(get(3, 5, 3), 'minecraft:air')
+  assert.equal(use(3, 3, 3, 'up', 'garden:magic_bean').cancelled, false)
+  // 上面不是空气：cancel 了但不种、不扣
+  assert.equal(use(2, 4, 2, 'up', 'garden:magic_bean').cancelled, true)
+  assert.equal(state.consumed, 1)
+  // 创造模式不扣
+  state.mode = 'creative'
+  use(5, 4, 5, 'up', 'garden:magic_bean')
+  assert.equal(state.consumed, 1)
+  state.mode = 'survival'
+  // 魔杖：豆芽 → 豆苗 → 豆丛，豆丛不再长
+  assert.equal(use(2, 5, 2, 'up', 'garden:wand').cancelled, true)
+  assert.equal(get(2, 5, 2), 'garden:bean_plant')
+  use(2, 5, 2, 'up', 'garden:wand')
+  assert.equal(get(2, 5, 2), 'garden:bean_bush')
+  assert.equal(use(2, 5, 2, 'up', 'garden:wand').cancelled, false)
+  // 空手右键草：不管
+  assert.equal(use(6, 4, 6, 'up', null).cancelled, false)
+})
+
+test('魔法花园：随机刻让豆子一级级长大，只动豆子', () => {
+  const { host, bridge } = gardenHost()
+  const sprout = S('garden:bean_sprout')
+  for (let i = 0; i < 6; i++) bridge.setBlock(i * 3, 5, 1, sprout)
+  const stoneBefore = [...bridge.chunks()].map((c) => c.flat.filter((s) => s === S('minecraft:stone')).length)
+  host.ticker.speed = 200
+  // Math.random 固定 0.1 < 1/3：每次挑中都长
+  withRandom(0.1, () => {
+    for (let i = 0; i < 2000; i++) host.tick()
+  })
+  for (let i = 0; i < 6; i++) assert.equal(blockInfo(bridge.getBlock(i * 3, 5, 1)!).id, 'garden:bean_bush', `第 ${i} 棵`)
+  assert.deepEqual([...bridge.chunks()].map((c) => c.flat.filter((s) => s === S('minecraft:stone')).length), stoneBefore)
+  // Math.random 0.9 > 1/3：挑中了也不长
+  bridge.setBlock(1, 5, 1, sprout)
+  withRandom(0.9, () => {
+    for (let i = 0; i < 2000; i++) host.tick()
+  })
+  assert.equal(blockInfo(bridge.getBlock(1, 5, 1)!).id, 'garden:bean_sprout')
+})
+
+test('魔法花园：挖豆丛自动补种（生存模式掉 2~4 颗），按住 Shift 照常挖', () => {
+  const { host, bridge, state, drops } = gardenHost()
+  const bush = S('garden:bean_bush')
+  bridge.setBlock(1, 5, 1, bush)
+  const dig = () => host.emit('breakBlock', { x: 1, y: 5, z: 1, block: blockInfo(bridge.getBlock(1, 5, 1)!), item: null })
+  assert.equal(withRandom(0.99, dig).cancelled, true)
+  assert.equal(blockInfo(bridge.getBlock(1, 5, 1)!).id, 'garden:bean_sprout')
+  assert.deepEqual(drops, [[1, 5, 1, { item: 'garden:magic_bean', count: 4 }]])
+  // 豆芽：不管（走战利品表）
+  assert.equal(dig().cancelled, false)
+  // 创造模式：补种但不掉
+  bridge.setBlock(1, 5, 1, bush)
+  state.mode = 'creative'
+  assert.equal(dig().cancelled, true)
+  assert.equal(drops.length, 1)
+  // Shift
+  bridge.setBlock(1, 5, 1, bush)
+  state.sneaking = true
+  assert.equal(dig().cancelled, false)
+})
+
+test('魔法花园：魔杖右键回血（冷却 2 秒）、打生物伤害 6；吃面包可能吃出魔豆', () => {
+  const { host, state, messages, inventory } = gardenHost()
+  const wand = { id: 'garden:wand', count: 1 }
+  assert.equal(host.emit('useItem', { item: wand }).cancelled, true)
+  assert.equal(state.health, 14)
+  host.emit('useItem', { item: wand })
+  assert.equal(state.health, 14)
+  assert.deepEqual(messages.at(-1), ['actionbar', '魔杖还要 2 秒才能再用'])
+  for (let i = 0; i < 40; i++) host.tick()
+  host.emit('useItem', { item: wand })
+  assert.equal(state.health, 18)
+  // 别的东西不管（会照常去吃、拉弓）
+  assert.equal(host.emit('useItem', { item: { id: 'minecraft:bread', count: 1 } }).cancelled, false)
+  // 打生物
+  const target = { type: 'minecraft:pig', x: 0, y: 0, z: 0, health: 10 }
+  assert.equal(host.emit('attack', { target, item: wand, damage: 1 }).damage, 6)
+  assert.equal(host.emit('attack', { target, item: { id: 'minecraft:stick', count: 1 }, damage: 1 }).damage, 1)
+  // 面包
+  withRandom(0.1, () => host.emit('eat', { item: { id: 'minecraft:bread', count: 1 } }))
+  assert.deepEqual(inventory, [{ item: 'garden:magic_bean', count: 1 }])
+  withRandom(0.5, () => host.emit('eat', { item: { id: 'minecraft:bread', count: 1 } }))
+  withRandom(0.1, () => host.emit('eat', { item: { id: 'minecraft:apple', count: 1 } }))
+  assert.equal(inventory.length, 1)
+})
+
+test('魔法花园：/garden、/grow；/help 里有它们', () => {
+  const { host, bridge, inventory } = gardenHost()
+  assert.deepEqual(host.input('/garden'), ['给了 16 颗魔豆和一根魔杖'])
+  assert.deepEqual(inventory, [
+    { item: 'garden:magic_bean', count: 16 },
+    { item: 'garden:wand', count: 1 }
+  ])
+  bridge.setBlock(3, 5, 3, S('garden:bean_sprout'))
+  bridge.setBlock(-4, 6, 2, S('garden:bean_plant'))
+  bridge.setBlock(20, 5, 0, S('garden:bean_sprout')) // 半径 8 以外
+  assert.deepEqual(host.input('/grow'), ['周围 8 格里长大了 2 棵魔豆'])
+  assert.equal(blockInfo(bridge.getBlock(3, 5, 3)!).id, 'garden:bean_bush')
+  assert.equal(blockInfo(bridge.getBlock(20, 5, 0)!).id, 'garden:bean_sprout')
+  assert.deepEqual(host.input('/grow 100'), ['用法：/grow [半径 1~32]'])
+  assert.deepEqual(host.input('/garden:grow 30'), ['周围 30 格里长大了 1 棵魔豆'])
+  const help = host.input('/help')[0]
+  assert.match(help, /\/garden —— 领一套种魔豆的东西/)
+  assert.match(help, /\/grow \[半径\] —— /)
+  assert.match(help, /\/give <物品> \[数量\]/)
+})
+
+// ---------------------------------------------------------------- 内置命令、聊天
+
+test('内置命令：/give、/tp（~ 相对坐标）、/time、/gamerule randomTickSpeed；不认识的命令、聊天', () => {
+  const { bridge, state, inventory } = fakeWorld()
+  const host = new ScriptHost(bridge)
+  assert.equal(host.active, false) // 没有 mod 脚本
+  assert.deepEqual(host.input('/give diamond 70'), ['给了 70 个 minecraft:diamond'])
+  assert.deepEqual(inventory, [
+    { item: 'minecraft:diamond', count: 64 },
+    { item: 'minecraft:diamond', count: 6 }
+  ])
+  assert.deepEqual(host.input('/give minecraft:nope'), ['没有这个物品：minecraft:nope'])
+  assert.deepEqual(host.input('/give'), ['用法：/give <物品> [数量]'])
+  host.input('/tp ~ ~10 -3.5')
+  assert.deepEqual([state.x, state.y, state.z], [0.5, 15, -3.5])
+  host.input('/tp ~-0.5 ~ ~')
+  assert.deepEqual([state.x, state.y, state.z], [0, 15, -3.5])
+  assert.deepEqual(host.input('/tp 1 2'), ['用法：/tp <x> <y> <z>（~ 是现在的位置，~5 是往正方向 5 格）'])
+  host.input('/time set night')
+  assert.equal(state.time, 13000)
+  host.input('/time set 500')
+  assert.equal(state.time, 500)
+  assert.deepEqual(host.input('/gamerule randomTickSpeed'), ['randomTickSpeed = 3'])
+  host.input('/gamerule randomTickSpeed 50')
+  assert.equal(host.ticker.speed, 50)
+  assert.deepEqual(host.input('/gamerule randomTickSpeed -1'), ['随机刻速度不能小于 0'])
+  assert.deepEqual(host.input('/fly'), ['未知的命令：/fly（输入 /help 看有哪些）'])
+  assert.deepEqual(host.input('  你好  '), ['<玩家> 你好'])
+  assert.deepEqual(host.input('   '), [])
+})
+
+// ---------------------------------------------------------------- 写错的脚本
+
+test('脚本出错：事件里抛错只报一次、别的 mod 照常；加载时抛错，已经登记的都撤掉', () => {
+  const { bridge, messages } = fakeWorld()
+  const host = new ScriptHost(bridge)
+  const errors: string[] = []
+  host.onError = (mod, where, message) => void errors.push(`${mod}|${where}|${message}`)
+  const ok = host.load([
+    scriptMod('a_bad', `mc.on('tick', () => { throw new Error('坏了') }); mc.on('useItem', (e) => e.cancel())`),
+    scriptMod('b_half', `mc.on('tick', () => {}); mc.command('half', () => 'x'); mc.onRandomTick('minecraft:stone', () => {}); undefinedFunction()`),
+    scriptMod('c_good', `let n = 0; mc.on('tick', () => n++); mc.on('useItem', (e) => mc.message('cancelled=' + e.cancelled)); mc.command('count', () => String(n))`),
+    scriptMod('d_wrong_event', `mc.on('jump', () => {})`)
+  ])
+  assert.deepEqual(ok, ['a_bad', 'c_good'])
+  // b_half 加载到一半出错：命令、随机刻都撤掉了
+  assert.deepEqual(host.input('/half'), ['未知的命令：/half（输入 /help 看有哪些）'])
+  assert.match(errors[0], /^b_half\|加载\|undefinedFunction is not defined/)
+  assert.match(errors[1], /^d_wrong_event\|加载\|没有这个事件：jump/)
+  for (let i = 0; i < 5; i++) host.tick()
+  // a_bad 的 tick 每次都抛错，聊天栏只报一次；c_good 每次都数到了
+  assert.equal(messages.filter(([, t]) => t.startsWith('[a_bad]')).length, 1)
+  assert.equal(errors.filter((e) => e.startsWith('a_bad|tick|坏了')).length, 1)
+  assert.deepEqual(host.input('/count'), ['5'])
+  // 前面的 mod cancel 了，后面的能看到
+  assert.equal(host.emit('useItem', { item: null }).cancelled, true)
+  assert.deepEqual(messages.at(-1), ['chat', 'cancelled=true'])
+  // 用错 API：在聊天栏里看得懂
+  host.load([scriptMod('e_api', `mc.command('boom', () => mc.world.setBlock(0, 5, 0, 'minecraft:nope'))`)])
+  assert.deepEqual(host.input('/boom'), [])
+  assert.match(errors.at(-1)!, /^e_api\|\/boom\|不认识的方块：minecraft:nope/)
+})
+
+test('命令重名：短名字先到先得（内置的最先），mod 的总能用 /<mod>:<名字>', () => {
+  const { bridge } = fakeWorld()
+  const host = new ScriptHost(bridge)
+  host.load([scriptMod('alpha', `mc.command('hi', () => 'alpha'); mc.command('give', () => 'alpha give')`), scriptMod('beta', `mc.command('hi', () => 'beta')`)])
+  assert.deepEqual(host.input('/hi'), ['alpha'])
+  assert.deepEqual(host.input('/beta:hi'), ['beta'])
+  assert.deepEqual(host.input('/alpha:give'), ['alpha give'])
+  assert.match(host.input('/give')[0], /用法/)
+  const help = host.input('/help')[0]
+  assert.match(help, /^\/hi$/m)
+  assert.match(help, /^\/beta:hi$/m)
+  assert.match(help, /^\/alpha:give$/m)
+})
+
+test('mc.world：getBlock 带属性，setBlock 能写属性，dropItem 按堆叠分组；没加载的区块', () => {
+  const { bridge, drops } = fakeWorld()
+  const host = new ScriptHost(bridge)
+  const out: unknown[] = []
+  ;(globalThis as { __out?: unknown[] }).__out = out
+  host.load([
+    scriptMod(
+      'w',
+      `mc.command('t', () => {
+        const out = globalThis.__out
+        out.push(mc.world.getBlock(0, 4, 0))
+        out.push(mc.world.setBlock(1, 5, 1, 'oak_stairs', { facing: 'east', half: 'top' }))
+        out.push(mc.world.getBlock(1, 5, 1).state)
+        out.push(mc.world.setBlock(1, 5, 2, 'minecraft:oak_log[axis=x]'))
+        out.push(mc.world.getBlock(1, 5, 2).props.axis)
+        out.push(mc.world.getBlock(500, 5, 0), mc.world.setBlock(500, 5, 0, 'stone'))
+        mc.world.dropItem(1.7, 5.2, 1, 'ender_pearl', 20)
+        out.push(mc.exists('garden:wand'), mc.exists('garden:bean_bush'), mc.exists('nope'))
+      })`
+    )
+  ])
+  host.input('/t')
+  assert.deepEqual(out[0], { id: 'minecraft:grass_block', props: { snowy: 'false' }, state: 'minecraft:grass_block[snowy=false]' })
+  assert.equal(out[1], true)
+  assert.match(out[2] as string, /^minecraft:oak_stairs\[.*facing=east.*half=top/)
+  assert.deepEqual(out.slice(3), [true, 'x', null, false, true, true, false])
+  assert.deepEqual(drops, [
+    [1, 5, 1, { item: 'minecraft:ender_pearl', count: 16 }],
+    [1, 5, 1, { item: 'minecraft:ender_pearl', count: 4 }]
+  ])
+})
+
+// ---------------------------------------------------------------- 打包
+
+test('mod 包里的脚本：读进来；mod.json 写了但没有文件、路径不对都装不上', async () => {
+  const { packageFromFiles } = await import('../src/mod/package')
+  const { readZip } = await import('../src/mod/zip')
+  const { chooseMods } = await import('../src/mod/boot')
+  const enc = new TextEncoder()
+  const manifest = { id: 'zz', name: 'ZZ', version: '1', script: 'main.js' }
+  const zip = makeZip([
+    { name: 'zz/mod.json', data: enc.encode(JSON.stringify(manifest)) },
+    { name: 'zz/main.js', data: enc.encode(`mc.command('zz', () => '你好')`) }
+  ])
+  const { pkg } = await packageFromFiles(await readZip(zip, (n) => /\.(json|js)$/.test(n)), 'zz.zip')
+  assert.equal(pkg.script, `mc.command('zz', () => '你好')`)
+  const host = new ScriptHost(fakeWorld().bridge)
+  host.load([pkg])
+  assert.deepEqual(host.input('/zz'), ['你好'])
+  assert.equal(chooseMods([], [{ id: 'zz', file: 'zz.zip', installedAt: 0, pkg }], new Set(), null).catalog[0].script, true)
+  const files = (o: Record<string, string>) => new Map(Object.entries(o).map(([k, v]) => [k, enc.encode(v)]))
+  await assert.rejects(packageFromFiles(files({ 'mod.json': JSON.stringify(manifest) }), 'zz.zip'), /script: main\.js，但包里没有这个文件/)
+  for (const bad of ['../main.js', '/main.js', 'main.ts', 'a/../../b.js']) assert.throws(() => validateMod({ ...manifest, script: bad }), /script 要是/, bad)
+  validateMod({ ...manifest, script: 'scripts/main.js' })
+})

@@ -1,4 +1,5 @@
 import type Control from '../control'
+import type { ScriptHost } from '../mod/script'
 import type Core from '../core'
 import type Terrain from '../terrain'
 import type Sky from '../sky'
@@ -65,6 +66,7 @@ export default class UI {
     this.saves = new SavesPanel(store, terrain)
     this.renderMods()
     this.bindModInstall()
+    this.initChat()
     this.noiseMap = new NoiseMap(terrain, control)
     this.initMenu()
     this.initHotbar()
@@ -127,6 +129,7 @@ export default class UI {
     this.control.control.addEventListener('lock', () => this.menu.classList.add('hidden'))
     this.control.control.addEventListener('unlock', () => {
       if (this.inventoryOpen) return // v10：打开背包时也会松开鼠标，但不显示菜单
+      if (this.chatOpen) return // v16：聊天栏打开时也是
       if (this.control.vitals.dead) return // v10.4：死了显示死亡界面，不显示菜单
       if (this.control.sleeping) return // v13：躺在床上显示“离开床”按钮，不显示菜单
       this.menu.classList.remove('hidden')
@@ -434,7 +437,7 @@ export default class UI {
    * 菜单里的“Mod”（v14；v15 起能装、删、开关）：自带的和装的 mod，各注册了什么；创造模式下点物品，拿一组放进背包。
    * 装、删、开关只改浏览器里存的东西，要重新加载页面才生效（方块表、物品表在启动时建好）
    */
-  private renderMods(): void {
+  renderMods(): void {
     const catalog = modCatalog()
     const loaded = catalog.filter((c) => c.loaded).length
     $('modsSummary').textContent = `Mod（加载了 ${loaded} 个${catalog.length > loaded ? `，共 ${catalog.length} 个` : ''}）`
@@ -448,8 +451,10 @@ export default class UI {
           const ns = `${c.id}:`
           const items = c.loaded ? modItems().filter((i) => i.id.startsWith(ns)) : []
           const blocks = c.loaded ? modBlocks().filter((b) => b.id.startsWith(ns)).length : 0
-          const from = c.source === 'bundled' ? '自带' : `装的（${esc(c.file ?? '')}${c.overrides ? '，替换了自带的' : ''}）`
-          const state = c.error ? `<p class="modError">没有加载：${esc(c.error)}</p>` : c.loaded ? `<p class="hint">${blocks} 个方块、${items.length} 个物品、${recipes.filter((id) => id.startsWith(ns)).length} 个配方</p>` : ''
+          const from = (c.source === 'bundled' ? '自带' : `装的（${esc(c.file ?? '')}${c.overrides ? '，替换了自带的' : ''}）`) + (c.script ? ' · 带脚本' : '')
+          const state =
+            (c.error ? `<p class="modError">没有加载：${esc(c.error)}</p>` : c.loaded ? `<p class="hint">${blocks} 个方块、${items.length} 个物品、${recipes.filter((id) => id.startsWith(ns)).length} 个配方</p>` : '') +
+            (c.scriptError ? `<p class="modError">脚本出错：${esc(c.scriptError)}</p>` : '')
           return `<div class="mod" data-id="${esc(c.id)}">
             <label class="check"><input type="checkbox" ${c.enabled ? 'checked' : ''}> <b>${esc(c.name)}</b></label> <span class="hint">${esc(c.id)} · ${esc(c.version)} · ${from}</span>
             ${c.source === 'installed' ? '<button class="modDelete">删除</button>' : ''}
@@ -503,6 +508,11 @@ export default class UI {
       try {
         const { pkg, warnings } = await packageFromFiles(await p.files(), p.name)
         const id = pkg.manifest.id
+        // v16：带脚本的 mod 能完全控制游戏，装之前问一句
+        if (pkg.script !== undefined && !confirm(scriptWarning(pkg.manifest.name, p.name))) {
+          lines.push(`没有装 ${pkg.manifest.name}（${id}）：它带脚本，你选了不装`)
+          continue
+        }
         await installMod({ id, file: p.name, installedAt: Date.now(), pkg })
         setModEnabled(id, true)
         const others = modCatalog().filter((c) => c.id !== id || c.source !== 'installed')
@@ -518,7 +528,8 @@ export default class UI {
             file: p.name,
             enabled: true,
             loaded: false,
-            ...(bundled ? { overrides: true } : {})
+            ...(bundled ? { overrides: true } : {}),
+            ...(pkg.script !== undefined ? { script: true } : {})
           }
         ])
         lines.push(`装好了 ${pkg.manifest.name}（${id}）${warnings.length ? '；' + warnings.join('；') : ''}`)
@@ -532,7 +543,7 @@ export default class UI {
 
   /** 菜单里装 mod 的两个按钮（v15） */
   private bindModInstall(): void {
-    const wanted = (n: string) => /\.(json|png|mcmeta)$/i.test(n)
+    const wanted = (n: string) => /\.(json|png|mcmeta|js)$/i.test(n)
     $<HTMLInputElement>('modZip').addEventListener('change', (e) => {
       const input = e.target as HTMLInputElement
       const list = [...(input.files ?? [])].map((f) => ({ name: f.name, files: async () => readZip(await f.arrayBuffer(), wanted) }))
@@ -559,6 +570,64 @@ export default class UI {
     $('modReloadBtn').addEventListener('click', () => location.reload())
   }
 
+  // ---------------------------------------------------------------- 聊天栏和命令（v16）
+
+  /** mod 脚本和命令（game.ts 设） */
+  scripts: ScriptHost | null = null
+  chatOpen = false
+  private chatHistory: string[] = []
+  private historyAt = 0
+
+  /** T 打开聊天栏，/ 打开时先填好一个 /（原版 KeyMapping chat、command） */
+  private initChat(): void {
+    const input = $<HTMLInputElement>('chatInput')
+    document.addEventListener('keydown', (e) => {
+      if (this.chatOpen || !this.control.control.isLocked || e.repeat) return
+      if (e.code !== 'KeyT' && e.code !== 'Slash') return
+      e.preventDefault() // 不然这个 T 会被打进输入框
+      this.openChat(e.code === 'Slash' ? '/' : '')
+    })
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation()
+      if (e.key === 'Enter') {
+        const text = input.value
+        if (text.trim()) {
+          this.chatHistory.push(text)
+          for (const line of this.scripts?.input(text) ?? []) this.chat(line)
+        }
+        this.closeChat()
+      } else if (e.key === 'Escape') this.closeChat()
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        // 上下键翻以前输入过的
+        e.preventDefault()
+        const h = this.chatHistory
+        if (!h.length) return
+        this.historyAt = Math.max(0, Math.min(h.length, this.historyAt + (e.key === 'ArrowUp' ? -1 : 1)))
+        input.value = h[this.historyAt] ?? ''
+      }
+    })
+  }
+
+  openChat(prefix = ''): void {
+    const input = $<HTMLInputElement>('chatInput')
+    this.chatOpen = true
+    this.historyAt = this.chatHistory.length
+    $('chat').classList.add('open')
+    input.classList.remove('hidden')
+    input.value = prefix
+    this.control.control.unlock()
+    input.focus()
+  }
+
+  closeChat(): void {
+    const input = $<HTMLInputElement>('chatInput')
+    this.chatOpen = false
+    $('chat').classList.remove('open')
+    input.classList.add('hidden')
+    input.blur()
+    if (!this.control.vitals.dead && !this.control.sleeping) this.control.control.lock()
+  }
+
   private lastSleepAlpha = 0
   private actionTimer = 0
 
@@ -571,13 +640,13 @@ export default class UI {
     this.actionTimer = window.setTimeout(() => el.classList.add('fade'), 2000)
   }
 
-  /** 左下角的系统消息（v13，原版聊天栏）：10 秒后 1 秒淡出，最多留 5 条 */
+  /** 左下角的系统消息（v13，原版聊天栏）：10 秒后 1 秒淡出，最多留 10 条（v16 起有命令的回复，从 5 条加到 10 条） */
   chat(text: string): void {
     const box = $('chat')
     const line = document.createElement('div')
     line.textContent = text
     box.append(line)
-    while (box.children.length > 5) box.firstElementChild!.remove()
+    while (box.children.length > 10) box.firstElementChild!.remove()
     setTimeout(() => line.classList.add('fade'), 9000)
     setTimeout(() => line.remove(), 10000)
   }
@@ -633,4 +702,9 @@ export default class UI {
     this.f3.update(this.fps)
     this.noiseMap.update()
   }
+}
+
+/** 装带脚本的 mod 前的提示（v16） */
+export function scriptWarning(name: string, file: string): string {
+  return `「${name}」（${file}）带脚本。\n\n脚本和游戏本身一样运行：能改世界、背包、存档，也能联网。只装你信任的人做的 mod。\n\n要装吗？`
 }

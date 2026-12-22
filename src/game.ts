@@ -8,6 +8,7 @@
  *   Control  键鼠输入 → 移动、碰撞、挖放方块
  *   UI       菜单、准星、物品栏、F3、噪声图
  *   Sky      天空、太阳月亮星星、光照贴图、雾的颜色（v6）
+ *   ScriptHost  mod 脚本、随机刻、聊天栏的命令（v16）
  *
  * 每一帧：Control 移动玩家 → Terrain 按玩家位置加载区块 → UI 刷新 → 按时间更新天空和光照贴图 → 先画天空、再画地形
  */
@@ -23,6 +24,8 @@ import { CrackOverlay, ItemRenderer } from './items/render'
 import { ArrowRenderer, ExplosionFx, MobRenderer } from './entity/render'
 import { WorldSave } from './save/WorldSave'
 import { fullStateName, parseState } from './terrain/blocks'
+import { modCatalog, mods } from './mod/content'
+import { ScriptHost } from './mod/script'
 
 import './style.css'
 
@@ -38,6 +41,19 @@ const sky = new Sky()
 // v8：存档放在浏览器的 IndexedDB 里
 const store = new IdbStore()
 const ui = new UI(core, terrain, control, sky, store)
+
+// v16：mod 脚本。游戏的表都建好了、界面也有了（脚本出错要在聊天栏里显示），在打开世界之前运行
+const scripts = new ScriptHost(control.scriptBridge())
+scripts.onError = (mod, where, message) => {
+  const c = modCatalog().find((x) => x.id === mod)
+  if (c && !c.scriptError) {
+    c.scriptError = `${where}：${message}`
+    ui.renderMods()
+  }
+}
+scripts.load(mods())
+control.scripts = scripts
+ui.scripts = scripts
 
 // v8：存档。地址栏 ?world=<id> 打开一个存档；没有的话按 ?seed=&settings= 打开（或新建）这个种子的默认世界
 
@@ -146,4 +162,4 @@ const clock = new THREE.Clock()
 })()
 
 // 方便在浏览器控制台里调试：game.terrain.getBlock(0, 64, 0)
-Object.assign(window, { game: { core, player, terrain, control, ui, sky, store, save, parseState, fullStateName } })
+Object.assign(window, { game: { core, player, terrain, control, ui, sky, store, save, parseState, fullStateName, scripts } })

@@ -234,6 +234,29 @@ canvas {
 #chat div.fade {
   opacity: 0;
 }
+/* v16：命令的回复可能有好几行（/help） */
+#chat div {
+  white-space: pre-line;
+}
+/* 聊天栏打开时：消息不淡出，往上挪给输入框让位置 */
+#chat.open {
+  bottom: 44px;
+}
+#chat.open div.fade {
+  opacity: 1;
+}
+#chatInput {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: 12px;
+  padding: 6px 8px;
+  font: inherit;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  outline: none;
+}
 /* v13：睡觉时屏幕变暗（原版 #101020，透明度在 ui/index.ts 里按 sleepCounter 算） */
 #sleepOverlay {
   position: fixed;

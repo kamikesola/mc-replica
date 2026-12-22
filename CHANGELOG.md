@@ -2,6 +2,26 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v16 · 脚本 mod
+
+文章：[docs/articles/v16-脚本mod.md](docs/articles/v16-脚本mod.md) · 日志：[docs/notes/v16-notes.md](docs/notes/v16-notes.md) · 写 mod：[mods/README.md](mods/README.md)
+
+**新增**
+
+- 脚本 mod：`mod.json` 的 `script` 指向一个 `.js` 文件，游戏加载好以后在主线程里运行，拿到一个 `mc` 对象（`src/mod/script.ts`）
+- 事件：`useBlock`（右键方块）、`placeBlock`、`breakBlock`、`useItem`（右键用物品）、`eat`（吃完）、`attack`（打生物，能改伤害）、`tick`、`chat`；能 `cancel()` 的在原版动作之前发
+- 随机刻（`src/terrain/randomTick.ts`）：原版的挑格子公式和范围（区块中心离玩家 128 格以内），`mc.onRandomTick(方块, …)`；原版方块自己的随机刻行为还没做
+- 读写世界和玩家：`mc.world.getBlock / setBlock / dropItem / time / randomTickSpeed`，`mc.player` 的位置、生命值、饥饿、手上的东西、`give / heal / consumeHeld / teleport / message / actionBar`
+- 聊天栏：T 打开、/ 打开命令，上下键翻历史；内置 `/help`、`/give`、`/tp`（~ 相对坐标）、`/time`、`/gamerule randomTickSpeed`；mod 用 `mc.command` 加命令（重名时用 `/<mod>:<名字>`）
+- 示例 mod「魔法花园」（`mods/garden`）：种魔豆、随机刻长大、挖豆丛自动补种、魔杖（催熟、回血、打生物）、吃面包吃出魔豆、`/garden`、`/grow`
+- 装带脚本的 mod 前弹出提示；Mod 列表里标“带脚本”，脚本出错显示在列表里
+
+**已知问题**
+
+- 脚本和游戏在同一个线程里，死循环会让游戏卡住（用地址栏 `?mods=` 不加载 mod，再到菜单里关掉）
+- 脚本不能加新的生物、新的方块形状，不能改原版方块的行为以外的东西（比如不能改 UI、不能加界面）
+- 原版方块的随机刻（作物、草蔓延、树叶腐烂）还没做，只有 mod 登记的方块会随机刻
+
 ## v15 · 在游戏里加载 mod
 
 文章：[docs/articles/v15-在游戏里加载mod.md](docs/articles/v15-在游戏里加载mod.md) · 日志：[docs/notes/v15-notes.md](docs/notes/v15-notes.md) · 写 mod：[mods/README.md](mods/README.md)

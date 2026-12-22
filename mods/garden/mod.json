@@ -1,0 +1,177 @@
+{
+  "id": "garden",
+  "name": "魔法花园",
+  "version": "1.0.0",
+  "description": "v16 的示例脚本 mod：种魔豆（随机刻长大）、挖豆丛自动补种、魔杖（让豆子长大、回血、打生物）、/garden 和 /grow 命令",
+  "script": "main.js",
+  "blocks": [
+    {
+      "id": "garden:bean_sprout",
+      "name": "魔豆芽",
+      "textures": "garden:bean_sprout",
+      "shape": "cross",
+      "hardness": 0,
+      "item": false
+    },
+    {
+      "id": "garden:bean_plant",
+      "name": "魔豆苗",
+      "textures": "garden:bean_plant",
+      "shape": "cross",
+      "hardness": 0,
+      "item": false
+    },
+    {
+      "id": "garden:bean_bush",
+      "name": "魔豆丛",
+      "textures": "garden:bean_bush",
+      "shape": "cross",
+      "hardness": 0,
+      "light": 7,
+      "item": false
+    }
+  ],
+  "items": [
+    {
+      "id": "garden:magic_bean",
+      "name": "魔豆"
+    },
+    {
+      "id": "garden:wand",
+      "name": "魔杖",
+      "maxStack": 1
+    }
+  ],
+  "textures": {
+    "garden:bean_sprout": {
+      "palette": {
+        "g": "#3f9e3a",
+        "G": "#7fd96a",
+        "s": "#2f6e2a"
+      },
+      "rows": [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "....GG....GG....",
+        "...GggG..GggG...",
+        "....GggsgsgG....",
+        "......gssg......",
+        ".......ss.......",
+        ".......ss......."
+      ]
+    },
+    "garden:bean_plant": {
+      "palette": {
+        "g": "#3f9e3a",
+        "G": "#7fd96a",
+        "s": "#2f6e2a",
+        "p": "#9b59d0"
+      },
+      "rows": [
+        "................",
+        "................",
+        "................",
+        "................",
+        "......GG........",
+        ".....GggG.......",
+        "......Gggs......",
+        ".......ss..GG...",
+        ".......ssGggG...",
+        "...GG..ssggG....",
+        "..GggG.ss.......",
+        "...Gggsss.......",
+        "......gss.......",
+        ".......ss.......",
+        ".......ss.......",
+        ".......ss......."
+      ]
+    },
+    "garden:bean_bush": {
+      "palette": {
+        "g": "#3f9e3a",
+        "G": "#7fd96a",
+        "s": "#2f6e2a",
+        "p": "#9b59d0",
+        "P": "#e0b0ff"
+      },
+      "rows": [
+        "................",
+        "......GGG.......",
+        "....GGgpPgGG....",
+        "...GgggppggGG...",
+        "..GgpPgsggpPgG..",
+        "..GgppgsggppgG..",
+        "...Gggsssgggg...",
+        "..GGgpPsgpPgGG..",
+        ".GggggppsgppggG.",
+        ".Ggggggssgggg...",
+        "..GGgpPssgGG....",
+        "....ggppssg.....",
+        "......gss.......",
+        ".......ss.......",
+        ".......ss.......",
+        ".......ss......."
+      ]
+    },
+    "garden:magic_bean": {
+      "palette": {
+        "d": "#4b2370",
+        "p": "#9b59d0",
+        "P": "#e0b0ff",
+        "y": "#fff3a0"
+      },
+      "rows": [
+        "................",
+        "..........y.....",
+        ".........yyy....",
+        "..........y.....",
+        ".....dddd.......",
+        "....dppPPd......",
+        "...dpppPPPd.....",
+        "...dppppPPd.....",
+        "..dpppppPPd.....",
+        "..dppppppPd.....",
+        "..dpppppppd.....",
+        "...dppppppd.....",
+        "...ddppppd......",
+        ".....dddd.......",
+        "................",
+        "................"
+      ]
+    },
+    "garden:wand": {
+      "palette": {
+        "b": "#5a3a1a",
+        "w": "#8b5a2b",
+        "y": "#ffd84a",
+        "Y": "#fff6c0"
+      },
+      "rows": [
+        "................",
+        "...........y....",
+        "..........yYy...",
+        "........yyYYYyy.",
+        ".........yYYYy..",
+        "..........yYy...",
+        ".........wyyy...",
+        "........ww..y...",
+        ".......ww.......",
+        "......ww........",
+        ".....ww.........",
+        "....ww..........",
+        "...bw...........",
+        "..bb............",
+        "..b.............",
+        "................"
+      ]
+    }
+  }
+}

@@ -16,5 +16,7 @@ export function loadModFromDisk(id: string): ModPackage {
     }
   }
   if (existsSync(join(dir, 'data'))) walk(join(dir, 'data'))
+  // v16：脚本
+  if (manifest.script) return { manifest, files, script: readFileSync(join(dir, manifest.script), 'utf8') }
   return { manifest, files }
 }

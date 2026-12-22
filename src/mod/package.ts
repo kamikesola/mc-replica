@@ -11,6 +11,7 @@ import { decodePng } from './png'
  * 读哪些文件：
  *   data/**\/*.json                              原样读进 files（配方、战利品表、标签、世界生成……）
  *   assets/<ns>/textures/{block,item}/<名字>.png → 纹理 "<ns>:<名字>"（mod.json 里同名的纹理优先）
+ *   mod.json 的 script（v16）→ 脚本的源代码
  *
  * 压缩包里常常多套一层文件夹（rubies.zip 里是 rubies/mod.json），最外层只有一个文件夹时自动去掉。
  * 这个文件和 content.ts 一样不 import 游戏模块（菜单在游戏里用，启动时也可能用）。
@@ -141,5 +142,11 @@ export async function packageFromFiles(input: Map<string, Uint8Array>, fileName:
 
   validateMod(manifest)
   if (!modJson && !Object.keys(data).length) throw new Error('数据包里没有 data/ 下的 JSON 文件')
+  // v16：脚本（mod.json 的 script）
+  if (manifest.script !== undefined) {
+    const src = files.get(manifest.script)
+    if (!src) throw new Error(`mod.json 里写了 script: ${manifest.script}，但包里没有这个文件`)
+    return { pkg: { manifest, files: data, script: new TextDecoder().decode(src) }, warnings }
+  }
   return { pkg: { manifest, files: data }, warnings }
 }

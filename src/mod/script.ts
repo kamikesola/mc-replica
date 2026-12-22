@@ -1,0 +1,515 @@
+/**
+ * 脚本 mod（v16）：mod.json 的 script 指向一个 .js 文件，游戏加载好以后在主线程里运行一次。
+ *
+ * 脚本拿到一个 mc 对象（每个 mod 一个），用它登记事件、随机刻、命令，读写世界和玩家：
+ *
+ *   mc.on('useBlock', (e) => { ... e.cancel() })     右键方块（在原版的“用方块”之前，cancel 就不开门、不放方块）
+ *   mc.on('placeBlock' | 'breakBlock', ...)          放方块之前、挖掉方块之前（都能 cancel）
+ *   mc.on('useItem', ...)                            右键用手上的东西（没对着方块、或者方块什么都没做；cancel 就不吃、不拉弓）
+ *   mc.on('eat', ...)                                吃完一个东西
+ *   mc.on('attack', ...)                             打生物之前（能改 e.damage，能 cancel）
+ *   mc.on('tick', ...)                               每个游戏 tick（一秒 20 次）
+ *   mc.on('chat', ...)                               在聊天栏里说话（不是命令；cancel 就不显示）
+ *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
+ *   mc.command('grow', (args, ctx) => '回复', { usage, description })
+ *   mc.world.getBlock / setBlock / dropItem / time / randomTickSpeed
+ *   mc.player.x / y / z / health / food / heldItem / give / heal / consumeHeld / teleport / message ...
+ *
+ * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
+ * 这里不防恶意脚本，只防写错：事件里抛错不会让游戏停下，在聊天栏报一次、记在 mod 列表里，别的照常。
+ * 死循环防不了（主线程卡住）——打不开的时候用地址栏 ?mods= 不加载任何 mod，再到菜单里关掉它。
+ *
+ * 游戏这边只通过 GameBridge 和脚本打交道（control/index.ts 实现），测试里用一个假的世界。
+ */
+import type Chunk from '../terrain/chunk/Chunk'
+import { BLOCK_BY_NAME, BLOCK_OF, fullStateName, NAME_BY_BLOCK, parseState, STATE_COUNT } from '../terrain/blocks'
+import { isItem, maxStack, type ItemStack } from '../items/items'
+import { RandomTicker } from '../terrain/randomTick'
+import type { ModPackage } from './content'
+
+// ---------------------------------------------------------------- 游戏这边要提供的
+
+export interface PlayerHandle {
+  readonly x: number
+  readonly y: number
+  readonly z: number
+  readonly health: number
+  readonly maxHealth: number
+  readonly food: number
+  readonly mode: 'creative' | 'survival'
+  readonly sneaking: boolean
+  /** 手上的东西（快捷栏选中的那一格），没有就是 null */
+  readonly held: ItemStack | null
+  setHealth(h: number): void
+  /** 生存模式：手上的东西少 n 个（创造模式不少，和原版一样） */
+  consumeHeld(n: number): void
+  teleport(x: number, y: number, z: number): void
+}
+
+export interface GameBridge {
+  /** 状态编号；区块没加载是 null */
+  getBlock(x: number, y: number, z: number): number | null
+  /** 写一格并通知邻居（和玩家放方块一样）；区块没加载返回 false */
+  setBlock(x: number, y: number, z: number, state: number): boolean
+  /** 在方块中间掉一个物品（和挖方块掉东西一样） */
+  dropItem(x: number, y: number, z: number, stack: ItemStack): void
+  /** 放进背包，放不下的扔在玩家脚下 */
+  give(stack: ItemStack): void
+  message(text: string, where: 'chat' | 'actionbar'): void
+  player(): PlayerHandle
+  /** 加载着的区块（随机刻用） */
+  chunks(): Iterable<Chunk>
+  getTime(): number
+  setTime(t: number): void
+}
+
+// ---------------------------------------------------------------- 脚本看到的
+
+/** 一格方块：id 不带属性，state 是完整名字（原版存档的写法） */
+export interface BlockInfo {
+  id: string
+  props: Record<string, string>
+  state: string
+}
+
+export interface ItemInfo {
+  id: string
+  count: number
+}
+
+interface Cancellable {
+  readonly cancelled: boolean
+  cancel(): void
+}
+
+export type Face = 'down' | 'up' | 'north' | 'south' | 'west' | 'east'
+
+export interface ScriptEvents {
+  useBlock: Cancellable & { x: number; y: number; z: number; face: Face; block: BlockInfo; item: ItemInfo | null }
+  placeBlock: Cancellable & { x: number; y: number; z: number; block: BlockInfo; item: ItemInfo | null }
+  breakBlock: Cancellable & { x: number; y: number; z: number; block: BlockInfo; item: ItemInfo | null }
+  useItem: Cancellable & { item: ItemInfo | null }
+  eat: { item: ItemInfo }
+  attack: Cancellable & { target: { type: string; x: number; y: number; z: number; health: number }; item: ItemInfo | null; damage: number }
+  tick: { tick: number }
+  chat: Cancellable & { text: string }
+}
+export type EventName = keyof ScriptEvents
+/** 事件里除了 cancel 以外的字段（游戏这边传进来的） */
+type Payload<K extends EventName> = Omit<ScriptEvents[K], 'cancelled' | 'cancel'>
+
+export interface CommandContext {
+  reply(text: string): void
+}
+type CommandFn = (args: string[], ctx: CommandContext) => string | void
+interface Command {
+  name: string
+  mod: string | null
+  usage: string
+  description: string
+  fn: CommandFn
+}
+
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat']
+
+// ---------------------------------------------------------------- 工具
+
+export function blockInfo(s: number): BlockInfo {
+  const state = fullStateName(s)
+  const i = state.indexOf('[')
+  const props: Record<string, string> = {}
+  if (i >= 0)
+    for (const kv of state.slice(i + 1, -1).split(',')) {
+      const [k, v] = kv.split('=')
+      props[k] = v
+    }
+  return { id: NAME_BY_BLOCK[BLOCK_OF[s]], props, state }
+}
+
+const itemInfo = (st: ItemStack | null): ItemInfo | null => (st ? { id: st.item, count: st.count } : null)
+/** 不写命名空间就是 minecraft: */
+const withNs = (id: string) => (id.includes(':') ? id : `minecraft:${id}`)
+
+/** 方块名（可以带属性）+ 额外的属性 → 状态；不认识就抛错 */
+function stateFrom(block: string, props?: Record<string, string | number | boolean>): number {
+  const name = withNs(String(block))
+  let full = name
+  if (props && Object.keys(props).length) {
+    const i = name.indexOf('[')
+    const base = i < 0 ? name : name.slice(0, i)
+    const merged: Record<string, string> = i < 0 ? {} : Object.fromEntries(name.slice(i + 1, -1).split(',').map((kv) => kv.split('=') as [string, string]))
+    for (const [k, v] of Object.entries(props)) merged[k] = String(v)
+    full = `${base}[${Object.entries(merged).map(([k, v]) => `${k}=${v}`).join(',')}]`
+  }
+  const s = parseState(full)
+  if (s === undefined) throw new Error(`不认识的方块：${name}`)
+  return s
+}
+
+const num = (v: unknown, what: string): number => {
+  const n = Number(v)
+  if (!Number.isFinite(n)) throw new Error(`${what}要是数字：${String(v)}`)
+  return n
+}
+
+// ---------------------------------------------------------------- 脚本宿主
+
+interface Handler {
+  mod: string
+  fn: (e: never) => void
+}
+
+export class ScriptHost {
+  readonly ticker = new RandomTicker()
+  private handlers = new Map<EventName, Handler[]>(EVENTS.map((e) => [e, []]))
+  /** 方块编号 → 随机刻处理 */
+  private random = new Map<number, Handler[]>()
+  /** 状态 → 会不会随机刻（给 RandomTicker） */
+  private ticking = new Uint8Array(STATE_COUNT)
+  private commands = new Map<string, Command>()
+  /** 每个 mod 每个地方只在聊天栏报一次错 */
+  private reported = new Set<string>()
+  private ticks = 0
+  /** 脚本出错时（mod id、出错的地方、信息）：game.ts 记到 mod 列表里 */
+  onError: ((mod: string, where: string, message: string) => void) | null = null
+
+  constructor(private game: GameBridge) {
+    this.builtins()
+  }
+
+  /** 有没有登记任何东西（没有 mod 脚本时游戏这边可以跳过） */
+  get active(): boolean {
+    return this.random.size > 0 || EVENTS.some((e) => this.handlers.get(e)!.length > 0) || [...this.commands.values()].some((c) => c.mod)
+  }
+
+  // ---------------------------------------------------------------- 加载
+
+  /** 按顺序运行每个 mod 的脚本（mods() 的顺序 = 按 id 排序）。返回运行成功的 mod id */
+  load(mods: readonly ModPackage[]): string[] {
+    const ok: string[] = []
+    for (const m of mods) {
+      if (m.script === undefined) continue
+      const id = m.manifest.id
+      try {
+        // "use strict" 放在同一行，报错的行号和文件对得上；sourceURL 让浏览器的报错和调试器里显示 mods/<id>/main.js
+        const fn = new Function('mc', `"use strict";${m.script}\n//# sourceURL=mods/${id}/${m.manifest.script}`)
+        fn(this.api(m))
+        ok.push(id)
+      } catch (e) {
+        this.unregister(id) // 跑到一半出错：已经登记的都去掉，免得只生效一半
+        this.report(id, '加载', e)
+      }
+    }
+    return ok
+  }
+
+  private unregister(mod: string): void {
+    for (const list of this.handlers.values()) list.splice(0, list.length, ...list.filter((h) => h.mod !== mod))
+    for (const [b, list] of this.random) {
+      const rest = list.filter((h) => h.mod !== mod)
+      if (rest.length) this.random.set(b, rest)
+      else this.random.delete(b)
+    }
+    this.rebuildTicking()
+    for (const [k, c] of this.commands) if (c.mod === mod) this.commands.delete(k)
+  }
+
+  private rebuildTicking(): void {
+    this.ticking.fill(0)
+    for (let s = 0; s < STATE_COUNT; s++) if (this.random.has(BLOCK_OF[s])) this.ticking[s] = 1
+  }
+
+  private report(mod: string, where: string, e: unknown): void {
+    const message = e instanceof Error ? e.message : String(e)
+    console.error(`[${mod}] 脚本出错（${where}）`, e)
+    const key = `${mod}|${where}`
+    if (this.reported.has(key)) return
+    this.reported.add(key)
+    this.game.message(`[${mod}] 脚本出错（${where}）：${message}`, 'chat')
+    this.onError?.(mod, where, message)
+  }
+
+  // ---------------------------------------------------------------- 事件（游戏这边调）
+
+  /**
+   * 发一个事件，按 mod 的加载顺序调每个处理函数。返回事件对象：看 cancelled、或者被改过的字段（attack 的 damage）。
+   * 一个处理函数 cancel 以后，后面的照样会被调，它们能看到 cancelled（Forge 默认不再通知后面的，要 receiveCanceled；我们图简单都调）
+   */
+  emit<K extends EventName>(name: K, payload: Payload<K>): ScriptEvents[K] {
+    let cancelled = false
+    // 不能用 Object.assign：它会把 getter 读一次、存成固定的 false
+    const e = Object.defineProperties(payload, {
+      cancelled: { get: () => cancelled, enumerable: true },
+      cancel: { value: () => void (cancelled = true) }
+    }) as unknown as ScriptEvents[K]
+    for (const h of this.handlers.get(name)!) {
+      try {
+        ;(h.fn as (e: ScriptEvents[K]) => void)(e)
+      } catch (err) {
+        this.report(h.mod, name, err)
+      }
+    }
+    return e
+  }
+
+  /** 有没有人听这个事件（没有的话游戏这边不用准备事件对象） */
+  listens(name: EventName): boolean {
+    return this.handlers.get(name)!.length > 0
+  }
+
+  /** 每个游戏 tick：tick 事件，然后随机刻 */
+  tick(): void {
+    this.ticks++
+    if (this.listens('tick')) this.emit('tick', { tick: this.ticks })
+    if (this.random.size === 0) return
+    const p = this.game.player()
+    this.ticker.tick(this.game.chunks(), p.x, p.z, this.ticking, (x, y, z, s) => {
+      for (const h of this.random.get(BLOCK_OF[s]) ?? []) {
+        try {
+          ;(h.fn as (e: { x: number; y: number; z: number; block: BlockInfo }) => void)({ x, y, z, block: blockInfo(s) })
+        } catch (err) {
+          this.report(h.mod, `随机刻 ${NAME_BY_BLOCK[BLOCK_OF[s]]}`, err)
+        }
+      }
+    })
+  }
+
+  // ---------------------------------------------------------------- 聊天栏、命令
+
+  /** 聊天栏里按回车：/ 开头是命令，别的是说话。返回要显示在聊天栏里的行 */
+  input(text: string): string[] {
+    const t = text.trim()
+    if (!t) return []
+    if (!t.startsWith('/')) {
+      const e = this.emit('chat', { text: t })
+      return e.cancelled ? [] : [`<玩家> ${t}`]
+    }
+    return this.runCommand(t.slice(1))
+  }
+
+  runCommand(line: string): string[] {
+    const [name, ...args] = line.trim().split(/\s+/)
+    const c = this.commands.get(name)
+    if (!c) return [`未知的命令：/${name}（输入 /help 看有哪些）`]
+    const out: string[] = []
+    try {
+      const r = c.fn(args, { reply: (t) => out.push(String(t)) })
+      if (r !== undefined && r !== null) out.push(String(r))
+    } catch (e) {
+      // 内置命令的错（参数不对）直接显示；mod 命令的错也报一次到 mod 列表
+      if (c.mod) this.report(c.mod, `/${c.name}`, e)
+      else out.push((e as Error).message)
+    }
+    return out
+  }
+
+  /** 命令名（补全、帮助用）：有短名字的用短名字 */
+  commandList(): Command[] {
+    const seen = new Set<Command>()
+    const list: Command[] = []
+    for (const c of this.commands.values()) if (!seen.has(c)) seen.add(c), list.push(c)
+    return list
+  }
+
+  private addCommand(mod: string | null, name: string, fn: CommandFn, opts: { usage?: string; description?: string } = {}): void {
+    if (!/^[a-z0-9_]+$/.test(name)) throw new Error(`命令名只能用小写字母、数字、下划线：${name}`)
+    const c: Command = { name, mod, usage: opts.usage ?? '', description: opts.description ?? '', fn }
+    // mod 的命令总能用 /<mod>:<名字>；短名字 /<名字> 先到先得（内置的最先）
+    if (mod) this.commands.set(`${mod}:${name}`, c)
+    if (!this.commands.has(name)) this.commands.set(name, c)
+  }
+
+  private builtins(): void {
+    const g = this.game
+    this.addCommand(null, 'help', () => this.commandList().map((c) => `/${this.commands.get(c.name) === c ? c.name : `${c.mod}:${c.name}`}${c.usage ? ' ' + c.usage : ''}${c.description ? ' —— ' + c.description : ''}`).join('\n'), { description: '列出命令' })
+    this.addCommand(
+      null,
+      'give',
+      (args) => {
+        if (!args[0]) throw new Error('用法：/give <物品> [数量]')
+        const item = withNs(args[0])
+        if (!isItem(item)) throw new Error(`没有这个物品：${item}`)
+        const count = args[1] === undefined ? 1 : Math.floor(num(args[1], '数量'))
+        if (count < 1) throw new Error('数量要大于 0')
+        giveMany(g, item, count)
+        return `给了 ${count} 个 ${item}`
+      },
+      { usage: '<物品> [数量]', description: '给自己物品' }
+    )
+    this.addCommand(
+      null,
+      'tp',
+      (args) => {
+        if (args.length !== 3) throw new Error('用法：/tp <x> <y> <z>（~ 是现在的位置，~5 是往正方向 5 格）')
+        const p = g.player()
+        const [x, y, z] = args.map((a, i) => {
+          const base = [p.x, p.y, p.z][i]
+          return a.startsWith('~') ? base + (a.length > 1 ? num(a.slice(1), '坐标') : 0) : num(a, '坐标')
+        })
+        p.teleport(x, y, z)
+        return `传送到 ${x.toFixed(1)} ${y.toFixed(1)} ${z.toFixed(1)}`
+      },
+      { usage: '<x> <y> <z>', description: '传送' }
+    )
+    // 原版 TimeCommand：day 1000、noon 6000、night 13000、midnight 18000
+    const NAMED: Record<string, number> = { day: 1000, noon: 6000, night: 13000, midnight: 18000 }
+    this.addCommand(
+      null,
+      'time',
+      (args) => {
+        if (args[0] === 'query') return `现在是第 ${g.getTime()} tick（一天里的 ${g.getTime() % 24000}）`
+        if (args[0] !== 'set' || !args[1]) throw new Error('用法：/time set <day|noon|night|midnight|数字>，/time query')
+        const t = NAMED[args[1]] ?? Math.floor(num(args[1], '时间'))
+        g.setTime(t)
+        return `时间设成了 ${t}`
+      },
+      { usage: 'set <day|night|数字> | query', description: '改时间' }
+    )
+    this.addCommand(
+      null,
+      'gamerule',
+      (args) => {
+        if (args[0] !== 'randomTickSpeed') throw new Error('现在只有 randomTickSpeed（随机刻速度，默认 3）')
+        if (args[1] === undefined) return `randomTickSpeed = ${this.ticker.speed}`
+        const n = Math.floor(num(args[1], '随机刻速度'))
+        if (n < 0) throw new Error('随机刻速度不能小于 0')
+        this.ticker.speed = n
+        return `randomTickSpeed 设成了 ${n}`
+      },
+      { usage: 'randomTickSpeed [数字]', description: '游戏规则' }
+    )
+  }
+
+  // ---------------------------------------------------------------- 给脚本的 mc 对象
+
+  private api(m: ModPackage) {
+    const mod = m.manifest.id
+    const g = this.game
+    const host = this
+    const player = {
+      get x() {
+        return g.player().x
+      },
+      get y() {
+        return g.player().y
+      },
+      get z() {
+        return g.player().z
+      },
+      get health() {
+        return g.player().health
+      },
+      get maxHealth() {
+        return g.player().maxHealth
+      },
+      get food() {
+        return g.player().food
+      },
+      get mode() {
+        return g.player().mode
+      },
+      get sneaking() {
+        return g.player().sneaking
+      },
+      get heldItem(): ItemInfo | null {
+        return itemInfo(g.player().held)
+      },
+      give(item: string, count = 1) {
+        const id = withNs(item)
+        if (!isItem(id)) throw new Error(`没有这个物品：${id}`)
+        giveMany(g, id, Math.floor(num(count, '数量')))
+      },
+      heal(n: number) {
+        const p = g.player()
+        if (p.health > 0) p.setHealth(p.health + num(n, '回血量'))
+      },
+      setHealth(h: number) {
+        g.player().setHealth(num(h, '生命值'))
+      },
+      consumeHeld(n = 1) {
+        g.player().consumeHeld(Math.floor(num(n, '数量')))
+      },
+      teleport(x: number, y: number, z: number) {
+        g.player().teleport(num(x, 'x'), num(y, 'y'), num(z, 'z'))
+      },
+      message(text: unknown) {
+        g.message(String(text), 'chat')
+      },
+      actionBar(text: unknown) {
+        g.message(String(text), 'actionbar')
+      }
+    }
+    const world = {
+      getBlock(x: number, y: number, z: number): BlockInfo | null {
+        const s = g.getBlock(Math.floor(x), Math.floor(y), Math.floor(z))
+        return s === null ? null : blockInfo(s)
+      },
+      setBlock(x: number, y: number, z: number, block: string, props?: Record<string, string | number | boolean>): boolean {
+        return g.setBlock(Math.floor(x), Math.floor(y), Math.floor(z), stateFrom(block, props))
+      },
+      dropItem(x: number, y: number, z: number, item: string, count = 1) {
+        const id = withNs(item)
+        if (!isItem(id)) throw new Error(`没有这个物品：${id}`)
+        let left = Math.floor(num(count, '数量'))
+        while (left > 0) {
+          const n = Math.min(left, maxStack(id))
+          g.dropItem(Math.floor(x), Math.floor(y), Math.floor(z), { item: id, count: n })
+          left -= n
+        }
+      },
+      get time() {
+        return g.getTime()
+      },
+      set time(t: number) {
+        g.setTime(Math.floor(num(t, '时间')))
+      },
+      get randomTickSpeed() {
+        return host.ticker.speed
+      },
+      set randomTickSpeed(n: number) {
+        host.ticker.speed = Math.max(0, Math.floor(num(n, '随机刻速度')))
+      }
+    }
+    return Object.freeze({
+      mod: Object.freeze({ id: mod, name: m.manifest.name, version: m.manifest.version }),
+      on(name: EventName, fn: (e: never) => void) {
+        if (!EVENTS.includes(name)) throw new Error(`没有这个事件：${name}（有 ${EVENTS.join('、')}）`)
+        if (typeof fn !== 'function') throw new Error(`mc.on('${name}', …) 的第二个参数要是函数`)
+        host.handlers.get(name)!.push({ mod, fn })
+      },
+      onRandomTick(block: string, fn: (e: never) => void) {
+        const id = withNs(block)
+        const b = BLOCK_BY_NAME[id]
+        if (b === undefined) throw new Error(`不认识的方块：${id}`)
+        if (typeof fn !== 'function') throw new Error(`mc.onRandomTick('${id}', …) 的第二个参数要是函数`)
+        host.random.set(b, [...(host.random.get(b) ?? []), { mod, fn }])
+        host.rebuildTicking()
+      },
+      command(name: string, fn: CommandFn, opts?: { usage?: string; description?: string }) {
+        if (typeof fn !== 'function') throw new Error(`mc.command('${name}', …) 的第二个参数要是函数`)
+        host.addCommand(mod, String(name), fn, opts)
+      },
+      exists(id: string): boolean {
+        const full = withNs(id)
+        return isItem(full) || BLOCK_BY_NAME[full] !== undefined
+      },
+      message(text: unknown) {
+        g.message(String(text), 'chat')
+      },
+      log(...args: unknown[]) {
+        console.log(`[${mod}]`, ...args)
+      },
+      player: Object.freeze(player),
+      world: Object.freeze(world)
+    })
+  }
+}
+
+/** 给很多个：按最大堆叠数分成几组 */
+function giveMany(g: GameBridge, item: string, count: number): void {
+  while (count > 0) {
+    const n = Math.min(count, maxStack(item))
+    g.give({ item, count: n })
+    count -= n
+  }
+}

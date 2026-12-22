@@ -29,6 +29,7 @@ import { lineOfSight } from '../entity/clip'
 import { fixedTime, serverSkyDarken } from '../sky/formulas'
 import { cos as mthCos } from '../terrain/worldgen/math/Mth'
 import { blockLootTable } from '../mod/content'
+import { blockInfo, type Face, type GameBridge, type ScriptHost } from '../mod/script'
 import {
   bedAt,
   bedWorks,
@@ -251,6 +252,78 @@ export default class Control {
     return new THREE.Euler().setFromQuaternion(this.head.quaternion, 'YXZ').y
   }
 
+  // ---------------------------------------------------------------- mod 脚本（v16）
+
+  /** mod 脚本（game.ts 加载好以后设）；没有 mod 脚本时什么都不做 */
+  scripts: ScriptHost | null = null
+
+  private heldInfo() {
+    const h = this.held
+    return h ? { id: h.item, count: h.count } : null
+  }
+
+  /** 右键用手上的东西之前：mod 脚本 cancel 了返回 true */
+  private scriptUseItem(): boolean {
+    return !!this.scripts?.listens('useItem') && this.scripts.emit('useItem', { item: this.heldInfo() }).cancelled
+  }
+
+  /** 给 mod 脚本的接口（mod/script.ts 的 GameBridge） */
+  scriptBridge(): GameBridge {
+    const self = this
+    const player = {
+      get x() {
+        return self.player.pos.x
+      },
+      get y() {
+        return self.player.pos.y
+      },
+      get z() {
+        return self.player.pos.z
+      },
+      get health() {
+        return self.vitals.health
+      },
+      get maxHealth() {
+        return self.vitals.maxHealth
+      },
+      get food() {
+        return self.vitals.food.foodLevel
+      },
+      get mode() {
+        return self.mode
+      },
+      get sneaking() {
+        return self.keys.has('ShiftLeft') || self.keys.has('ShiftRight')
+      },
+      get held() {
+        return self.held
+      },
+      setHealth: (h: number) => this.vitals.setHealth(h),
+      consumeHeld: (n: number) => {
+        if (this.mode === 'survival' && n > 0) this.inventory.take(this.slot, n)
+      },
+      teleport: (x: number, y: number, z: number) => this.teleport(x, y, z)
+    }
+    return {
+      getBlock: (x, y, z) => this.terrain.getBlock(x, y, z),
+      setBlock: (x, y, z, s) => {
+        if (this.terrain.getBlock(x, y, z) === null) return false
+        this.terrain.updateBlock(x, y, z, s)
+        return true
+      },
+      dropItem: (x, y, z, st) => void this.drops.push(popResource(x, y, z, st)),
+      give: (st) => {
+        const left = this.inventory.addStack({ ...st })
+        if (left > 0) this.throwStack({ item: st.item, count: left })
+      },
+      message: (text, where) => this.onMessage?.(text, where),
+      player: () => player,
+      chunks: () => this.terrain.chunks.values(),
+      getTime: () => this.terrain.dayTime,
+      setTime: (t) => void (this.terrain.dayTime = t)
+    }
+  }
+
   // ---------------------------------------------------------------- 输入
 
   initKeyboard = () => {
@@ -292,7 +365,8 @@ export default class Control {
         if (e.button === 2 && this.interactMob(this.mobTarget)) return
       }
       // v10.4：右键先“用”准星对着的方块（开门、开箱子、放方块）；什么都没发生（手上是食物，或者对着空气）就开始吃
-      if (e.button === 2 && this.control.isLocked && (!this.target || !this.placeBlock())) this.startUsing()
+      // v16：mod 脚本的 useItem 事件在吃、拉弓之前，cancel 就什么都不做
+      if (e.button === 2 && this.control.isLocked && (!this.target || !this.placeBlock()) && !this.scriptUseItem()) this.startUsing()
       if (!this.control.isLocked || !this.target) return
       // 创造模式点一下就挖掉；生存模式按住左键慢慢挖（在 tick 里）
       // v10.1：创造模式拿着剑挖不动（原版 SwordItem.canAttackBlock）
@@ -348,6 +422,8 @@ export default class Control {
     const t = this.target!
     const type = this.terrain.getBlock(t.x, t.y, t.z)
     if (type === null || !BLOCKS[BLOCK_OF[type]].breakable) return
+    // v16：mod 脚本的 breakBlock 事件；cancel 就不挖掉（不掉东西、工具不掉耐久）
+    if (this.scripts?.listens('breakBlock') && this.scripts.emit('breakBlock', { x: t.x, y: t.y, z: t.z, block: blockInfo(type), item: this.heldInfo() }).cancelled) return
     // v10.3：箱子、熔炉里的东西撒出来（创造模式也撒，原版 Containers.dropContents 不看游戏模式）
     const be = this.terrain.blockEntities.remove(t.x, t.y, t.z)
     if (be) for (const st of be.items) if (st) this.drops.push(...dropContents(t.x, t.y, t.z, st))
@@ -469,6 +545,12 @@ export default class Control {
   /** 右键对着方块（v10.4 起返回有没有做了什么：没做的话就轮到吃东西） */
   placeBlock = (): boolean => {
     const t = this.target!
+    // v16：mod 脚本的 useBlock 事件，在原版的“用方块”之前（按着 Shift 也发，和原版 / Forge 一样，事件里能看 mc.player.sneaking）
+    const sc = this.scripts
+    if (sc?.listens('useBlock')) {
+      const s = this.terrain.getBlock(t.x, t.y, t.z)
+      if (s !== null && sc.emit('useBlock', { x: t.x, y: t.y, z: t.z, face: faceOf(t.nx, t.ny, t.nz), block: blockInfo(s), item: this.heldInfo() }).cancelled) return true
+    }
     // v9：右键先“用”方块（开关门、活板门、栅栏门），按着 Shift 时不用、直接放
     if (!this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) {
       const s = this.terrain.getBlock(t.x, t.y, t.z)
@@ -513,6 +595,11 @@ export default class Control {
     const b = this.player.body
     for (const [x, y, z, s] of result)
       if (collides(this.player.pos, b.width, b.height, (bx, by, bz) => (bx === x && by === y && bz === z ? collisionBoxes(s) : EMPTY))) return false
+    // v16：mod 脚本的 placeBlock 事件（门、床这种放两格的，事件里是第一格）；cancel 就不放，但这次右键算用掉了
+    if (this.scripts?.listens('placeBlock')) {
+      const [x, y, z, s] = result[0]
+      if (this.scripts.emit('placeBlock', { x, y, z, block: blockInfo(s), item: this.heldInfo() }).cancelled) return true
+    }
     for (const [x, y, z, s] of result) this.terrain.updateBlock(x, y, z, s)
     if (this.mode === 'survival') this.inventory.take(this.slot, 1)
     return true
@@ -596,6 +683,8 @@ export default class Control {
     const food = FOODS[u.item]
     this.vitals.eat(food)
     if (food.teleport) this.teleportRandomly(food.teleport)
+    // v16：mod 脚本的 eat 事件（吃完以后、手上的还没少）
+    if (this.scripts?.listens('eat')) this.scripts.emit('eat', { item: { id: u.item, count: 1 } })
     // 生存模式：少一个；碗、玻璃瓶放回这一格（这一格还有别的就塞进背包，塞不下扔出去）
     if (this.mode === 'survival') {
       this.inventory.take(u.slot, 1)
@@ -929,6 +1018,8 @@ export default class Control {
     }
     this.entities.tick()
     this.terrain.tick()
+    // v16：mod 脚本的 tick 事件、随机刻
+    this.scripts?.tick()
     // v10：挖方块、地上的物品
     if (this.mode === 'survival' && !v.dead && !this.sleeping) this.tickMining()
     if (!this.sleeping) this.tickUsing()
@@ -1037,7 +1128,6 @@ export default class Control {
     const p = this.player
     const w = weaponStats(this.held?.item)
     const h = attackStrength(this.attackTicker, w.speed)
-    this.attackTicker = 0
     const a = attackDamage(w.damage, h, {
       falling: this.vitals.fallDistance > 0,
       onGround: p.onGround,
@@ -1045,6 +1135,14 @@ export default class Control {
       sprinting: p.sprinting,
       blind: this.vitals.effects.has('blindness')
     })
+    // v16：mod 脚本的 attack 事件：能改伤害（e.damage），cancel 就当没打（攻击冷却也不重置）
+    if (this.scripts?.listens('attack')) {
+      const mp = m.body.pos
+      const e = this.scripts.emit('attack', { target: { type: `minecraft:${m.kind}`, x: mp.x, y: mp.y, z: mp.z, health: m.vitals.health }, item: this.heldInfo(), damage: a.damage })
+      if (e.cancelled) return
+      a.damage = Number(e.damage) || 0
+    }
+    this.attackTicker = 0
     if (a.damage <= 0) return
     const yaw = Math.PI - this.head.rotation.y // 原版 yRot（弧度）
     if (!m.hurtByPlayerAttack(a.damage, p.pos, a.sprintKnockback ? 1 : 0, yaw)) return
@@ -1473,3 +1571,8 @@ function deathMessage(type: string | null, by: string | null, climbed: string | 
 
 /** 羊吃草：草方块变成泥土 */
 const GRASS = { tall: BlockType.short_grass, dirt: BlockType.dirt }
+
+/** 准星点中的面 → 方向名（v16，给 mod 脚本） */
+function faceOf(nx: number, ny: number, nz: number): Face {
+  return ny > 0 ? 'up' : ny < 0 ? 'down' : nx > 0 ? 'east' : nx < 0 ? 'west' : nz > 0 ? 'south' : 'north'
+}

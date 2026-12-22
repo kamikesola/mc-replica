@@ -11,6 +11,9 @@
  * 所以这个文件不能 import 任何游戏模块，而且 setMods() 必须在它们加载之前调用（之后再调会报错）。
  *
  * 这里的东西都是纯数据（能 postMessage 给 Worker），不含函数。
+ *
+ * v16：mod 还可以带一个脚本（mod.json 的 script，默认没有）。脚本只在主线程、游戏加载好以后运行（mod/script.ts），
+ * 这里只存它的源代码（字符串）。
  */
 
 // ---------------------------------------------------------------- 格式
@@ -26,6 +29,8 @@ export interface ModManifest {
   items?: ModItemDef[]
   /** 纹理 id → 像素画。方块、物品的纹理写这里的 id，或者游戏自带的程序纹理名（stone、deepslate_top……） */
   textures?: Record<string, ModTextureDef>
+  /** v16：脚本文件（相对 mod 文件夹，比如 main.js）。能完全控制游戏，见 mods/README.md */
+  script?: string
 }
 
 export interface ModBlockDef {
@@ -83,6 +88,8 @@ export interface ModTextureDef {
 export interface ModPackage {
   manifest: ModManifest
   files: Record<string, unknown>
+  /** v16：脚本的源代码（mod.json 写了 script 时） */
+  script?: string
 }
 
 // ---------------------------------------------------------------- 当前加载的 mod
@@ -119,6 +126,7 @@ export function validateMod(m: ModManifest): void {
     if (!NAMESPACED.test(d.id)) throw new Error(`${m.id}：id 要带命名空间（${m.id}:名字）：${d.id}`)
     if (!d.id.startsWith(`${m.id}:`)) throw new Error(`${m.id}：只能注册自己命名空间下的东西：${d.id}`)
   }
+  if (m.script !== undefined && !/^(?!\/)(?!.*\.\.)[\w./-]+\.js$/.test(m.script)) throw new Error(`${m.id}：script 要是 mod 文件夹里的一个 .js 文件（比如 main.js）：${m.script}`)
   for (const [id, t] of Object.entries(m.textures ?? {})) {
     if (t.rgba !== undefined) {
       if (atob(t.rgba).length !== 16 * 16 * 4) throw new Error(`${m.id}：纹理 ${id} 的像素数据不是 16×16`)
@@ -148,6 +156,10 @@ export interface ModCatalogEntry {
   error?: string
   /** 装的 mod 和自带的同名，替换了自带的 */
   overrides?: boolean
+  /** v16：带脚本 */
+  script?: boolean
+  /** v16：脚本出错（加载时没运行完，或者后来哪个事件里出错） */
+  scriptError?: string
 }
 
 let CATALOG: ModCatalogEntry[] = []

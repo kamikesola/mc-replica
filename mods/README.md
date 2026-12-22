@@ -1,13 +1,12 @@
 # 写一个 mod
 
-mc-replica 的 mod 是 `mods/` 下的一个文件夹，不用写代码：在 `mod.json` 里声明方块、物品、纹理，
-在 `data/` 下放原版格式的数据包文件（配方、战利品表、方块标签、世界生成）。示例见 [rubies/](rubies/)（红宝石）。
+mc-replica 的 mod 是 `mods/` 下的一个文件夹：在 `mod.json` 里声明方块、物品、纹理，
+在 `data/` 下放原版格式的数据包文件（配方、战利品表、方块标签、世界生成），要自定义行为再加一个 JavaScript 脚本（v16）。
+示例见 [rubies/](rubies/)（红宝石，只有数据）和 [garden/](garden/)（魔法花园，带脚本）。
 
 启动时游戏先读 mod，再建方块表、物品表：mod 的东西和原版走同一套注册流程，接在原版后面。
 存档里按名字存方块（`rubies:ruby_ore`），装上、卸掉、换 mod 都不会让别的方块错位；卸掉 mod 后，它的方块读进来是空气。
 
-> mod 只能写数据（JSON 和 PNG）。写 JavaScript 加自定义行为是 v16。
->
 > 两种用法：放进仓库的 `mods/` 再构建（自带的 mod），或者打成 zip 在游戏菜单里装（v15，见下面的“在游戏里装”）。
 
 ## 文件夹
@@ -22,6 +21,8 @@ mods/<id>/
     <id>/worldgen/placed_feature/*.json        地物放在哪
     <id>/worldgen/biome_modifier/*.json        把地物加进已有的群系（我们的扩展，原版没有）
     minecraft/tags/block/*.json                往原版标签里加方块（用镐挖、要铁镐……）
+  assets/<id>/textures/block|item/*.png        PNG 纹理（v15）
+  main.js                                      脚本（v16，mod.json 里写 "script": "main.js"）
 ```
 
 `<id>` 是 mod 的 id，也是命名空间：小写字母、数字、下划线，不能是 `minecraft`。
@@ -125,6 +126,88 @@ gems/
 **装了打不开怎么办**：装不了的包（JSON 写错、PNG 不对……）在装的时候就会报错；检查不过的 mod 启动时跳过，菜单里写原因；
 如果游戏整个没加载起来（比如方块用了一个不存在的纹理），会显示“游戏没能启动”和错误信息，点“关掉所有 mod 并重新加载”，再到菜单里一个个打开找是哪个。
 
+## 脚本（v16）
+
+`mod.json` 里写 `"script": "main.js"`（mod 文件夹里的一个 `.js` 文件），游戏加载好以后运行一次。
+方块、物品、纹理、配方还是写在 `mod.json` 和 `data/` 里，脚本只管“行为”：登记事件、随机刻、命令，读写世界和玩家。完整的例子见 [garden/main.js](garden/main.js)。
+
+```js
+// 拿着魔豆右键泥土的顶面：种一棵豆芽
+mc.on('useBlock', (e) => {
+  if (e.item?.id === 'garden:magic_bean' && e.face === 'up' && e.block.id === 'minecraft:dirt') {
+    mc.world.setBlock(e.x, e.y + 1, e.z, 'garden:bean_sprout')
+    mc.player.consumeHeld(1)
+    e.cancel() // 不再做原版的事（放方块、吃东西）
+  }
+})
+// 豆芽的随机刻：1/3 的机会长大
+mc.onRandomTick('garden:bean_sprout', (e) => {
+  if (Math.random() < 1 / 3) mc.world.setBlock(e.x, e.y, e.z, 'garden:bean_plant')
+})
+mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名字]', description: '打个招呼' })
+```
+
+> **脚本和游戏本身一样运行**（和 Java 版的 Forge、Fabric mod 一样）：能改世界、背包、存档，也能联网。
+> 所以在游戏里装带脚本的 mod 时会先问一句。只装你信任的人做的 mod。
+
+### 事件：`mc.on(名字, (e) => …)`
+
+| 事件 | 什么时候 | e 里有 | 能 `e.cancel()` |
+| --- | --- | --- | --- |
+| `useBlock` | 右键方块，在原版的开门、开箱子、放方块之前 | `x y z`、`face`（`up` `down` `north` `south` `west` `east`）、`block`、`item` | 能：原版的都不做 |
+| `placeBlock` | 放方块之前（门、床这种两格的给第一格） | `x y z`、`block`（要放的）、`item` | 能：不放 |
+| `breakBlock` | 挖掉方块之前（生存、创造都发） | `x y z`、`block`、`item` | 能：不挖掉、不掉东西、工具不掉耐久 |
+| `useItem` | 右键用手上的东西：没对着方块，或者方块什么都没做；在吃、拉弓、穿盔甲之前 | `item`（可能是 null） | 能：不吃、不拉弓 |
+| `eat` | 吃完一个东西 | `item` | 不能 |
+| `attack` | 左键打生物，算完伤害、还没扣血 | `target`（`type` `x` `y` `z` `health`）、`item`、`damage`（能改） | 能：当没打 |
+| `tick` | 每个游戏 tick（一秒 20 次） | `tick`（第几个） | 不能 |
+| `chat` | 在聊天栏里说话（不是命令） | `text` | 能：不显示 |
+
+`block` 是 `{ id: 'minecraft:oak_stairs', props: { facing: 'east', … }, state: 'minecraft:oak_stairs[facing=east,…]' }`，
+`item` 是 `{ id, count }`（快照，改它没用；要改背包用 `mc.player` 的方法）。几个 mod 听同一个事件时按 mod id 的顺序调，
+前面的 cancel 了后面的照样会被调，能从 `e.cancelled` 看到。
+
+### 随机刻：`mc.onRandomTick(方块, (e) => …)`
+
+和原版一样：每个 tick，玩家周围（区块中心 128 格以内）每个 16×16×16 的 section 随机挑 3 格（`/gamerule randomTickSpeed`），
+挑到登记过的方块就调一次，`e` 是 `{ x, y, z, block }`。一格平均 68 秒被挑中一次。原版方块自己的随机刻（作物长大、草蔓延）还没做。
+
+### 命令：`mc.command(名字, (args, ctx) => 回复, { usage, description })`
+
+聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
+也可以 `ctx.reply(文字)` 回好几行。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
+你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`、`/tp <x> <y> <z>`（`~` 相对坐标）、
+`/time set <day|noon|night|midnight|数字>`、`/time query`、`/gamerule randomTickSpeed [数字]`。
+
+### 世界和玩家
+
+| | |
+| --- | --- |
+| `mc.world.getBlock(x, y, z)` | `block`；区块没加载是 `null` |
+| `mc.world.setBlock(x, y, z, 方块, 属性?)` | 方块可以带属性（`'oak_log[axis=x]'`），也可以另给 `{ axis: 'x' }`；会通知邻居（门、红石照常反应）。区块没加载返回 `false` |
+| `mc.world.dropItem(x, y, z, 物品, 数量?)` | 在这格方块中间掉东西（和挖方块掉的一样） |
+| `mc.world.time` | 时间（tick，能写） |
+| `mc.world.randomTickSpeed` | 随机刻速度（能写） |
+| `mc.player.x / y / z` | 脚的位置 |
+| `mc.player.health / maxHealth / food` | 生命值（20 = 10 颗心）、饥饿值 |
+| `mc.player.mode / sneaking / heldItem` | `'creative'` 或 `'survival'`、按着 Shift 没有、手上的东西 |
+| `mc.player.give(物品, 数量?)` | 放进背包，放不下的扔在脚下 |
+| `mc.player.heal(n) / setHealth(n)` | 回血、设生命值 |
+| `mc.player.consumeHeld(n?)` | 生存模式下手上的东西少 n 个（创造模式不少，和原版一样） |
+| `mc.player.teleport(x, y, z)` | 传送 |
+| `mc.player.message(文字) / actionBar(文字)` | 聊天栏、快捷栏上方的提示 |
+| `mc.exists(id)` | 有没有这个物品或方块 |
+| `mc.message(文字)`、`mc.log(…)` | 聊天栏、浏览器控制台（F12） |
+| `mc.mod` | `{ id, name, version }` |
+
+方块、物品的名字不写命名空间就是 `minecraft:`。传错东西（不认识的方块、不是数字的坐标）会抛错。
+
+### 出错了
+
+- 脚本加载时抛错：这个 mod 登记的东西全部撤掉，聊天栏和 Mod 列表里显示错误，别的 mod 照常
+- 事件、随机刻、命令里抛错：聊天栏里报一次（同一个地方不重复报），Mod 列表里显示，游戏照常；详细的错误在浏览器控制台里（报错的文件名是 `mods/<id>/main.js`）
+- 死循环会让游戏卡住（脚本和游戏在同一个线程里）：在地址栏加 `?mods=` 打开（一个 mod 都不加载），在菜单里关掉它，再去掉 `?mods=`
+
 ## 加载哪些 mod
 
 默认加载 `mods/` 下所有的和装的（关掉的除外）。地址栏 `?mods=rubies,foo` 只加载这几个，`?mods=` 一个都不加载。菜单里“Mod”一栏能看到加载了什么；
@@ -132,7 +215,8 @@ gems/
 
 ## 还不能做的
 
-- 自定义行为（右键方块做什么、每 tick 做什么）、新的生物、新的方块形状（v16 的脚本 mod）
+- 新的生物、新的方块形状、新的界面
+- 脚本里改原版方块、物品已有的行为以外的东西（比如原版方块自己的随机刻、怪物的 AI）
 - 有资源包时 mod 方块也用 mod 自己的纹理（资源包里没有它的模型）
 - 方块模型（`assets/<id>/models/`）：形状只能用上面那几种
 - 装、删、开关 mod 后要重新加载页面

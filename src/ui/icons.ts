@@ -1,3 +1,4 @@
+import { itemArt } from './itemArt'
 import { BLOCKS, type BlockType } from '../terrain/blocks'
 import { blockOfItem } from '../items/items'
 import { resourceName } from '../terrain/models/bakery'
@@ -113,6 +114,9 @@ async function makeItemIcon(item: string, pack: LoadedPack | null): Promise<stri
       }
     }
   }
+  // v19：工具、盔甲、书这些自己画（放得下去的物品，比如红石，也先看这里）
+  const art = ns === 'minecraft' ? itemArt(short) : null
+  if (art) return art
   const b = blockOfItem(item)
   if (b !== undefined && BLOCKS[b]?.textures) return blockIcon(b)
   return letterIcon(item)

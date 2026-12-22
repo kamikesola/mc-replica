@@ -705,6 +705,52 @@ export class SparkleFx {
   }
 }
 
+/** 横扫的刀光（v19，原版 SweepAttackParticle：一张弧形的白光，8 帧、大约 4 tick） */
+export class SweepFx {
+  private readonly group = new THREE.Group()
+  private readonly list: { sprite: THREE.Sprite; age: number }[] = []
+  private readonly texture = pixelTexture(paintSweep())
+
+  constructor(scene: THREE.Scene) {
+    scene.add(this.group)
+  }
+
+  add(x: number, y: number, z: number): void {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.texture, transparent: true, depthWrite: false }))
+    sprite.position.set(x, y, z)
+    sprite.scale.set(2, 1, 1)
+    this.group.add(sprite)
+    this.list.push({ sprite, age: 0 })
+  }
+
+  update(dt: number): void {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const p = this.list[i]
+      p.age += dt
+      p.sprite.material.opacity = Math.max(0, 1 - p.age / 4)
+      if (p.age < 4) continue
+      this.group.remove(p.sprite)
+      p.sprite.material.dispose()
+      this.list.splice(i, 1)
+    }
+  }
+}
+
+function paintSweep(): HTMLCanvasElement {
+  const c = Object.assign(document.createElement('canvas'), { width: 32, height: 16 })
+  const g = c.getContext('2d')!
+  for (let x = 0; x < 32; x++)
+    for (let y = 0; y < 16; y++) {
+      // 两个椭圆之间的月牙
+      const outer = ((x - 15.5) / 15.5) ** 2 + ((y - 3) / 11) ** 2
+      const inner = ((x - 15.5) / 14) ** 2 + ((y - 1) / 9) ** 2
+      if (outer > 1 || inner < 1 || y < 3) continue
+      g.fillStyle = outer > 0.85 ? '#cfd8dc' : '#ffffff'
+      g.fillRect(x, y, 1, 1)
+    }
+  return c
+}
+
 function paintArt(rows: string[], palette: Record<string, string>): HTMLCanvasElement {
   const c = Object.assign(document.createElement('canvas'), { width: rows[0].length, height: rows.length })
   const g = c.getContext('2d')!

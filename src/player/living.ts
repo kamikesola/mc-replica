@@ -115,7 +115,8 @@ export function livingTick(p: Player, v: Vitals, input: MoveInput, world: Living
     const canBreathe = v.effects.has('water_breathing') || v.effects.has('conduit_power') || (v.isPlayer && v.creative)
     if (p.eyeInWater) {
       if (!canBreathe) {
-        v.air--
+        // v19：水下呼吸（原版 decreaseAirSupply）
+        if (!(v.oxygenBonus > 0 && Math.random() >= 1 / (v.oxygenBonus + 1))) v.air--
         if (v.air === -20) {
           v.air = 0
           v.hurt('drown', 2)

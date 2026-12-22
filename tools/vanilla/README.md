@@ -230,3 +230,13 @@ python3 tools/vanilla/make-xp-fixture.py server-extract/META-INF/versions/1.21.4
 
 写出 `tests/fixtures/xp18.json`，约 1 分钟。和 `GrowthDump` 一样在服务端进程里跑：自己造经验球、鸡蛋、一个没联网的玩家，一 tick 一 tick 地推，记下位置；
 再把每种矿石给多少经验、16 × 16 种羊毛混色、加经验以后的等级导出来。
+
+## 附魔（v19）
+
+```bash
+python3 tools/vanilla/gen-enchantments.py <generated/reports/items.json> <1.21.4 的 jar>      # → src/items/enchantments.json
+javac -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/XpDump.java tools/vanilla/EnchDump.java
+python3 tools/vanilla/make-ench-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+第二步写出 `tests/fixtures/ench19.json`，约 1 分钟：在服务端进程里打开真的附魔台、铁砧、砂轮菜单，放东西进去，读出结果和要花的等级。

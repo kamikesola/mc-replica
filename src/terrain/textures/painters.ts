@@ -945,6 +945,39 @@ const sapling = (trunk: number, leaf: number, narrow = false) => (c: Canvas, r: 
 }
 const farmland = (base: number) => (c: Canvas, r: () => number) => c.fill((_, y) => shade(hex(base), (y % 4 === 0 ? 0.72 : y % 4 === 1 ? 0.88 : 1) * (0.93 + r() * 0.14)))
 
+// v19：附魔台（黑曜石底座、红布、钻石角）、书架，自己画的样子
+const tableBase = (r: () => number) => shade(hex(r() < 0.15 ? 0x3b2754 : 0x191225), 0.85 + r() * 0.3)
+const enchantTop = (c: Canvas, r: () => number) =>
+  c.fill((x, y) => {
+    const e = Math.min(x, y, 15 - x, 15 - y)
+    const corner = Math.min(x, 15 - x) + Math.min(y, 15 - y)
+    if (corner <= 2) return shade(hex(0x5fe3d6), 0.85 + r() * 0.25)
+    if (e === 0) return tableBase(r)
+    const d = Math.abs(x - 7.5) + Math.abs(y - 7.5)
+    return shade(hex(e === 1 || (d > 5 && d < 6.5) ? 0xd9b24a : 0xa3202a), 0.9 + r() * 0.15)
+  })
+const enchantSide = (c: Canvas, r: () => number) =>
+  c.fill((x, y) => {
+    if (y < 7 && (x < 2 || x > 13) && y > 3) return shade(hex(0x5fe3d6), 0.8 + r() * 0.25)
+    // 桌布垂下来一圈锯齿边
+    const hang = 7 + (x % 4 < 2 ? 1 : 0)
+    if (y < hang) return shade(hex(y === hang - 1 ? 0xd9b24a : 0xa3202a), 0.85 + r() * 0.15)
+    return tableBase(r)
+  })
+const bookshelfSide = (c: Canvas, r: () => number) => {
+  const spines = [0x8c2f2a, 0x2f5f8c, 0x3f7a3a, 0x8a6a2c, 0x5c3a7a, 0xb08d57, 0x2d2d3a]
+  const pick = Array.from({ length: 32 }, () => spines[Math.floor(r() * spines.length)])
+  const tall = Array.from({ length: 32 }, () => Math.floor(r() * 2))
+  c.fill((x, y) => {
+    if (y === 0 || y === 7 || y === 8 || y === 15) return shade(hex(0xa07c48), 0.85 + r() * 0.2)
+    const row = y < 8 ? 0 : 1
+    const top = row ? 9 : 1
+    const book = row * 16 + (x >> 1)
+    if (x === 0 || x === 15 || y - top < tall[book]) return shade(hex(0x3a2814), 0.9 + r() * 0.1)
+    return shade(hex(pick[book]), y - top === 2 ? 1.35 : x % 2 ? 0.78 : 1)
+  })
+}
+
 type Wood = 'oak' | 'spruce' | 'birch' | 'jungle' | 'acacia' | 'cherry' | 'dark_oak' | 'pale_oak'
 type Age8 = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
 type CropTexture = `wheat_${Age8}` | `gourd_stem_${Age8}` | `${'carrots' | 'potatoes' | 'beetroots'}_${0 | 1 | 2 | 3}` | `nether_wart_${0 | 1 | 2}` | `${Wood}_sapling`
@@ -1225,6 +1258,10 @@ export const PAINTERS = {
   // v17
   farmland: farmland(0x8a6242),
   farmland_moist: farmland(0x54381f),
+  // v19
+  enchanting_table_top: enchantTop,
+  enchanting_table_side: enchantSide,
+  bookshelf: bookshelfSide,
   ...CROPS
 } satisfies Record<string, (c: Canvas, r: () => number) => void>
 

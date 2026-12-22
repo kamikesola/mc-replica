@@ -13,7 +13,7 @@
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.command('grow', (args, ctx) => '回复', { usage, description })
  *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed
- *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / heal / consumeHeld / teleport / message ...
+ *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / heal / consumeHeld / teleport / message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
  * 这里不防恶意脚本，只防写错：事件里抛错不会让游戏停下，在聊天栏报一次、记在 mod 列表里，别的照常。
@@ -23,6 +23,7 @@
  */
 import type Chunk from '../terrain/chunk/Chunk'
 import { BLOCK_BY_NAME, BLOCK_OF, fullStateName, NAME_BY_BLOCK, parseState, STATE_COUNT } from '../terrain/blocks'
+import { compatible, ENCHANTED_BOOK, enchantName, ENCHANTMENTS, enchantsOf, setEnchants } from '../items/enchant'
 import { isItem, maxStack, type ItemStack } from '../items/items'
 import { RandomTicker } from '../terrain/randomTick'
 import type { ModPackage } from './content'
@@ -48,6 +49,8 @@ export interface PlayerHandle {
   readonly totalXp: number
   giveXp(points: number): void
   giveLevels(levels: number): void
+  /** v19：换掉手上的东西（附魔以后） */
+  setHeld(stack: ItemStack | null): void
   teleport(x: number, y: number, z: number): void
 }
 
@@ -85,6 +88,9 @@ export interface BlockInfo {
 export interface ItemInfo {
   id: string
   count: number
+  /** v19：附魔（id → 等级）、铁砧改的名字，没有就没有这两项 */
+  enchantments?: Record<string, number>
+  name?: string
 }
 
 interface Cancellable {
@@ -136,7 +142,28 @@ export function blockInfo(s: number): BlockInfo {
   return { id: NAME_BY_BLOCK[BLOCK_OF[s]], props, state }
 }
 
-const itemInfo = (st: ItemStack | null): ItemInfo | null => (st ? { id: st.item, count: st.count } : null)
+export function itemInfo(st: ItemStack | null): ItemInfo | null {
+  if (!st) return null
+  const out: ItemInfo = { id: st.item, count: st.count }
+  if (st.ench) out.enchantments = { ...st.ench }
+  if (st.name) out.name = st.name
+  return out
+}
+
+/** 给手上的东西附魔（v19，原版 EnchantCommand 的规则）：能附、不冲突、不超过最高等级；做不到就抛错。返回附魔的名字 */
+function enchantHeld(p: PlayerHandle, id: string, level: number): string {
+  const e = ENCHANTMENTS.get(withNs(id))
+  if (!e) throw new Error(`没有这种附魔：${withNs(id)}`)
+  const st = p.held
+  if (!st) throw new Error('手上没有东西')
+  if (level < 1 || level > e.maxLevel) throw new Error(`${e.name}最高 ${e.maxLevel} 级`)
+  if (st.item !== ENCHANTED_BOOK && !e.supported.has(st.item)) throw new Error(`${e.name}不能附在这个上面`)
+  const have = enchantsOf(st)
+  const clash = Object.keys(have).map((k) => ENCHANTMENTS.get(k)).find((o) => o && o !== e && !compatible(e, o))
+  if (clash) throw new Error(`${e.name}和${clash.name}不能一起`)
+  p.setHeld(setEnchants(st, { ...have, [e.id]: level }))
+  return enchantName(e.id, level)
+}
 /** 不写命名空间就是 minecraft: */
 const withNs = (id: string) => (id.includes(':') ? id : `minecraft:${id}`)
 
@@ -365,6 +392,16 @@ export class ScriptHost {
       },
       { usage: '<x> <y> <z>', description: '传送' }
     )
+    // v19：原版 /enchant <玩家> <附魔> [等级]，省掉玩家
+    this.addCommand(
+      null,
+      'enchant',
+      (args) => {
+        if (!args[0]) throw new Error('用法：/enchant <附魔> [等级]，比如 /enchant sharpness 5')
+        return `附上了 ${enchantHeld(g.player(), args[0], args[1] === undefined ? 1 : Math.floor(num(args[1], '等级')))}`
+      },
+      { usage: '<附魔> [等级]', description: '给手上的东西附魔' }
+    )
     // v18：原版 /experience add <玩家> <数量> [points|levels]，这里只有自己一个人，省掉玩家
     this.addCommand(
       null,
@@ -452,6 +489,9 @@ export class ScriptHost {
       },
       giveLevels(levels: number) {
         g.player().giveLevels(Math.floor(num(levels, '等级')))
+      },
+      enchantHeld(id: string, level = 1): string {
+        return enchantHeld(g.player(), id, Math.floor(num(level, '等级')))
       },
       get heldItem(): ItemInfo | null {
         return itemInfo(g.player().held)

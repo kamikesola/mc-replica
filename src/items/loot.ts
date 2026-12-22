@@ -1,5 +1,6 @@
 import { BLOCK_OF, NAME_BY_BLOCK, propOf } from '../terrain/blocks'
 import { blockLootTable } from '../mod/content'
+import { enchantLevel } from './enchant'
 import type { ItemStack } from './items'
 import { inItemTag } from './recipes'
 import { cookingRecipe } from './smelting'
@@ -12,7 +13,13 @@ export interface LootEntity {
   sheared?: boolean
   /** v11.1：是被玩家打死的吗（原版 killed_by_player：最后一次被玩家打在 100 tick 以内）；不写当作是 */
   killedByPlayer?: boolean
+  /** v19：玩家手上拿的（抢夺看它）；melee：是用它亲手打死的（火焰附加的剑打死的猪掉熟肉） */
+  weapon?: ItemStack | null
+  melee?: boolean
 }
+
+/** v19：挖方块用的东西：带附魔的一组，或者只是物品名 */
+export type LootTool = ItemStack | string | undefined | null
 
 /**
  * 战利品表（v10，原版 LootTable）：方块被挖掉时掉什么。原版每种方块一个 JSON（data/minecraft/loot_table/blocks/），比如：
@@ -24,7 +31,7 @@ export interface LootEntity {
  *
  * 一个表有几个“池”（pool），每个池抽 rolls 次，每次从满足条件的条目里按权重抽一个，再按函数改数量。
  * 这里实现了方块表里常用的那些条件、条目、函数。v10.1 起有了工具：match_tool 会看手上拿的是什么（剪刀剪树叶掉树叶、
- * 剪草掉草）；还没有附魔，所以要精准采集的条件一律不满足，时运等级当成 0。
+ * 剪草掉草）。v19 起有了附魔：精准采集、时运（apply_bonus、table_bonus）、抢夺（enchanted_count_increase、random_chance_with_enchanted_bonus）。
  */
 
 type Json = Record<string, unknown>
@@ -43,6 +50,8 @@ export class LootTables {
 
   /** 挖的时候手上拿的物品（v10.1，match_tool 用） */
   private tool: string | undefined
+  /** v19：看附魔的那件东西（挖的工具，或者打死它时手上拿的） */
+  private enchanted: ItemStack | null = null
   /** v11：实体的表——是谁掉的 */
   private entity: LootEntity | undefined
   /** v11.1：被爆炸炸掉的方块——爆炸的半径（每个掉落物 1 / 半径 的概率留下来） */
@@ -54,6 +63,7 @@ export class LootTables {
    */
   entityDrops(table: string, entity: LootEntity): ItemStack[] | null {
     this.tool = undefined
+    this.enchanted = entity.killedByPlayer === false ? null : (entity.weapon ?? null)
     this.explosionRadius = undefined
     this.entity = entity
     const out = this.roll(table, -1)
@@ -73,8 +83,9 @@ export class LootTables {
   }
 
   /** 方块状态 s 被挖掉时掉的东西；没有表返回 null（调用的一方决定怎么办）。tool：手上拿的物品 */
-  blockDrops(s: number, tool?: string, explosionRadius?: number): ItemStack[] | null {
-    this.tool = tool
+  blockDrops(s: number, tool?: LootTool, explosionRadius?: number): ItemStack[] | null {
+    this.tool = typeof tool === 'string' ? tool : tool?.item
+    this.enchanted = tool && typeof tool !== 'string' ? tool : null
     this.explosionRadius = explosionRadius
     const name = NAME_BY_BLOCK[BLOCK_OF[s]]
     const t = this.tables.get(blockLootTable(name))
@@ -159,11 +170,22 @@ export class LootTables {
             if (lim.max !== undefined) st.count = Math.min(st.count, this.num(lim.max as NumberProvider))
           }
         } else if (name === 'apply_bonus') {
-          // 时运 0 级：ore_drops、uniform_bonus_count 不变；binomial_with_bonus_count 还是会多掉（作物的种子）
+          // 时运（v19）：矿石 × 1..等级+1（偏向少的）；均匀多掉 0..等级×倍数；作物的种子每级多试一次
+          const level = enchantLevel(this.enchanted, String(f.enchantment ?? 'minecraft:fortune'))
           const formula = String(f.formula).replace('minecraft:', '')
           if (formula === 'binomial_with_bonus_count') {
             const p = f.parameters as { extra: number; probability: number }
-            for (let i = 0; i < p.extra; i++) if (this.random() < p.probability) st.count++
+            for (let i = 0; i < level + p.extra; i++) if (this.random() < p.probability) st.count++
+          } else if (formula === 'uniform_bonus_count') st.count += Math.floor(this.random() * ((f.parameters as { bonusMultiplier: number }).bonusMultiplier * level + 1))
+          else if (formula === 'ore_drops' && level > 0) st.count *= Math.max(0, Math.floor(this.random() * (level + 2)) - 1) + 1
+        }
+        else if (name === 'enchanted_count_increase') {
+          // v19：抢夺：每级多掉 0..1 个（表里写的数 × 等级，四舍五入），可能有上限
+          const level = enchantLevel(this.enchanted, String(f.enchantment))
+          if (level > 0) {
+            st.count += Math.round(level * this.num(f.count as NumberProvider))
+            const lim = Number(f.limit ?? 0)
+            if (lim > 0) st.count = Math.min(st.count, lim)
           }
         }
         else if (name === 'furnace_smelt') {
@@ -180,9 +202,23 @@ export class LootTables {
             st.count = n
           }
         }
-        // enchanted_count_increase（抢夺 0 级不加）、copy_components、copy_state、set_components……不影响数量，跳过
+        // copy_components、copy_state、set_components……不影响数量，跳过
       }
     }
+  }
+
+  /** 附魔条件（v19，原版 EnchantmentsPredicate）：每一条都要有一种附魔的等级在范围里 */
+  private enchantPredicate(p: Json | undefined): boolean {
+    const want = p?.['minecraft:enchantments'] as { enchantments?: string | string[]; levels?: { min?: number; max?: number } | number }[] | undefined
+    if (!want || Object.keys(p!).length > 1) return false
+    return want.every((w) => {
+      const ids = w.enchantments === '#minecraft:smelts_loot' ? ['minecraft:fire_aspect'] : Array.isArray(w.enchantments) ? w.enchantments : [String(w.enchantments)]
+      const { min = 1, max = Infinity } = typeof w.levels === 'number' ? { min: w.levels, max: w.levels } : (w.levels ?? {})
+      return ids.some((id) => {
+        const l = enchantLevel(this.enchanted, id)
+        return l >= min && l <= max && l > 0
+      })
+    })
   }
 
   private conditions(cs: Json[] | undefined, s: number): boolean {
@@ -198,7 +234,10 @@ export class LootTables {
       case 'random_chance':
         return this.random() < Number(this.num(c.chance as NumberProvider))
       case 'table_bonus':
-        return this.random() < (c.chances as number[])[0] // 附魔 0 级
+        {
+          const chances = c.chances as number[]
+          return this.random() < chances[Math.min(enchantLevel(this.enchanted, String(c.enchantment ?? 'minecraft:fortune')), chances.length - 1)]
+        }
       case 'inverted':
         return !this.condition(c.term as Json, s)
       case 'any_of':
@@ -219,7 +258,11 @@ export class LootTables {
         const e = this.entity
         // 方块表：挖方块的那个实体（玩家）存在；带具体条件的不支持
         if (!e) return c.entity === 'this' && Object.keys(p).length === 0
-        // v11：生物的表。this = 死掉的生物：着火了吗、羊的颜色和剪没剪过；direct_attacker（武器上的附魔）：还没有附魔，不满足
+        // v11：生物的表。this = 死掉的生物：着火了吗、羊的颜色和剪没剪过；v19：direct_attacker 主手的附魔（火焰附加的剑）
+        if (c.entity === 'direct_attacker' && e.melee) {
+          const hand = (p.equipment as { mainhand?: Json } | undefined)?.mainhand
+          return !!hand && this.enchantPredicate(hand.predicates as Json | undefined)
+        }
         if (c.entity !== 'this') return false
         const flags = p.flags as Json | undefined
         if (flags?.is_on_fire !== undefined && flags.is_on_fire !== e.onFire) return false
@@ -235,13 +278,17 @@ export class LootTables {
         // v11.1：怪物会被太阳晒死、被箭射死、被炸死，这些不算
         return this.entity !== undefined && this.entity.killedByPlayer !== false
       case 'random_chance_with_enchanted_bonus':
-        // v11.1：僵尸的稀有掉落（2.5%）；还没有抢夺附魔，用 unenchanted_chance
-        return this.random() < Number(c.unenchanted_chance ?? 0)
+        // v11.1：僵尸的稀有掉落（2.5%）；v19：抢夺每级多 1%
+        {
+          const level = enchantLevel(this.enchanted, String(c.enchantment))
+          const e = c.enchanted_chance as { base?: number; per_level_above_first?: number } | number
+          return this.random() < (level > 0 ? (typeof e === 'number' ? e : (e.base ?? 0) + (e.per_level_above_first ?? 0) * (level - 1)) : Number(c.unenchanted_chance ?? 0))
+        }
       case 'match_tool': {
         // v10.1：{"items": "minecraft:shears"} / {"items": "#minecraft:cluster_max_harvestables"}；
-        // 附魔条件（{"predicates": {"minecraft:enchantments": ...}}，精准采集）还没有附魔，不满足
+        // v19：{"predicates": {"minecraft:enchantments": [{ enchantments: "minecraft:silk_touch", levels: { min: 1 } }]}}（精准采集）
         const p = (c.predicate as Json) ?? {}
-        if (p.predicates) return false
+        if (p.predicates && !this.enchantPredicate(p.predicates as Json)) return false
         if (p.items === undefined) return true
         const tool = this.tool
         if (!tool) return false

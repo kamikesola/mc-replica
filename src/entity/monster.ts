@@ -3,6 +3,7 @@ import { AABB, type Vec3 } from '../control/physics'
 import type { Difficulty } from '../player/vitals'
 import { Arrow } from './arrow'
 import type { ThrownItem } from './thrown'
+import { enchantKnockback } from '../items/enchant'
 import { approachDeg, Mob, type MobPlayer, type MobWorld } from './mob'
 import { standable } from './path'
 import { MOB_NAMES, type MonsterKind } from './types'
@@ -552,10 +553,12 @@ export class Monster extends Mob {
 
 /** 怪物作为箭的“射手”（射手自己不会被刚射出的箭射中） */
 const targets = new WeakMap<Mob, ReturnType<typeof mobTarget>>()
-export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; hurtByArrow(d: number, a: Arrow): boolean; hurtByThrown(t: ThrownItem): void } {
+export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; kind: string; mob: Mob; hurtByArrow(d: number, a: Arrow): boolean; hurtByThrown(t: ThrownItem): void } {
   let t = targets.get(m)
   if (!t) {
     t = {
+      kind: m.kind,
+      mob: m,
       get pos() {
         return m.pos
       },
@@ -568,7 +571,22 @@ export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; h
       hurtByArrow(d: number, a: Arrow): boolean {
         if (m.dead) return false
         const k = a.knockbackDir
-        return m.hurtBy('arrow', d, { from: { x: m.pos.x - k.x, z: m.pos.z - k.z }, by: a.ownerName ?? undefined, byPlayer: a.fromPlayer })
+        // v19：火矢先点着（没伤到再灭掉）；冲击：往箭飞的方向再推一下（原版 AbstractArrow.doKnockback）
+        const fire = m.vitals.fireTicks
+        if (a.burning) m.vitals.ignite(100)
+        if (!m.hurtBy('arrow', d, { from: { x: m.pos.x - k.x, z: m.pos.z - k.z }, by: a.ownerName ?? undefined, byPlayer: a.fromPlayer })) {
+          m.vitals.fireTicks = fire
+          return false
+        }
+        if (a.fromPlayer) m.hitWith = { weapon: a.weapon, melee: false }
+        const punch = a.weapon ? enchantKnockback(a.weapon, a.context(m.kind)) : 0
+        if (punch > 0) {
+          const r = 1 - (m.type.attributes?.knockback_resistance ?? 0)
+          m.body.velocity.x += k.x * punch * 0.6 * r
+          m.body.velocity.y += 0.1
+          m.body.velocity.z += k.z * punch * 0.6 * r
+        }
+        return true
       },
       // v18：鸡蛋、雪球：伤害 0，但算“被玩家打的”，会往后退、会吓跑
       hurtByThrown(p: ThrownItem): void {

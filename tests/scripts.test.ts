@@ -84,6 +84,7 @@ function fakeWorld() {
     },
     giveXp: (n: number) => xp.add(n),
     giveLevels: (n: number) => xp.addLevels(n),
+    setHeld: (st: ItemStack | null) => void (state.held = st),
     teleport: (x: number, y: number, z: number) => Object.assign(state, { x, y, z })
   }
   const bridge: Bridge = {
@@ -467,4 +468,20 @@ test('v18：经验：/xp 命令、mc.player.level / giveXp / giveLevels、mc.wor
   host.emit('eat', { item: { id: 'minecraft:apple', count: 1 } })
   assert.deepEqual(g.xpDrops, [[1, 2, 3, 9]])
   assert.deepEqual(g.messages.at(-1), ['chat', '10/101'])
+})
+
+test('v19：/enchant、mc.player.enchantHeld、事件里能看到附魔', () => {
+  const g = fakeWorld()
+  const host = new ScriptHost(g.bridge)
+  assert.match(host.input('/enchant sharpness')[0], /手上没有东西/)
+  g.state.held = { item: 'minecraft:iron_sword', count: 1 }
+  assert.deepEqual(host.input('/enchant sharpness 5'), ['附上了 锋利 V'])
+  assert.deepEqual(g.state.held, { item: 'minecraft:iron_sword', count: 1, ench: { 'minecraft:sharpness': 5 } })
+  assert.match(host.input('/enchant smite')[0], /亡灵杀手和锋利不能一起/)
+  assert.match(host.input('/enchant power')[0], /不能附在这个上面/)
+  assert.match(host.input('/enchant looting 9')[0], /最高 3 级/)
+  assert.match(host.input('/enchant abc')[0], /没有这种附魔/)
+  host.load([scriptMod('x', "mc.on('eat', () => { mc.player.enchantHeld('looting', 2); mc.player.message(JSON.stringify(mc.player.heldItem.enchantments)) })")])
+  host.emit('eat', { item: { id: 'minecraft:apple', count: 1 } })
+  assert.deepEqual(g.messages.at(-1), ['chat', '{"minecraft:sharpness":5,"minecraft:looting":2}'])
 })

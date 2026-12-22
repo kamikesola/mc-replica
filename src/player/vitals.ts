@@ -1,4 +1,5 @@
 import { damageAfterArmor } from '../items/armor'
+import { damageImmune, damageProtection, type Equipment } from '../items/enchant'
 import DATA from './vitals.json'
 
 /**
@@ -176,6 +177,13 @@ export class Vitals {
   /** 护甲管用的伤害打到身上时（v12：玩家的盔甲掉耐久，原版 hurtArmor）：伤害是减伤前的 */
   onArmorHurt: ((type: string, amount: number) => void) | null = null
 
+  /** v19：身上穿的、手上拿的（算附魔减伤）；生物没有 */
+  equipment: (() => Equipment) | null = null
+  /** v19：水下呼吸（原版 oxygen_bonus 属性）：每 tick 有 n / (n + 1) 的机会不耗氧气 */
+  oxygenBonus = 0
+  /** v19：着火烧多久（原版 burning_time 属性，火焰保护每级 −15%） */
+  burningTime = 1
+
   isPlayer = true
   /** 摔不伤（v11：鸡） */
   fallDamageImmune = false
@@ -224,6 +232,7 @@ export class Vitals {
 
   /** 免疫这种伤害吗（原版 isInvulnerableTo）：创造模式除了掉出世界都免疫 */
   isInvulnerableTo(type: string): boolean {
+    if (this.equipment && damageImmune(this.equipment(), type)) return true // v19：冰霜行者不怕岩浆块
     return this.isPlayer && this.creative && !damageHas(type, 'bypasses_invulnerability')
   }
 
@@ -295,7 +304,11 @@ export class Vitals {
       const i = (r.amplifier + 1) * 5
       amount = f32(Math.max(f32(f32(amount * (25 - i)) / 25), 0))
     }
-    return amount <= 0 ? 0 : amount
+    if (amount <= 0) return 0
+    // v19：保护类附魔（原版 CombatRules.getDamageAfterMagicAbsorb）：最多算 20 点，每点减 4%
+    if (!this.equipment || damageHas(type, 'bypasses_enchantments')) return amount
+    const p = Math.min(Math.max(damageProtection(this.equipment(), type), 0), 20)
+    return p > 0 ? f32(amount * f32(1 - f32(p / 25))) : amount
   }
 
   // ---------------------------------------------------------------- 摔落
@@ -315,6 +328,7 @@ export class Vitals {
 
   /** 点着，至少烧 ticks（原版 igniteForTicks：只会变长不会变短） */
   ignite(ticks: number): void {
+    ticks = Math.ceil(ticks * this.burningTime)
     if (this.fireTicks < ticks) this.fireTicks = ticks
   }
 

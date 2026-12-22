@@ -1,6 +1,7 @@
 import { BLOCK_BY_NAME, BLOCK_OF } from '../terrain/blocks'
 import TOOL_DATA from './tools.json'
 import { mergeModBlockTags } from '../mod/content'
+import { durabilityLoss } from './enchant'
 import type { ItemStack } from './items'
 
 /**
@@ -99,8 +100,7 @@ export function damageTool(stack: ItemStack, hardness: number): boolean {
   const t = TOOLS.get(stack.item)
   const max = maxDamage(stack.item)
   if (!t || !max || hardness === 0 || t.damage === 0) return true
-  stack.damage = (stack.damage ?? 0) + t.damage
-  return stack.damage < max
+  return wear(stack, t.damage)
 }
 
 /**
@@ -119,7 +119,14 @@ export function damageOnAttack(stack: ItemStack, amount?: number): boolean {
   if (!max) return true
   const weapon = stack.item.endsWith('_sword') || stack.item === 'minecraft:trident' || stack.item === 'minecraft:mace'
   const n = amount ?? (weapon ? 1 : TOOLS.has(stack.item) ? 2 : 0)
-  if (n === 0) return true
-  stack.damage = (stack.damage ?? 0) + n
-  return stack.damage < max
+  return wear(stack, n)
+}
+
+/** 掉 n 点耐久（v19，原版 ItemStack.hurtAndBreak）：耐久附魔会让其中一些不算。坏了返回 false */
+export function wear(stack: ItemStack, n: number): boolean {
+  const max = maxDamage(stack.item)
+  if (!max || n <= 0) return true
+  const k = durabilityLoss(stack, n)
+  if (k > 0) stack.damage = (stack.damage ?? 0) + k
+  return (stack.damage ?? 0) < max
 }

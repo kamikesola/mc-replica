@@ -1,5 +1,6 @@
 import { AABB, type Vec3 } from '../control/physics'
 import { ItemEntity } from '../items/entities'
+import { enchantLevel } from '../items/enchant'
 import type { ItemStack } from '../items/items'
 import type { LootTables } from '../items/loot'
 import type { SpawnedMob } from './spawn'
@@ -226,7 +227,7 @@ export class EntityManager {
   /** 死了：按战利品表掉东西（没有战利品表时用一张最简单的表代替） */
   private async dropLoot(m: Mob): Promise<void> {
     if (m.isBaby && !(m instanceof Monster)) return // 幼崽不掉东西（原版 Animal 的 shouldDropLoot；小僵尸照样掉）
-    const ctx = { kind: m.kind, onFire: m.onFire, color: DYE[m.color], sheared: m.sheared, killedByPlayer: m.killedByPlayer }
+    const ctx = { kind: m.kind, onFire: m.onFire, color: DYE[m.color], sheared: m.sheared, killedByPlayer: m.killedByPlayer, weapon: m.hitWith?.weapon, melee: m.hitWith?.melee }
     let stacks: ItemStack[] | null = null
     const loot = this.env.loot
     if (loot?.has()) {
@@ -317,12 +318,16 @@ const keyXZ = (k: string) => k.split(',').map(Number) as [number, number]
 
 /** 没有战利品表（公开版的 demo）时的最简单的表：数量范围和原版的表一样，着火掉熟的 */
 function fallbackDrops(m: Mob): ItemStack[] {
-  const n = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1))
-  const meat = (raw: string, cooked: string) => (m.onFire ? cooked : raw)
+  // v19：抢夺每级多掉 0..1；火焰附加的剑亲手打死的掉熟肉
+  const weapon = m.killedByPlayer ? (m.hitWith?.weapon ?? null) : null
+  const looting = enchantLevel(weapon, 'looting')
+  const n = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1)) + Math.round(looting * Math.random())
+  const hot = m.onFire || (!!m.hitWith?.melee && enchantLevel(weapon, 'fire_aspect') > 0)
+  const meat = (raw: string, cooked: string) => (hot ? cooked : raw)
   const out: ItemStack[] = []
   if (m.kind === 'pig') out.push({ item: meat('minecraft:porkchop', 'minecraft:cooked_porkchop'), count: n(1, 3) })
   if (m.kind === 'cow') out.push({ item: 'minecraft:leather', count: n(0, 2) }, { item: meat('minecraft:beef', 'minecraft:cooked_beef'), count: n(1, 3) })
-  if (m.kind === 'chicken') out.push({ item: 'minecraft:feather', count: n(0, 2) }, { item: meat('minecraft:chicken', 'minecraft:cooked_chicken'), count: 1 })
+  if (m.kind === 'chicken') out.push({ item: 'minecraft:feather', count: n(0, 2) }, { item: meat('minecraft:chicken', 'minecraft:cooked_chicken'), count: n(1, 1) })
   if (m.kind === 'sheep') {
     out.push({ item: meat('minecraft:mutton', 'minecraft:cooked_mutton'), count: n(1, 2) })
     if (!m.sheared) out.push({ item: `minecraft:${DYE[m.color]}_wool`, count: 1 })
@@ -330,7 +335,7 @@ function fallbackDrops(m: Mob): ItemStack[] {
   // v11.1：怪物（稀有掉落：被玩家打死时 2.5% 的概率掉铁锭 / 胡萝卜 / 马铃薯之一）
   if (m.kind === 'zombie') {
     out.push({ item: 'minecraft:rotten_flesh', count: n(0, 2) })
-    if (m.killedByPlayer && Math.random() < 0.025) out.push({ item: ['minecraft:iron_ingot', 'minecraft:carrot', m.onFire ? 'minecraft:baked_potato' : 'minecraft:potato'][n(0, 2)], count: 1 })
+    if (m.killedByPlayer && Math.random() < (looting ? 0.025 + looting * 0.01 : 0.025)) out.push({ item: ['minecraft:iron_ingot', 'minecraft:carrot', hot ? 'minecraft:baked_potato' : 'minecraft:potato'][Math.floor(Math.random() * 3)], count: 1 })
   }
   if (m.kind === 'skeleton') out.push({ item: 'minecraft:arrow', count: n(0, 2) }, { item: 'minecraft:bone', count: n(0, 2) })
   if (m.kind === 'creeper') out.push({ item: 'minecraft:gunpowder', count: n(0, 2) })

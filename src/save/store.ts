@@ -25,6 +25,8 @@ export interface PlayerSave {
   vitals?: VitalsSave
   /** 经验（v18） */
   xp?: XpSave
+  /** 附魔台的种子（v19） */
+  enchantSeed?: number
   /** 重生点（v13，床头的位置） */
   spawn?: RespawnPoint
   /** 存档时正在睡的床（v13，床头的位置）：进游戏时从这张床上起来 */

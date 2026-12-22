@@ -16,6 +16,12 @@ export interface ItemStack {
   count: number
   /** 用掉了多少耐久（v10.1，只有工具这类有耐久的物品才有；0 或没有 = 全新） */
   damage?: number
+  /** v19：附魔：id → 等级（"minecraft:sharpness": 5）。附魔书上的是“存着的”，拿在手上没用 */
+  ench?: Record<string, number>
+  /** v19：铁砧改的名字 */
+  name?: string
+  /** v19：在铁砧上加工过几次的代价（原版 repair_cost：每次 × 2 + 1） */
+  repairCost?: number
 }
 
 /** 原版全部物品 → 最大堆叠数（tools/vanilla/gen-items.py，来自数据报告） */
@@ -83,6 +89,9 @@ export function itemOfBlock(s: number): string | undefined {
   const id = `minecraft:${short}`
   return isItem(id) ? id : undefined
 }
+
+/** 一组东西显示的名字（v19：铁砧改过名字的用改的） */
+export const stackName = (st: ItemStack): string => st.name ?? itemName(st.item)
 
 /** 显示用的名字：原版的英文名（"oak_planks" → "Oak Planks"），没有翻译文件 */
 export function itemName(item: string): string {

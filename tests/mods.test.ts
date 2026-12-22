@@ -214,3 +214,17 @@ test('存档按名字存：mod 方块存成 rubies:ruby_ore，读回来是同一
   assert.equal(parseState(fullStateName(DEEP)), DEEP)
   assert.equal(parseState('othermod:thing'), undefined)
 })
+
+test('v19：mod 的附魔：和原版同样的 JSON，名字、能附什么、互斥、效果都认；不进附魔台，原版的结果不变', async () => {
+  const E = await import('../src/items/enchant')
+  const e = E.ENCHANTMENTS.get('rubies:insight')!
+  assert.equal(E.enchantName('rubies:insight', 3), '洞察 III')
+  assert.ok(e.supported.has('minecraft:iron_pickaxe') && !e.supported.has('minecraft:bow'))
+  assert.ok(!E.compatible(e, E.ENCHANTMENTS.get('minecraft:silk_touch')!))
+  assert.ok(E.compatible(e, E.ENCHANTMENTS.get('minecraft:fortune')!))
+  const pick = (l: number) => ({ item: 'minecraft:iron_pickaxe', count: 1, ench: { 'rubies:insight': l } })
+  assert.deepEqual([1, 2, 3].map((l) => E.enchantBlockXp(pick(l), 5)), [10, 15, 20])
+  const { LegacyRandomSource } = await import('../src/terrain/worldgen/random/LegacyRandomSource')
+  const r = new LegacyRandomSource(0n)
+  for (let seed = 0; seed < 300; seed++) for (const o of E.tableOptions(r, seed, { item: 'minecraft:book', count: 1 }, 15)) assert.ok(!o.result.some(([id]) => id.startsWith('rubies:')))
+})

@@ -1,6 +1,6 @@
 import ARMOR_DATA from './armor.json'
 import type { ItemStack } from './items'
-import { maxDamage } from './tools'
+import { maxDamage, wear } from './tools'
 
 /**
  * 盔甲（v12，原版 1.21.4 的 minecraft:equippable 组件 + attribute_modifiers）。
@@ -87,8 +87,7 @@ export function hurtArmor(worn: (ItemStack | null)[], damage: number, fireDamage
     const max = st ? maxDamage(st.item) : 0
     if (!st || !a || a.noDamageOnHurt || !max) return
     if (a.resistantTo === 'is_fire' && fireDamage) return
-    st.damage = (st.damage ?? 0) + n
-    if (st.damage >= max) {
+    if (!wear(st, n)) {
       worn[i] = null
       broken++
     }

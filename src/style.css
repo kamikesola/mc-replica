@@ -528,6 +528,156 @@ canvas {
   width: 0;
   background: #fff;
 }
+/* v19：附魔台、铁砧、砂轮 */
+#inventory .station {
+  margin-bottom: 12px;
+}
+#enchantArea {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+#enchantArea .fcol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#inventory .station .slot span {
+  position: absolute;
+  left: 2px;
+  top: 0;
+  font-size: 9px;
+  color: #eee;
+  pointer-events: none;
+}
+#enchantOptions {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#enchantOptions button {
+  display: grid;
+  grid-template-columns: 26px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  height: 36px;
+  padding: 0 10px;
+  font: inherit;
+  text-align: left;
+  color: #3a2a12;
+  background: #d9c59a;
+  border: 2px solid;
+  border-color: #f4e7c4 #7d6a42 #7d6a42 #f4e7c4;
+  cursor: pointer;
+}
+#enchantOptions button:not(:disabled):hover {
+  background: #b9c4f0;
+}
+#enchantOptions button:disabled {
+  color: #857a63;
+  background: #a89a78;
+  cursor: default;
+}
+#enchantOptions .lapis {
+  color: #1d3fb8;
+  font-weight: 700;
+}
+#enchantOptions .level {
+  color: #2f7a08;
+  font-weight: 700;
+}
+#enchantOptions button:disabled .level,
+#enchantOptions button:disabled .lapis {
+  color: #7b2a1e;
+}
+#combineArea .row {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: center;
+}
+#combineArea .arrow {
+  font-size: 22px;
+  color: #555;
+}
+#anvilName {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 10px;
+  padding: 7px 9px;
+  font: inherit;
+  color: #fff;
+  background: #1c1c1c;
+  border: 2px solid;
+  border-color: #373737 #fff #fff #373737;
+}
+#anvilCost {
+  min-height: 1.3em;
+  margin: 8px 0 0;
+  text-align: center;
+  color: #2f7a08;
+}
+#anvilCost.bad {
+  color: #b3261e;
+}
+/* 附魔的东西上有一道紫光慢慢扫过去（原版 enchanted_glint） */
+.slot.glint::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  width: 32px;
+  height: 32px;
+  background: linear-gradient(115deg, rgba(150, 80, 255, 0.28) 30%, rgba(200, 130, 255, 0.85) 45%, rgba(130, 90, 255, 0.45) 55%, rgba(150, 80, 255, 0.28) 70%) 0 0 / 300% 100%;
+  -webkit-mask: var(--icon) center / 100% 100% no-repeat;
+  mask: var(--icon) center / 100% 100% no-repeat;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  animation: glint 3s linear infinite;
+}
+#inventory .slot.result.glint::after {
+  inset: 10px;
+}
+@keyframes glint {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slot.glint::after {
+    animation: none;
+    background-position: 50% 0;
+  }
+}
+#tooltip {
+  position: fixed;
+  z-index: 3;
+  max-width: 280px;
+  padding: 6px 9px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #fff;
+  background: rgba(16, 0, 16, 0.94);
+  border: 2px solid #2c0b5c;
+  border-radius: 3px;
+  pointer-events: none;
+}
+#tooltip .ench {
+  color: #a8a8a8;
+}
+#tooltip .curse {
+  color: #ff5555;
+}
+#tooltip .rare {
+  color: #55ffff;
+}
+#tooltip .named {
+  font-style: italic;
+}
 #inventory .hint {
   margin: 8px 0 0;
   font-size: 12px;

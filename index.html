@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>mc-replica v18</title>
+    <title>mc-replica v19</title>
   </head>
   <body>
     <!-- 游戏画面（canvas）由 Core 插入到 body 里；下面是 UI，由 src/ui 控制 -->
@@ -11,7 +11,7 @@
     <!-- 菜单：没锁定鼠标时显示 -->
     <div id="menu">
       <div class="panel">
-        <h1>mc-replica <span class="ver">v18</span></h1>
+        <h1>mc-replica <span class="ver">v19</span></h1>
         <p class="sub">用 TypeScript 复刻 Minecraft Java 版 1.21.4 · 地形来自原版密度函数</p>
         <p id="worldInfo" class="info"></p>
 
@@ -131,11 +131,31 @@
           <div class="progress" title="进度"><i id="furnaceArrow"></i></div>
           <div class="slot result" data-m="2"><img alt="" /><b></b></div>
         </div>
+        <!-- v19：附魔台、铁砧、砂轮 -->
+        <div id="enchantArea" class="station hidden">
+          <div class="fcol">
+            <div class="slot" data-m="0" title="要附魔的东西"><img alt="" /><b></b></div>
+            <div class="slot" data-m="1"><img alt="" /><b></b><span>青金石</span></div>
+          </div>
+          <div id="enchantOptions"></div>
+        </div>
+        <div id="combineArea" class="station hidden">
+          <input id="anvilName" maxlength="50" spellcheck="false" autocomplete="off" placeholder="名字" />
+          <div class="row">
+            <div class="slot" data-m="0"><img alt="" /><b></b></div>
+            <span class="arrow">＋</span>
+            <div class="slot" data-m="1"><img alt="" /><b></b></div>
+            <span class="arrow">➜</span>
+            <div class="slot result" data-m="2"><img alt="" /><b></b></div>
+          </div>
+          <p id="anvilCost"></p>
+        </div>
         <div id="invMain" class="grid"></div>
         <div id="invBar" class="grid bar"></div>
         <p class="hint">左键拿起 / 放下 / 交换，右键拿一半 / 放一个，Shift + 左键快速移动（点结果格一次做完）· E 关闭</p>
       </div>
       <div id="invCursor" class="slot"><img alt="" /><b></b></div>
+      <div id="tooltip" class="hidden"></div>
     </div>
     <pre id="f3" class="hidden"></pre>
 

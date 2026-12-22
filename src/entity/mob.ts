@@ -1,4 +1,5 @@
 import Player from '../player'
+import type { ItemStack } from '../items/items'
 import { livingTick, type LivingWorld } from '../player/living'
 import { Vitals } from '../player/vitals'
 import type { MoveInput } from '../control/movement'
@@ -159,6 +160,8 @@ export class Mob {
   hurtByMob = -1
   /** 倒地动画放完了，可以删掉了 */
   removed = false
+  /** v19：最后被玩家用什么打的（抢夺、火焰附加掉熟肉看它） */
+  hitWith: { weapon: ItemStack | null; melee: boolean } | null = null
   /** 死了以后掉过东西了 */
   looted = false
 
@@ -210,7 +213,9 @@ export class Mob {
 
   /** movement_speed 属性（小僵尸更快，见 monster.ts） */
   get movementSpeed(): number {
-    return this.type.attributes!.movement_speed
+    // v19：缓慢（节肢杀手）每级 −15%
+    const slow = this.vitals.effects.get('slowness')
+    return this.type.attributes!.movement_speed * (slow ? Math.max(0, 1 - 0.15 * (slow.amplifier + 1)) : 1)
   }
 
   get dead(): boolean {

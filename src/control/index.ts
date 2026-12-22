@@ -7,7 +7,7 @@ import { BLOCK_OF, BLOCKS, BlockType, FLUIDS, FluidKind, HARDNESS, HOTBAR, NAME_
 import { dropContents, ItemEntity, popResource, scatterItem, throwItem } from '../items/entities'
 import { Inventory } from '../items/inventory'
 import { destroyProgress } from '../items/mining'
-import { canBreakInCreative, damageOnAttack, damageTool, isCorrectTool, miningSpeed } from '../items/tools'
+import { canBreakInCreative, damageOnAttack, damageTool, isCorrectTool, miningSpeed, wear } from '../items/tools'
 import { blockOfItem, itemOfBlock, type ItemStack } from '../items/items'
 import { builtinLoot } from '../items/builtinLoot'
 import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
@@ -26,6 +26,7 @@ import { bowFov, bowPower } from '../items/bow'
 import { Experience } from '../player/xp'
 import { blockXp } from '../entity/orb'
 import { bottleXp, chicksFromEgg, THROWN, ThrownItem, thrownKind, type ThrownWorld } from '../entity/thrown'
+import { ammoUse, attributeValue, enchantAttributes, enchantBlockXp, enchantDamage, enchantKnockback, hasEnchantEffect, postAttack, projectileFire, xpRepair, type EnchantContext, type Equipment, type PostAttack, type Slot } from '../items/enchant'
 import type { NaturalWorld } from '../entity/natural'
 import type { CreatureSpawner } from '../entity/spawn'
 import { explodedBlocks, explosionHit } from '../entity/explosion'
@@ -34,7 +35,7 @@ import { fixedTime, serverSkyDarken } from '../sky/formulas'
 import { cos as mthCos } from '../terrain/worldgen/math/Mth'
 import { blockLootTable } from '../mod/content'
 import { RANDOM_TICKING } from '../terrain/growth'
-import { blockInfo, type Face, type GameBridge, type ScriptHost } from '../mod/script'
+import { blockInfo, itemInfo, type Face, type GameBridge, type ScriptHost } from '../mod/script'
 import {
   bedAt,
   bedWorks,
@@ -115,11 +116,13 @@ export default class Control {
    * 打开界面（v10.1）：右键工作台时调用，UI 那边打开 3×3 的合成界面
    */
   /** 右键打开界面（v10.1 工作台；v10.3 箱子、木桶、熔炉：带方块的位置） */
-  onOpenScreen: ((screen: { kind: 'crafting_table' } | { kind: 'container'; x: number; y: number; z: number }) => void) | null = null
+  onOpenScreen: ((screen: { kind: 'crafting_table' } | { kind: 'container' | 'enchanting_table' | 'anvil' | 'grindstone'; x: number; y: number; z: number }) => void) | null = null
   /** 生命值、饥饿、氧气、着火、药水效果（v10.4） */
   vitals = new Vitals()
   /** 经验（v18） */
   xp = new Experience()
+  /** 附魔台的种子（v19，原版 enchantmentSeed）：没附魔之前三个选项一直不变 */
+  enchantSeed = (Math.random() * 4294967296) | 0
   /** 动物冒小心心、绿星星（v18，game.ts 画） */
   onSparkle: ((x: number, y: number, z: number, kind: 'heart' | 'happy') => void) | null = null
   /** 动物（v11） */
@@ -183,6 +186,9 @@ export default class Control {
     this.vitals.onArmorHurt = (type, amount) => {
       if (this.mode === 'survival') hurtArmor(this.inventory.armor, amount, damageHas(type, 'is_fire'))
     }
+    // v19：附魔看身上穿的、手上拿的；绑定诅咒脱不下来（创造模式能脱）
+    this.vitals.equipment = () => this.equipment
+    this.inventory.stuckOn = (st) => this.mode === 'survival' && hasEnchantEffect(st, 'prevent_armor_change')
     // v13：受伤会把人弄醒（原版 hurtServer 一开头 stopSleeping，伤害被无敌时间挡掉也一样；sleepCounter 不动，接着淡出）
     this.vitals.beforeHurt = () => {
       if (this.sleeping) this.stopSleeping()
@@ -280,8 +286,7 @@ export default class Control {
   scripts: ScriptHost | null = null
 
   private heldInfo() {
-    const h = this.held
-    return h ? { id: h.item, count: h.count } : null
+    return itemInfo(this.held)
   }
 
   /** 右键用手上的东西之前：mod 脚本 cancel 了返回 true */
@@ -328,6 +333,7 @@ export default class Control {
       },
       giveXp: (n: number) => this.xp.add(n),
       giveLevels: (n: number) => this.xp.addLevels(n),
+      setHeld: (st: ItemStack | null) => void (this.inventory.slots[this.slot] = st),
       setHealth: (h: number) => this.vitals.setHealth(h),
       consumeHeld: (n: number) => {
         if (this.mode === 'survival' && n > 0) this.inventory.take(this.slot, n)
@@ -471,9 +477,9 @@ export default class Control {
     const held = this.held
     // v10.4：挖掉一块加 0.005 消耗度——只在会掉东西时（原版是在 Block.playerDestroy 里加的，手上工具不对就不调用它）
     if (!NEEDS_TOOL[type] || isCorrectTool(held?.item, type)) {
-      this.dropLoot(t.x, t.y, t.z, type, held?.item)
+      this.dropLoot(t.x, t.y, t.z, type, held && { ...held })
       // v18：矿石、刷怪笼给经验（原版 Block.popExperience，方块正中间）
-      this.entities.dropXp(t.x + 0.5, t.y + 0.5, t.z + 0.5, blockXp(NAME_BY_BLOCK[BLOCK_OF[type]]))
+      this.entities.dropXp(t.x + 0.5, t.y + 0.5, t.z + 0.5, enchantBlockXp(held, blockXp(NAME_BY_BLOCK[BLOCK_OF[type]])))
       this.vitals.causeExhaustion(EXHAUSTION.mine)
     }
     // 工具掉耐久，用完就坏了（原版 ItemStack.mineBlock → hurtAndBreak）
@@ -515,7 +521,7 @@ export default class Control {
    * 生存模式挖掉方块后掉东西（v10）：按原版的战利品表（items/loot.ts）；v10.1 起表里的 match_tool 看 tool（手上的物品）。
    * 没有战利品表（没放数据包）时掉方块自己
    */
-  private async dropLoot(x: number, y: number, z: number, s: number, tool?: string) {
+  private async dropLoot(x: number, y: number, z: number, s: number, tool?: ItemStack | null) {
     const name = blockLootTable(NAME_BY_BLOCK[BLOCK_OF[s]])
     let stacks: ItemStack[] | null = null
     if (hasLootTables()) {
@@ -548,7 +554,7 @@ export default class Control {
     // v10.1：手上的工具决定挖得多快、能不能掉东西（items/tools.ts）
     const tool = this.held?.item
     const noDrops = NEEDS_TOOL[s] === 1 && !isCorrectTool(tool, s)
-    this.mining!.progress += destroyProgress(HARDNESS[s], noDrops, this.player.onGround, this.player.underWater, miningSpeed(tool, s))
+    this.mining!.progress += destroyProgress(HARDNESS[s], noDrops, this.player.onGround, this.player.underWater, miningSpeed(tool, s), attributeValue(this.enchantMods, 'mining_efficiency', 0), attributeValue(this.enchantMods, 'submerged_mining_speed', 0.2))
     if (this.mining!.progress >= 1) {
       this.breakBlock()
       this.mining = null
@@ -608,6 +614,12 @@ export default class Control {
       // v10.1：工作台打开 3×3 合成界面
       if (s !== null && NAME_BY_BLOCK[BLOCK_OF[s]] === 'minecraft:crafting_table' && this.onOpenScreen) {
         this.onOpenScreen({ kind: 'crafting_table' })
+        return true
+      }
+      // v19：附魔台、铁砧、砂轮
+      const screen = s === null ? undefined : ({ 'minecraft:enchanting_table': 'enchanting_table', 'minecraft:anvil': 'anvil', 'minecraft:chipped_anvil': 'anvil', 'minecraft:damaged_anvil': 'anvil', 'minecraft:grindstone': 'grindstone' } as const)[NAME_BY_BLOCK[BLOCK_OF[s]]]
+      if (screen && this.onOpenScreen) {
+        this.onOpenScreen({ kind: screen, x: t.x, y: t.y, z: t.z })
         return true
       }
       // v10.3：箱子、木桶、熔炉打开界面（箱子上面压着能导电的方块打不开，原版 ChestBlock.isChestBlockedAt；大箱子两半都要看）
@@ -852,7 +864,7 @@ export default class Control {
     for (const slots of [this.inventory.slots, this.inventory.armor])
       slots.forEach((st, i) => {
         if (!st) return
-        this.drops.push(scatterItem(eye, st))
+        if (!hasEnchantEffect(st, 'prevent_equipment_drop')) this.drops.push(scatterItem(eye, st)) // v19：消失诅咒的直接没了
         slots[i] = null
       })
     if (this.cursor) {
@@ -1093,6 +1105,7 @@ export default class Control {
       flying: this.player.flying,
       vitals: this.vitals.toJSON(),
       xp: this.xp.toJSON(),
+      enchantSeed: this.enchantSeed,
       // v13：重生点、正在睡的床
       ...(this.respawnPoint ? { spawn: this.respawnPoint } : {}),
       ...(this.sleeping ? { sleeping: this.sleeping.head } : {})
@@ -1245,6 +1258,7 @@ export default class Control {
     const p = this.player
     const w = weaponStats(this.held?.item)
     const h = attackStrength(this.attackTicker, w.speed)
+    const ctx = (victim: string): EnchantContext => ({ damage: 'player_attack', direct: true, victim, attacker: 'player', directAttacker: 'player' })
     const a = attackDamage(w.damage, h, {
       falling: this.vitals.fallDistance > 0,
       onGround: p.onGround,
@@ -1252,6 +1266,12 @@ export default class Control {
       sprinting: p.sprinting,
       blind: this.vitals.effects.has('blindness')
     })
+    // 横扫（v19，原版 Player.attack 的 flag3）：拿着剑、冷却好了、站在地上没怎么动、不是暴击也不是疾跑一击
+    const moved = Math.hypot(p.pos.x - p.prevPos.x, p.pos.z - p.prevPos.z)
+    const sweep = h > 0.9 && !a.crit && !a.sprintKnockback && p.onGround && moved < p.speedAttribute * 2.5 && !!this.held?.item.endsWith('_sword')
+    const swing = a.damage
+    // v19：锋利这些：加的那部分只乘冷却进度，不算暴击
+    a.damage += (enchantDamage(this.held, w.damage, ctx(m.kind)) - w.damage) * h
     // v16：mod 脚本的 attack 事件：能改伤害（e.damage），cancel 就当没打（攻击冷却也不重置）
     if (this.scripts?.listens('attack')) {
       const mp = m.body.pos
@@ -1262,8 +1282,12 @@ export default class Control {
     this.attackTicker = 0
     if (a.damage <= 0) return
     const yaw = Math.PI - this.head.rotation.y // 原版 yRot（弧度）
-    if (!m.hurtByPlayerAttack(a.damage, p.pos, a.sprintKnockback ? 1 : 0, yaw)) return
-    if (a.sprintKnockback) {
+    const knock = enchantKnockback(this.held, ctx(m.kind)) + (a.sprintKnockback ? 1 : 0)
+    m.hitWith = { weapon: this.held && { ...this.held }, melee: true }
+    if (!m.hurtByPlayerAttack(a.damage, p.pos, knock, yaw)) return
+    this.afterAttack(postAttack(this.equipment, 'attacker', ctx(m.kind)), m)
+    if (sweep) this.sweepAttack(m, swing, h, yaw, ctx)
+    if (knock > 0) {
       p.velocity.x *= 0.6
       p.velocity.z *= 0.6
       p.sprinting = false
@@ -1271,6 +1295,43 @@ export default class Control {
     this.vitals.causeExhaustion(0.1)
     const held = this.held
     if (held && this.mode === 'survival' && !damageOnAttack(held)) this.inventory.slots[this.slot] = null
+  }
+
+  /**
+   * 横扫（v19）：打中的那只旁边 1 格、离玩家 3 格以内的也挨一下：1 点 + 横扫之刃的比例 × 这一下的伤害，击退 0.4
+   */
+  private sweepAttack(first: Mob, damage: number, h: number, yaw: number, ctx: (v: string) => EnchantContext): void {
+    const p = this.player.pos
+    const b = first.body.body
+    const box = AABB.body(first.pos, b.width, b.height)
+    const near = new AABB(box.minX - 1, box.minY - 0.25, box.minZ - 1, box.maxX + 1, box.maxY + 0.25, box.maxZ + 1)
+    const base = 1 + attributeValue(this.enchantMods, 'sweeping_damage_ratio', 0) * damage
+    for (const m of this.entities.mobs) {
+      if (m === first || m.dead || !near.intersects(AABB.body(m.pos, m.body.body.width, m.body.body.height))) continue
+      if ((m.pos.x - p.x) ** 2 + (m.pos.y - p.y) ** 2 + (m.pos.z - p.z) ** 2 >= 9) continue
+      m.hitWith = { weapon: this.held && { ...this.held }, melee: true }
+      if (m.hurtByPlayerAttack(enchantDamage(this.held, base, ctx(m.kind)) * h, p, 0.8, yaw)) this.afterAttack(postAttack(this.equipment, 'attacker', ctx(m.kind)), m)
+    }
+    this.onSweep?.(p.x - Math.sin(this.head.rotation.y), p.y + 0.9, p.z - Math.cos(this.head.rotation.y))
+  }
+
+  /** 横扫的刀光（v19，game.ts 画） */
+  onSweep: ((x: number, y: number, z: number) => void) | null = null
+
+  /** 打中以后附魔做的事（v19）：m 是打中的 / 打人的那只 */
+  private afterAttack(list: PostAttack[], m: Mob): void {
+    for (const e of list) {
+      if (e.on === 'item') {
+        // 荆棘：那件盔甲掉耐久
+        const i = (['feet', 'legs', 'chest', 'head'] as Slot[]).indexOf(e.slot)
+        const st = i >= 0 ? this.inventory.armor[i] : this.held
+        if (!st || this.mode !== 'survival' || wear(st, e.amount)) continue
+        if (i >= 0) this.inventory.armor[i] = null
+        else this.inventory.slots[this.slot] = null
+      } else if (e.do === 'ignite') m.vitals.ignite(e.seconds * 20)
+      else if (e.do === 'effect') m.vitals.addEffect(e.id, e.amplifier, e.ticks)
+      else m.hurtBy(e.type, e.amount, { from: this.player.pos, byPlayer: true })
+    }
   }
 
   /** 右键动物：剪刀剪羊毛、桶挤牛奶（原版 Sheep / Cow.mobInteract）。做了什么返回 true */
@@ -1361,8 +1422,26 @@ export default class Control {
     if (!near.length) return
     const o = near[Math.floor(Math.random() * near.length)]
     this.xp.takeDelay = 2
-    this.xp.add(o.value)
+    // v19：先给有经验修补的东西修耐久，剩下的才是自己的
+    const left = this.mend(o.value)
+    if (left > 0) this.xp.add(left)
     if (--o.count <= 0) o.removed = true
+  }
+
+  /** 经验修补（v19，原版 ExperienceOrb.repairPlayerItems）：坏了的里随机挑一件，每点经验修 2 点耐久；修好了还有剩就接着挑 */
+  private mend(points: number): number {
+    while (points > 0) {
+      const list = Object.values(this.equipment).filter((st): st is ItemStack => !!st?.damage && hasEnchantEffect(st, 'repair_with_xp'))
+      if (!list.length) return points
+      const st = list[Math.floor(Math.random() * list.length)]
+      const can = xpRepair(st, points)
+      const n = Math.min(can, st.damage!)
+      if (n <= 0) return points
+      st.damage! -= n
+      if (!st.damage) delete st.damage
+      points -= Math.trunc((points * n) / can)
+    }
+    return 0
   }
 
   /** 生宝宝；妈妈头上冒一圈心 */
@@ -1429,10 +1508,13 @@ export default class Control {
     const power = bowPower(ticks)
     if (power < 0.1) return
     const survival = this.mode === 'survival'
+    let used = 0
     if (survival) {
       const i = this.arrowSlot()
       if (i < 0) return
-      this.inventory.take(i, 1)
+      // v19：无限：背包里有一支就行，射不完；射出去的也捡不回来
+      used = ammoUse(this.held, 'minecraft:arrow')
+      if (used > 0) this.inventory.take(i, used)
     }
     const p = this.player
     const a = new Arrow(p.pos.x, p.pos.y + this.eye - 0.1, p.pos.z, this.playerArrowTarget(), 2, '玩家')
@@ -1443,7 +1525,9 @@ export default class Control {
     if (!p.onGround) a.velocity.y += p.velocity.y
     a.crit = power === 1
     a.fromPlayer = true
-    a.pickup = survival ? 'allowed' : 'creative'
+    a.pickup = used > 0 ? 'allowed' : 'creative'
+    a.weapon = this.held && { ...this.held }
+    a.burning = projectileFire(this.held) > 0
     this.entities.arrows.push(a)
     this.useDelay = 4
     if (survival) {
@@ -1470,7 +1554,7 @@ export default class Control {
       hurtByArrow: (d: number, a: Arrow) => {
         if (this.vitals.dead) return false
         const k = a.knockbackDir
-        return this.hurtByMob({ name: a.ownerName === '玩家' ? '' : (a.ownerName ?? '') }, 'arrow', d, { x: this.player.pos.x - k.x, z: this.player.pos.z - k.z })
+        return this.hurtByMob({ name: a.ownerName === '玩家' ? '' : (a.ownerName ?? '') }, 'arrow', d, { x: this.player.pos.x - k.x, z: this.player.pos.z - k.z }, (a.owner as { mob?: Mob } | null)?.mob ?? null)
       }
     } as ArrowTarget)
   }
@@ -1500,6 +1584,20 @@ export default class Control {
     this.vitals.armor = st.armor
     this.vitals.toughness = st.toughness
     this.knockbackResistance = st.knockbackResistance
+    // v19：附魔给的属性
+    const mods = (this.enchantMods = enchantAttributes(this.equipment))
+    const at = (name: string, base: number) => attributeValue(mods, name, base)
+    this.player.sneakMultiplier = Math.min(at('sneaking_speed', PHYSICS.SNEAK_MULTIPLIER), 1)
+    this.player.waterEfficiency = Math.min(at('water_movement_efficiency', 0), 1)
+    this.vitals.oxygenBonus = at('oxygen_bonus', 0)
+    this.vitals.burningTime = Math.max(0, at('burning_time', 1))
+  }
+  /** 附魔给的属性加成（v19，每 tick 重新算） */
+  private enchantMods: [string, number, string][] = []
+  /** 身上穿的、手上拿的（v19，附魔看它） */
+  get equipment(): Equipment {
+    const [feet, legs, chest, head] = this.inventory.armor
+    return { mainhand: this.held, feet, legs, chest, head }
   }
   /** 击退抗性（v12：下界合金每件 0.1） */
   knockbackResistance = 0
@@ -1539,9 +1637,11 @@ export default class Control {
    * 玩家被怪物伤到（原版 LivingEntity.hurtServer）：伤害随难度变（vitals.ts）；这一下是“新的一击”（不是无敌时间里补的差值）
    * 就往远离 from 的方向退 0.4（原版 knockback：水平速度减半再加，在地上竖直速度变成至少 0.4）
    */
-  private hurtByMob(m: { name: string }, type: string, damage: number, from: { x: number; z: number } | null): boolean {
+  private hurtByMob(m: { name: string }, type: string, damage: number, from: { x: number; z: number } | null, by: Mob | null = m instanceof Monster ? m : null): boolean {
     if (this.mode !== 'survival') return false
     if (!this.vitals.hurt(type, damage, m.name || undefined)) return false
+    // v19：荆棘：谁打的谁疼（箭算射箭的骷髅）
+    if (by && !by.dead) this.afterAttack(postAttack(this.equipment, 'victim', { damage: type, direct: type === 'mob_attack', victim: 'player', attacker: by.kind }), by)
     if (from && this.vitals.hurtTime === 10) {
       const p = this.player
       let dx = from.x - p.pos.x
@@ -1593,9 +1693,11 @@ export default class Control {
     if (hp) {
       this.hurtByMob(source ?? { name: '' }, damage, hp.damage, null)
       if (!(this.mode === 'creative' && p.flying)) {
-        p.velocity.x += hp.push.x
-        p.velocity.y += hp.push.y
-        p.velocity.z += hp.push.z
+        // v19：爆炸保护：推得轻一些
+        const k = 1 - Math.min(Math.max(attributeValue(this.enchantMods, 'explosion_knockback_resistance', 0), 0), 1)
+        p.velocity.x += hp.push.x * k
+        p.velocity.y += hp.push.y * k
+        p.velocity.z += hp.push.z * k
       }
     }
     for (const m of this.entities.mobs) {

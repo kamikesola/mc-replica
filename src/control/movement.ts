@@ -101,8 +101,8 @@ export function moveTick(p: Player, input: MoveInput, world: MoveWorld): void {
   let forward = input.forward
   let left = input.left
   if (p.pose === 'crouching') {
-    forward *= P.SNEAK_MULTIPLIER
-    left *= P.SNEAK_MULTIPLIER
+    forward *= p.sneakMultiplier
+    left *= p.sneakMultiplier
   }
   // v10.4：吃东西时走得很慢（×0.2）
   if (input.usingItem) {
@@ -199,8 +199,15 @@ function travel(p: Player, left: number, forward: number, input: MoveInput, worl
   if (p.inWater && !p.flying) {
     // ---- 水里（LivingEntity.travel 的水分支）
     const y0 = p.pos.y
-    const drag = p.sprinting ? P.WATER_SPRINT_DRAG : P.WATER_DRAG
-    moveRelative(p, P.WATER_SPEED, left, forward, input.yaw)
+    let drag: number = p.sprinting ? P.WATER_SPRINT_DRAG : P.WATER_DRAG
+    let speed: number = P.WATER_SPEED
+    // v19：深海探索者（原版 travelInFluid）：越高越接近在地上走；没踩着底只有一半的作用
+    const eff = p.onGround ? p.waterEfficiency : p.waterEfficiency * 0.5
+    if (eff > 0) {
+      drag += (0.54600006 - drag) * eff
+      speed += (p.speedAttribute - speed) * eff
+    }
+    moveRelative(p, speed, left, forward, input.yaw)
     move(p, input, world)
     v.x *= drag
     v.y *= 0.8

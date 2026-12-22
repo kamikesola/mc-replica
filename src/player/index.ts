@@ -130,6 +130,11 @@ export default class Player {
     return this.lavaHeight > 0
   }
 
+  /** 潜行时走多快（原版 sneaking_speed 属性；v19：迅捷潜行每级 +0.15） */
+  sneakMultiplier: number = PHYSICS.SNEAK_MULTIPLIER
+  /** 水里走多快（原版 water_movement_efficiency 属性，0..1；v19：深海探索者每级 +1/3） */
+  waterEfficiency = 0
+
   /** 当前移动速度属性：疾跑时 0.13 */
   get speedAttribute() {
     if (this.mobSpeed !== null) return this.mobSpeed

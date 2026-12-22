@@ -1,6 +1,8 @@
 import { AABB, type ShapeFn, type Vec3 } from '../control/physics'
 import { FLUID_KIND, FluidKind } from '../terrain/blocks'
 import { boxContains, clipBlocks, segmentBox } from './clip'
+import { enchantDamage, type EnchantContext } from '../items/enchant'
+import type { ItemStack } from '../items/items'
 import { ARROW_SIZE } from './types'
 
 /**
@@ -24,6 +26,8 @@ export interface ArrowTarget {
   pos: Vec3
   width: number
   height: number
+  /** v19：是什么（力量附魔看射中的是谁） */
+  kind?: string
   /** 被射中：返回有没有受伤 */
   hurtByArrow(damage: number, arrow: Arrow): boolean
 }
@@ -60,6 +64,10 @@ export class Arrow {
   crit = false
   /** 玩家射的（v12：射死的生物算“被玩家打死”，会还手） */
   fromPlayer = false
+  /** 用哪把弓射的（v19：力量、冲击） */
+  weapon: ItemStack | null = null
+  /** 箭在着火（v19：火矢）：射中的也着火 5 秒 */
+  burning = false
 
   constructor(
     x: number,
@@ -195,7 +203,8 @@ export class Arrow {
   private hitTarget(t: ArrowTarget): void {
     const v = this.velocity
     // 原版：速度的长度先变成 float，再乘基础伤害（double），向上取整
-    let damage = Math.ceil(Math.min(Math.max(Math.fround(Math.hypot(v.x, v.y, v.z)) * this.baseDamage, 0), 2147483647))
+    const base = this.weapon ? enchantDamage(this.weapon, this.baseDamage, this.context(t.kind)) : this.baseDamage
+    let damage = Math.ceil(Math.min(Math.max(Math.fround(Math.hypot(v.x, v.y, v.z)) * base, 0), 2147483647))
     if (this.crit) damage += Math.floor(Math.random() * (Math.floor(damage / 2) + 2))
     if (t.hurtByArrow(damage, this)) {
       this.removed = true
@@ -207,6 +216,11 @@ export class Arrow {
     v.z *= -0.1
     this.yaw += 180
     this.prevYaw += 180
+  }
+
+  /** v19：附魔的条件看这些 */
+  context(victim: string | undefined): EnchantContext {
+    return { damage: 'arrow', direct: false, victim, attacker: this.fromPlayer ? 'player' : undefined, directAttacker: 'arrow' }
   }
 
   /** 原版 onHitBlock：往回退 0.05 格（按速度的符号），速度清零，插进去，抖 7 tick */

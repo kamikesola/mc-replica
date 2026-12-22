@@ -198,6 +198,17 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - `items/builtinLoot.ts`：没有原版战利品表时庄稼、树叶、草掉什么
 - `worldgen/feature/tree.ts`：`setDirtAt` 走 `setLog`（泥土算进原木集合）；`updateLeaves` 按 Java HashSet 的顺序取（`JavaPosSet`），所以结果和绝对坐标有关
 
+### 附魔（v19）
+
+- 数据：`items/enchantments.json`（`tools/vanilla/gen-enchantments.py` 从 jar 导出，保持原版的 JSON 格式）+ mod 的 `data/<ns>/enchantment/`。
+  `items/enchant.ts` 只解释“效果”（add / multiply / set / remove_binomial……）和“条件”（伤害类型、生物标签、手上的东西、概率），不认识任何一种具体的附魔。
+  游戏里只通过这几个函数问它：`enchantDamage`、`enchantKnockback`、`damageProtection`、`durabilityLoss`、`enchantAttributes` + `attributeValue`、`postAttack`、`ammoUse`、`enchantBlockXp`、`xpRepair`、`hasEnchantEffect`
+- `ItemStack` 多了 `ench`、`name`、`repairCost`。拆分、复制都走 `withCount`，能不能叠看 `sameItem`；掉耐久只走 `tools.ts` 的 `wear`（耐久附魔在这里）
+- 附魔台：`tableOptions(随机数, 种子, 物品, 书架数)`。玩家有一个 `enchantSeed`（存档），附一次换一个，所以没附之前选项不会变。
+  铁砧、砂轮：`anvilResult`、`grindResult`，纯函数。`items/station.ts` 的 `StationMenu` 是三个界面共用的格子和花费，东西关掉界面就还
+- 谁用：`Control.attack`（锋利、击退、横扫、火焰附加）、`hurtByMob`（荆棘）、`releaseBow` 和 `Arrow.weapon`（力量、冲击、火矢、无限）、`updateArmor`（每 tick 把属性写到 `Player.sneakMultiplier / waterEfficiency`、`Vitals.oxygenBonus / burningTime`）、
+  `Vitals.equipment`（保护类、免疫）、`mend`（经验修补）、`die`（消失诅咒）、`Inventory.stuckOn`（绑定诅咒）、`LootTables` 和 `builtinLoot`（时运、精准采集、抢夺：传整组物品进去）
+
 ### 动物繁殖和经验（v18）
 
 - `player/xp.ts`：`Experience`（等级、进度、总数、分数）。进度是 float，每一步都 `fround`
@@ -398,6 +409,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/mods.test.ts` | 示例 mod 的方块、物品、纹理、标签、工具、配方、战利品表、群系修改器；带 / 不带 mod 生成区块逐格比较（v14） |
 | `tests/growth.test.ts` | 作物、树苗、草、树叶……和原版服务端同一个种子逐格对照（含 612 棵树）；canSurvive 对照；树的参数；树叶腐烂、支撑没了、播种、内置战利品表、水冲不掉耕地（v17） |
 | `tests/xp.test.ts` | 经验等级、经验球和投掷物的轨迹、挖矿经验、羊毛混色、喂幼崽和原版服务端对照；繁殖、冷却、熔炉经验、打死生物给多少（v18） |
+| `tests/enchant.test.ts` | 附魔台、铁砧、砂轮、伤害、减伤、属性和原版服务端对照（1384 条）；三个界面、耐久、时运、抢夺（v19） |
 | `tests/scripts.test.ts` | 随机刻的挑格子公式和原版对照、范围、跳过；示例 mod「魔法花园」的每个事件和命令；内置命令、聊天；脚本出错、命令重名、mc.world；包里的脚本（v16）。用假的世界（真的 Chunk） |
 | `tests/modzip.test.ts` | 读 ZIP、PNG（各种格式和滤波）、纹理缩放、包 → mod、数据包、装不了的包、启动时选 mod；用 zip 里的 mod 和数据包完整启动（v15）。测试用的 zip / PNG 由 `tests/helpers/fileFormats.ts` 现场生成 |
 | `tests/monsters.test.ts` | 爆炸伤害、箭的飞行和原版服务端逐个对照；天黑程度、刷怪规则、难度、护甲；四种怪物的行为、刷怪和消失、存档（v11.1） |

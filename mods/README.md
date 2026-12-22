@@ -17,6 +17,7 @@ mods/<id>/
   data/
     <id>/recipe/*.json                         合成、烧炼配方
     <id>/loot_table/blocks/*.json              方块挖掉掉什么
+    <id>/enchantment/*.json                    附魔（v19）
     <id>/worldgen/configured_feature/*.json    地物
     <id>/worldgen/placed_feature/*.json        地物放在哪
     <id>/worldgen/biome_modifier/*.json        把地物加进已有的群系（我们的扩展，原版没有）
@@ -101,6 +102,10 @@ gems/
 - **方块标签** `tags/block/`：`{ "values": [...] }`，和原版的标签合并（不覆盖）。挖掘用到的：
   `minecraft:mineable/pickaxe`（axe、shovel、hoe）决定用什么工具挖得快；
   `minecraft:needs_stone_tool` / `needs_iron_tool` / `needs_diamond_tool` 决定至少要什么等级（配合 `requiresTool`）
+- **附魔** `enchantment/<名字>.json`（v19）：和原版数据包一样的格式，例子见 [rubies/…/insight.json](rubies/data/rubies/enchantment/insight.json)（挖矿经验翻几倍）。
+  `description` 写显示的名字。认识的效果：`damage`、`knockback`、`damage_protection`、`damage_immunity`、`item_damage`、`attributes`、`post_attack`（`ignite`、`apply_mob_effect`、`damage_entity`、`change_item_damage`）、
+  `ammo_use`、`projectile_spawned`（`ignite`）、`block_experience`、`repair_with_xp`、`prevent_equipment_drop`、`prevent_armor_change`。
+  想让附魔台能出，在 `minecraft/tags/enchantment/in_enchanting_table.json` 里加上它；不加的话只能 `/enchant <id> [等级]` 或者用附魔书
 - **世界生成** `worldgen/configured_feature/`、`worldgen/placed_feature/`：和原版数据包一样
 - **群系修改器** `worldgen/biome_modifier/`（我们的扩展）：
 
@@ -177,7 +182,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
 也可以 `ctx.reply(文字)` 回好几行。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
-你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`、`/xp <数量> [points 或 levels]`、`/tp <x> <y> <z>`（`~` 相对坐标）、
+你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、
 `/time set <day|noon|night|midnight|数字>`、`/time query`、`/gamerule randomTickSpeed [数字]`。
 
 ### 世界和玩家
@@ -196,6 +201,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `mc.player.give(物品, 数量?)` | 放进背包，放不下的扔在脚下 |
 | `mc.player.heal(n) / setHealth(n)` | 回血、设生命值 |
 | `mc.player.level`、`mc.player.totalXp` | 经验等级、一共得过多少点（v18） |
+| `mc.player.enchantHeld(附魔, 等级?)` | 给手上的东西附魔，附不上就抛错（v19）；`mc.player.heldItem` 和事件里的 `item` 有 `enchantments`、`name` |
 | `mc.player.giveXp(点数)`、`mc.player.giveLevels(级数)` | 直接加经验 / 等级，负数是扣（v18） |
 | `mc.player.consumeHeld(n?)` | 生存模式下手上的东西少 n 个（创造模式不少，和原版一样） |
 | `mc.player.teleport(x, y, z)` | 传送 |

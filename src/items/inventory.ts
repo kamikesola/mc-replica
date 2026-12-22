@@ -1,11 +1,26 @@
 import { armorSlotOf } from './armor'
 import { maxStack, type ItemStack } from './items'
 
-/** 两组东西能不能叠在一起：同一种物品，耐久也一样（v10.1：工具用过以后就不一样了） */
-export const sameItem = (a: ItemStack, b: ItemStack) => a.item === b.item && (a.damage ?? 0) === (b.damage ?? 0)
+/** 两组东西能不能叠在一起：同一种物品，耐久也一样（v10.1：工具用过以后就不一样了）；v19：附魔、名字、修理费也要一样 */
+export const sameItem = (a: ItemStack, b: ItemStack) =>
+  a.item === b.item && (a.damage ?? 0) === (b.damage ?? 0) && a.name === b.name && (a.repairCost ?? 0) === (b.repairCost ?? 0) && sameEnchants(a.ench, b.ench)
+
+function sameEnchants(a: ItemStack['ench'], b: ItemStack['ench']): boolean {
+  if (a === b) return true
+  const [x, y] = [a ?? {}, b ?? {}]
+  const k = Object.keys(x)
+  return k.length === Object.keys(y).length && k.every((id) => x[id] === y[id])
+}
 
 /** 复制一组，改个数 */
-export const withCount = (s: ItemStack, count: number): ItemStack => (s.damage ? { item: s.item, count, damage: s.damage } : { item: s.item, count })
+export function withCount(s: ItemStack, count: number): ItemStack {
+  const out: ItemStack = { item: s.item, count }
+  if (s.damage) out.damage = s.damage
+  if (s.ench && Object.keys(s.ench).length) out.ench = s.ench
+  if (s.name !== undefined) out.name = s.name
+  if (s.repairCost) out.repairCost = s.repairCost
+  return out
+}
 
 /**
  * 在界面里点一格（原版 AbstractContainerMenu 的左键 / 右键 PICKUP）：
@@ -44,6 +59,8 @@ export class Inventory {
   readonly slots: (ItemStack | null)[] = new Array(36).fill(null)
   /** 身上穿的（v12，原版 Inventory.armor）：0 脚、1 腿、2 胸、3 头 */
   readonly armor: (ItemStack | null)[] = new Array(4).fill(null)
+  /** v19：脱不下来的（绑定诅咒；创造模式能脱），Control 设 */
+  stuckOn: (st: ItemStack) => boolean = () => false
 
   /** 放进去，返回放不下的个数 */
   add(item: string, count: number): number {
@@ -118,6 +135,7 @@ export class Inventory {
    */
   clickArmor(a: number, cursor: ItemStack | null): ItemStack | null {
     const worn = this.armor[a]
+    if (worn && this.stuckOn(worn)) return cursor
     if (!cursor) {
       this.armor[a] = null
       return worn
@@ -132,7 +150,7 @@ export class Inventory {
   /** Shift + 点盔甲格：脱下来放进背包（先背包三排，再物品栏），放不下就不动 */
   quickMoveArmor(a: number): void {
     const s = this.armor[a]
-    if (!s) return
+    if (!s || this.stuckOn(s)) return
     this.armor[a] = null
     let left = this.addStack(s, 9, 36)
     if (left) left = this.addStack(withCount(s, left), 0, 9)
@@ -148,7 +166,7 @@ export class Inventory {
     const a = armorSlotOf(s?.item)
     if (!s || a < 0) return false
     const worn = this.armor[a]
-    if (worn && (s.count > 1 || sameItem(worn, s))) return false
+    if (worn && (s.count > 1 || sameItem(worn, s) || this.stuckOn(worn))) return false
     this.armor[a] = withCount(s, 1)
     this.slots[i] = s.count > 1 ? withCount(s, s.count - 1) : worn
     return true

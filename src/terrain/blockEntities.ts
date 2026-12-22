@@ -89,7 +89,24 @@ export function itemFromNbt(n: NbtCompound): ItemStack | null {
   if (!item || item === 'minecraft:air' || !(count > 0)) return null
   const comps = n.components as NbtCompound | undefined
   const damage = Number(comps?.['minecraft:damage'] ?? (n.tag as NbtCompound | undefined)?.Damage ?? 0)
-  return damage > 0 ? { item, count, damage } : { item, count }
+  const out: ItemStack = damage > 0 ? { item, count, damage } : { item, count }
+  // v19：附魔、改过的名字、修理费（1.20.5 以后的格式：{ levels: { id: 等级 } }）
+  const e = (comps?.['minecraft:enchantments'] ?? comps?.['minecraft:stored_enchantments']) as NbtCompound | undefined
+  const levels = Object.entries((e?.levels ?? e ?? {}) as NbtCompound).filter(([, v]) => typeof v === 'number') as [string, number][]
+  if (levels.length) out.ench = Object.fromEntries(levels)
+  const name = comps?.['minecraft:custom_name']
+  if (typeof name === 'string') {
+    try {
+      const j = JSON.parse(name) as string | { text?: string }
+      out.name = typeof j === 'string' ? j : (j.text ?? undefined)
+    } catch {
+      out.name = name
+    }
+    if (!out.name) delete out.name
+  }
+  const cost = Number(comps?.['minecraft:repair_cost'] ?? 0)
+  if (cost > 0) out.repairCost = cost
+  return out
 }
 
 /**

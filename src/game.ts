@@ -21,7 +21,7 @@ import Terrain from './terrain'
 import UI from './ui'
 import { IdbStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
-import { ArrowRenderer, ExplosionFx, MobRenderer, OrbRenderer, SparkleFx, ThrownRenderer } from './entity/render'
+import { ArrowRenderer, ExplosionFx, MobRenderer, OrbRenderer, SparkleFx, SweepFx, ThrownRenderer } from './entity/render'
 import { WorldSave } from './save/WorldSave'
 import { fullStateName, parseState } from './terrain/blocks'
 import { modCatalog, mods } from './mod/content'
@@ -89,6 +89,7 @@ async function start() {
     // v10.4：生命值、饥饿、难度
     if (meta!.player?.vitals) control.vitals.load(meta!.player.vitals)
     control.xp.load(meta!.player?.xp) // v18
+    if (meta!.player?.enchantSeed !== undefined) control.enchantSeed = meta!.player.enchantSeed // v19
     control.difficulty = meta!.difficulty ?? 'normal'
     // v11：动物
     control.entities.load(opened.entities, opened.strays)
@@ -139,6 +140,9 @@ const orbs = new OrbRenderer(core.scene, terrain)
 const thrown = new ThrownRenderer(core.scene, terrain)
 const sparkles = new SparkleFx(core.scene)
 control.onSparkle = (x, y, z, kind) => sparkles.add(x, y, z, kind)
+// v19：横扫的刀光
+const sweeps = new SweepFx(core.scene)
+control.onSweep = (x, y, z) => sweeps.add(x, y, z)
 
 // animation
 const clock = new THREE.Clock()
@@ -161,6 +165,7 @@ const clock = new THREE.Clock()
   orbs.update(control.entities.orbs, control.partialTick, f.lightmap)
   thrown.update(control.entities.thrown, control.partialTick, f.lightmap)
   sparkles.update(dt * 20)
+  sweeps.update(dt * 20)
   crack.update(control.mining)
   core.setAirFog(f.color, f.start, f.end)
   terrain.materials.setLightmap(f.lightmap, sky.dim === 'nether')

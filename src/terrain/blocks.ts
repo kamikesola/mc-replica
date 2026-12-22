@@ -464,6 +464,8 @@ const perVanillaState = <T>(v: T | T[], i: number): T => (Array.isArray(v) ? v[i
 
 /** 没有资源包时用哪张程序纹理 */
 const PROC_TEXTURES: [RegExp, TextureName, TextureName?][] = [
+  [/^enchanting_table$/, 'enchanting_table_top', 'enchanting_table_side'],
+  [/bookshelf$/, 'planks', 'bookshelf'],
   [/(_|^)(log|wood|stem|hyphae)$/, 'log_top', 'log'],
   [/leaves$/, 'leaves'],
   [/planks|_slab$|_stairs$|fence|door|sign|crafting_table|bookshelf|barrel|chest|lectern|loom|composter|beehive|scaffolding|ladder|table$/, 'planks'],

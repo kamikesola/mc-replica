@@ -1,0 +1,193 @@
+import { anvilResult, canGrind, grindResult, grindXp, type AnvilResult } from './anvil'
+import { clickMenuSlot, moveItemStackTo, type MenuSlot } from './containers'
+import { applyTable, canEnchant, tableOptions, type TableOption, type TableRandom } from './enchant'
+import { maxStack, stackName, type ItemStack } from './items'
+
+/**
+ * 附魔台、铁砧、砂轮的界面（v19，原版 EnchantmentMenu / AnvilMenu / GrindstoneMenu）。
+ *
+ * 和箱子、熔炉不一样：东西不存在方块里，关掉界面就还给玩家。格子的顺序和原版一样：
+ *   附魔台  0 要附魔的（只放一个）、1 青金石
+ *   铁砧、砂轮  0 左、1 右、2 结果（只能拿）
+ * 然后是玩家背包。经验、方块、随机数都通过 StationWorld，测试里可以用假的。
+ */
+export type StationKind = 'enchanting_table' | 'anvil' | 'grindstone'
+
+export interface StationWorld {
+  creative(): boolean
+  level(): number
+  /** 花掉几级 */
+  spendLevels(n: number): void
+  /** 附魔种子（原版 enchantmentSeed）：附一次换一个，没附之前选项不会变 */
+  seed(): number
+  newSeed(): void
+  /** 附魔台周围的书架数 */
+  bookshelves(): number
+  /** 铁砧用了一次（可能变旧） */
+  anvilUsed(): void
+  /** 砂轮还的经验 */
+  dropXp(n: number): void
+}
+
+const LAPIS = 'minecraft:lapis_lazuli'
+
+export class StationMenu {
+  readonly slots: MenuSlot[] = []
+  readonly size: number
+  readonly items: (ItemStack | null)[]
+  /** 铁砧上填的名字；null = 不改 */
+  name: string | null = null
+  private anvil: AnvilResult = { result: null, cost: 0, materials: 0 }
+  options: TableOption[] = []
+
+  constructor(
+    readonly kind: StationKind,
+    inventory: (ItemStack | null)[],
+    private readonly world: StationWorld,
+    private readonly random: TableRandom
+  ) {
+    const table = kind === 'enchanting_table'
+    this.size = table ? 2 : 3
+    this.items = new Array(this.size).fill(null)
+    const max = (st: ItemStack) => maxStack(st.item)
+    const input = kind === 'grindstone' ? canGrind : () => true
+    this.slots.push(
+      { items: this.items, index: 0, mayPlace: input, maxStack: table ? () => 1 : max },
+      { items: this.items, index: 1, mayPlace: table ? (st) => st.item === LAPIS : input, maxStack: max }
+    )
+    if (!table) this.slots.push({ items: this.items, index: 2, mayPlace: () => false, maxStack: max })
+    for (let i = 9; i < 36; i++) this.slots.push({ items: inventory, index: i, mayPlace: () => true, maxStack: max })
+    for (let i = 0; i < 9; i++) this.slots.push({ items: inventory, index: i, mayPlace: () => true, maxStack: max })
+    this.update()
+  }
+
+  menuIndexOfInventory(i: number): number {
+    return i >= 9 ? this.size + (i - 9) : this.size + 27 + i
+  }
+
+  /** 要花多少级（铁砧） */
+  get cost(): number {
+    return this.anvil.cost
+  }
+  /** 铁砧：“过于昂贵” */
+  get tooExpensive(): boolean {
+    return this.kind === 'anvil' && this.anvil.cost >= 40 && !this.anvil.result
+  }
+
+  /** 格子里的东西变了：重新算 */
+  update(): void {
+    const [a, b] = this.items
+    if (this.kind === 'enchanting_table') this.options = tableOptions(this.random, this.world.seed(), a, this.world.bookshelves())
+    else if (this.kind === 'anvil') {
+      this.anvil = anvilResult(a, b, this.name ?? (a ? (a.name ?? stackName(a)) : null), this.world.creative())
+      this.items[2] = this.anvil.result
+    } else this.items[2] = grindResult(a, b)
+  }
+
+  rename(name: string): void {
+    this.name = name
+    this.update()
+  }
+
+  /** 结果能不能拿（铁砧要够等级） */
+  get canTake(): boolean {
+    if (!this.items[2]) return false
+    return this.kind !== 'anvil' || ((this.world.creative() || this.world.level() >= this.anvil.cost) && this.anvil.cost > 0)
+  }
+
+  click(m: number, cursor: ItemStack | null, right: boolean): ItemStack | null {
+    if (m === 2 && this.size === 3) {
+      if (!this.canTake) return cursor
+      const before = this.items[2]
+      const r = clickMenuSlot(this.slots[2], cursor, false)
+      // 结果不能只拿一部分
+      if (this.items[2]) {
+        this.items[2] = before
+        return cursor
+      }
+      if (before && r !== cursor) this.taken()
+      return r
+    }
+    const left = this.items[0]
+    const r = clickMenuSlot(this.slots[m], cursor, right)
+    if (m === 0 && left?.item !== this.items[0]?.item) this.name = null
+    this.update()
+    return r
+  }
+
+  /** Shift + 点（原版 quickMoveStack） */
+  quickMove(m: number): void {
+    const s = this.slots[m]
+    const it = s.items[s.index]
+    if (!it) return
+    const n = this.slots.length
+    const stack = { ...it }
+    if (m === 2 && this.size === 3) {
+      if (!this.canTake) return
+      const room = this.slots.slice(this.size).some((x) => !x.items[x.index])
+      if (!room || !moveItemStackTo(stack, this.slots, this.size, n, true)) return
+      this.taken()
+      return
+    }
+    if (m < this.size) moveItemStackTo(stack, this.slots, this.size, n, false)
+    else if (this.kind === 'enchanting_table') {
+      if (stack.item === LAPIS) moveItemStackTo(stack, this.slots, 1, 2, true)
+      else moveItemStackTo(stack, this.slots, 0, 1, false)
+    } else moveItemStackTo(stack, this.slots, 0, 2, false)
+    if (m < this.size + 27 && m >= this.size && stack.count === it.count) moveItemStackTo(stack, this.slots, this.size + 27, n, false)
+    else if (m >= this.size + 27 && stack.count === it.count) moveItemStackTo(stack, this.slots, this.size, this.size + 27, false)
+    s.items[s.index] = stack.count > 0 ? { ...it, count: stack.count } : null
+    if (m === 0) this.name = null
+    this.update()
+  }
+
+  /** 拿走了结果 */
+  private taken(): void {
+    const [a, b] = this.items
+    if (this.kind === 'grindstone') {
+      const xp = grindXp([a, b])
+      this.items[0] = this.items[1] = this.items[2] = null
+      if (xp > 0) this.world.dropXp(xp)
+    } else {
+      const { cost, materials } = this.anvil
+      if (!this.world.creative()) this.world.spendLevels(cost)
+      this.items[0] = null
+      this.items[1] = b && materials > 0 && b.count > materials ? { ...b, count: b.count - materials } : null
+      this.items[2] = null
+      this.name = null
+      this.world.anvilUsed()
+    }
+    this.update()
+  }
+
+  /** 第 i 个附魔选项现在能不能选：要 i + 1 个青金石、等级够 */
+  canChoose(i: number): boolean {
+    const o = this.options[i]
+    if (!o?.cost || !canEnchant(this.items[0])) return false
+    if (this.world.creative()) return true
+    return (this.items[1]?.count ?? 0) >= i + 1 && this.world.level() >= Math.max(o.cost, i + 1)
+  }
+
+  /** 附魔（原版 clickMenuButton）：等级要够 cost，但只花 i + 1 级 */
+  choose(i: number): boolean {
+    if (!this.canChoose(i)) return false
+    const o = this.options[i]
+    if (!o.result.length) return false
+    this.items[0] = applyTable(this.items[0]!, o.result)
+    if (!this.world.creative()) {
+      const l = this.items[1]!
+      this.items[1] = l.count > i + 1 ? { ...l, count: l.count - (i + 1) } : null
+    }
+    this.world.spendLevels(i + 1) // 创造模式也扣（原版 onEnchantmentPerformed 不看模式）
+    this.world.newSeed()
+    this.update()
+    return true
+  }
+
+  /** 关掉：格子里的东西（结果不算） */
+  leftovers(): ItemStack[] {
+    const out = this.items.slice(0, 2).filter((x): x is ItemStack => !!x)
+    this.items.fill(null)
+    return out
+  }
+}

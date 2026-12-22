@@ -1,5 +1,7 @@
 import { NAME_BY_STATE, propOf } from '../terrain/blocks'
-import type { ItemStack } from './items'
+import { enchantLevel } from './enchant'
+import { itemOfBlock, type ItemStack } from './items'
+import type { LootTool } from './loot'
 
 /** 掉别的东西的方块（v18）：[掉什么, 最少, 最多]，照原版的表；掉 0 个就是什么都不掉 */
 const SIMPLE: Record<string, [string, number, number]> = {
@@ -37,7 +39,7 @@ const SIMPLE: Record<string, [string, number, number]> = {
  * v18：挖矿给经验了，所以矿石也要掉矿物——不然掉一块矿石、放回去再挖，经验就刷不完了；顺便加上石头 → 圆石这些常见的。
  * 数值和原版的表一样（没有附魔）。不归这里管的返回 null
  */
-export function builtinLoot(s: number, tool: string | undefined, random: () => number = Math.random): ItemStack[] | null {
+export function builtinLoot(s: number, tool: LootTool, random: () => number = Math.random): ItemStack[] | null {
   const n = NAME_BY_STATE[s].replace('minecraft:', '')
   const age = Number(propOf(s, 'age') ?? 0)
   const out: ItemStack[] = []
@@ -49,46 +51,59 @@ export function builtinLoot(s: number, tool: string | undefined, random: () => n
     for (let i = 0; i < k; i++) if (random() < p) c++
     return c
   }
+  // v19：精准采集：这里管的方块（除了庄稼、耕地、刷怪笼）都掉自己；时运：矿石、种子、树苗多掉
+  const item = typeof tool === 'string' ? tool : tool?.item
+  const held = tool && typeof tool !== 'string' ? tool : null
+  const silk = enchantLevel(held, 'silk_touch') > 0
+  const fortune = enchantLevel(held, 'fortune')
   const simple = SIMPLE[n.replace(/^deepslate_(?=\w+_ore$)/, '')]
+  if (silk && (simple ? n !== 'spawner' : /^(gravel|melon|snow|short_grass|fern)$|_leaves$/.test(n))) {
+    const self = itemOfBlock(s)
+    return self ? [{ item: self, count: n === 'snow' ? Number(propOf(s, 'layers')) : 1 }] : []
+  }
   if (simple) {
-    add(simple[0], between(simple[1], simple[2]))
+    let count = between(simple[1], simple[2])
+    if (n.endsWith('_ore') && n.includes('redstone')) count += between(0, fortune)
+    else if (n.endsWith('_ore') && fortune) count *= Math.max(0, between(-1, fortune)) + 1
+    else if (n === 'glowstone') count = Math.min(4, count + between(0, fortune))
+    add(simple[0], count)
     return out
   }
-  const shears = tool === 'minecraft:shears'
+  const shears = item === 'minecraft:shears'
 
   if (n === 'wheat' || n === 'beetroots') {
     const [crop, seeds, max] = n === 'wheat' ? ['wheat', 'wheat_seeds', 7] : ['beetroot', 'beetroot_seeds', 3]
     if (age < max) add(seeds as string)
     else {
       add(crop as string)
-      add(seeds as string, 1 + binomial(3, 0.5714286))
+      add(seeds as string, 1 + binomial(3 + fortune, 0.5714286))
     }
   } else if (n === 'carrots' || n === 'potatoes') {
     const item = n === 'carrots' ? 'carrot' : 'potato'
     add(item)
-    if (age === 7) add(item, 1 + binomial(3, 0.5714286))
+    if (age === 7) add(item, 1 + binomial(3 + fortune, 0.5714286))
     if (age === 7 && n === 'potatoes' && random() < 0.02) add('poisonous_potato')
   } else if (/^(melon|pumpkin)_stem$/.test(n)) add(n.replace('_stem', '_seeds'), binomial(3, (age + 1) / 15))
   else if (/^attached_(melon|pumpkin)_stem$/.test(n)) add(n.replace('attached_', '').replace('_stem', '_seeds'), binomial(3, 8 / 15))
-  else if (n === 'melon') add('melon_slice', between(3, 7))
-  else if (n === 'nether_wart') add('nether_wart', age === 3 ? between(2, 4) : 1)
+  else if (n === 'melon') add('melon_slice', Math.min(9, between(3, 7) + between(0, fortune)))
+  else if (n === 'nether_wart') add('nether_wart', age === 3 ? between(2, 4) + between(0, fortune) : 1)
   else if (n === 'cocoa') add('cocoa_beans', age === 2 ? 3 : 1)
-  else if (n === 'sweet_berry_bush') add('sweet_berries', age === 3 ? between(2, 3) : age === 2 ? between(1, 2) : 0)
+  else if (n === 'sweet_berry_bush') add('sweet_berries', age === 3 ? between(2, 3) + between(0, fortune) : age === 2 ? between(1, 2) + between(0, fortune) : 0)
   else if (n === 'farmland') add('dirt')
   else if (n === 'short_grass' || n === 'fern') {
     if (shears) add(n)
-    else if (random() < 0.125) add('wheat_seeds')
-  } else if (n === 'gravel') add(random() < 0.1 ? 'flint' : 'gravel')
+    else if (random() < 0.125) add('wheat_seeds', 1 + between(0, fortune * 2))
+  } else if (n === 'gravel') add(random() < [0.1, 0.14285715, 0.25, 1][Math.min(fortune, 3)] ? 'flint' : 'gravel')
   else if (n === 'snow') {
     // 几层掉几个雪球（v18）；没有铲子的时候不掉（自己化掉、掉下来也不掉）
-    if (tool?.endsWith('_shovel')) add('snowball', Number(propOf(s, 'layers')))
+    if (item?.endsWith('_shovel')) add('snowball', Number(propOf(s, 'layers')))
   } else if (n.endsWith('_leaves')) {
     if (shears) add(n)
     else {
       const wood = n.replace('_leaves', '')
-      if (/^(oak|spruce|birch|jungle|acacia|cherry|dark_oak|pale_oak)$/.test(wood) && random() < (wood === 'jungle' ? 0.025 : 0.05)) add(`${wood}_sapling`)
-      if (random() < 0.02) add('stick', between(1, 2))
-      if ((wood === 'oak' || wood === 'dark_oak') && random() < 0.005) add('apple')
+      if (/^(oak|spruce|birch|jungle|acacia|cherry|dark_oak|pale_oak)$/.test(wood) && random() < (wood === 'jungle' ? [0.025, 0.027777778, 0.03125, 0.041666668] : [0.05, 0.0625, 0.083333336, 0.1])[Math.min(fortune, 3)]) add(`${wood}_sapling`)
+      if (random() < [0.02, 0.022222223, 0.025, 0.033333335][Math.min(fortune, 3)]) add('stick', between(1, 2))
+      if ((wood === 'oak' || wood === 'dark_oak') && random() < [0.005, 0.0055555557, 0.00625, 0.008333334][Math.min(fortune, 3)]) add('apple')
     }
   } else return null
   return out

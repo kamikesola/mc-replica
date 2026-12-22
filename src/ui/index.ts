@@ -4,10 +4,14 @@ import type Core from '../core'
 import type Terrain from '../terrain'
 import type Sky from '../sky'
 import { itemIcon } from './icons'
-import { itemName, type ItemStack } from '../items/items'
+import { itemName, stackName, type ItemStack } from '../items/items'
 import { CraftingGrid } from '../items/crafting'
+import { countBookshelves, enchantName, ENCHANTMENTS, isEnchanted, sortedEnchants } from '../items/enchant'
+import { wornAnvil } from '../items/anvil'
+import { StationMenu, type StationKind } from '../items/station'
+import { LegacyRandomSource } from '../terrain/worldgen/random/LegacyRandomSource'
 import { ContainerMenu, furnaceInputChanged, type BlockEntity, type FurnaceEntity } from '../items/containers'
-import { BLOCK_OF, NAME_BY_BLOCK, propOf, withState } from '../terrain/blocks'
+import { BLOCK_OF, NAME_BY_BLOCK, parseState, propOf, withState } from '../terrain/blocks'
 import { chestPartnerDir, DIR_VEC } from '../terrain/placement'
 import { maxDamage } from '../items/tools'
 import type { WorldInfo } from '../terrain/worker/protocol'
@@ -198,6 +202,19 @@ export default class UI {
     this.hotbar.innerHTML = Array.from({ length: 9 }, (_, i) => `<div class="slot"><img alt=""><b></b><span>${i + 1}</span></div>`).join('')
   }
 
+  /** 每个格子现在是什么（鼠标移上去显示说明，v19） */
+  private stackOf = new WeakMap<HTMLElement, ItemStack | null>()
+
+  /** 物品的说明（v19）：名字、附魔（诅咒是红的）、耐久 */
+  private tooltip(st: ItemStack): string {
+    const esc = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+    const out = [`<div class="${isEnchanted(st) ? 'rare' : ''} ${st.name ? 'named' : ''}">${esc(stackName(st))}</div>`]
+    for (const [id, l] of sortedEnchants(st)) out.push(`<div class="${ENCHANTMENTS.get(id)?.curse ? 'curse' : 'ench'}">${esc(enchantName(id, l))}</div>`)
+    const max = maxDamage(st.item)
+    if (max && st.damage) out.push(`<div>耐久度 ${max - st.damage} / ${max}</div>`)
+    return out.join('')
+  }
+
   /** 把一组格子画成背包里的物品（图标是异步的，读好了再填进去） */
   private fillSlots(els: ArrayLike<Element>, stacks: (ItemStack | null)[]) {
     for (let i = 0; i < els.length; i++) {
@@ -205,7 +222,9 @@ export default class UI {
       const st = stacks[i]
       const img = el.querySelector('img')!
       const count = el.querySelector('b')!
-      el.title = st ? itemName(st.item) : ''
+      // v19：说明是自己画的（#tooltip）；附魔的东西发光
+      el.classList.toggle('glint', !!st && (isEnchanted(st) || st.item === 'minecraft:experience_bottle'))
+      this.stackOf.set(el, st)
       count.textContent = st && st.count > 1 ? String(st.count) : ''
       // v10.1：耐久条（原版 ItemStack.getBarWidth / getBarColor：13 像素宽，颜色从绿到红）
       const max = st ? maxDamage(st.item) : 0
@@ -224,7 +243,9 @@ export default class UI {
       if (img.dataset.item === st.item) continue
       img.dataset.item = st.item
       itemIcon(st.item, this.terrain.pack).then((url) => {
-        if (img.dataset.item === st.item) img.src = url
+        if (img.dataset.item !== st.item) return
+        img.src = url
+        el.style.setProperty('--icon', `url("${url}")`)
       })
     }
   }
@@ -255,7 +276,8 @@ export default class UI {
         if (m < 0) return
         if (e.shiftKey) this.container.quickMove(m)
         else c.cursor = this.container.click(m, c.cursor, right)
-        for (const p of this.containerAt) this.terrain.blockEntityChanged(p[0], p[2])
+        if (this.container instanceof ContainerMenu) for (const p of this.containerAt) this.terrain.blockEntityChanged(p[0], p[2])
+        else this.syncAnvilName()
         this.renderInventory()
         return
       }
@@ -294,19 +316,105 @@ export default class UI {
       const c = $('invCursor')
       c.style.left = `${e.clientX - 24}px`
       c.style.top = `${e.clientY - 24}px`
+      // v19：说明跟着鼠标
+      const el = (e.target as HTMLElement).closest('.slot') as HTMLElement | null
+      const st = el && this.stackOf.get(el)
+      const tip = $('tooltip')
+      tip.classList.toggle('hidden', !st || !!this.control.cursor)
+      if (!st) return
+      tip.innerHTML = this.tooltip(st)
+      tip.style.left = `${Math.min(e.clientX + 16, innerWidth - tip.offsetWidth - 8)}px`
+      tip.style.top = `${Math.max(8, Math.min(e.clientY - 12, innerHeight - tip.offsetHeight - 8))}px`
     })
     document.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyE' && this.control.control.isLocked && !e.repeat) this.openInventory()
+      if (e.code === 'KeyE' && this.control.control.isLocked && !e.repeat && !this.inventoryOpen) this.openInventory()
+      else if (e.target === $('anvilName') && e.code !== 'Escape') return // v19：正在打字
       else if ((e.code === 'KeyE' || e.code === 'Escape') && this.inventoryOpen) this.closeInventory(e.code === 'KeyE')
     })
     // v10.1：右键工作台；v10.3：箱子、木桶、熔炉
-    this.control.onOpenScreen = (screen) => (screen.kind === 'crafting_table' ? this.openInventory(3) : this.openContainer(screen.x, screen.y, screen.z))
+    this.control.onOpenScreen = (screen) => (screen.kind === 'crafting_table' ? this.openInventory(3) : screen.kind === 'container' ? this.openContainer(screen.x, screen.y, screen.z) : this.openStation(screen.kind, screen.x, screen.y, screen.z))
+    // v19：附魔台的三个选项、铁砧的名字
+    $('enchantOptions').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button')
+      if (b && this.container instanceof StationMenu && this.container.choose(Number(b.dataset.o))) this.renderInventory()
+    })
+    $<HTMLInputElement>('anvilName').addEventListener('input', (e) => {
+      if (!(this.container instanceof StationMenu)) return
+      this.container.rename((e.target as HTMLInputElement).value)
+      this.renderInventory()
+    })
   }
 
   // ---------------------------------------------------------------- 箱子、熔炉（v10.3）
 
+  // ---------------------------------------------------------------- 附魔台、铁砧、砂轮（v19）
+
+  /** 打开附魔台 / 铁砧 / 砂轮 */
+  openStation(kind: StationKind, x: number, y: number, z: number) {
+    const c = this.control
+    const t = this.terrain
+    const at = (bx: number, by: number, bz: number) => {
+      const s = t.getBlock(bx, by, bz)
+      return s === null ? 'minecraft:air' : NAME_BY_BLOCK[BLOCK_OF[s]]
+    }
+    this.containerParts = []
+    this.containerAt = [[x, y, z]]
+    this.container = new StationMenu(
+      kind,
+      c.inventory.slots,
+      {
+        creative: () => c.mode === 'creative',
+        level: () => c.xp.level,
+        spendLevels: (n) => c.xp.addLevels(-n),
+        seed: () => c.enchantSeed,
+        newSeed: () => void (c.enchantSeed = (Math.random() * 4294967296) | 0),
+        bookshelves: () => countBookshelves(at, x, y, z),
+        anvilUsed: () => {
+          if (c.mode === 'creative' || Math.random() >= 0.12) return
+          const s = t.getBlock(x, y, z)
+          if (s === null) return
+          const next = wornAnvil(NAME_BY_BLOCK[BLOCK_OF[s]])
+          const to = next && parseState(next)
+          t.updateBlock(x, y, z, to ? withState(to, { facing: String(propOf(s, 'facing')) }) : 0)
+        },
+        dropXp: (n) => c.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, n)
+      },
+      new LegacyRandomSource(0n)
+    )
+    this.openInventory(2, { enchanting_table: '附魔', anvil: '铁砧：修理和命名', grindstone: '砂轮：修理和去除附魔' }[kind])
+    this.syncAnvilName()
+  }
+
+  /** 左边换了东西：名字框里填它现在的名字 */
+  private syncAnvilName() {
+    const m = this.container
+    if (!(m instanceof StationMenu) || m.kind !== 'anvil') return
+    const input = $<HTMLInputElement>('anvilName')
+    const left = m.items[0]
+    input.disabled = !left
+    if (!left) input.value = ''
+    else if (m.name === null) input.value = stackName(left)
+  }
+
+  private renderStation(m: StationMenu) {
+    if (m.kind === 'enchanting_table') {
+      $('enchantOptions').innerHTML = [0, 1, 2]
+        .map((i) => {
+          const o = m.options[i]
+          if (!o?.cost) return `<button disabled data-o="${i}"><span class="lapis">${i + 1}</span><span></span></button>`
+          return `<button ${m.canChoose(i) ? '' : 'disabled'} data-o="${i}" title="花 ${i + 1} 级、${i + 1} 个青金石"><span class="lapis">${i + 1}</span><span>${o.clue ? `${enchantName(...o.clue)} ……？` : '……？'}</span><span class="level">${o.cost} 级</span></button>`
+        })
+        .join('')
+      return
+    }
+    const p = $('anvilCost')
+    const creative = this.control.mode === 'creative'
+    p.textContent = m.kind === 'grindstone' ? '' : m.tooExpensive ? '过于昂贵！' : m.cost > 0 && m.items[2] ? `花费：${m.cost} 级` : ''
+    p.className = m.tooExpensive || (!creative && m.cost > this.control.xp.level) ? 'bad' : ''
+  }
+
   /** 打开着的容器界面；null = 没打开（背包 / 工作台用合成格子） */
-  private container: ContainerMenu | null = null
+  private container: ContainerMenu | StationMenu | null = null
   /** 容器的方块实体和位置（检查还在不在、标记要存档） */
   private containerParts: BlockEntity[] = []
   private containerAt: [number, number, number][] = []
@@ -355,7 +463,11 @@ export default class UI {
   private containerValid(): boolean {
     const eye = this.control.eyePosition
     return this.containerAt.every(([x, y, z], i) => {
-      if (this.terrain.blockEntities.get(x, y, z) !== this.containerParts[i]) return false
+      if (this.container instanceof StationMenu) {
+        const s = this.terrain.getBlock(x, y, z)
+        const name = s === null ? '' : NAME_BY_BLOCK[BLOCK_OF[s]]
+        if (!name.endsWith(this.container.kind)) return false
+      } else if (this.terrain.blockEntities.get(x, y, z) !== this.containerParts[i]) return false
       const d = (v: number, lo: number) => Math.max(lo - v, 0, v - (lo + 1))
       return Math.hypot(d(eye.x, x), d(eye.y, y), d(eye.z, z)) <= 8.5
     })
@@ -363,6 +475,12 @@ export default class UI {
 
   private closeContainer() {
     const t = this.terrain
+    const c = this.control
+    if (this.container instanceof StationMenu)
+      for (const st of this.container.leftovers()) {
+        const left = c.inventory.addStack(st)
+        if (left) c.throwStack({ ...st, count: left })
+      }
     for (const [x, y, z] of this.containerAt) {
       const s = t.getBlock(x, y, z)
       if (s !== null && NAME_BY_BLOCK[BLOCK_OF[s]] === 'minecraft:barrel') t.updateBlock(x, y, z, withState(s, { open: false }))
@@ -385,6 +503,9 @@ export default class UI {
     $('armorGrid').classList.toggle('hidden', width === 3 || !!menu)
     $('containerGrid').classList.toggle('hidden', menu?.kind !== 'chest')
     $('furnaceArea').classList.toggle('hidden', menu?.kind !== 'furnace')
+    $('enchantArea').classList.toggle('hidden', menu?.kind !== 'enchanting_table')
+    $('combineArea').classList.toggle('hidden', menu?.kind !== 'anvil' && menu?.kind !== 'grindstone')
+    $('anvilName').classList.toggle('hidden', menu?.kind !== 'anvil')
     if (menu?.kind === 'chest')
       $('containerGrid').innerHTML = Array.from({ length: menu.size }, (_, i) => `<div class="slot" data-m="${i}"><img alt=""><b></b></div>`).join('')
     const g = $('craftGrid')
@@ -399,6 +520,7 @@ export default class UI {
   closeInventory(relock: boolean) {
     this.inventoryOpen = false
     this.invEl.classList.add('hidden')
+    $('tooltip').classList.add('hidden')
     const c = this.control
     if (c.cursor) {
       const left = c.inventory.addStack(c.cursor)
@@ -422,7 +544,8 @@ export default class UI {
     const menu = this.container
     if (menu) {
       const items = menu.slots.slice(0, menu.size).map((s) => s.items[s.index])
-      this.fillSlots(document.querySelectorAll(menu.kind === 'chest' ? '#containerGrid .slot' : '#furnaceArea .slot'), items)
+      this.fillSlots(document.querySelectorAll({ chest: '#containerGrid .slot', furnace: '#furnaceArea .slot', enchanting_table: '#enchantArea .slot', anvil: '#combineArea .slot', grindstone: '#combineArea .slot' }[menu.kind]), items)
+      if (menu instanceof StationMenu) this.renderStation(menu)
       if (menu.kind === 'furnace') {
         // 原版 AbstractFurnaceMenu.getLitProgress / getBurnProgress
         const f = this.containerParts[0] as FurnaceEntity
@@ -666,13 +789,13 @@ export default class UI {
 
     // v10：物品栏（背包的前 9 格）有变化时重画
     const inv = this.control.inventory.slots
-    const key = [...inv, ...this.control.inventory.armor].map((st) => (st ? `${st.item}*${st.count}*${st.damage ?? 0}` : '')).join() + `|${this.control.cursor?.item}*${this.control.cursor?.count}|${this.control.slot}`
+    const key = [...inv, ...this.control.inventory.armor].map((st) => (st ? `${st.item}*${st.count}*${st.damage ?? 0}*${st.name ?? ''}*${Object.entries(st.ench ?? {})}` : '')).join() + `|${this.control.cursor?.item}*${this.control.cursor?.count}|${this.control.slot}`
     if (key !== this.lastHotbar) {
       this.lastHotbar = key
       this.fillSlots(this.hotbar.querySelectorAll('.slot'), inv.slice(0, 9))
       this.hotbar.querySelectorAll('.slot').forEach((el, i) => el.classList.toggle('on', i === this.control.slot))
       const held = inv[this.control.slot]
-      $('slotName').textContent = held ? itemName(held.item) : ''
+      $('slotName').textContent = held ? stackName(held) : ''
       if (this.inventoryOpen) this.renderInventory()
     }
     // v10.3：容器界面：方块没了 / 走远了就关掉；熔炉每帧刷新（进度条、烧出来的东西）

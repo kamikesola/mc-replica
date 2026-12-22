@@ -1,4 +1,5 @@
 import { AABB, collide, type ShapeFn, type Vec3 } from '../control/physics'
+import { withCount } from './inventory'
 import type { ItemStack } from './items'
 
 /**
@@ -105,7 +106,7 @@ export function dropContents(x: number, y: number, z: number, stack: ItemStack, 
   while (left > 0) {
     const n = Math.min(left, Math.floor(random() * 21) + 10)
     left -= n
-    const part: ItemStack = stack.damage ? { item: stack.item, count: n, damage: stack.damage } : { item: stack.item, count: n }
+    const part = withCount(stack, n)
     out.push(new ItemEntity(part, { x: px, y: py, z: pz }, { x: triangle(0, 0.11485000171139836), y: triangle(0.2, 0.11485000171139836), z: triangle(0, 0.11485000171139836) }))
   }
   return out

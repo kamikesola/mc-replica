@@ -1,0 +1,44 @@
+name: backfill-demos
+
+# 补发 v11 ~ v16 的演示页（手动运行一次就行：Actions → backfill-demos → Run workflow）。
+# 这几个 tag 的 src/entity/render.ts 有两个类型错误，推 tag 时 deploy.yml 停在类型检查，没有发布。
+# 这里取出每个 tag 的代码，只补上 v17 里的那一处修复，构建后一起发布到 /v11/ …… /v16/；tag 和提交历史都不动。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 要拿到所有 tag
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: 构建每个版本
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for tag in v11 v11.1 v12 v13 v14 v15 v16; do
+            echo "::group::$tag"
+            git worktree add --force --detach "work/$tag" "refs/tags/$tag"
+            cd "work/$tag"
+            sed -i "/^        const g = canvas.getContext('2d')!\$/{N;/clearRect/s/getContext('2d')!/getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D/}" src/entity/render.ts
+            test "$(git diff --numstat | cut -f1,2 | tr '\t' ' ')" = "1 1"   # 只改了一行
+            npm ci
+            npm run build:public
+            cd ../..
+            cp -r "work/$tag/dist" "out/$tag"
+            echo "::endgroup::"
+          done
+          ls out
+      - uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./out
+          keep_files: true   # 只添上这几个目录，已发布的版本和首页不动

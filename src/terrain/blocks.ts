@@ -507,6 +507,7 @@ for (const name of BLOCK_LIST as string[]) {
  */
 for (const d of modBlocks()) {
   if (BLOCK_BY_NAME[d.id] !== undefined) throw new Error(`方块 ${d.id} 注册了两次`)
+  for (const t of Object.values(d.textures)) if (!TEXTURE_LAYER[t as TextureName]) throw new Error(`mod 方块 ${d.id} 用的纹理 ${t} 不存在（mod.json 的 textures 或 assets/ 下的 PNG 里没有）`)
   BLOCKS.push(
     block(d.name, d.textures.top as TextureName, d.textures.side as TextureName, d.textures.bottom as TextureName, {
       solid: d.solid,
@@ -607,8 +608,9 @@ export const isFluid = (b: number) => FLUID_KIND[b] !== FluidKind.none
  * 每个状态 6 个面的纹理层号，网格生成时直接查表。
  * 面的顺序：-x, +x, -y, +y, -z, +z（和 mesh/mesher.ts 的 FACE_DIRS 一致）
  */
-export const FACE_TEXTURES: Uint8Array = (() => {
-  const t = new Uint8Array(STATE_COUNT * 6)
+export const FACE_TEXTURES: Uint16Array = (() => {
+  // v15：Uint16——自带的程序纹理有 251 张，加上 mod 的纹理会超过 255（以前是 Uint8，超出的回绕成 0、1 号层，画成黑色、石头）
+  const t = new Uint16Array(STATE_COUNT * 6)
   const MUSHROOM_FACES = ['west', 'east', 'down', 'up', 'north', 'south']
   for (let s = 0; s < STATE_COUNT; s++) {
     const { top, side, bottom } = BLOCKS[BLOCK_OF[s]].textures

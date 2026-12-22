@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>mc-replica v14</title>
+    <title>mc-replica v15</title>
   </head>
   <body>
     <!-- 游戏画面（canvas）由 Core 插入到 body 里；下面是 UI，由 src/ui 控制 -->
@@ -11,7 +11,7 @@
     <!-- 菜单：没锁定鼠标时显示 -->
     <div id="menu">
       <div class="panel">
-        <h1>mc-replica <span class="ver">v14</span></h1>
+        <h1>mc-replica <span class="ver">v15</span></h1>
         <p class="sub">用 TypeScript 复刻 Minecraft Java 版 1.21.4 · 地形来自原版密度函数</p>
         <p id="worldInfo" class="info"></p>
 
@@ -45,8 +45,13 @@
         <!-- v14：加载了哪些 mod；创造模式下点物品拿一组 -->
         <details id="modsBox">
           <summary id="modsSummary">Mod</summary>
+          <!-- v15：装、删、开关以后要重新加载页面才生效（方块表、物品表在启动时建好） -->
+          <div id="modReload" class="hidden"><span>mod 有改动，重新加载页面后生效。</span> <button id="modReloadBtn">重新加载</button></div>
           <div id="modList"></div>
-          <p class="hint">mod 放在仓库的 mods/ 下（写法见 mods/README.md）。地址栏 <code>?mods=rubies</code> 只加载这几个，<code>?mods=</code> 一个都不加载。</p>
+          <label class="file">添加 mod 或数据包（.zip）<input type="file" id="modZip" accept=".zip,.jar" multiple /></label>
+          <label class="file">添加 mod 文件夹（里面有 mod.json 或 pack.mcmeta）<input type="file" id="modDir" webkitdirectory multiple /></label>
+          <p id="modStatus" class="hint"></p>
+          <p class="hint">写法见仓库里的 mods/README.md。装的 mod 存在这个浏览器里。地址栏 <code>?mods=</code> 一个都不加载（mod 出问题时用）。</p>
         </details>
 
         <details>

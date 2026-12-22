@@ -2,6 +2,31 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v15 · 在游戏里加载 mod
+
+文章：[docs/articles/v15-在游戏里加载mod.md](docs/articles/v15-在游戏里加载mod.md) · 日志：[docs/notes/v15-notes.md](docs/notes/v15-notes.md) · 写 mod：[mods/README.md](mods/README.md)
+
+**新增**
+
+- 在游戏里装 mod：菜单“Mod”里选 `.zip`（可以多选，`.jar` 也行）或一个文件夹；装好的存在浏览器的 IndexedDB 里，重新加载页面后生效
+- 读 ZIP（`src/mod/zip.ts`）、读 PNG（`src/mod/png.ts`）：自己写的，解压用浏览器和 Node 自带的 `DecompressionStream`，不引库
+- PNG 纹理：`assets/<ns>/textures/block|item/<名字>.png` → 纹理 `<ns>:<名字>`；16×16、动画纹理取第一帧、更大的正方形缩小；有透明的按镂空画
+- 原版数据包：有 `pack.mcmeta`、没有 `mod.json` 的包当成只有数据的 mod（配方、战利品表、标签、世界生成）
+- 开关、删除；装的 mod 和自带的同 id 时用装的（能替换自带的）；地址栏 `?mods=` 照旧
+- 坏 mod 不让游戏打不开：装的时候检查；启动时检查不过的跳过（菜单里写原因）；游戏本体加载失败时显示错误和“关掉所有 mod 并重新加载”按钮；地形 Worker 加载失败时报错而不是一直等
+
+**修正**
+
+- 纹理层号超过 255 时回绕成别的纹理（`FACE_TEXTURES` 是 `Uint8Array`，改成 `Uint16Array`）：自带纹理 251 张，再装几个 mod 就会超
+- mod 方块用了不存在的纹理、纹理的底图不存在：原来画成第 0 张纹理或者画的时候才报错，现在启动时报错并说清楚是哪个
+- 菜单比屏幕高时下面的部分点不到：菜单面板可以滚动
+
+**已知问题**
+
+- 装 / 删 / 开关 mod 要重新加载页面
+- mod 还不能写代码（v16 的脚本 mod）、不能带方块模型；数据包里我们没实现的部分（函数、进度……）不起作用
+- zip 里的文件名按 UTF-8 读，老工具打的 GBK 中文文件名会乱码
+
 ## v14 · 注册表和 mod
 
 文章：[docs/articles/v14-注册表和mod.md](docs/articles/v14-注册表和mod.md) · 日志：[docs/notes/v14-notes.md](docs/notes/v14-notes.md) · 写 mod：[mods/README.md](mods/README.md)

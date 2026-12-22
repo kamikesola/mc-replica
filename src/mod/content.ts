@@ -66,13 +66,17 @@ export interface ModItemDef {
 
 /**
  * 像素画纹理：16 行、每行 16 个字符，字符在 palette 里查颜色（#rrggbb 或 #rrggbbaa）。
- * '.' 和不在 palette 里的字符：有 base 时保留底图，没有 base 时是透明的（镂空）
+ * '.' 和不在 palette 里的字符：有 base 时保留底图，没有 base 时是透明的（镂空）。
+ *
+ * v15：也可以是 PNG（mod 里的 assets/<命名空间>/textures/block|item/*.png，加载时解开成 rgba）
  */
 export interface ModTextureDef {
   /** 底图：游戏自带的程序纹理（stone、deepslate_top……）或者另一张 mod 纹理 */
   base?: string
-  palette: Record<string, string>
-  rows: string[]
+  palette?: Record<string, string>
+  rows?: string[]
+  /** v15：16×16 的 RGBA 像素（base64，1024 字节），来自 PNG。alpha 只分透明（< 128）和不透明 */
+  rgba?: string
 }
 
 /** 一个加载好的 mod：mod.json + data/ 下的文件（路径相对 mod 文件夹：data/rubies/recipe/ruby_block.json） */
@@ -116,9 +120,42 @@ export function validateMod(m: ModManifest): void {
     if (!d.id.startsWith(`${m.id}:`)) throw new Error(`${m.id}：只能注册自己命名空间下的东西：${d.id}`)
   }
   for (const [id, t] of Object.entries(m.textures ?? {})) {
-    if (t.rows.length !== 16 || t.rows.some((r) => [...r].length !== 16)) throw new Error(`${m.id}：纹理 ${id} 要是 16 行、每行 16 个字符`)
+    if (t.rgba !== undefined) {
+      if (atob(t.rgba).length !== 16 * 16 * 4) throw new Error(`${m.id}：纹理 ${id} 的像素数据不是 16×16`)
+      continue
+    }
+    if (!t.rows || t.rows.length !== 16 || t.rows.some((r) => [...r].length !== 16)) throw new Error(`${m.id}：纹理 ${id} 要是 16 行、每行 16 个字符`)
   }
 }
+
+// ---------------------------------------------------------------- 目录（v15，菜单用）
+
+/** 能加载的每一个 mod：自带的（仓库 mods/ 下）和在游戏里装的，不管这次有没有加载 */
+export interface ModCatalogEntry {
+  id: string
+  name: string
+  version: string
+  description: string
+  /** bundled 仓库自带；installed 在游戏里装的（存在浏览器里） */
+  source: 'bundled' | 'installed'
+  /** 装的时候的文件名 */
+  file?: string
+  /** 开着（菜单里勾着） */
+  enabled: boolean
+  /** 这次启动真的加载了 */
+  loaded: boolean
+  /** 加载失败的原因 */
+  error?: string
+  /** 装的 mod 和自带的同名，替换了自带的 */
+  overrides?: boolean
+}
+
+let CATALOG: ModCatalogEntry[] = []
+/** main.ts 启动时记下；之后菜单里装、删、开关会改它（要重新加载才生效） */
+export function setModCatalog(c: ModCatalogEntry[]): void {
+  CATALOG = c
+}
+export const modCatalog = (): ModCatalogEntry[] => CATALOG
 
 // ---------------------------------------------------------------- 方块
 

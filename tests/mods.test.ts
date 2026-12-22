@@ -72,7 +72,7 @@ test('纹理：像素画画在底图上（底图和原来的石头纹理一模�
   for (let f = 0; f < 6; f++) assert.equal(FACE_TEXTURES[ORE * 6 + f], layer)
   const px = paintAll()
   const at = (l: number, x: number, y: number) => [...px.subarray((l * TEX * TEX + y * TEX + x) * 4, (l * TEX * TEX + y * TEX + x) * 4 + 4)]
-  const tex = rubies.manifest.textures!['rubies:ruby_ore']
+  const tex = rubies.manifest.textures!['rubies:ruby_ore'] as { palette: Record<string, string>; rows: string[] }
   const stone = TEXTURE_LAYER.stone
   let kept = 0
   let painted = 0

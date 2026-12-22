@@ -185,6 +185,20 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 弓：`items/bow.ts`（力度、视野）；Control 的 `using.kind === 'bow'`：按住时 `ticks` 增加，松开 `releaseBow` 造 `Arrow`
   （`pickup`、`crit`、`fromPlayer`），每 tick `pickUpArrows`
 
+### 在游戏里装 mod（v15）
+
+- `mod/zip.ts`：`readZip(数据, 过滤)` 读中央目录，只认不压缩和 deflate；`inflate` 用 `DecompressionStream`（PNG 也用它）
+- `mod/png.ts`：`decodePng` → RGBA；五种滤波，颜色类型 0/2/3/4/6，位深 1–16，tRNS；不支持隔行。不用 canvas：Node 测试里也能跑，没有颜色管理
+- `mod/package.ts`：`packageFromFiles(文件, 文件名)` → `{ pkg, warnings }`。`mod.json` 或 `pack.mcmeta`（数据包，id = `slugId(文件名)`）；
+  `data/**/*.json` 原样；`assets/<ns>/textures/{block,item}/*.png` → `to16` → `ModTextureDef.rgba`（base64）；`stripRoot` 去掉外面套的文件夹；最后 `validateMod`
+- `mod/storage.ts`：IndexedDB `mc-replica-mods` / `mods`（`InstalledMod`）；关掉的 id 在 localStorage `mc-replica:disabled-mods`（自带的也能关，游戏没加载起来时也能改）
+- `mod/boot.ts`：`chooseMods(自带, 装的, 关掉的, ?mods=)` → `{ mods, catalog }`，纯函数。同 id 用装的；检查不过的进 `catalog[].error`；按 id 排序
+- `main.ts`：`chooseMods` → `setMods` + `setModCatalog` → `import('./game')`，失败时 `showBootError`（样式内联，`disableAll` 后刷新）。
+  `worker/generate.ts`：`import('./worker')` 失败时所有请求回 `{ ok: false, error }`
+- 启动时检查：`blocks.ts`（方块的纹理名不存在）、`painters.ts`（纹理的底图不存在）在模块加载时抛错，正好被 `main.ts` 接住
+- `FACE_TEXTURES` 是 `Uint16Array`（纹理层号会超过 255）
+- 菜单：`ui/index.ts` 的 `renderMods`（按 `modCatalog()` 画，开关、删除）、`installMods`、`bindModInstall`（`#modZip`、`#modDir`）
+
 ### mod 和注册（v14）
 
 - `mod/content.ts`：mod 的格式（`ModManifest`、`ModBlockDef`、`ModItemDef`、`ModTextureDef`）和当前加载的 mod（`setMods` / `mods`）。
@@ -343,6 +357,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/armor.test.ts` | 盔甲减伤和原版服务端对照；掉耐久、盔甲格、存档；弓的力度、玩家射的箭（v12） |
 | `tests/bed.test.ts` | 爬梯子、起床站在哪和原版服务端对照；睡觉的检查顺序、跳过夜晚、sleepCounter（v13） |
 | `tests/mods.test.ts` | 示例 mod 的方块、物品、纹理、标签、工具、配方、战利品表、群系修改器；带 / 不带 mod 生成区块逐格比较（v14） |
+| `tests/modzip.test.ts` | 读 ZIP、PNG（各种格式和滤波）、纹理缩放、包 → mod、数据包、装不了的包、启动时选 mod；用 zip 里的 mod 和数据包完整启动（v15）。测试用的 zip / PNG 由 `tests/helpers/fileFormats.ts` 现场生成 |
 | `tests/monsters.test.ts` | 爆炸伤害、箭的飞行和原版服务端逐个对照；天黑程度、刷怪规则、难度、护甲；四种怪物的行为、刷怪和消失、存档（v11.1） |
 | `tests/vitals.test.ts` | 摔落、溺水、岩浆、着火、窒息、仙人掌、岩浆块、掉出世界、药水效果和原版服务端的猪逐 tick 对照；饥饿、消耗度、吃东西、存档（v10.4） |
 

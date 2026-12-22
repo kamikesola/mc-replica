@@ -1185,9 +1185,21 @@ function pixelArt(id: string, t: ModTextureDef): Painter {
       if (!base || t.base === id) throw new Error(`纹理 ${id} 的底图 ${t.base} 不存在`)
       base(c, rng(seedOf(t.base)))
     }
-    t.rows.forEach((row, y) =>
+    // v15：PNG（rgba）：透明的像素有底图时保留底图
+    const rgba = t.rgba !== undefined ? rgbaOf(t.rgba) : null
+    if (rgba) {
+      for (let i = 0; i < TEX * TEX; i++) {
+        const x = i % TEX
+        const y = (i / TEX) | 0
+        if (rgba[i * 4 + 3]) c.set(x, y, [rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]], 255)
+        else if (!t.base) c.set(x, y, [0, 0, 0], 0)
+      }
+      return
+    }
+    const palette = t.palette ?? {}
+    ;(t.rows ?? []).forEach((row, y) =>
       [...row].forEach((ch, x) => {
-        const col = t.palette[ch]
+        const col = palette[ch]
         if (col) {
           const [r, g, b, a] = parseColor(col)
           c.set(x, y, [r, g, b], a)
@@ -1196,10 +1208,26 @@ function pixelArt(id: string, t: ModTextureDef): Painter {
     )
   }
 }
+
+/** base64 → 1024 字节 RGBA */
+function rgbaOf(b64: string): Uint8Array {
+  const bin = atob(b64)
+  return Uint8Array.from(bin, (ch) => ch.charCodeAt(0))
+}
+
+/** 纹理里有没有透明的像素（有底图时透明的地方是底图，不算） */
+function hasTransparent(t: ModTextureDef): boolean {
+  // PNG 的透明像素、像素画里没写颜色的字符：有底图时保留底图，不透明
+  if (t.rgba !== undefined) return !t.base && rgbaOf(t.rgba).some((v, i) => i % 4 === 3 && v === 0)
+  const palette = t.palette ?? {}
+  // 调色板里写成 #rrggbb00 的颜色：不管有没有底图都是透明的
+  return (t.rows ?? []).some((row) => [...row].some((ch) => (palette[ch] ? parseColor(palette[ch])[3] === 0 : !t.base)))
+}
 for (const [id, t] of modTextures()) {
+  // 底图写错了：加载时就报错（main.ts 会显示“游戏没能启动”和关掉 mod 的按钮），不要等到画的时候
+  if (t.base && !(t.base in PAINTERS) && !modTextures().some(([other]) => other === t.base)) throw new Error(`mod 纹理 ${id} 的底图 ${t.base} 不存在`)
   MOD_PAINTERS[id] = pixelArt(id, t)
-  const transparent = t.rows.some((row) => [...row].some((ch) => (!t.palette[ch] && !t.base) || (t.palette[ch] && parseColor(t.palette[ch])[3] === 0)))
-  if (transparent) MOD_CUTOUT.add(id)
+  if (hasTransparent(t)) MOD_CUTOUT.add(id)
 }
 
 /** 所有纹理的画法：自带的在前，mod 的接在后面 */

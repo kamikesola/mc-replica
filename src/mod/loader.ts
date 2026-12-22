@@ -2,9 +2,7 @@ import type { ModManifest, ModPackage } from './content'
 
 /**
  * 读 mods/ 下的 mod（v14，主线程）。和 data/、datapacks/ 一样在构建时打包进页面（import.meta.glob）；
- * v15 起还能在游戏里拖进 zip。
- *
- * 地址栏 ?mods= 选加载哪些：不写 = 全部，?mods= 空 = 一个都不加载，?mods=rubies,foo = 只加载这几个。
+ * v15 起还能在游戏里装（mod/storage.ts），选加载哪些见 mod/boot.ts。
  * 这个文件和 content.ts 一样不能 import 游戏模块（main.ts 在加载游戏之前调它）。
  */
 const manifests = import.meta.glob('/mods/*/mod.json', { eager: true, import: 'default' }) as Record<string, ModManifest>
@@ -19,11 +17,4 @@ export function bundledMods(): ModPackage[] {
       const own = Object.fromEntries(Object.entries(files).flatMap(([p, json]) => (p.startsWith(dir) ? [[p.slice(dir.length), json]] : [])))
       return { manifest, files: own }
     })
-}
-
-/** 按 ?mods= 挑 */
-export function selectMods(all: ModPackage[], param: string | null): ModPackage[] {
-  if (param === null) return all
-  const want = new Set(param.split(',').map((s) => s.trim()).filter(Boolean))
-  return all.filter((m) => want.has(m.manifest.id))
 }

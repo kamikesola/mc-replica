@@ -16,7 +16,10 @@ import F3 from './debug/f3'
 import NoiseMap from './debug/noiseMap'
 import SavesPanel from './saves'
 import { sleepOverlayAlpha } from '../player/bed'
-import { modBlocks, modData, modItems, mods } from '../mod/content'
+import { modBlocks, modCatalog, modData, modItems, setModCatalog } from '../mod/content'
+import { installMod, setModEnabled, uninstallMod } from '../mod/storage'
+import { packageFromFiles } from '../mod/package'
+import { readZip } from '../mod/zip'
 import type { SaveStore } from '../save/store'
 
 /**
@@ -61,6 +64,7 @@ export default class UI {
     this.hud = new Hud($<HTMLCanvasElement>('vitalsHud'), control)
     this.saves = new SavesPanel(store, terrain)
     this.renderMods()
+    this.bindModInstall()
     this.noiseMap = new NoiseMap(terrain, control)
     this.initMenu()
     this.initHotbar()
@@ -427,30 +431,48 @@ export default class UI {
   // ---------------------------------------------------------------- 每帧
 
   /**
-   * 菜单里的“Mod”（v14）：加载了哪些 mod、各注册了什么；创造模式下点物品，拿一组放进背包
+   * 菜单里的“Mod”（v14；v15 起能装、删、开关）：自带的和装的 mod，各注册了什么；创造模式下点物品，拿一组放进背包。
+   * 装、删、开关只改浏览器里存的东西，要重新加载页面才生效（方块表、物品表在启动时建好）
    */
   private renderMods(): void {
-    const list = mods()
-    $('modsSummary').textContent = `Mod（${list.length} 个）`
+    const catalog = modCatalog()
+    const loaded = catalog.filter((c) => c.loaded).length
+    $('modsSummary').textContent = `Mod（加载了 ${loaded} 个${catalog.length > loaded ? `，共 ${catalog.length} 个` : ''}）`
     const box = $('modList')
-    if (!list.length) {
-      box.innerHTML = '<p class="hint">没有加载 mod。</p>'
-      return
+    if (!catalog.length) box.innerHTML = '<p class="hint">还没有 mod。</p>'
+    else {
+      const esc = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+      const recipes = modData('recipe').map(([id]) => id)
+      box.innerHTML = catalog
+        .map((c) => {
+          const ns = `${c.id}:`
+          const items = c.loaded ? modItems().filter((i) => i.id.startsWith(ns)) : []
+          const blocks = c.loaded ? modBlocks().filter((b) => b.id.startsWith(ns)).length : 0
+          const from = c.source === 'bundled' ? '自带' : `装的（${esc(c.file ?? '')}${c.overrides ? '，替换了自带的' : ''}）`
+          const state = c.error ? `<p class="modError">没有加载：${esc(c.error)}</p>` : c.loaded ? `<p class="hint">${blocks} 个方块、${items.length} 个物品、${recipes.filter((id) => id.startsWith(ns)).length} 个配方</p>` : ''
+          return `<div class="mod" data-id="${esc(c.id)}">
+            <label class="check"><input type="checkbox" ${c.enabled ? 'checked' : ''}> <b>${esc(c.name)}</b></label> <span class="hint">${esc(c.id)} · ${esc(c.version)} · ${from}</span>
+            ${c.source === 'installed' ? '<button class="modDelete">删除</button>' : ''}
+            <p class="hint">${esc(c.description)}</p>${state}
+            <div class="modItems">${items.map((i) => `<button class="slot" data-item="${esc(i.id)}" title="${esc(i.name)}"><img alt=""></button>`).join('')}</div></div>`
+        })
+        .join('')
     }
-    const esc = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
-    const recipes = modData('recipe').map(([id]) => id)
-    box.innerHTML = list
-      .map((m) => {
-        const ns = `${m.manifest.id}:`
-        const blocks = modBlocks().filter((b) => b.id.startsWith(ns)).length
-        const items = modItems().filter((i) => i.id.startsWith(ns))
-        const own = recipes.filter((id) => id.startsWith(ns)).length
-        return `<div class="mod"><b>${esc(m.manifest.name)}</b> <span class="hint">${esc(m.manifest.id)} · ${esc(m.manifest.version)}</span>
-          <p class="hint">${esc(m.manifest.description ?? '')}</p>
-          <p class="hint">${blocks} 个方块、${items.length} 个物品、${own} 个配方</p>
-          <div class="modItems">${items.map((i) => `<button class="slot" data-item="${esc(i.id)}" title="${esc(i.name)}"><img alt=""></button>`).join('')}</div></div>`
+    box.querySelectorAll<HTMLElement>('.mod').forEach((el) => {
+      const id = el.dataset.id!
+      el.querySelector<HTMLInputElement>('input[type=checkbox]')!.addEventListener('change', (e) => {
+        setModEnabled(id, (e.target as HTMLInputElement).checked)
+        const c = modCatalog().find((x) => x.id === id)
+        if (c) c.enabled = (e.target as HTMLInputElement).checked
+        this.modsChanged()
       })
-      .join('')
+      el.querySelector('.modDelete')?.addEventListener('click', async () => {
+        await uninstallMod(id)
+        setModCatalog(modCatalog().filter((x) => x.id !== id || x.source !== 'installed'))
+        $('modStatus').textContent = `删掉了 ${id}`
+        this.modsChanged()
+      })
+    })
     box.querySelectorAll<HTMLButtonElement>('button[data-item]').forEach((el) => {
       const item = el.dataset.item!
       itemIcon(item, this.terrain.pack).then((url) => (el.querySelector('img')!.src = url))
@@ -464,6 +486,77 @@ export default class UI {
         this.actionBar(`拿了一组${itemName(item)}`)
       })
     })
+  }
+
+  /** 装、删、开关以后：提示重新加载，重画列表 */
+  private modsChanged(): void {
+    $('modReload').classList.remove('hidden')
+    this.renderMods()
+  }
+
+  /** 装 mod（v15）：每个是一个 zip 或者一个文件夹的文件 */
+  private async installMods(packs: { name: string; files: () => Promise<Map<string, Uint8Array>> }[]): Promise<void> {
+    const status = $('modStatus')
+    const lines: string[] = []
+    for (const p of packs) {
+      status.textContent = `正在读 ${p.name}…`
+      try {
+        const { pkg, warnings } = await packageFromFiles(await p.files(), p.name)
+        const id = pkg.manifest.id
+        await installMod({ id, file: p.name, installedAt: Date.now(), pkg })
+        setModEnabled(id, true)
+        const others = modCatalog().filter((c) => c.id !== id || c.source !== 'installed')
+        const bundled = others.find((c) => c.id === id)
+        setModCatalog([
+          ...others.filter((c) => c.id !== id),
+          {
+            id,
+            name: pkg.manifest.name,
+            version: pkg.manifest.version,
+            description: pkg.manifest.description ?? '',
+            source: 'installed',
+            file: p.name,
+            enabled: true,
+            loaded: false,
+            ...(bundled ? { overrides: true } : {})
+          }
+        ])
+        lines.push(`装好了 ${pkg.manifest.name}（${id}）${warnings.length ? '；' + warnings.join('；') : ''}`)
+      } catch (e) {
+        lines.push(`${p.name}：${(e as Error).message}`)
+      }
+    }
+    status.textContent = lines.join('\n')
+    this.modsChanged()
+  }
+
+  /** 菜单里装 mod 的两个按钮（v15） */
+  private bindModInstall(): void {
+    const wanted = (n: string) => /\.(json|png|mcmeta)$/i.test(n)
+    $<HTMLInputElement>('modZip').addEventListener('change', (e) => {
+      const input = e.target as HTMLInputElement
+      const list = [...(input.files ?? [])].map((f) => ({ name: f.name, files: async () => readZip(await f.arrayBuffer(), wanted) }))
+      input.value = ''
+      void this.installMods(list)
+    })
+    $<HTMLInputElement>('modDir').addEventListener('change', (e) => {
+      const input = e.target as HTMLInputElement
+      const all = [...(input.files ?? [])]
+      input.value = ''
+      if (!all.length) return
+      const name = (all[0].webkitRelativePath || all[0].name).split('/')[0]
+      void this.installMods([
+        {
+          name,
+          files: async () => {
+            const m = new Map<string, Uint8Array>()
+            for (const f of all) if (wanted(f.name)) m.set(f.webkitRelativePath || f.name, new Uint8Array(await f.arrayBuffer()))
+            return m
+          }
+        }
+      ])
+    })
+    $('modReloadBtn').addEventListener('click', () => location.reload())
   }
 
   private lastSleepAlpha = 0

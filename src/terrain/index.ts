@@ -14,6 +14,10 @@ import { bakeAll, setModels } from './models'
 import { loadPackTextures, loadResourcePack, type LoadedPack } from './models/pack'
 import { regionChunk } from '../save/anvil'
 import { neighborUpdates, type PlaceWorld } from './placement'
+import { Fire, HUMID_BIOMES, type FireWorld } from './fire'
+import { WeatherSystem, type WeatherWorld } from '../weather'
+import { isRod, type LightningBolt } from '../weather/lightning'
+import { MOTION_BLOCKING, type Climate } from '../weather/precipitation'
 import { Growth, type GrowthWorld } from './growth'
 import { NEEDS_SUPPORT } from './plants'
 import { Redstone } from './redstone'
@@ -82,6 +86,7 @@ export default class Terrain {
       else if (this.writeBlock(x, y, z, s)) this.fluids.blockChanged(x, y, z)
       this.redstone.changed(x, y, z)
       this.growth.changed(x, y, z)
+      this.fire.changed(x, y, z, s)
     }
     set(x, y, z, s)
     neighborUpdates(this.placeWorld, (nx, ny, nz, ns, old) => {
@@ -116,7 +121,66 @@ export default class Terrain {
       light: (x, y, z) => t.lightAt(x, y, z),
       skyDarken: () => t.skyDarken(),
       drop: (x, y, z, s) => t.onDrop?.(x, y, z, s),
-      pushUp: (x, y, z) => t.onPushUp?.(x, y, z)
+      pushUp: (x, y, z) => t.onPushUp?.(x, y, z),
+      rainingAt: (x, y, z) => t.weather.rainingAt(x, y, z)
+    }))(this)
+  )
+
+  /** v20：火 */
+  fire = new Fire(
+    ((t: Terrain): FireWorld => ({
+      get: (x, y, z) => t.getBlock(x, y, z),
+      set: (x, y, z, s) => t.updateBlock(x, y, z, s, false),
+      setQuiet: (x, y, z, s) => t.setQuiet(x, y, z, s),
+      rainingAt: (x, y, z) => t.weather.rainingAt(x, y, z),
+      difficulty: () => t.hooks.difficulty(),
+      humid: (x, _y, z) => HUMID_BIOMES.has(t.climateAt(x, z)?.id ?? '')
+    }))(this)
+  )
+
+  /** v20：天气要从游戏那边（Control）知道的 */
+  hooks = {
+    /** 原版 Difficulty.getId */
+    difficulty: () => 2,
+    randomTickSpeed: () => 3,
+    /** 闪电伤到周围的东西 */
+    onBolt: null as ((b: LightningBolt) => void) | null,
+    /** 这一列附近看得到天的生物 */
+    living: null as ((x: number, y: number, z: number) => [number, number, number][]) | null,
+    /** 要落雷了；返回 false 就不落（mod） */
+    beforeStrike: null as ((x: number, y: number, z: number) => boolean) | null
+  }
+
+  /** v20：天气 */
+  weather = new WeatherSystem(
+    ((t: Terrain): WeatherWorld => ({
+      get minY() {
+        return t.info?.minY ?? -64
+      },
+      get height() {
+        return t.info?.height ?? 384
+      },
+      get: (x, y, z) => t.getBlock(x, y, z),
+      set: (x, y, z, s) => t.updateBlock(x, y, z, s, false),
+      light: (x, y, z) => t.lightAt(x, y, z),
+      top: (x, z) => t.rainTop(x, z),
+      climate: (x, z) => t.climateAt(x, z),
+      surface: (x, z) => {
+        const y = t.topNonAirY(x, z)
+        return y === null ? null : y + 1
+      },
+      chunks: () => t.tickingChunks(),
+      randomTickSpeed: () => t.hooks.randomTickSpeed(),
+      spreadsFire: () => t.hooks.difficulty() >= 2,
+      fireTick: () => t.fire.enabled,
+      powerRod: (x, y, z, s) => {
+        t.updateBlock(x, y, z, s, false)
+        t.redstone.schedule(x, y, z, 8)
+      },
+      hurt: (b) => t.hooks.onBolt?.(b),
+      living: (x, y, z) => t.hooks.living?.(x, y, z) ?? [],
+      rods: (x, z, r) => t.rods(x, z, r),
+      beforeStrike: (x, y, z) => t.hooks.beforeStrike?.(x, y, z) ?? true
     }))(this)
   )
 
@@ -134,6 +198,8 @@ export default class Terrain {
    * 下界、末地的时间是固定的（fixedTime），这里的数照样走，但天空用固定值
    */
   dayTime = 0
+  /** 这次打开以后跑了多少 tick（v20：雨、云的动画；昼夜循环关了也照走） */
+  gameTick = 0
   /** 原版游戏规则 doDaylightCycle */
   daylightCycle = true
   /** 维度的固定时间（下界 18000、末地 6000），主世界 null */
@@ -172,10 +238,13 @@ export default class Terrain {
     this.redstone.clear()
     this.fluids.clear()
     this.growth.clear()
+    this.fire.clear()
     this.reload()
     this.info = await this.pool.broadcast('init', { seed, settings })
     this.gen.reset(this.info.features)
     this.fixedTime = fixedTime(this.info.settings)
+    this.weather.active = this.info.hasSkyLight
+    this.weather.clear()
     return this.info
   }
 
@@ -357,9 +426,12 @@ export default class Terrain {
 
   /** 一个游戏 tick（由 Control 的 20 TPS 循环调用）：推进流体、红石、熔炉 */
   tick(): void {
+    this.gameTick++
+    this.weather.tick()
     this.fluids.tick()
     this.redstone.tick()
     this.growth.tick()
+    this.fire.tick()
     this.tickBlockEntities()
     if (this.daylightCycle) this.dayTime++
   }
@@ -446,6 +518,7 @@ export default class Terrain {
         const lz = (i >> 4) & 15
         const y = (i >> 8) + chunk.minY
         chunk.set(lx, y, lz, type)
+        this.fire.changed(data.cx * 16 + lx, y, data.cz * 16 + lz, type) // v20：存档里还在烧的火接着烧
       }
 
     // 含水层边上的水 / 岩浆：加载后马上更新一次，让它们流进旁边的洞里（原版的区块后处理）
@@ -470,6 +543,60 @@ export default class Terrain {
     const c = this.getChunk(x, z)
     if (!c) return null
     return c.get(x - c.cx * CHUNK_SIZE, y, z - c.cz * CHUNK_SIZE)
+  }
+
+  /** 只改数据，不重建网格、不通知邻居（v20：火变老，看不出来） */
+  private setQuiet(x: number, y: number, z: number, s: number): void {
+    const c = this.getChunk(x, z)
+    if (!c) return
+    const lx = x - c.cx * CHUNK_SIZE
+    const lz = z - c.cz * CHUNK_SIZE
+    c.set(lx, y, lz, s)
+    this.edits.get(`${c.cx},${c.cz}`)?.set(Chunk.index(lx, y, lz, c.minY), s)
+  }
+
+  // ---------------------------------------------------------------- 天气要的（v20）
+
+  /** 这一列雨落到哪一格（原版 Heightmap MOTION_BLOCKING）；没加载是 null */
+  rainTop(x: number, z: number): number | null {
+    const c = this.getChunk(x, z)
+    return c ? c.top(x - c.cx * CHUNK_SIZE, z - c.cz * CHUNK_SIZE, MOTION_BLOCKING) : null
+  }
+
+  /** 这一列地面的群系气候：区块点亮以后第一次问时交给 Worker 算，算好之前是 null */
+  climateAt(x: number, z: number): Climate | null {
+    const c = this.getChunk(x, z)
+    if (!c || !c.light) return null
+    if (!c.climate) {
+      c.climate = 'loading'
+      const heights = new Int16Array(256)
+      for (let i = 0; i < 256; i++) heights[i] = c.top(i & 15, i >> 4, MOTION_BLOCKING)
+      this.pool.call('climate', { cx: c.cx, cz: c.cz, heights }).then(
+        (r) => void (c.climate = r),
+        () => void (c.climate = null)
+      )
+      return null
+    }
+    if (c.climate === 'loading') return null
+    return c.climate.list[c.climate.cells[(z - c.cz * CHUNK_SIZE) * 16 + x - c.cx * CHUNK_SIZE]]
+  }
+
+  /** 会随机刻的区块（离玩家 128 格以内、点亮了） */
+  private *tickingChunks(): Iterable<Chunk> {
+    const p = this.camera.position
+    for (const c of this.chunks.values()) if (c.light && (c.cx * 16 + 8 - p.x) ** 2 + (c.cz * 16 + 8 - p.z) ** 2 < 16384) yield c
+  }
+
+  /** 附近的避雷针：只在要落雷时找一次，看调色板就能跳过绝大多数 section */
+  private *rods(x: number, z: number, radius: number): Iterable<[number, number, number]> {
+    for (const c of this.chunks.values()) {
+      if (Math.abs(c.cx * 16 + 8 - x) > radius + 8 || Math.abs(c.cz * 16 + 8 - z) > radius + 8) continue
+      for (let sy = 0; sy < c.sections.length; sy++) {
+        const palette = c.sections[sy].blocks.palette
+        if (palette.length && !palette.some(isRod)) continue
+        for (let i = 0; i < 4096; i++) if (isRod(c.flat[sy * 4096 + i])) yield [c.cx * 16 + (i & 15), c.minY + sy * 16 + (i >> 8), c.cz * 16 + ((i >> 4) & 15)]
+      }
+    }
   }
 
   /** 给碰撞用：没加载的区块当作实心，防止玩家掉进还没生成的地方 */

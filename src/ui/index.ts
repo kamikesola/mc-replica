@@ -1,3 +1,5 @@
+import type { Clouds } from '../sky/clouds'
+import type { WeatherKind } from '../weather/cycle'
 import type Control from '../control'
 import type { ScriptHost } from '../mod/script'
 import type Core from '../core'
@@ -162,12 +164,32 @@ export default class UI {
     time.addEventListener('input', () => (this.terrain.dayTime = Number(time.value)))
     cycle.addEventListener('change', () => (this.terrain.daylightCycle = cycle.checked))
     gamma.addEventListener('change', () => (this.sky.gamma = Number(gamma.value)))
+    // v20：天气（原版 /weather、doWeatherCycle）、云
+    const weather = $<HTMLSelectElement>('weatherSelect')
+    const weatherCycle = $<HTMLInputElement>('weatherCycle')
+    const clouds = $<HTMLInputElement>('cloudsOn')
+    weather.addEventListener('change', () => this.control.setWeather(weather.value as WeatherKind))
+    weatherCycle.addEventListener('change', () => (this.terrain.weather.cycle = weatherCycle.checked))
+    clouds.addEventListener('change', () => this.clouds && (this.clouds.enabled = clouds.checked))
     if (q.get('time')) this.terrain.dayTime = Number(q.get('time'))
     this.timeInput = time
     if (q.get('distance')) {
       distance.value = q.get('distance')!
       this.setDistance(Number(distance.value))
     }
+  }
+
+  /** 云（game.ts 设） */
+  clouds: Clouds | null = null
+
+  /** 菜单开着时，天气那两项跟着游戏走（天气自己变了、用命令改了） */
+  private syncWeather(): void {
+    if (this.menu.classList.contains('hidden')) return
+    const w = this.terrain.weather
+    const s = $<HTMLSelectElement>('weatherSelect')
+    if (document.activeElement !== s && s.value !== w.state.kind) s.value = w.state.kind
+    const c = $<HTMLInputElement>('weatherCycle')
+    if (c.checked !== w.cycle) c.checked = w.cycle
   }
 
   setDistance(chunks: number) {
@@ -818,6 +840,7 @@ export default class UI {
     // 菜单里的时间滑块跟着走（菜单打开时才看得见）
     if (this.timeInput && !this.menu.classList.contains('hidden') && document.activeElement !== this.timeInput)
       this.timeInput.value = String(((this.terrain.dayTime % 24000) + 24000) % 24000)
+    this.syncWeather()
     // v13：睡觉时屏幕变暗
     const sleepAlpha = sleepOverlayAlpha(this.control.sleepCounter)
     if (sleepAlpha !== this.lastSleepAlpha) $('sleepOverlay').style.opacity = String((this.lastSleepAlpha = sleepAlpha))

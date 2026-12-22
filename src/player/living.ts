@@ -17,7 +17,7 @@ import { EXHAUSTION, type Vitals } from './vitals'
  *   3. LivingEntity.baseTick
  *        卡在方块里：每次 1 点
  *        眼睛在水里：氧气每 tick -1，到 -20 时变回 0 并掉 2 点；出水后每 tick +4
- *        在水里：灭火
+ *        在水里、淋着雨（v20）：灭火
  *        受伤动画、无敌时间各减 1
  *        药水效果
  *   4. 移动（movement.moveTick）
@@ -35,11 +35,21 @@ export interface LivingWorld extends MoveWorld {
   minY: number
   /** v17：落到 (x, y, z) 这个方块上（摔了 distance 格；size = 宽² × 高，原版耕地看它决定踩不踩得坏） */
   onLand?(x: number, y: number, z: number, distance: number, size: number): void
+  /** v20：原版 Level.isRainingAt：这一格淋得到雨 */
+  rainingAt?(x: number, y: number, z: number): boolean
 }
 
 export interface TickInfo {
   /** 这一 tick 是刚出现的第一 tick（原版 firstTick：这一 tick isInLava 永远是 false） */
   firstTick?: boolean
+}
+
+/** 淋着雨（v20，原版 Entity.isInRain）：脚那一格，或者头顶那一格 */
+export function inRain(p: Player, world: LivingWorld): boolean {
+  if (!world.rainingAt) return false
+  const x = Math.floor(p.pos.x)
+  const z = Math.floor(p.pos.z)
+  return world.rainingAt(x, Math.floor(p.pos.y), z) || world.rainingAt(x, Math.floor(p.pos.y + p.body.height), z)
 }
 
 const name = (s: number) => NAME_BY_BLOCK[BLOCK_OF[s]]
@@ -124,7 +134,7 @@ export function livingTick(p: Player, v: Vitals, input: MoveInput, world: Living
       }
     } else if (v.air < v.maxAir) v.air = Math.min(v.air + 4, v.maxAir)
   }
-  if (!v.dead && p.inWater) v.clearFire()
+  if (!v.dead && (p.inWater || (v.fireTicks > 0 && inRain(p, world)))) v.clearFire()
   if (v.hurtTime > 0) v.hurtTime--
   if (v.invulnerableTime > 0) v.invulnerableTime--
   v.tickEffects()
@@ -211,6 +221,8 @@ function afterMove(p: Player, v: Vitals, sneaking: boolean, world: LivingWorld):
     if (n === 'minecraft:lava') touchingFire = true
   }
   if (!touchingFire && v.fireTicks <= 0) v.fireTicks = -v.fireImmuneTicks
+  // v20：淋着雨烧不起来（原版 applyEffectsFromBlocks 最后一段）
+  if (v.fireTicks > 0 && inRain(p, world)) v.fireTicks = -v.fireImmuneTicks
 }
 
 /**

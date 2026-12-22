@@ -198,6 +198,18 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - `items/builtinLoot.ts`：没有原版战利品表时庄稼、树叶、草掉什么
 - `worldgen/feature/tree.ts`：`setDirtAt` 走 `setLog`（泥土算进原木集合）；`updateLeaves` 按 Java HashSet 的顺序取（`JavaPosSet`），所以结果和绝对坐标有关
 
+### 天气和火（v20）
+
+- `weather/index.ts`：`WeatherSystem`，由 `Terrain` 拿着，`Terrain.tick` 最先跑它。只通过 `WeatherWorld` 读写世界；游戏那边要插手的（难度、随机刻速度、闪电伤人、mod 拦截）在 `Terrain.hooks`，`Control` 填
+- `weather/cycle.ts`：`Weather`。`raining / thundering` 是开关，`rainLevel / thunderLevel` 是程度；规则看 `isRaining`、`isThundering`，画面看 `levels(partialTick)`。存档存开关和倒计时（`WorldMeta.weather`），规则在 `WorldMeta.rules`
+- 雨落到哪：`Chunk.top`（原版 MOTION_BLOCKING 高度），第一次问时整个区块算一遍，之后 `Chunk.set` 跟着改。哪些方块不挡雨在 `passRain.json`（原版导出）
+- 下雨还是下雪：主线程不知道群系，`Terrain.climateAt` 第一次问一个区块时让 Worker 算（`climate` 任务：每一列地面的群系和气候），算好之前是 null，当成不下。数据包里没有群系文件时用 `climates.json`
+- `Terrain.weather.rainingAt`（原版 isRainingAt）是大家共用的入口：耕地、火、`livingTick`（灭火）、怪物晒太阳、箭
+- 天黑的程度 `Control.skyDarken` 乘上了雨和雷，睡觉、刷怪、晒太阳都看它，所以这些地方几乎没改；只有雷暴刷怪单独看 `HostileWorld.thundering`
+- `weather/lightning.ts`：`LightningBolt` 不是实体，在 `WeatherSystem.bolts` 里，不存档。`struck`（Control）管伤人。避雷针通电后 `Redstone.schedule` 8 tick 关掉
+- `terrain/fire.ts`：`Fire`，和 `Growth` 一样自己管计划刻，`Terrain.updateBlock` 每写一格调 `changed`。存档不存计划刻，区块加载时看到火就重新安排。变老走 `setQuiet`（不重建网格）。能不能待住、贴着哪几面在 `placement.updateShape` 里
+- 画：`weather/render.ts`、`sky/clouds.ts` 直接往画面写 sRGB（和天空盘一样自己写着色器）。绘制顺序：水 1 → 云 4、5 → 雨雪 6 → 闪电 7
+
 ### 附魔（v19）
 
 - 数据：`items/enchantments.json`（`tools/vanilla/gen-enchantments.py` 从 jar 导出，保持原版的 JSON 格式）+ mod 的 `data/<ns>/enchantment/`。
@@ -410,6 +422,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/growth.test.ts` | 作物、树苗、草、树叶……和原版服务端同一个种子逐格对照（含 612 棵树）；canSurvive 对照；树的参数；树叶腐烂、支撑没了、播种、内置战利品表、水冲不掉耕地（v17） |
 | `tests/xp.test.ts` | 经验等级、经验球和投掷物的轨迹、挖矿经验、羊毛混色、喂幼崽和原版服务端对照；繁殖、冷却、熔炉经验、打死生物给多少（v18） |
 | `tests/enchant.test.ts` | 附魔台、铁砧、砂轮、伤害、减伤、属性和原版服务端对照（1384 条）；三个界面、耐久、时运、抢夺（v19） |
+| `tests/weather.test.ts` | 天气循环、降水、天黑程度、积雪结冰、火、闪电和原版服务端对照；着火和下雨、雷暴刷怪、闪电苦力怕、避雷针的红石、存档、颜色（v20） |
 | `tests/scripts.test.ts` | 随机刻的挑格子公式和原版对照、范围、跳过；示例 mod「魔法花园」的每个事件和命令；内置命令、聊天；脚本出错、命令重名、mc.world；包里的脚本（v16）。用假的世界（真的 Chunk） |
 | `tests/modzip.test.ts` | 读 ZIP、PNG（各种格式和滤波）、纹理缩放、包 → mod、数据包、装不了的包、启动时选 mod；用 zip 里的 mod 和数据包完整启动（v15）。测试用的 zip / PNG 由 `tests/helpers/fileFormats.ts` 现场生成 |
 | `tests/monsters.test.ts` | 爆炸伤害、箭的飞行和原版服务端逐个对照；天黑程度、刷怪规则、难度、护甲；四种怪物的行为、刷怪和消失、存档（v11.1） |

@@ -143,6 +143,7 @@ export default class F3 {
       `Biome: ${this.biome}`,
       this.lightLine(bx, by, bz),
       this.timeLine(),
+      this.weatherLine(bx, by, bz),
       `状态: ${this.control.player.state}${this.control.player.onGround ? '  落地' : ''}    速度: ${this.speed()}`,
       this.vitalsLine(),
       `生物: ${this.control.entities.mobs.length}（怪物 ${this.control.entities.monsterCount}）  箭: ${this.control.entities.arrows.length}  天黑程度: ${this.control.skyDarken}${this.control.mobTarget ? `  准星: ${MOB_NAMES[this.control.mobTarget.kind]} ${Math.round(this.control.mobTarget.vitals.health * 10) / 10}♥` : ''}`,
@@ -152,6 +153,16 @@ export default class F3 {
       `准星: ${targetName}${t ? `  (${t.x}, ${t.y}, ${t.z})` : ''}`
     ]
     this.el.textContent = lines.join('\n')
+  }
+
+  /** v20：天气：开关、程度、还有多久变；脚下这一格要是下的话是雨是雪 */
+  private weatherLine(x: number, y: number, z: number): string {
+    const w = this.terrain.weather
+    if (!w.active) return '天气: 这个维度没有'
+    const s = w.state
+    const sec = (t: number) => `${Math.round(t / 20)} 秒`
+    const here = { rain: '雨', snow: '雪', none: '不会下' }[w.precipitationAt(x, y, z) ?? 'none']
+    return `天气: ${{ clear: '晴', rain: '下雨', thunder: '雷暴' }[s.kind]}（雨 ${s.rainLevel.toFixed(2)} 雷 ${s.thunderLevel.toFixed(2)}，${s.clearTime > 0 ? `至少再晴 ${sec(s.clearTime)}` : `${sec(s.rainTime)}后变`}${w.cycle ? '' : '，已停住'}）  这里: ${here}${w.isRaining && w.rainingAt(x, y, z) ? '，淋着雨' : ''}  火: ${this.terrain.fire.size}`
   }
 
   /** v8：存档；原版存档还显示读了几个区块、换掉 / 不认识的方块 */

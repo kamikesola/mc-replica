@@ -12,7 +12,7 @@ import type { RandomSource } from './worldgen/random/RandomSource'
  *   作物        小麦、胡萝卜、马铃薯、甜菜根，西瓜 / 南瓜的茎（长满了在旁边结果），下界疣，甜浆果丛，可可果
  *   一节节长的   甘蔗、仙人掌（最多 3 格）
  *   树苗        长成树（saplings.ts）
- *   耕地        附近有水就湿，没水慢慢变干，干透了又没种东西就变回泥土
+ *   耕地        附近有水或者淋着雨（v20）就湿，没水慢慢变干，干透了又没种东西就变回泥土
  *   草方块、菌丝 往旁边的泥土上蔓延；上面被盖住了变成泥土
  *   树叶        离原木太远（distance 7）就掉
  *   冰、雪层     旁边有光源就化
@@ -33,6 +33,8 @@ export interface GrowthWorld {
   light(x: number, y: number, z: number): { sky: number; block: number } | null
   /** 原版 Level.skyDarken：白天 0，半夜 11 */
   skyDarken(): number
+  /** v20：原版 Level.isRainingAt：这一格正淋着雨（雪不算） */
+  rainingAt?(x: number, y: number, z: number): boolean
   /** 按战利品表掉东西（树叶掉树苗、棍子、苹果） */
   drop(x: number, y: number, z: number, s: number): void
   /** 耕地变成完整的泥土：站在上面的往上抬 1/16 格（原版 pushEntitiesUp） */
@@ -215,7 +217,7 @@ export class Growth {
 
   private farmland(x: number, y: number, z: number, s: number): void {
     const m = num(s, 'moisture')
-    if (this.nearWater(x, y, z)) {
+    if (this.nearWater(x, y, z) || this.w.rainingAt?.(x, y + 1, z)) {
       if (m < 7) this.w.set(x, y, z, withState(s, { moisture: 7 }))
     } else if (m > 0) this.w.set(x, y, z, withState(s, { moisture: m - 1 }))
     else {

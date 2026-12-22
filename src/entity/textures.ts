@@ -33,6 +33,17 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
   const canvas = typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : new OffscreenCanvas(w, h)
   const g = canvas.getContext('2d') as CanvasRenderingContext2D
   const img = g.createImageData(w, h)
+  if (def.texture === 'entity/creeper/creeper_armor') {
+    // v20：闪电苦力怕身上的电：首尾相接的蓝色波纹
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const a = Math.sin(((x + y * 2) / 64) * Math.PI * 4) + Math.sin(((x * 3 - y * 2) / 64) * Math.PI * 2) + noise(x, y) * 0.8
+        const k = Math.max(0, Math.min(1, a * 0.7))
+        img.data.set([40 * k, 130 * k, 255 * k, 255], (y * w + x) * 4)
+      }
+    g.putImageData(img, 0, 0)
+    return canvas as HTMLCanvasElement
+  }
   const style = COLORS[def.texture] ?? { base: [200, 200, 200] as RGB }
   const set = (x: number, y: number, c: RGB, k = 1) => {
     if (x < 0 || y < 0 || x >= w || y >= h) return

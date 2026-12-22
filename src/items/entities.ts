@@ -19,6 +19,8 @@ export class ItemEntity {
   /** 画的时候上下浮动的相位（原版 bobOffs） */
   readonly bob = Math.random() * Math.PI * 2
   removed = false
+  /** 原版物品实体只有 5 点生命值：火每 tick 1 点、岩浆 4 点、闪电 5 点（v20） */
+  health = 5
 
   constructor(
     public stack: ItemStack,

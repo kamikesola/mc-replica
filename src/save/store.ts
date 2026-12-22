@@ -1,6 +1,7 @@
 import type { MobSave } from '../entity/mob'
 import type { VitalsSave } from '../player/vitals'
 import type { XpSave } from '../player/xp'
+import type { WeatherSave } from '../weather/cycle'
 /**
  * 存档的存储（v8）：浏览器里是 IndexedDB，测试里是内存。
  *
@@ -58,6 +59,9 @@ export interface WorldMeta {
   inventory?: ({ item: string; count: number } | null)[]
   /** 难度（v10.4；旧存档没有，按普通） */
   difficulty?: 'peaceful' | 'easy' | 'normal' | 'hard'
+  /** 天气（v20；旧存档没有，按晴天、下一 tick 抽时间）和几个游戏规则 */
+  weather?: WeatherSave
+  rules?: { weatherCycle: boolean; fireTick: boolean; snowLayers: number }
   /** 导入的原版存档：level.dat 里的出生点、数据版本、导入时换掉的方块 */
   vanilla?: { spawn: { x: number; y: number; z: number }; dataVersion: number; substituted: Record<string, number>; unknown: Record<string, number> }
 }

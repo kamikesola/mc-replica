@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { LegacyRandomSource } from '../terrain/worldgen/random/LegacyRandomSource'
 import {
+  CLEAR,
   dimensionOf,
   fogColor,
   lightmap,
@@ -15,7 +16,8 @@ import {
   terrainFog,
   timeOfDay,
   type Dimension,
-  type Rgb
+  type Rgb,
+  type WeatherLevels
 } from './formulas'
 
 /**
@@ -156,18 +158,19 @@ export default class Sky {
    * @param dayTime   游戏时间（刻，带小数：两刻之间插值）
    * @param camera    主相机（取朝向）
    * @param chunks    视距（区块）
+   * @param w         雨、雷的程度，闪电（v20）
    */
-  update(dayTime: number, camera: THREE.PerspectiveCamera, chunks: number, minY: number): { color: Rgb; start: number; end: number; lightmap: Uint8Array } {
+  update(dayTime: number, camera: THREE.PerspectiveCamera, chunks: number, minY: number, w: WeatherLevels = CLEAR): { color: Rgb; start: number; end: number; lightmap: Uint8Array } {
     const t = timeOfDay(dayTime)
     const R = chunks * 16
     // 光照贴图
     this.flicker = nextFlicker(this.flicker)
-    lightmap({ dim: this.dim, t, flicker: this.flicker, gamma: this.gamma }, this.lm)
+    lightmap({ dim: this.dim, t, flicker: this.flicker, gamma: this.gamma, weather: w }, this.lm)
     // 天空色、雾色
     const look = new THREE.Vector3()
     camera.getWorldDirection(look)
-    const sky = this.dim === 'overworld' ? skyColor(this.biomeSky, t) : ([0, 0, 0] as Rgb)
-    this.fog = fogColor(this.dim, this.biomeFog, sky, t, [look.x, look.y, look.z], chunks, camera.position.y, minY)
+    const sky = this.dim === 'overworld' ? skyColor(this.biomeSky, t, w) : ([0, 0, 0] as Rgb)
+    this.fog = fogColor(this.dim, this.biomeFog, sky, t, [look.x, look.y, look.z], chunks, camera.position.y, minY, w)
 
     const u = this.dome.material.uniforms
     u.skyColor.value.setRGB(...sky)
@@ -214,7 +217,9 @@ export default class Sky {
     uv.setXY(2, u0, v0)
     uv.setXY(3, u0 + 0.25, v0)
     uv.needsUpdate = true
-    const stars = starBrightness(t)
+    // v20：下雨时太阳、月亮、星星看不见（原版：透明度 1 - 雨的程度）
+    this.sun.material.opacity = this.moon.material.opacity = 1 - w.rain
+    const stars = starBrightness(t) * (1 - w.rain)
     this.stars.visible = stars > 0
     this.stars.material.color.setRGB(stars, stars, stars)
     this.stars.material.opacity = stars

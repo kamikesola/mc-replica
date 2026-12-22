@@ -2,6 +2,27 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v20 · 天气
+
+文章：[docs/articles/v20-天气.md](docs/articles/v20-天气.md) · 日志：[docs/notes/v20-notes.md](docs/notes/v20-notes.md)
+
+**新增**
+
+- 天气循环（`src/weather/cycle.ts`）：下雨、打雷两个开关各自倒计时，程度 5 秒渐变；12 组共 200 多万 tick 和原版服务端相同
+- 雨和雪（`src/weather/precipitation.ts`）：按群系和高度的温度分；积雪、结冰、炼药锅接雨雪，耕地淋雨变湿
+- 闪电（`src/weather/lightning.ts`）：劈避雷针、生物或地面，伤害、点火、铜去氧化；避雷针发 8 tick 红石信号；闪电苦力怕（爆炸半径 6，炸死的怪物掉头）
+- 火会变老、蔓延、烧掉方块、被雨浇灭（`src/terrain/fire.ts`）；打火石、火焰弹能点火、点营火和蜡烛、点苦力怕。掉进火里、岩浆里的物品会烧掉
+- 天气的影响：雷暴时白天能睡觉（醒来天晴）、露天刷怪，下雨时僵尸骷髅晒不着，着火的人、动物、箭会被浇灭
+- 画面：雨雪、水花、闪电、云，天空和雾变暗
+- 火、降水、闪电、耕地 2495 次和原版同一个种子逐格相同
+- `/weather`、`/summon`，`/gamerule` 的 `doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`；脚本 mod 的 `mc.world.weather / setWeather / isRainingAt / strikeLightning / summon` 和 `weather`、`lightning` 事件
+- 导入原版存档时读进天气和这几条游戏规则。没有资源包时，铜的四级氧化和避雷针有自己的纹理
+
+**已知问题**
+
+- 没有声音；被雷劈的猪、村民不会变成别的生物，没有骷髅马陷阱
+- TNT 被火烧到只是没了，不会爆炸
+
 ## v19 · 附魔
 
 文章：[docs/articles/v19-附魔.md](docs/articles/v19-附魔.md) · 日志：[docs/notes/v19-notes.md](docs/notes/v19-notes.md)

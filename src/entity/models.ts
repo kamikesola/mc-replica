@@ -164,6 +164,13 @@ export const SHEEP_FUR: ModelDef = {
   ]
 }
 
+/** 闪电苦力怕身上那层（v20，原版 CreeperPowerLayer）：同一个模型往外鼓 2 像素，贴图一直在滚 */
+export const CREEPER_ARMOR: ModelDef = {
+  ...MODELS.creeper,
+  texture: 'entity/creeper/creeper_armor',
+  parts: MODELS.creeper.parts.map((p) => ({ ...p, cubes: p.cubes.map((c) => [...c.slice(0, 8), 2] as unknown as typeof c) }))
+}
+
 /** 羊毛的颜色（原版 DyeColor.getTextureDiffuseColor；Sheep.getColor：白色是 0xE6E6E6，别的乘 0.75） */
 const DYE_RGB = [0xf9fffe, 0xf9801d, 0xc74ebd, 0x3ab3da, 0xfed83d, 0x80c71f, 0xf38baa, 0x474f52, 0x9d9d97, 0x169c9c, 0x8932b8, 0x3c44aa, 0x835432, 0x5e7c16, 0xb02e26, 0x1d1d21]
 export function woolColor(dye: number): [number, number, number] {

@@ -1,5 +1,6 @@
 import type { VitalsSave } from '../player/vitals'
 import type { XpSave } from '../player/xp'
+import type { WeatherSave } from '../weather/cycle'
 import { BlockType } from '../terrain/blocks'
 import type { BlockMapper } from './blockMap'
 import { inflate, readNbt, type Nbt, type NbtCompound } from './nbt'
@@ -126,6 +127,9 @@ export interface LevelInfo {
   difficulty: number
   /** 存档的数据版本（1.21.4 是 4189） */
   dataVersion: number
+  /** 天气（v20）和几个游戏规则 */
+  weather: WeatherSave
+  rules: { weatherCycle: boolean; fireTick: boolean; snowLayers: number }
 }
 
 export async function readLevelDat(bytes: Uint8Array): Promise<LevelInfo> {
@@ -134,6 +138,7 @@ export async function readLevelDat(bytes: Uint8Array): Promise<LevelInfo> {
   const wgs = d.WorldGenSettings as NbtCompound | undefined
   const num = (n: Nbt | undefined) => Number(n ?? 0)
   const p = d.Player as NbtCompound | undefined
+  const rule = (d.GameRules ?? {}) as Record<string, unknown>
   let player: LevelInfo['player'] = null
   if (p) {
     const pos = p.Pos as number[]
@@ -163,7 +168,9 @@ export async function readLevelDat(bytes: Uint8Array): Promise<LevelInfo> {
     spawn: { x: num(d.SpawnX), y: num(d.SpawnY), z: num(d.SpawnZ) },
     player,
     difficulty: d.Difficulty === undefined ? 2 : num(d.Difficulty),
-    dataVersion: num(d.DataVersion)
+    dataVersion: num(d.DataVersion),
+    weather: { clearTime: num(d.clearWeatherTime), rainTime: num(d.rainTime), thunderTime: num(d.thunderTime), raining: num(d.raining) === 1, thundering: num(d.thundering) === 1 },
+    rules: { weatherCycle: rule.doWeatherCycle !== 'false', fireTick: rule.doFireTick !== 'false', snowLayers: Number(rule.snowAccumulationHeight ?? 1) }
   }
 }
 

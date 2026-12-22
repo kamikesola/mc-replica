@@ -6,6 +6,7 @@ import type { ThrownItem } from './thrown'
 import { enchantKnockback } from '../items/enchant'
 import { approachDeg, Mob, type MobPlayer, type MobWorld } from './mob'
 import { standable } from './path'
+import { inRain } from '../player/living'
 import { MOB_NAMES, type MonsterKind } from './types'
 
 /**
@@ -42,6 +43,8 @@ export interface HostileWorld {
   skyDarken: number
   /** 原版 Level.isDay：skyDarken < 4 */
   isDay: boolean
+  /** v20：正在雷暴：刷怪时天空光按减 10 算，所以大白天露天也会刷 */
+  thundering?: boolean
   /** 一格的天空光、方块光；区块没点亮返回 null */
   light(x: number, y: number, z: number): { sky: number; block: number } | null
   /** 两点之间没有方块挡着（clip.ts） */
@@ -75,7 +78,7 @@ export function rawBrightness(h: HostileWorld, x: number, y: number, z: number):
  * 够不够暗、能不能生成怪物（原版 Monster.isDarkEnoughToSpawn，和 1.21.4 的字节码对过）：
  *   天空光 > 随机(0..31) → 不行（所以露天的地方白天晚上都只有 17/32 的机会过这一关）
  *   方块光 > 0 → 不行（火把旁边永远不刷怪）
- *   现在的亮度（天空光 - 天黑程度，和方块光取大的）≤ 随机(0..7) → 行
+ *   现在的亮度（天空光 - 天黑程度，和方块光取大的）≤ 随机(0..7) → 行。雷暴时天黑程度固定按 10 算（v20）
  * nextInt 是 Java Random 的 nextInt(n)
  */
 export function darkEnoughToSpawn(h: HostileWorld, x: number, y: number, z: number, nextInt: (n: number) => number): boolean {
@@ -83,7 +86,7 @@ export function darkEnoughToSpawn(h: HostileWorld, x: number, y: number, z: numb
   if (!l) return false
   if (l.sky > nextInt(32)) return false
   if (l.block > 0) return false
-  return Math.max(l.sky - h.skyDarken, l.block) <= nextInt(8)
+  return Math.max(l.sky - (h.thundering ? 10 : h.skyDarken), l.block) <= nextInt(8)
 }
 
 /** 怪物的“走路价值”（原版 Monster.getWalkTargetValue = 0.5 - 亮度值）：越暗越想去；生成时要 ≥ 0 */
@@ -128,6 +131,10 @@ export class Monster extends Mob {
   swell = 0
   prevSwell = 0
   swellDir = -1
+  /** v20：被打火石点着了（原版 ignited）：不管目标在哪都一直膨胀 */
+  ignited = false
+  /** v20：已经炸掉过一个头了（一次爆炸最多一个） */
+  droppedHead = false
   exploded = false
   // 蜘蛛
   private leaping = false
@@ -183,7 +190,7 @@ export class Monster extends Mob {
     if (this.magic(world) > 0.5) this.noActionTime += 2
 
     // 太阳晒（僵尸、骷髅）
-    if ((this.kind === 'zombie' || this.kind === 'skeleton') && h.isDay && !b.inWater) {
+    if ((this.kind === 'zombie' || this.kind === 'skeleton') && h.isDay && !b.inWater && !inRain(b, world)) {
       const f = this.magic(world)
       const p = b.pos
       if (f > 0.5 && f32(world.random() * 30) < f32(f32(f - 0.4) * 2) && (h.light(Math.floor(p.x), Math.floor(p.y + b.body.eye), Math.floor(p.z))?.sky ?? 0) >= 15)
@@ -192,12 +199,13 @@ export class Monster extends Mob {
     // 苦力怕膨胀（原版 Creeper.tick：swell 每 tick 加 swellDir，到 30 爆炸）
     if (this.kind === 'creeper') {
       this.prevSwell = this.swell
+      if (this.ignited) this.swellDir = 1
       this.swell = Math.max(0, this.swell + this.swellDir)
       if (this.swell >= 30) {
         this.swell = 30
         this.exploded = true
         this.removed = true
-        h.explode(this, b.pos.x, b.pos.y, b.pos.z, 3)
+        h.explode(this, b.pos.x, b.pos.y, b.pos.z, this.powered ? 6 : 3)
       }
     }
     // 蜘蛛爬墙时不算摔落

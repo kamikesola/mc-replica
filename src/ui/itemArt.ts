@@ -20,9 +20,10 @@ const SHAPES: Record<string, string[]> = {
   gem: ['................', '................', '.....kkkkkk.....', '....klllmmmk....', '...kllllmmmdk...', '..klllllmmmmdk..', '..kkkkkkkkkkkk..', '..kllmmmmmmddk..', '...kllmmmmddk...', '....kllmmddk....', '.....klmmdk.....', '......kmdk......', '.......kk.......', '................', '................', '................'],
   lump: ['................', '................', '................', '......kkkk......', '....kkllmmkk....', '...kllllmmmmk...', '..klllmmmmmddk..', '..kllmmmkmmmdk..', '..klmmmmmmmddk..', '...kmmkmmmddk...', '...kmmmmmdddk...', '....kkddddkk....', '......kkkk......', '................', '................', '................'],
   stick: ['................', '................', '.............ss.', '............sst.', '...........sst..', '..........sst...', '.........sst....', '........sst.....', '.......sst......', '......sst.......', '.....sst........', '....sst.........', '...sst..........', '..sst...........', '..tt............', '................'],
+  flint_and_steel: ['................', '................', '...kkkkk........', '..klmmmmk.......', '.klmkkkmmk......', '.kmk...kmdk.....', '.kmk....kk......', '.kmk............', '.kmmk....yyy....', '..kmdk..yffgy...', '...kk..yfffggy..', '.......yffgggy..', '........yfggy...', '.........yyy....', '................', '................'],
   arrow: ['................', '............kkk.', '...........kllk.', '..........kllk..', '.........sskk...', '........sst.....', '.......sst......', '......sst.......', '.....sst........', '....sst.........', '..wwst..........', '.wwwtw..........', '.ww.ww..........', '..www...........', '................', '................']
 }
-const COMMON: Record<string, string> = { s: '#8a6436', t: '#5c4122', w: '#e6e6e6', p: '#efe6cf' }
+const COMMON: Record<string, string> = { s: '#8a6436', t: '#5c4122', w: '#e6e6e6', p: '#efe6cf', f: '#5b5b5b', g: '#3a3a3a', y: '#161616' }
 /** 材料：[亮, 本色, 暗, 描边] */
 const MATERIAL: Record<string, [string, string, string, string]> = {
   wooden: ['#b58a52', '#8f6a3a', '#6d4e28', '#3b2a14'],
@@ -53,6 +54,9 @@ const SINGLE: Record<string, [string, [string, string, string, string]]> = {
   copper_ingot: ['ingot', ['#ffb491', '#d9774f', '#a5502f', '#532313']],
   netherite_ingot: ['ingot', MATERIAL.netherite],
   stick: ['stick', MATERIAL.wooden],
+  flint_and_steel: ['flint_and_steel', MATERIAL.iron],
+  flint: ['lump', ['#6f6f6f', '#474747', '#333333', '#141414']],
+  fire_charge: ['lump', ['#ffb04a', '#8a3a14', '#4a1d0c', '#1d0a04']],
   bow: ['bow', MATERIAL.wooden],
   arrow: ['arrow', MATERIAL.stone]
 }

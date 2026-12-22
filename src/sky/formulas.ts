@@ -36,23 +36,35 @@ export const sunAngle = (t: number) => t * TAU
 /** 月相 0..7（原版 DimensionType.moonPhase：每天换一个） */
 export const moonPhase = (dayTime: number) => ((Math.floor(dayTime / 24000) % 8) + 8) % 8
 
-/** 原版 ClientLevel.getSkyDarken（不下雨） */
-export function skyDarken(t: number): number {
+/** 天气的程度（v20，都是 0..1）：雨、雷，还有闪电刚闪过还剩多亮（原版 skyFlashTime） */
+export interface WeatherLevels {
+  rain: number
+  /** 已经乘过雨的程度（原版 getThunderLevel） */
+  thunder: number
+  /** 闪电：还剩几 tick（原版 skyFlashTime - partialTick，0 = 没有） */
+  flash: number
+}
+export const CLEAR: WeatherLevels = { rain: 0, thunder: 0, flash: 0 }
+
+/** 原版 ClientLevel.getSkyDarken：下雨、打雷各暗 5/16 */
+export function skyDarken(t: number, w: WeatherLevels = CLEAR): number {
   let g = 1 - (Math.cos(t * TAU) * 2 + 0.2)
   g = clamp(g, 0, 1)
   g = 1 - g
+  g *= 1 - (w.rain * 5) / 16
+  g *= 1 - (w.thunder * 5) / 16
   return g * 0.8 + 0.2
 }
 
 /**
- * 服务端的“天黑程度”（v11.1，原版 Level.updateSkyBrightness，不下雨）：0（白天）.. 11（半夜），整数。
+ * 服务端的“天黑程度”（v11.1，原版 Level.updateSkyBrightness；v20 加上雨、雷）：0（白天）.. 11（半夜），整数。
  * 刷怪、怪物会不会被晒着火、蜘蛛凶不凶都看它：现在的亮度 = 天空光 - 它。
  * 原版用的是查表的 Mth.cos（float），这里也一样，边界上的那一刻才和原版一样（床能睡的时间 12542..23459 就是由它定的）
  */
-export function serverSkyDarken(dayTime: number, cos: (x: number) => number): number {
+export function serverSkyDarken(dayTime: number, cos: (x: number) => number, rain = 0, thunder = 0): number {
   const t = timeOfDay(dayTime)
   const d2 = 0.5 + 2 * clamp(cos(f32(t * f32(TAU))), -0.25, 0.25)
-  return Math.floor((1 - d2) * 11)
+  return Math.floor((1 - d2 * (1 - f32(rain * 5) / 16) * (1 - f32(thunder * 5) / 16)) * 11)
 }
 
 /** 天空色的时间系数（原版 ClientLevel.getSkyColor 里的 h） */
@@ -117,10 +129,33 @@ export function gaussianSampleRgb(x: number, y: number, z: number, fetch: (qx: n
 export type Dimension = 'overworld' | 'nether' | 'end'
 export const dimensionOf = (settingsId: string): Dimension => (/nether/.test(settingsId) ? 'nether' : /end/.test(settingsId) ? 'end' : 'overworld')
 
-/** 天空色（原版 ClientLevel.getSkyColor，不下雨、没有闪电） */
-export function skyColor(biomeSky: Rgb, t: number): Rgb {
+/** 往自己的灰度靠（原版 ARGB.greyscale + scaleRGB + lerp）：下雨、打雷时天空、云变灰变暗 */
+function toGray(c: Rgb, amount: number, scale: number): Rgb {
+  const g = (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) * scale
+  return [lerp(amount, c[0], g), lerp(amount, c[1], g), lerp(amount, c[2], g)]
+}
+
+/** 天空色（原版 ClientLevel.getSkyColor）：下雨往 60% 的灰靠，打雷往 20% 的灰靠；闪电闪的时候往淡蓝白色靠 */
+export function skyColor(biomeSky: Rgb, t: number, w: WeatherLevels = CLEAR): Rgb {
   const h = skyBrightness(t)
-  return [biomeSky[0] * h, biomeSky[1] * h, biomeSky[2] * h]
+  let c: Rgb = [biomeSky[0] * h, biomeSky[1] * h, biomeSky[2] * h]
+  if (w.rain > 0) c = toGray(c, w.rain * 0.75, 0.6)
+  if (w.thunder > 0) c = toGray(c, w.thunder * 0.75, 0.2)
+  if (w.flash > 0) {
+    const f = Math.min(w.flash, 1) * 0.45
+    c = [lerp(f, c[0], 0.8), lerp(f, c[1], 0.8), lerp(f, c[2], 1)]
+  }
+  return c
+}
+
+/** 云的颜色（v20，原版 ClientLevel.getCloudColor）：白天白，夜里暗蓝灰，下雨变灰 */
+export function cloudColor(t: number, w: WeatherLevels = CLEAR): Rgb {
+  let c: Rgb = [1, 1, 1]
+  if (w.rain > 0) c = toGray(c, w.rain * 0.95, 0.6)
+  const h = skyBrightness(t)
+  c = [c[0] * (h * 0.9 + 0.1), c[1] * (h * 0.9 + 0.1), c[2] * (h * 0.85 + 0.15)]
+  if (w.thunder > 0) c = toGray(c, w.thunder * 0.95, 0.2)
+  return c
 }
 
 /**
@@ -128,7 +163,7 @@ export function skyColor(biomeSky: Rgb, t: number): Rgb {
  * @param look   视线方向（单位向量）
  * @param chunks 视距（区块）
  */
-export function fogColor(dim: Dimension, biomeFog: Rgb, sky: Rgb, t: number, look: [number, number, number], chunks: number, eyeY: number, minY: number): Rgb {
+export function fogColor(dim: Dimension, biomeFog: Rgb, sky: Rgb, t: number, look: [number, number, number], chunks: number, eyeY: number, minY: number, w: WeatherLevels = CLEAR): Rgb {
   const brightness = skyBrightness(t)
   let c: Rgb
   // DimensionSpecialEffects.getBrightnessDependentFogColor
@@ -152,6 +187,13 @@ export function fogColor(dim: Dimension, biomeFog: Rgb, sky: Rgb, t: number, loo
     v = 1 - Math.pow(v, 0.25)
     for (let i = 0; i < 3; i++) c[i] += (sky[i] - c[i]) * v
   }
+  // v20：下雨、打雷雾变暗，下雨时蓝的少暗一点
+  if (w.rain > 0) {
+    c[0] *= 1 - w.rain * 0.5
+    c[1] *= 1 - w.rain * 0.5
+    c[2] *= 1 - w.rain * 0.4
+  }
+  if (w.thunder > 0) for (let i = 0; i < 3; i++) c[i] *= 1 - w.thunder * 0.5
   // 越接近世界底部越黑（原版 clearColorScale：主世界 1/32，其他维度 1）
   let dark = (eyeY - minY) * (dim === 'overworld' ? 0.03125 : 1)
   if (dark < 1) {
@@ -170,6 +212,8 @@ export interface LightmapInput {
   flicker: number
   /** 亮度设置（原版 options.gamma：0 “昏暗”，0.5 默认，1 “明亮”） */
   gamma: number
+  /** 天气（v20）：下雨暗一些；闪电闪的那两 tick 天空光拉满 */
+  weather?: WeatherLevels
 }
 
 /**
@@ -177,8 +221,8 @@ export interface LightmapInput {
  * 返回 RGB 字节，下标 (sky * 16 + block) * 3
  */
 export function lightmap(p: LightmapInput, out = new Uint8Array(16 * 16 * 3)): Uint8Array {
-  const darken = skyDarken(p.t)
-  const skyFactor = darken * 0.95 + 0.05
+  const darken = skyDarken(p.t, p.weather)
+  const skyFactor = p.weather && p.weather.flash > 0 ? 1 : darken * 0.95 + 0.05
   // 天空光的颜色：白天白色，夜里偏蓝（原版 (darken, darken, 1) 往白色插 35%）
   const skyCol: Rgb = [lerp(0.35, darken, 1), lerp(0.35, darken, 1), 1]
   const blockFactor = p.flicker + 1.5

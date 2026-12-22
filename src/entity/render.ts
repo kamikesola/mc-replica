@@ -6,7 +6,7 @@ import { orbIcon, type ExperienceOrb } from './orb'
 import type { ThrownItem } from './thrown'
 import type { Mob } from './mob'
 import { Monster } from './monster'
-import { cubeFaces, MODELS, SHEEP_FUR, SPIDER_EYES, woolColor, type ModelDef } from './models'
+import { CREEPER_ARMOR, cubeFaces, MODELS, SHEEP_FUR, SPIDER_EYES, woolColor, type ModelDef } from './models'
 import { paintTexture } from './textures'
 
 /**
@@ -226,6 +226,18 @@ export class MobRenderer {
     }
     b.root.scale.setScalar(m.scale)
     const mon = m instanceof Monster ? m : null
+    // v20：闪电苦力怕：外面再套一层，叠加混合、不受光照，贴图斜着滚（原版 EnergySwirlLayer：每 tick 0.01）
+    if (m.powered && !b.fur) {
+      const tex = this.texture(CREEPER_ARMOR).clone()
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+      tex.needsUpdate = true
+      const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0x808080, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })
+      const f = this.buildModel(CREEPER_ARMOR, mat)
+      b.flip.add(f.root)
+      b.fur = f.parts
+      b.extra.push(mat)
+    }
+    if (m.powered) b.extra[b.extra.length - 1]?.map?.offset.setScalar(((m.vitals.tickCount + t) * 0.01) % 1)
 
     // 苦力怕膨胀（原版 CreeperRenderer.scale / getWhiteOverlayProgress）
     let white = 0

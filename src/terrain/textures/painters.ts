@@ -558,6 +558,17 @@ function ladder(c: Canvas, r: () => number) {
   })(c, r)
 }
 
+/** 避雷针（v20）：一根细杆，顶上一个小方头 */
+function lightningRod(c: Canvas, r: () => number) {
+  sprite(0xc06b4d, (set) => {
+    for (let y = 4; y < TEX; y++) {
+      set(7, y, 1.1)
+      set(8, y, 0.85)
+    }
+    for (let y = 0; y < 4; y++) for (let x = 6; x < 10; x++) set(x, y, x === 6 || y === 0 ? 1.15 : x === 9 || y === 3 ? 0.8 : 1)
+  })(c, r)
+}
+
 const carpet = (color: number) => (c: Canvas, r: () => number) => {
   speckle(c, hex(color), 0.1, r)
   blotches(c, () => shade(hex(color), 0.8), 10, 2, r)
@@ -1262,6 +1273,12 @@ export const PAINTERS = {
   enchanting_table_top: enchantTop,
   enchanting_table_side: enchantSide,
   bookshelf: bookshelfSide,
+  // v20：铜的四级氧化、避雷针
+  copper: rocky(0xc06b4d, 0.88, 1.1),
+  exposed_copper: rocky(0xa27d68, 0.88, 1.1),
+  weathered_copper: rocky(0x6b9970, 0.88, 1.1),
+  oxidized_copper: rocky(0x51a385, 0.88, 1.1),
+  lightning_rod: lightningRod,
   ...CROPS
 } satisfies Record<string, (c: Canvas, r: () => number) => void>
 
@@ -1475,6 +1492,7 @@ export const TINT_BY_LAYER: Uint8Array = (() => {
   t[TEXTURE_LAYER.soul_fire] = CUTOUT
   t[TEXTURE_LAYER.iron_bars] = CUTOUT
   t[TEXTURE_LAYER.ladder] = CUTOUT // v13
+  t[TEXTURE_LAYER.lightning_rod] = CUTOUT // v20
   for (const id of MOD_CUTOUT) t[TEXTURE_LAYER[id as TextureName]] = CUTOUT // v14：mod 纹理里有透明像素的
   return t
 })()

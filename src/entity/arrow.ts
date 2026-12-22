@@ -35,6 +35,8 @@ export interface ArrowTarget {
 export interface ArrowWorld {
   shape: ShapeFn
   block(x: number, y: number, z: number): number
+  /** v20：淋得到雨（着火的箭会灭） */
+  rainingAt?(x: number, y: number, z: number): boolean
   /** 这一段路上可能射中的（玩家、生物） */
   targets(): ArrowTarget[]
 }
@@ -128,6 +130,7 @@ export class Arrow {
     const from = { ...this.pos }
     // 水里的阻力在移动之前就算了（原版看的是上一 tick 结束时在不在水里）
     const inWater = FLUID_KIND[world.block(Math.floor(from.x), Math.floor(from.y), Math.floor(from.z))] === FluidKind.water
+    if (this.burning && (inWater || world.rainingAt?.(Math.floor(from.x), Math.floor(from.y), Math.floor(from.z)))) this.burning = false
     // 这一 tick 走的是 tick 开始时的速度；水里的阻力改的是下一 tick 的速度
     const to = { x: from.x + v.x, y: from.y + v.y, z: from.z + v.z }
     if (inWater) {

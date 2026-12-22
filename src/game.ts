@@ -19,6 +19,9 @@ import Player from './player'
 import Sky from './sky'
 import Terrain from './terrain'
 import UI from './ui'
+import { Clouds } from './sky/clouds'
+import { cloudColor, timeOfDay } from './sky/formulas'
+import { LightningRenderer, RainRenderer } from './weather/render'
 import { IdbStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
 import { ArrowRenderer, ExplosionFx, MobRenderer, OrbRenderer, SparkleFx, SweepFx, ThrownRenderer } from './entity/render'
@@ -91,6 +94,13 @@ async function start() {
     control.xp.load(meta!.player?.xp) // v18
     if (meta!.player?.enchantSeed !== undefined) control.enchantSeed = meta!.player.enchantSeed // v19
     control.difficulty = meta!.difficulty ?? 'normal'
+    // v20：天气、游戏规则
+    terrain.weather.state.load(meta!.weather)
+    if (meta!.rules) {
+      terrain.weather.cycle = meta!.rules.weatherCycle
+      terrain.weather.snowLayers = meta!.rules.snowLayers
+      terrain.fire.enabled = meta!.rules.fireTick
+    }
     // v11：动物
     control.entities.load(opened.entities, opened.strays)
   }
@@ -107,7 +117,7 @@ start()
 function save() {
   const w = terrain.world
   if (!w || !control.spawned) return
-  w.save(terrain.edits, { player: control.saveState, dayTime: terrain.dayTime, daylightCycle: terrain.daylightCycle, mode: control.mode, inventory: control.inventory.toJSON(), difficulty: control.difficulty }, terrain.blockEntities, control.entities)
+  w.save(terrain.edits, { player: control.saveState, dayTime: terrain.dayTime, daylightCycle: terrain.daylightCycle, mode: control.mode, inventory: control.inventory.toJSON(), difficulty: control.difficulty, ...control.weatherSave }, terrain.blockEntities, control.entities)
     .then(() => ui.saves.saved())
     .catch((e) => console.error('保存失败', e))
 }
@@ -144,6 +154,12 @@ control.onSparkle = (x, y, z, kind) => sparkles.add(x, y, z, kind)
 const sweeps = new SweepFx(core.scene)
 control.onSweep = (x, y, z) => sweeps.add(x, y, z)
 
+// v20：雨雪、闪电、云
+const rain = new RainRenderer(core.scene, terrain)
+const lightning = new LightningRenderer(core.scene)
+const clouds = new Clouds(core.scene)
+ui.clouds = clouds
+
 // animation
 const clock = new THREE.Clock()
 ;(function animate() {
@@ -156,7 +172,8 @@ const clock = new THREE.Clock()
 
   // 天空、光照贴图、雾（v6）
   refreshBiomeColors(performance.now())
-  const f = sky.update(terrain.renderTime(control.partialTick), camera, terrain.distance, terrain.info?.minY ?? -64)
+  const levels = terrain.weather.levels(control.partialTick)
+  const f = sky.update(terrain.renderTime(control.partialTick), camera, terrain.distance, terrain.info?.minY ?? -64, levels)
   // v10：地上的物品、挖方块的裂纹
   items.update(control.drops, control.partialTick, f.lightmap)
   mobs.update(control.entities.mobs, control.partialTick, f.lightmap)
@@ -168,6 +185,12 @@ const clock = new THREE.Clock()
   sweeps.update(dt * 20)
   crack.update(control.mining)
   core.setAirFog(f.color, f.start, f.end)
+  // v20：天气。眼睛在水里也看得到水面外的雨；雾用现在这一刻的（水里是蓝的）
+  const fog = core.scene.fog as THREE.Fog
+  const partial = control.partialTick
+  rain.update({ camera, tick: terrain.gameTick, partial, rain: levels.rain, lightmap: f.lightmap, fog })
+  lightning.update(terrain.weather.bolts)
+  clouds.update(camera.position, terrain.gameTick + partial, cloudColor(timeOfDay(terrain.renderTime(partial)), levels), Math.max(256, terrain.distance * 16), sky.dim === 'overworld' && core.medium === 'air')
   terrain.materials.setLightmap(f.lightmap, sky.dim === 'nether')
 
   sky.render(renderer, camera, core.fogColor, core.medium === 'air')
@@ -176,4 +199,4 @@ const clock = new THREE.Clock()
 })()
 
 // 方便在浏览器控制台里调试：game.terrain.getBlock(0, 64, 0)
-Object.assign(window, { game: { core, player, terrain, control, ui, sky, store, save, parseState, fullStateName, scripts } })
+Object.assign(window, { game: { clouds, core, player, terrain, control, ui, sky, store, save, parseState, fullStateName, scripts } })

@@ -240,3 +240,14 @@ python3 tools/vanilla/make-ench-fixture.py server-extract/META-INF/versions/1.21
 ```
 
 第二步写出 `tests/fixtures/ench19.json`，约 1 分钟：在服务端进程里打开真的附魔台、铁砧、砂轮菜单，放东西进去，读出结果和要花的等级。
+
+## 天气（v20）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/WeatherDump.java
+python3 tools/vanilla/make-weather-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+约 1 分半钟。写出 `tests/fixtures/weather20.json`（天气循环、降水、火、闪电的对照），`src/terrain/flammable.json`（方块多容易烧）、
+`src/weather/passRain.json`（不挡雨的方块）、`src/weather/climates.json`（群系的温度）。和 `GrowthDump` 一样在服务端进程里跑：
+把世界的随机数换成固定种子的，直接调天气循环、降水、火的计划刻、闪电，记下变了的格子和用掉的随机数个数，再还原。

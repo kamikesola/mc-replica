@@ -10,9 +10,11 @@
  *   mc.on('attack', ...)                             打生物之前（能改 e.damage，能 cancel）
  *   mc.on('tick', ...)                               每个游戏 tick（一秒 20 次）
  *   mc.on('chat', ...)                               在聊天栏里说话（不是命令；cancel 就不显示）
+ *   mc.on('weather', ...)                            天气变了：e.weather 是 'clear' | 'rain' | 'thunder'（v20）
+ *   mc.on('lightning', ...)                          要落雷了：e.x / y / z，cancel 就不落（v20）
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.command('grow', (args, ctx) => '回复', { usage, description })
- *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed
+ *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon
  *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / heal / consumeHeld / teleport / message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
@@ -26,6 +28,7 @@ import { BLOCK_BY_NAME, BLOCK_OF, fullStateName, NAME_BY_BLOCK, parseState, STAT
 import { compatible, ENCHANTED_BOOK, enchantName, ENCHANTMENTS, enchantsOf, setEnchants } from '../items/enchant'
 import { isItem, maxStack, type ItemStack } from '../items/items'
 import { RandomTicker } from '../terrain/randomTick'
+import type { WeatherKind } from '../weather/cycle'
 import type { ModPackage } from './content'
 
 // ---------------------------------------------------------------- 游戏这边要提供的
@@ -74,6 +77,16 @@ export interface GameBridge {
   /** v17：游戏自己的随机刻（作物、草……，terrain/growth.ts）：哪些状态会、挑中了做什么。mod 登记的在它之后调 */
   vanillaTicking?: Uint8Array
   vanillaRandomTick?(x: number, y: number, z: number, state: number): void
+  /** v20：天气；ticks 不给就按原版的范围随机 */
+  getWeather(): WeatherKind
+  setWeather(kind: WeatherKind, ticks?: number): void
+  isRainingAt(x: number, y: number, z: number): boolean
+  /** 劈一道闪电；被 mod 拦下来返回 false。visualOnly：只有样子，不伤人不点火 */
+  strikeLightning(x: number, y: number, z: number, visualOnly: boolean): boolean
+  /** 放一只生物；没有这种返回 false */
+  summon(kind: string, x: number, y: number, z: number): boolean
+  /** 游戏规则（randomTickSpeed 以外的） */
+  rules: Record<string, { type: 'boolean' | 'number'; get(): boolean | number; set(v: boolean | number): void }>
 }
 
 // ---------------------------------------------------------------- 脚本看到的
@@ -109,6 +122,8 @@ export interface ScriptEvents {
   attack: Cancellable & { target: { type: string; x: number; y: number; z: number; health: number }; item: ItemInfo | null; damage: number }
   tick: { tick: number }
   chat: Cancellable & { text: string }
+  weather: { weather: WeatherKind }
+  lightning: Cancellable & { x: number; y: number; z: number }
 }
 export type EventName = keyof ScriptEvents
 /** 事件里除了 cancel 以外的字段（游戏这边传进来的） */
@@ -126,7 +141,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat']
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning']
 
 // ---------------------------------------------------------------- 工具
 
@@ -383,10 +398,7 @@ export class ScriptHost {
       (args) => {
         if (args.length !== 3) throw new Error('用法：/tp <x> <y> <z>（~ 是现在的位置，~5 是往正方向 5 格）')
         const p = g.player()
-        const [x, y, z] = args.map((a, i) => {
-          const base = [p.x, p.y, p.z][i]
-          return a.startsWith('~') ? base + (a.length > 1 ? num(a.slice(1), '坐标') : 0) : num(a, '坐标')
-        })
+        const [x, y, z] = coords(args, p)
         p.teleport(x, y, z)
         return `传送到 ${x.toFixed(1)} ${y.toFixed(1)} ${z.toFixed(1)}`
       },
@@ -436,14 +448,48 @@ export class ScriptHost {
       null,
       'gamerule',
       (args) => {
-        if (args[0] !== 'randomTickSpeed') throw new Error('现在只有 randomTickSpeed（随机刻速度，默认 3）')
+        if (args[0] !== 'randomTickSpeed') {
+          // v20：别的规则由游戏那边给
+          const r = Object.hasOwn(g.rules, args[0] ?? '') ? g.rules[args[0]] : undefined
+          if (!r) throw new Error(`有这些规则：randomTickSpeed、${Object.keys(g.rules).join('、')}`)
+          if (args[1] === undefined) return `${args[0]} = ${r.get()}`
+          if (r.type === 'boolean' && !/^(true|false)$/.test(args[1])) throw new Error('要写 true 或 false')
+          r.set(r.type === 'boolean' ? args[1] === 'true' : Math.floor(num(args[1], '规则的值')))
+          return `${args[0]} 设成了 ${r.get()}`
+        }
         if (args[1] === undefined) return `randomTickSpeed = ${this.ticker.speed}`
         const n = Math.floor(num(args[1], '随机刻速度'))
         if (n < 0) throw new Error('随机刻速度不能小于 0')
         this.ticker.speed = n
         return `randomTickSpeed 设成了 ${n}`
       },
-      { usage: 'randomTickSpeed [数字]', description: '游戏规则' }
+      { usage: '<规则> [值]', description: '游戏规则' }
+    )
+    // v20：原版 /weather clear|rain|thunder [时长]。时长不写单位是 tick，也能写 30s、2d
+    this.addCommand(
+      null,
+      'weather',
+      (args) => {
+        if (!isWeather(args[0])) throw new Error('用法：/weather <clear|rain|thunder> [时长]，比如 /weather rain 300s')
+        g.setWeather(args[0], args[1] === undefined ? undefined : duration(args[1]))
+        return { clear: '天气设成了晴天', rain: '天气设成了下雨', thunder: '天气设成了雷暴' }[args[0]]
+      },
+      { usage: '<clear|rain|thunder> [时长]', description: '改天气' }
+    )
+    // v20：原版 /summon，能放我们做了的生物，和闪电
+    this.addCommand(
+      null,
+      'summon',
+      (args) => {
+        const kind = (args[0] ?? '').replace('minecraft:', '')
+        if (!kind || (args.length !== 1 && args.length !== 4)) throw new Error('用法：/summon <生物|lightning_bolt> [x y z]')
+        const p = g.player()
+        const [x, y, z] = args.length === 4 ? coords(args.slice(1), p) : [p.x, p.y, p.z]
+        if (kind === 'lightning_bolt') return g.strikeLightning(x, y, z, false) ? '劈了一道闪电' : '闪电被拦住了'
+        if (!g.summon(kind, x, y, z)) throw new Error(`没有这种生物：${args[0]}`)
+        return `放了一只 ${kind}`
+      },
+      { usage: '<生物|lightning_bolt> [x y z]', description: '放生物、劈闪电' }
     )
   }
 
@@ -548,6 +594,26 @@ export class ScriptHost {
       set time(t: number) {
         g.setTime(Math.floor(num(t, '时间')))
       },
+      // v20：天气
+      get weather(): WeatherKind {
+        return g.getWeather()
+      },
+      set weather(kind: WeatherKind) {
+        world.setWeather(kind)
+      },
+      setWeather(kind: WeatherKind, ticks?: number) {
+        if (!isWeather(kind)) throw new Error(`天气只有 clear、rain、thunder：${String(kind)}`)
+        g.setWeather(kind, ticks === undefined ? undefined : Math.max(1, Math.floor(num(ticks, '时长'))))
+      },
+      isRainingAt(x: number, y: number, z: number): boolean {
+        return g.isRainingAt(Math.floor(x), Math.floor(y), Math.floor(z))
+      },
+      strikeLightning(x: number, y: number, z: number, opts: { visualOnly?: boolean } = {}): boolean {
+        return g.strikeLightning(num(x, 'x'), num(y, 'y'), num(z, 'z'), !!opts.visualOnly)
+      },
+      summon(kind: string, x: number, y: number, z: number) {
+        if (!g.summon(String(kind).replace('minecraft:', ''), num(x, 'x'), num(y, 'y'), num(z, 'z'))) throw new Error(`没有这种生物：${kind}`)
+      },
       get randomTickSpeed() {
         return host.ticker.speed
       },
@@ -588,6 +654,23 @@ export class ScriptHost {
       world: Object.freeze(world)
     })
   }
+}
+
+const isWeather = (k: unknown): k is WeatherKind => k === 'clear' || k === 'rain' || k === 'thunder'
+
+/** 时长（原版 TimeArgument）：100 或 100t 是 tick，30s 是秒，2d 是天 */
+function duration(text: string): number {
+  const m = /^(\d+(?:\.\d+)?)([tsd]?)$/.exec(text)
+  if (!m) throw new Error(`时长写成 600、30s 或 2d：${text}`)
+  return Math.max(1, Math.round(Number(m[1]) * { '': 1, t: 1, s: 20, d: 24000 }[m[2] as '' | 't' | 's' | 'd']))
+}
+
+/** 坐标：~ 是玩家现在的位置，~5 是往正方向 5 格 */
+function coords(args: string[], p: { x: number; y: number; z: number }): [number, number, number] {
+  return args.map((a, i) => {
+    const base = [p.x, p.y, p.z][i]
+    return a.startsWith('~') ? base + (a.length > 1 ? num(a.slice(1), '坐标') : 0) : num(a, '坐标')
+  }) as [number, number, number]
 }
 
 /** 给很多个：按最大堆叠数分成几组 */

@@ -32,9 +32,10 @@ mc.on('useBlock', (e) => {
 
 // 随机刻：豆芽 → 豆苗 → 豆丛。每次被挑中有 1/3 的机会长一级
 // （默认随机刻速度下，一格平均 68 秒被挑中一次，长满大约 7 分钟；/gamerule randomTickSpeed 100 可以快很多）
+// 淋着雨的话每次都长（v20）
 for (const [from, to] of Object.entries(NEXT)) {
   mc.onRandomTick(from, (e) => {
-    if (Math.random() < 1 / 3) mc.world.setBlock(e.x, e.y, e.z, to)
+    if (mc.world.isRainingAt(e.x, e.y, e.z) || Math.random() < 1 / 3) mc.world.setBlock(e.x, e.y, e.z, to)
   })
 }
 
@@ -79,6 +80,11 @@ mc.on('eat', (e) => {
 
 mc.on('tick', () => {
   if (cooldown > 0) cooldown--
+})
+
+// 雷暴来了提醒一声（v20）
+mc.on('weather', (e) => {
+  if (e.weather === 'thunder') mc.player.actionBar('打雷了，魔豆长得正欢，人还是先进屋吧')
 })
 
 mc.command(

@@ -25,6 +25,10 @@ import { armorSlotOf, armorStats, hurtArmor } from '../items/armor'
 import { bowFov, bowPower } from '../items/bow'
 import { Experience } from '../player/xp'
 import { blockXp } from '../entity/orb'
+import { ignitable, isFire } from '../terrain/fire'
+import type { WeatherKind } from '../weather/cycle'
+import type { LightningBolt } from '../weather/lightning'
+import { isAnimalKind, isMonsterKind } from '../entity/types'
 import { bottleXp, chicksFromEgg, THROWN, ThrownItem, thrownKind, type ThrownWorld } from '../entity/thrown'
 import { ammoUse, attributeValue, enchantAttributes, enchantBlockXp, enchantDamage, enchantKnockback, hasEnchantEffect, postAttack, projectileFire, xpRepair, type EnchantContext, type Equipment, type PostAttack, type Slot } from '../items/enchant'
 import type { NaturalWorld } from '../entity/natural'
@@ -225,6 +229,7 @@ export default class Control {
       },
       block: (x, y, z) => terrain.getBlock(x, y, z) ?? BlockType.bedrock,
       onLand: (x, y, z, distance, size) => this.trample(x, y, z, distance, size),
+      rainingAt: (x, y, z) => terrain.weather.rainingAt(x, y, z),
       get minY() {
         return terrain.info?.minY ?? -64
       }
@@ -233,6 +238,15 @@ export default class Control {
     terrain.onDrop = (x, y, z, s) => void this.dropLoot(x, y, z, s)
     terrain.onPushUp = (x, y, z) => this.pushUp(x, y, z)
     terrain.skyDarken = () => this.skyDarken
+    // v20：天气
+    Object.assign(terrain.hooks, {
+      difficulty: () => ['peaceful', 'easy', 'normal', 'hard'].indexOf(this.difficulty),
+      randomTickSpeed: () => this.scripts?.ticker.speed ?? 3,
+      onBolt: (b: LightningBolt) => this.struck(b),
+      living: (x: number, y: number, z: number) => this.livingNear(x, y, z),
+      beforeStrike: (x: number, y: number, z: number) => !this.scripts?.listens('lightning') || !this.scripts.emit('lightning', { x, y, z }).cancelled
+    })
+    terrain.weather.onChange = (weather) => this.scripts?.listens('weather') && this.scripts.emit('weather', { weather })
     this.initKeyboard()
     this.initMouse()
     // 创造模式的默认物品栏：v1 起的那 9 种方块
@@ -360,8 +374,95 @@ export default class Control {
       setTime: (t) => void (this.terrain.dayTime = t),
       // v17：作物、树苗、草、树叶……
       vanillaTicking: RANDOM_TICKING,
-      vanillaRandomTick: (x, y, z, s) => this.terrain.growth.randomTick(x, y, z, s)
+      vanillaRandomTick: (x, y, z, s) => this.terrain.growth.randomTick(x, y, z, s),
+      // v20：天气、闪电、生物、游戏规则
+      getWeather: () => this.terrain.weather.state.kind,
+      setWeather: (kind, ticks) => this.terrain.weather.state.set(kind, this.terrain.weather.random, ticks),
+      isRainingAt: (x, y, z) => this.terrain.weather.rainingAt(x, y, z),
+      strikeLightning: (x, y, z, visualOnly) => this.terrain.weather.strike(x, y, z, visualOnly) !== null,
+      summon: (kind, x, y, z) => {
+        if (!isAnimalKind(kind) && !isMonsterKind(kind)) return false
+        this.entities.summon(kind, x, y, z, Math.random() * 360)
+        return true
+      },
+      rules: this.rules
     }
+  }
+
+  /** 游戏规则（v20，原版 /gamerule 的几条；randomTickSpeed 在 ScriptHost 里） */
+  readonly rules: Record<string, { type: 'boolean' | 'number'; get(): boolean | number; set(v: boolean | number): void }> = {
+    doWeatherCycle: { type: 'boolean', get: () => this.terrain.weather.cycle, set: (v) => (this.terrain.weather.cycle = !!v) },
+    doDaylightCycle: { type: 'boolean', get: () => this.terrain.daylightCycle, set: (v) => (this.terrain.daylightCycle = !!v) },
+    doFireTick: { type: 'boolean', get: () => this.terrain.fire.enabled, set: (v) => (this.terrain.fire.enabled = !!v) },
+    snowAccumulationHeight: { type: 'number', get: () => this.terrain.weather.snowLayers, set: (v) => (this.terrain.weather.snowLayers = Math.max(0, Math.min(8, Number(v)))) }
+  }
+
+  // ---------------------------------------------------------------- 天气（v20）
+
+  /** 菜单里换天气 */
+  setWeather(kind: WeatherKind): void {
+    this.terrain.weather.state.set(kind, this.terrain.weather.random)
+  }
+
+  /** 存档用 */
+  get weatherSave() {
+    const w = this.terrain.weather
+    return { weather: w.state.toJSON(), rules: { weatherCycle: w.cycle, fireTick: this.terrain.fire.enabled, snowLayers: w.snowLayers } }
+  }
+
+  /**
+   * 闪电劈到的（原版 LightningBolt.tick：水平 ±3、下 3 上 9 的盒子）：活物 5 点伤害、点着 8 秒，苦力怕变成闪电苦力怕；
+   * 物品、经验球只有 5 点生命值，直接没了
+   */
+  private struck(b: LightningBolt): void {
+    const box = new AABB(b.x - 3, b.y - 3, b.z - 3, b.x + 3, b.y + 9, b.z + 3)
+    for (const m of this.entities.mobs) if (!m.dead && box.intersects(AABB.body(m.pos, m.body.body.width, m.body.body.height))) m.thunderHit()
+    for (const d of this.drops) if (box.intersects(d.box)) d.removed = true
+    for (const o of this.entities.orbs) if (box.intersects(o.box)) o.removed = true
+    const p = this.player
+    const v = this.vitals
+    if (this.mode === 'survival' && !v.dead && box.intersects(AABB.body(p.pos, p.body.width, p.body.height))) {
+      if (++v.fireTicks === 0) v.ignite(160)
+      v.hurt('lightning_bolt', 5)
+    }
+  }
+
+  /** 这一列附近（水平 3 格）看得到天的活物站在哪（原版 findLightningTargetAround） */
+  private livingNear(x: number, y: number, z: number): [number, number, number][] {
+    const box = new AABB(x - 3, y - 3, z - 3, x + 4, 1e6, z + 4)
+    const out: [number, number, number][] = []
+    const look = (pos: Vec3, w: number, h: number) => {
+      if (!box.intersects(AABB.body(pos, w, h))) return
+      const at: [number, number, number] = [Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)]
+      if ((this.terrain.lightAt(...at)?.sky ?? 0) >= 15) out.push(at)
+    }
+    for (const m of this.entities.mobs) if (!m.dead) look(m.pos, m.body.body.width, m.body.body.height)
+    if (!this.vitals.dead) look(this.player.pos, this.player.body.width, this.player.body.height)
+    return out
+  }
+
+  /** 打火石、火焰弹对着方块（原版 FlintAndSteelItem / FireChargeItem.useOn）：点着灭了的营火、蜡烛，否则在点到的那一面外面点火 */
+  private useIgniter(t: RayHit): boolean {
+    const held = this.held
+    if (held?.item !== 'minecraft:flint_and_steel' && held?.item !== 'minecraft:fire_charge') return false
+    const s = this.terrain.getBlock(t.x, t.y, t.z)
+    if (s === null) return false
+    if (propOf(s, 'lit') === 'false' && propOf(s, 'waterlogged') !== 'true' && /(campfire|candle|candle_cake)$/.test(NAME_BY_STATE[s])) this.setAndUpdate(t.x, t.y, t.z, withState(s, { lit: true }))
+    else {
+      const [x, y, z] = [t.x + t.nx, t.y + t.ny, t.z + t.nz]
+      const fire = ignitable(this.placeWorld, x, y, z)
+      if (fire === null) return false
+      this.setAndUpdate(x, y, z, fire)
+    }
+    this.useUpIgniter(held)
+    return true
+  }
+
+  /** 打火石掉 1 点耐久，火焰弹用掉一个 */
+  private useUpIgniter(held: ItemStack): void {
+    if (this.mode !== 'survival') return
+    if (held.item === 'minecraft:fire_charge') this.inventory.take(this.slot, 1)
+    else if (!damageOnAttack(held, 1)) this.inventory.slots[this.slot] = null
   }
 
   // ---------------------------------------------------------------- 输入
@@ -574,6 +675,14 @@ export default class Control {
       // 没加载的区块里的物品不动
       if (this.terrain.getBlock(Math.floor(d.pos.x), Math.floor(d.pos.y), Math.floor(d.pos.z)) === null) continue
       d.tick(this.world.shape, inWater)
+      // v20：掉进火里、岩浆里的东西烧掉（下界合金的不怕）
+      const at = this.terrain.getBlock(Math.floor(d.pos.x), Math.floor(d.pos.y), Math.floor(d.pos.z))
+      if (at !== null && !/netherite|ancient_debris/.test(d.stack.item)) {
+        if (isFire(at)) d.health -= NAME_BY_STATE[at] === 'minecraft:soul_fire' ? 2 : 1
+        else if (FLUIDS[at].kind === FluidKind.lava) d.health -= 4
+        if (d.health <= 0) d.removed = true
+      }
+      if (d.removed) continue
       const b = d.box
       if (d.pickupDelay === 0 && b.maxX > reach.minX && b.minX < reach.maxX && b.maxY > reach.minY && b.minY < reach.maxY && b.maxZ > reach.minZ && b.minZ < reach.maxZ) {
         const left = this.inventory.addStack(d.stack)
@@ -635,6 +744,8 @@ export default class Control {
         return true
       }
     }
+    // v20：打火石、火焰弹
+    if (this.useIgniter(t)) return true
     // v17：锄头、骨粉
     if (this.useOnBlock(t.x, t.y, t.z, t.ny)) return true
     // v10：手上的物品放下去是哪个方块（木棍、钻石之类放不下去）
@@ -1009,6 +1120,7 @@ export default class Control {
     if (this.sleeping && this.sleepCounter >= DEEP_SLEEP) {
       if (this.terrain.daylightCycle) this.terrain.dayTime = nextMorning(this.terrain.dayTime)
       this.wakeUp()
+      this.terrain.weather.onWakeUp() // v20：睡一觉雨就停了
     }
     // 原版 Player.tick
     this.sleepCounter = tickSleepCounter(this.sleepCounter, !!this.sleeping)
@@ -1343,6 +1455,12 @@ export default class Control {
       if (this.mode === 'survival') this.inventory.take(this.slot, 1)
       return true
     }
+    // v20：打火石、火焰弹点苦力怕：它就在原地炸
+    if (m instanceof Monster && m.kind === 'creeper' && /^minecraft:(flint_and_steel|fire_charge)$/.test(held.item)) {
+      m.ignited = true
+      this.useUpIgniter(held)
+      return true
+    }
     if (m.isBaby) return false
     if (held.item === 'minecraft:shears' && m.kind === 'sheep' && !m.sheared) {
       this.entities.shear(m)
@@ -1609,10 +1727,12 @@ export default class Control {
 
   /**
    * 原版 Level.skyDarken（服务端 updateSkyBrightness）：
-   * 0.5 + 2 × clamp(cos(太阳角度 × 2π), -0.25, 0.25) → (1 - 它) × 11 取整。白天 0，晚上 11，黄昏在中间
+   * 0.5 + 2 × clamp(cos(太阳角度 × 2π), -0.25, 0.25) → (1 - 它) × 11 取整。白天 0，晚上 11，黄昏在中间；
+   * v20：再乘上天气的系数，中午下雨是 3，雷暴是 5（所以雷暴时白天也能睡觉、怪物不怕太阳）
    */
   get skyDarken(): number {
-    return serverSkyDarken(fixedTime(this.terrain.info?.settings ?? '') ?? this.terrain.dayTime, mthCos)
+    const { rain, thunder } = this.terrain.weather.levels(1)
+    return serverSkyDarken(fixedTime(this.terrain.info?.settings ?? '') ?? this.terrain.dayTime, mthCos, rain, thunder)
   }
 
   private hostileWorld(): HostileWorld {
@@ -1622,6 +1742,7 @@ export default class Control {
       difficulty: this.difficulty,
       skyDarken: darken,
       isDay: !fixed && darken < 4,
+      thundering: this.terrain.weather.isThundering,
       light: (x, y, z) => this.terrain.lightAt(x, y, z),
       lineOfSight: (a, b) => lineOfSight(this.world.shape, a, b),
       attackPlayer: (m, damage) => this.hurtByMob(m, 'mob_attack', damage, m.pos),
@@ -1669,6 +1790,7 @@ export default class Control {
     return {
       shape: this.world.shape,
       block: this.world.block,
+      rainingAt: this.world.rainingAt,
       targets: () => [...(this.vitals.dead ? [] : [player]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget)]
     }
   }
@@ -1706,6 +1828,12 @@ export default class Control {
       const h = explosionHit(shape, center, r, m.pos, m.pos.y + b.eye, b.width, b.height)
       if (!h) continue
       m.hurtBy(damage, h.damage, source ? { by: source.name } : {})
+      // v20：闪电苦力怕炸死的第一只怪物掉头（原版 Creeper.canDropMobsSkull）
+      const head = ({ zombie: 'zombie_head', skeleton: 'skeleton_skull', creeper: 'creeper_head' } as Record<string, string>)[m.kind]
+      if (m.dead && source?.powered && !source.droppedHead && head) {
+        source.droppedHead = true
+        this.drops.push(popResource(Math.floor(m.pos.x), Math.floor(m.pos.y), Math.floor(m.pos.z), { item: `minecraft:${head}`, count: 1 }))
+      }
       m.body.velocity.x += h.push.x
       m.body.velocity.y += h.push.y
       m.body.velocity.z += h.push.z
@@ -1835,7 +1963,8 @@ const DEATH_MESSAGES: Record<string, string> = {
   sweetBerryBush: '被甜浆果丛戳死了',
   starve: '饿死了',
   magic: '被魔法杀死了',
-  wither: '凋零了'
+  wither: '凋零了',
+  lightningBolt: '被闪电击中'
 }
 /** 从什么上摔下来（v13，原版 death.fell.accident.*，zh_cn） */
 const FELL_FROM: Record<string, string> = {

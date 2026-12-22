@@ -48,6 +48,7 @@ function fakeWorld() {
   const xp = new Experience()
   const xpDrops: [number, number, number, number][] = []
   const state = { x: 0.5, y: 5, z: 0.5, health: 10, mode: 'survival' as 'survival' | 'creative', sneaking: false, held: null as ItemStack | null, time: 0, consumed: 0 }
+  const weather = { kind: 'clear' as 'clear' | 'rain' | 'thunder', ticks: undefined as number | undefined, bolts: [] as [number, number, number, boolean][], mobs: [] as [string, number, number, number][], cycle: true, snow: 1 }
   const player = {
     get x() {
       return state.x
@@ -105,9 +106,18 @@ function fakeWorld() {
     player: () => player,
     chunks: () => chunks.values(),
     getTime: () => state.time,
-    setTime: (t) => void (state.time = t)
+    setTime: (t) => void (state.time = t),
+    getWeather: () => weather.kind,
+    setWeather: (kind, ticks) => void Object.assign(weather, { kind, ticks }),
+    isRainingAt: (_x, y) => weather.kind !== 'clear' && y > 4,
+    strikeLightning: (x, y, z, visualOnly) => {
+      weather.bolts.push([x, y, z, visualOnly])
+      return true
+    },
+    summon: (kind, x, y, z) => /^(pig|zombie)$/.test(kind) && !!weather.mobs.push([kind, x, y, z]),
+    rules: { doWeatherCycle: { type: 'boolean', get: () => weather.cycle, set: (v) => void (weather.cycle = !!v) }, snowAccumulationHeight: { type: 'number', get: () => weather.snow, set: (v) => void (weather.snow = Number(v)) } }
   }
-  return { bridge, state, messages, drops, inventory, chunks, xp, xpDrops }
+  return { bridge, state, weather, messages, drops, inventory, chunks, xp, xpDrops }
 }
 
 /** 一个只有脚本的 mod */
@@ -322,6 +332,44 @@ test('魔法花园：/garden、/grow；/help 里有它们', () => {
 })
 
 // ---------------------------------------------------------------- 内置命令、聊天
+
+test('天气的命令和接口（v20）：/weather、/summon、/gamerule、mc.world.weather、weather 和 lightning 事件', () => {
+  const w = fakeWorld()
+  const host = new ScriptHost(w.bridge)
+  assert.deepEqual(host.input('/weather rain 30s'), ['天气设成了下雨'])
+  assert.deepEqual([w.weather.kind, w.weather.ticks], ['rain', 600])
+  host.input('/weather thunder')
+  assert.deepEqual([w.weather.kind, w.weather.ticks], ['thunder', undefined])
+  assert.match(host.input('/weather snow')[0], /用法/)
+  assert.match(host.input('/weather rain soon')[0], /时长/)
+  host.input('/summon lightning_bolt ~ ~ ~3')
+  assert.deepEqual(w.weather.bolts, [[0.5, 5, 3.5, false]])
+  host.input('/summon minecraft:pig')
+  assert.deepEqual(w.weather.mobs, [['pig', 0.5, 5, 0.5]])
+  assert.match(host.input('/summon dragon')[0], /没有这种生物/)
+  assert.deepEqual(host.input('/gamerule doWeatherCycle'), ['doWeatherCycle = true'])
+  assert.deepEqual(host.input('/gamerule doWeatherCycle false'), ['doWeatherCycle 设成了 false'])
+  assert.match(host.input('/gamerule doWeatherCycle 1')[0], /true 或 false/)
+  assert.deepEqual(host.input('/gamerule snowAccumulationHeight 8'), ['snowAccumulationHeight 设成了 8'])
+  assert.match(host.input('/gamerule nope')[0], /有这些规则：randomTickSpeed、doWeatherCycle/)
+
+  const seen: string[] = []
+  ;(globalThis as Record<string, unknown>).seen = seen
+  host.load([scriptMod('storm', `
+    mc.on('weather', (e) => seen.push('变成 ' + e.weather))
+    mc.on('lightning', (e) => { if (e.y > 100) e.cancel() })
+    mc.command('storm', () => { mc.world.weather = 'rain'; mc.world.setWeather('thunder', 200); mc.world.strikeLightning(1, 2, 3, { visualOnly: true }); mc.world.summon('zombie', 1, 2, 3); return mc.world.weather + ' ' + mc.world.isRainingAt(0, 9, 0) })
+  `)])
+  assert.deepEqual(host.input('/storm'), ['thunder true'])
+  assert.equal(w.weather.ticks, 200)
+  assert.deepEqual(w.weather.bolts.at(-1), [1, 2, 3, true])
+  assert.deepEqual(w.weather.mobs.at(-1), ['zombie', 1, 2, 3])
+  host.emit('weather', { weather: 'rain' })
+  assert.deepEqual(seen, ['变成 rain'])
+  assert.equal(host.emit('lightning', { x: 0, y: 120, z: 0 }).cancelled, true)
+  assert.equal(host.emit('lightning', { x: 0, y: 70, z: 0 }).cancelled, false)
+  delete (globalThis as Record<string, unknown>).seen
+})
 
 test('内置命令：/give、/tp（~ 相对坐标）、/time、/gamerule randomTickSpeed；不认识的命令、聊天', () => {
   const { bridge, state, inventory } = fakeWorld()

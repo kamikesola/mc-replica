@@ -46,7 +46,7 @@ export function isConductor(s: number): boolean {
 
 /** 原版 isSignalSource：会发信号的方块（红石线连向它们） */
 export function isSignalSource(s: number): boolean {
-  return isWire(s) || isTorch(s) || isRepeater(s) || isButton(s) || is(s, /^(lever|redstone_block|comparator|observer|target|daylight_detector|.*pressure_plate|tripwire_hook|trapped_chest|lectern|sculk_sensor|calibrated_sculk_sensor)$/)
+  return isWire(s) || isTorch(s) || isRepeater(s) || isButton(s) || is(s, /^(lever|redstone_block|lightning_rod|comparator|observer|target|daylight_detector|.*pressure_plate|tripwire_hook|trapped_chest|lectern|sculk_sensor|calibrated_sculk_sensor)$/)
 }
 
 // ---------------------------------------------------------------- 信号
@@ -80,6 +80,7 @@ function getSignal(w: PlaceWorld, x: number, y: number, z: number, s: number, d:
   if (name === 'redstone_torch') return on(s, 'lit') && d !== Dir.up ? 15 : 0
   if (name === 'redstone_wall_torch') return on(s, 'lit') && dirByName(prop(s, 'facing')) !== d ? 15 : 0
   if (isRepeater(s)) return on(s, 'powered') && dirByName(prop(s, 'facing')) === d ? 15 : 0
+  if (name === 'lightning_rod') return on(s, 'powered') ? 15 : 0 // v20：被雷劈了 8 tick
   return 0
 }
 
@@ -91,6 +92,7 @@ function getDirectSignal(w: PlaceWorld, x: number, y: number, z: number, s: numb
   if (name === 'lever' || isButton(s)) return on(s, 'powered') && attachedDir(s) === d ? 15 : 0
   if (isTorch(s)) return d === Dir.down ? getSignal(w, x, y, z, s, d) : 0
   if (isRepeater(s)) return getSignal(w, x, y, z, s, d)
+  if (name === 'lightning_rod') return on(s, 'powered') && dirByName(prop(s, 'facing')) === d ? 15 : 0
   return 0
 }
 
@@ -327,7 +329,7 @@ export class Redstone {
       if (on(s, 'powered') !== want) this.set(x, y, z, withState(s, { powered: want }))
     } else if (name === 'redstone_lamp') {
       if (on(s, 'lit') && !hasNeighborSignal(this.w, x, y, z)) this.set(x, y, z, withState(s, { lit: false }))
-    } else if (isButton(s)) {
+    } else if (isButton(s) || name === 'lightning_rod') {
       if (on(s, 'powered')) this.set(x, y, z, withState(s, { powered: false }))
     }
   }

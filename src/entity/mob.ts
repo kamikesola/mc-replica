@@ -50,6 +50,8 @@ export interface MobSave {
   sheared?: boolean
   /** 鸡：还要多少 tick 下蛋 */
   eggTime?: number
+  /** v20：苦力怕被雷劈过 */
+  powered?: boolean
 }
 
 /** 羊毛的 16 种颜色（原版 DyeColor 的顺序） */
@@ -144,6 +146,8 @@ export class Mob {
   private loveTime = 0
   color = 0
   sheared = false
+  /** v20：被雷劈过的苦力怕（原版 powered）：爆炸半径翻倍，炸死的怪物掉头 */
+  powered = false
   /** 羊吃草的动画（原版 eatAnimationTick：40 → 0） */
   eatTick = 0
   eggTime = 6000
@@ -196,6 +200,14 @@ export class Mob {
     // v18：受伤就没心情了（原版 Animal.actuallyHurt → resetLove）
     this.vitals.onHurt = () => (this.love = 0)
     if (kind === 'chicken') this.eggTime = 6000 + Math.floor(Math.random() * 6000)
+  }
+
+  /** v20：被雷劈了（原版 Entity.thunderHit）：点着（已经着火的多烧 1 tick）、5 点伤害；苦力怕变成闪电苦力怕 */
+  thunderHit(): void {
+    const v = this.vitals
+    if (++v.fireTicks === 0) v.ignite(160)
+    this.hurtBy('lightning_bolt', 5)
+    if (this.kind === 'creeper') this.powered = true
   }
 
   get type() {
@@ -637,6 +649,7 @@ export class Mob {
     if (this.forcedAge) out.forcedAge = this.forcedAge
     if (this.kind === 'sheep') Object.assign(out, { color: this.color, sheared: this.sheared })
     if (this.kind === 'chicken') out.eggTime = this.eggTime
+    if (this.powered) out.powered = true
     return out
   }
 
@@ -652,6 +665,7 @@ export class Mob {
     m.color = s.color ?? 0
     m.sheared = s.sheared ?? false
     if (s.eggTime) m.eggTime = s.eggTime
+    m.powered = s.powered ?? false
     m.syncBody()
     return m
   }

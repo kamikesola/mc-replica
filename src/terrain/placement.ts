@@ -1,3 +1,4 @@
+import { fireShape } from './fire'
 import { BLOCK_BY_NAME, BLOCK_OF, BlockType, COLLISION, FLUIDS, FluidKind, NAME_BY_STATE, propOf, stateOf, STURDY, withState } from './blocks'
 import TAGS from './worldgen/feature/blockTags.json'
 import { wireShape } from './redstone'
@@ -241,6 +242,8 @@ export function updateShape(w: PlaceWorld, x: number, y: number, z: number, s: n
   // v17：植物待不住了（下面的土没了、甘蔗旁边的水没了……）；瓜被摘了，茎变回长满的样子
   if (NEEDS_SUPPORT[s] && !survives(w, x, y, z, s)) return BlockType.air
   if (name.startsWith('attached_') && DIR_NAMES[d] === propOf(s, 'facing') && nameOf(n) !== name.slice(9, -5)) return stateOf(block(name.slice(9)), { age: 7 })
+  // v20：火：待不住就灭，烧着哪几面重新看
+  if (name === 'fire' || name === 'soul_fire') return fireShape(w, x, y, z, s)
   // v9.1：红石线的连接（见 redstone.ts）
   if (name === 'redstone_wire') return wireShape(w, x, y, z, s)
   // 含水的方块：原版在这里安排水的计划刻，我们的流体按格子更新，不用管

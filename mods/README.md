@@ -168,6 +168,8 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `attack` | 左键打生物，算完伤害、还没扣血 | `target`（`type` `x` `y` `z` `health`）、`item`、`damage`（能改） | 能：当没打 |
 | `tick` | 每个游戏 tick（一秒 20 次） | `tick`（第几个） | 不能 |
 | `chat` | 在聊天栏里说话（不是命令） | `text` | 能：不显示 |
+| `weather` | 天气变了（v20） | `weather`：`'clear'` `'rain'` `'thunder'` | 不能 |
+| `lightning` | 要落雷了（v20） | `x y z`（落在哪） | 能：不落 |
 
 `block` 是 `{ id: 'minecraft:oak_stairs', props: { facing: 'east', … }, state: 'minecraft:oak_stairs[facing=east,…]' }`，
 `item` 是 `{ id, count }`（快照，改它没用；要改背包用 `mc.player` 的方法）。几个 mod 听同一个事件时按 mod id 的顺序调，
@@ -183,7 +185,8 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
 也可以 `ctx.reply(文字)` 回好几行。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
 你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、
-`/time set <day|noon|night|midnight|数字>`、`/time query`、`/gamerule randomTickSpeed [数字]`。
+`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|lightning_bolt> [x y z]`、
+`/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`）。
 
 ### 世界和玩家
 
@@ -195,6 +198,10 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `mc.world.dropXp(x, y, z, 点数)` | 在这格方块中间掉经验球（v18） |
 | `mc.world.time` | 时间（tick，能写） |
 | `mc.world.randomTickSpeed` | 随机刻速度（能写） |
+| `mc.world.weather`、`mc.world.setWeather(天气, tick 数?)` | 现在的天气，能写：`'clear'` `'rain'` `'thunder'`；时长不给就按原版的范围随机（v20） |
+| `mc.world.isRainingAt(x, y, z)` | 这一格淋不淋得到雨：在下雨、头顶没东西、不是下雪的地方（v20） |
+| `mc.world.strikeLightning(x, y, z, { visualOnly }?)` | 劈一道闪电；`visualOnly: true` 只有样子，不伤人不点火（v20） |
+| `mc.world.summon(生物, x, y, z)` | 放一只生物：`pig` `cow` `sheep` `chicken` `zombie` `skeleton` `creeper` `spider`（v20） |
 | `mc.player.x / y / z` | 脚的位置 |
 | `mc.player.health / maxHealth / food` | 生命值（20 = 10 颗心）、饥饿值 |
 | `mc.player.mode / sneaking / heldItem` | `'creative'` 或 `'survival'`、按着 Shift 没有、手上的东西 |

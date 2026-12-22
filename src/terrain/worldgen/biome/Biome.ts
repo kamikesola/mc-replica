@@ -11,6 +11,7 @@ import { PerlinSimplexNoise } from '../noise/PerlinSimplexNoise'
  *   effects.grass_color / foliage_color          直接指定的草 / 树叶颜色（恶地、沼泽等）
  *   effects.grass_color_modifier                 "swamp"（两种绿色按噪声交替）/ "dark_forest"（偏暗）
  * v6：effects.sky_color / fog_color             天空、雾的颜色（玩家周围的群系按 CubicSampler 平均）
+ * v20：has_precipitation                         会不会下雨下雪
  * v11：spawners.creature / creature_spawn_probability   区块生成时放的动物（默认概率 0.1）
  * v11.1：spawners.monster                       晚上、暗处刷的怪物（没有群系数据时用原版大多数群系的那一张表）
  */
@@ -19,6 +20,8 @@ export interface BiomeData {
   temperature: number
   downfall: number
   temperatureModifier: 'none' | 'frozen'
+  /** 会不会下雨下雪（v20，has_precipitation）：沙漠、热带草原、恶地不会 */
+  precipitation: boolean
   waterColor: number
   grassColor?: number
   foliageColor?: number
@@ -49,7 +52,7 @@ export const DEFAULT_MONSTERS: BiomeData['monsters'] = [
 
 /** 没有原版群系数据时的默认值（温度 0.8、湿度 0.4，和平原一样） */
 export function defaultBiome(id: string): BiomeData {
-  return { id, temperature: 0.8, downfall: 0.4, temperatureModifier: 'none', waterColor: 0x3f76e4, grassColorModifier: 'none', skyColor: 0x78a7ff, fogColor: 0xc0d8ff, creatures: [], creatureProbability: 0.1, monsters: DEFAULT_MONSTERS }
+  return { id, temperature: 0.8, downfall: 0.4, temperatureModifier: 'none', precipitation: true, waterColor: 0x3f76e4, grassColorModifier: 'none', skyColor: 0x78a7ff, fogColor: 0xc0d8ff, creatures: [], creatureProbability: 0.1, monsters: DEFAULT_MONSTERS }
 }
 
 export function parseBiome(id: string, json: unknown): BiomeData {
@@ -60,6 +63,7 @@ export function parseBiome(id: string, json: unknown): BiomeData {
     temperature: Number(o.temperature ?? 0.8),
     downfall: Number(o.downfall ?? 0.4),
     temperatureModifier: o.temperature_modifier === 'frozen' ? 'frozen' : 'none',
+    precipitation: o.has_precipitation !== false,
     waterColor: Number(effects.water_color ?? 0x3f76e4),
     grassColor: effects.grass_color === undefined ? undefined : Number(effects.grass_color),
     foliageColor: effects.foliage_color === undefined ? undefined : Number(effects.foliage_color),
@@ -94,7 +98,7 @@ const f32 = Math.fround
  *   冰冻海洋：按噪声，有的地方温度变成 0.2
  *   y > 80：越高越冷，每 40 格降 0.05，再加一点噪声
  */
-export function temperatureAt(b: BiomeData, x: number, y: number, z: number): number {
+export function temperatureAt(b: Pick<BiomeData, 'temperature' | 'temperatureModifier'>, x: number, y: number, z: number): number {
   let f = f32(b.temperature)
   if (b.temperatureModifier === 'frozen') {
     const d = FROZEN_TEMPERATURE_NOISE.getValue(x * 0.05, z * 0.05, false) * 7.0

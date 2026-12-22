@@ -21,6 +21,8 @@ import { BlockMapper } from '../../save/blockMap'
 import { settleLeaves } from '../worldgen/feature/settle'
 import { gaussianSampleRgb } from '../../sky/formulas'
 import { setModels } from '../models'
+import type { Climate } from '../../weather/precipitation'
+import CLIMATES from '../../weather/climates.json'
 
 const ready: Promise<Worldgen> = loadPacks().then((packs) => new Worldgen(packs))
 
@@ -28,6 +30,14 @@ let settingsId = ''
 /** 维度有没有天空光：noise_settings 是下界、末地的没有（原版 dimension_type 的 has_skylight） */
 const hasSkyLight = (id: string) => !/nether|end/.test(id)
 let settings: NoiseSettingsInfo | null = null
+
+/** 群系的气候：有原版数据包用它的，没有的查 climates.json 里的数 */
+function climateOf(wg: Worldgen, id: string): Climate {
+  const known = wg.registry.biome.has(id) ? undefined : (CLIMATES as unknown as Record<string, [number, boolean, 'none' | 'frozen']>)[id.replace('minecraft:', '')]
+  if (known) return { id, temperature: known[0], precipitation: known[1], temperatureModifier: known[2] }
+  const { temperature, temperatureModifier, precipitation } = wg.biome(id)
+  return { id, temperature, temperatureModifier, precipitation }
+}
 
 type Handler<M extends Method> = (wg: Worldgen, p: Params<M>) => [Result<M>, Transferable[]] | Promise<[Result<M>, Transferable[]]>
 
@@ -130,6 +140,25 @@ const handlers: { [M in Method]: Handler<M> } = {
     const at = (pick: (b: ReturnType<Worldgen['biome']>) => number) =>
       gaussianSampleRgb((p.x - 2) * 0.25, (p.y - 2) * 0.25, (p.z - 2) * 0.25, (qx, qy, qz) => pick(wg.biome(biomes.noiseBiome(qx, qy, qz))))
     return [{ sky: at((b) => b.skyColor), fog: at((b) => b.fogColor) }, []]
+  },
+
+  climate(wg, p) {
+    const biomes = wg.biomes(settingsId)
+    const cells = new Uint8Array(256)
+    const list: Climate[] = []
+    const index = new Map<string, number>()
+    for (let lz = 0; lz < 16; lz++)
+      for (let lx = 0; lx < 16; lx++) {
+        const i = lz * 16 + lx
+        const id = biomes.getBiome(p.cx * 16 + lx, p.heights[i], p.cz * 16 + lz)
+        let k = index.get(id)
+        if (k === undefined) {
+          index.set(id, (k = list.length))
+          list.push(climateOf(wg, id))
+        }
+        cells[i] = k
+      }
+    return [{ list, cells }, [cells.buffer]]
   },
 
   monsterSpawners(wg, p) {

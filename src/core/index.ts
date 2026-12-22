@@ -61,7 +61,7 @@ export default class Core {
   /** 视距变了：相机远平面跟着变（雾的范围由 sky/ 给） */
   setFogDistance = (blocks: number) => {
     this.viewBlocks = blocks
-    this.camera.far = blocks + 64
+    this.camera.far = Math.max(blocks + 64, 512) // v20：云在 192 高，视距小的时候也要看得到
     this.camera.updateProjectionMatrix()
     this.applyFog()
   }

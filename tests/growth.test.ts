@@ -295,7 +295,16 @@ test('没有原版战利品表时：庄稼、树叶、草掉的东西和原版�
   near(mean('jungle_leaves', 'jungle_sapling'), 0.025, 0.005)
   assert.equal(mean('oak_leaves', 'oak_leaves', 'minecraft:shears'), 1)
   near(mean('short_grass', 'wheat_seeds'), 0.125, 0.01)
-  assert.equal(builtinLoot(S('stone'), undefined), null)
+  assert.equal(builtinLoot(S('oak_planks'), undefined), null)
+  // v18：矿石掉矿物（给经验以后，掉矿石自己就能刷经验了）
+  near(mean('redstone_ore[lit=true]', 'redstone'), 4.5, 0.03)
+  near(mean('deepslate_lapis_ore', 'lapis_lazuli'), 6.5, 0.06)
+  near(mean('gravel', 'flint'), 0.1, 0.01)
+  assert.equal(mean('stone', 'cobblestone'), 1)
+  assert.deepEqual(builtinLoot(S('deepslate_diamond_ore'), 'minecraft:iron_pickaxe'), [{ item: 'minecraft:diamond', count: 1 }])
+  assert.deepEqual(builtinLoot(S('glass'), undefined), [])
+  assert.deepEqual(builtinLoot(S('snow[layers=3]'), 'minecraft:iron_shovel'), [{ item: 'minecraft:snowball', count: 3 }])
+  assert.deepEqual(builtinLoot(S('snow[layers=3]'), undefined), [])
 })
 
 test('水冲不掉耕地、台阶、楼梯，冲得掉庄稼', () => {

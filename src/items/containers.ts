@@ -36,6 +36,8 @@ export interface FurnaceEntity {
   cookingTimeSpent: number
   /** 当前这个原料一共要烧多少 tick（配方的 cookingtime） */
   cookingTotalTime: number
+  /** v18：烧好了还没拿走的：原料 → 几个（原版 RecipesUsed）。拿产物、挖掉熔炉时按配方给经验 */
+  used?: Record<string, number>
 }
 
 export type BlockEntity = ChestEntity | FurnaceEntity
@@ -95,8 +97,27 @@ function burn(be: FurnaceEntity): void {
   const r = cookingRecipe(be.cooking, input.item)!
   const out = be.items[2]
   be.items[2] = out ? withCount(out, out.count + r.count) : { item: r.result, count: r.count }
+  const used = (be.used ??= {})
+  used[input.item] = (used[input.item] ?? 0) + 1
   if (input.item === 'minecraft:wet_sponge' && be.items[1]?.item === 'minecraft:bucket') be.items[1] = { item: 'minecraft:water_bucket', count: 1 }
   be.items[0] = input.count > 1 ? withCount(input, input.count - 1) : null
+}
+
+/**
+ * 攒着的经验一次给完（v18，原版 getRecipesToAwardAndPopExperience → createExperience）：每种配方 个数 × 经验，
+ * 小数部分按概率多给 1 点。返回一份一份的，每份各自拆成经验球
+ */
+export function takeFurnaceXp(be: FurnaceEntity, random: () => number = Math.random): number[] {
+  const out: number[] = []
+  for (const [item, n] of Object.entries(be.used ?? {})) {
+    const x = Math.fround(n * Math.fround(cookingRecipe(be.cooking, item)?.experience ?? 0))
+    let i = Math.floor(x)
+    const f = x - i
+    if (f !== 0 && random() < f) i++
+    if (i > 0) out.push(i)
+  }
+  delete be.used
+  return out
 }
 
 /** 燃料用掉一个以后剩下什么（原版 Item.getCraftingRemainder：岩浆桶 → 空桶） */
@@ -270,7 +291,9 @@ export class ContainerMenu {
     readonly kind: 'chest' | 'furnace',
     parts: BlockEntity[],
     inventory: (ItemStack | null)[],
-    private readonly onFurnaceInput?: (before: ItemStack | null) => void
+    private readonly onFurnaceInput?: (before: ItemStack | null) => void,
+    /** v18：从产物格拿走了东西（不管拿了几个）：给经验 */
+    private readonly onFurnaceTake?: () => void
   ) {
     this.cooking = kind === 'furnace' ? (parts[0] as FurnaceEntity).cooking : null
     if (kind === 'furnace') {
@@ -300,10 +323,15 @@ export class ContainerMenu {
   }
 
   click(m: number, cursor: ItemStack | null, right: boolean): ItemStack | null {
-    const before = this.kind === 'furnace' && m === 0 ? this.copy(0) : null
+    const before = this.kind === 'furnace' && (m === 0 || m === 2) ? this.copy(m) : null
     const r = clickMenuSlot(this.slots[m], cursor, right)
+    if (m === 2) this.checkTaken(before)
     if (this.kind === 'furnace' && m === 0) this.onFurnaceInput?.(before)
     return r
+  }
+
+  private checkTaken(before: ItemStack | null): void {
+    if (this.kind === 'furnace' && before && (this.copy(2)?.count ?? 0) < before.count) this.onFurnaceTake?.()
   }
 
   private copy(m: number): ItemStack | null {
@@ -317,6 +345,7 @@ export class ContainerMenu {
    */
   quickMove(m: number): void {
     const before = this.kind === 'furnace' ? this.copy(0) : null
+    const result = m === 2 ? this.copy(2) : null
     for (let guard = 0; guard < 64; guard++) {
       const s = this.slots[m]
       const it = s.items[s.index]
@@ -328,6 +357,7 @@ export class ContainerMenu {
       if (stack.count <= 0) break
     }
     if (this.kind === 'furnace') this.onFurnaceInput?.(before)
+    if (m === 2) this.checkTaken(result)
   }
 
   private quickChest(m: number, stack: ItemStack): boolean {

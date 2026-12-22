@@ -220,3 +220,13 @@ python3 tools/vanilla/make-growth-fixture.py server-extract/META-INF/versions/1.
 ```
 
 写出 `tests/fixtures/growth17.json`。`GrowthDump` 在服务端进程里用固定种子直接调方块的 `randomTick`、骨粉、`canSurvive`，约 2 分半钟。
+
+## 经验、经验球、投掷物（v18）
+
+```bash
+javac -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/XpDump.java
+python3 tools/vanilla/make-xp-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+写出 `tests/fixtures/xp18.json`，约 1 分钟。和 `GrowthDump` 一样在服务端进程里跑：自己造经验球、鸡蛋、一个没联网的玩家，一 tick 一 tick 地推，记下位置；
+再把每种矿石给多少经验、16 × 16 种羊毛混色、加经验以后的等级导出来。

@@ -10,7 +10,8 @@
       "textures": "rubies:ruby_ore",
       "hardness": 3,
       "resistance": 3,
-      "requiresTool": true
+      "requiresTool": true,
+      "experience": [3, 7]
     },
     {
       "id": "rubies:deepslate_ruby_ore",
@@ -18,7 +19,8 @@
       "textures": "rubies:deepslate_ruby_ore",
       "hardness": 4.5,
       "resistance": 3,
-      "requiresTool": true
+      "requiresTool": true,
+      "experience": [3, 7]
     },
     {
       "id": "rubies:ruby_block",

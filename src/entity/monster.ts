@@ -2,6 +2,7 @@ import type { MoveInput } from '../control/movement'
 import { AABB, type Vec3 } from '../control/physics'
 import type { Difficulty } from '../player/vitals'
 import { Arrow } from './arrow'
+import type { ThrownItem } from './thrown'
 import { approachDeg, Mob, type MobPlayer, type MobWorld } from './mob'
 import { standable } from './path'
 import { MOB_NAMES, type MonsterKind } from './types'
@@ -297,6 +298,11 @@ export class Monster extends Mob {
     this.unseen = 0
   }
 
+  /** v18：怪物都是 5 点经验，小僵尸 × 2.5（原版 Monster.xpReward、Zombie.getBaseExperienceReward） */
+  override xpReward(): number {
+    return this.isBaby ? 12 : 5
+  }
+
   /** 被打了：玩家打的就还手（原版 HurtByTargetGoal） */
   protected override onHurt(byPlayer: boolean, _byMob: boolean): void {
     this.noActionTime = 0
@@ -545,8 +551,8 @@ export class Monster extends Mob {
 }
 
 /** 怪物作为箭的“射手”（射手自己不会被刚射出的箭射中） */
-const targets = new WeakMap<Mob, { pos: Vec3; width: number; height: number; hurtByArrow(d: number, a: Arrow): boolean }>()
-export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; hurtByArrow(d: number, a: Arrow): boolean } {
+const targets = new WeakMap<Mob, ReturnType<typeof mobTarget>>()
+export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; hurtByArrow(d: number, a: Arrow): boolean; hurtByThrown(t: ThrownItem): void } {
   let t = targets.get(m)
   if (!t) {
     t = {
@@ -563,6 +569,13 @@ export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; h
         if (m.dead) return false
         const k = a.knockbackDir
         return m.hurtBy('arrow', d, { from: { x: m.pos.x - k.x, z: m.pos.z - k.z }, by: a.ownerName ?? undefined, byPlayer: a.fromPlayer })
+      },
+      // v18：鸡蛋、雪球：伤害 0，但算“被玩家打的”，会往后退、会吓跑
+      hurtByThrown(p: ThrownItem): void {
+        if (m.dead) return
+        const v = p.velocity
+        const l = Math.hypot(v.x, v.z) || 1
+        m.hurtBy('thrown', 0, { from: { x: m.pos.x - v.x / l, z: m.pos.z - v.z / l }, byPlayer: true })
       }
     }
     targets.set(m, t)

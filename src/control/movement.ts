@@ -347,6 +347,14 @@ function fluidHeight(world: MoveWorld, x: number, y: number, z: number, kind: Fl
   return FLUIDS[world.block(x, y + 1, z)].kind === kind ? 1 : f.amount / 9
 }
 
+/** 这一点在水里还是岩浆里（按液面高度，v18：经验球、投掷物用） */
+export function fluidAt(world: Pick<MoveWorld, 'block'>, x: number, y: number, z: number): 'water' | 'lava' | null {
+  const [bx, by, bz] = [Math.floor(x), Math.floor(y), Math.floor(z)]
+  const f = FLUIDS[world.block(bx, by, bz)]
+  if (f.kind === FluidKind.none || y >= by + fluidHeight(world as MoveWorld, bx, by, bz, f.kind)) return null
+  return f.kind === FluidKind.water ? 'water' : 'lava'
+}
+
 /**
  * 水流的方向（原版 FlowingFluid.getFlow）：看四周液面比自己高还是低，从高往低流；
  * 旁边是空的而下面有同种流体（瀑布边上），按“下面那格的高度 - 8/9”算。

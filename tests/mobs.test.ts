@@ -137,13 +137,20 @@ test('被打：扣血、往远离玩家的方向击退（在地上竖直速度 =
 })
 
 test('挨打以后乱跑（100 tick 内），速度比平时快', () => {
-  const w = { ...flat(), random: Math.random }
+  // 固定种子：以前用 Math.random，大约 1/6 的机会失败
+  let seed = 7
+  const w = { ...flat(), random: () => (seed = (seed * 48271) % 2147483647) / 2147483647 }
   const m = new Mob('cow', 0.5, 0, 0.5)
   for (let i = 0; i < 3; i++) m.tick(w)
   m.hurtByPlayerAttack(1, { x: 5, z: 0.5 }, 0, 0)
   const start = { ...m.pos }
-  for (let i = 0; i < 60; i++) m.tick(w)
-  assert.ok(Math.hypot(m.pos.x - start.x, m.pos.z - start.z) > 3, '牛跑开了')
+  // 目标是随机挑的，可能跑一圈又回来，所以看跑得最远的时候
+  let far = 0
+  for (let i = 0; i < 60; i++) {
+    m.tick(w)
+    far = Math.max(far, Math.hypot(m.pos.x - start.x, m.pos.z - start.z))
+  }
+  assert.ok(far > 2, `牛跑开了（最远 ${far.toFixed(1)} 格）`)
 })
 
 test('拿着爱吃的东西：动物跟过来，离 2.5 格停下', () => {

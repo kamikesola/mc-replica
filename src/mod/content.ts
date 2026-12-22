@@ -52,6 +52,8 @@ export interface ModBlockDef {
   resistance?: number
   /** 要用对的工具才掉东西（原版 requiresCorrectToolForDrops） */
   requiresTool?: boolean
+  /** v18：用对工具挖掉给多少经验：一个数，或者 [最少, 最多]（钻石矿是 [3, 7]），默认 0 */
+  experience?: number | [number, number]
   /** 发光亮度 0..15（萤石 15，火把 14） */
   light?: number
   /** 挡光：0..15，完整方块默认 15，其他默认 0 */
@@ -126,6 +128,12 @@ export function validateMod(m: ModManifest): void {
     if (!NAMESPACED.test(d.id)) throw new Error(`${m.id}：id 要带命名空间（${m.id}:名字）：${d.id}`)
     if (!d.id.startsWith(`${m.id}:`)) throw new Error(`${m.id}：只能注册自己命名空间下的东西：${d.id}`)
   }
+  for (const b of m.blocks ?? []) {
+    const x = b.experience
+    if (x === undefined) continue
+    const [lo, hi] = typeof x === 'number' ? [x, x] : x
+    if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo < 0 || hi < lo) throw new Error(`${m.id}：${b.id} 的 experience 要是整数，或者 [最少, 最多]`)
+  }
   if (m.script !== undefined && !/^(?!\/)(?!.*\.\.)[\w./-]+\.js$/.test(m.script)) throw new Error(`${m.id}：script 要是 mod 文件夹里的一个 .js 文件（比如 main.js）：${m.script}`)
   for (const [id, t] of Object.entries(m.textures ?? {})) {
     if (t.rgba !== undefined) {
@@ -184,6 +192,7 @@ export interface ModBlock {
   hardness: number
   resistance: number
   requiresTool: boolean
+  experience: [number, number]
   light: number
   lightBlock: number
   item: { maxStack: number } | null
@@ -207,6 +216,7 @@ export function modBlocks(): ModBlock[] {
         hardness: d.hardness ?? 1.5,
         resistance: d.resistance ?? 6,
         requiresTool: d.requiresTool ?? false,
+        experience: typeof d.experience === 'number' ? [d.experience, d.experience] : (d.experience ?? [0, 0]),
         light: d.light ?? 0,
         lightBlock: d.lightBlock ?? (shape === 'cube' ? 15 : 0),
         item: d.item === false ? null : { maxStack: (typeof d.item === 'object' && d.item.maxStack) || 64 }

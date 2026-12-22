@@ -4,17 +4,20 @@ import { EFFECTS } from '../player/vitals'
 /**
  * 物品栏上面的心、饥饿值、氧气泡（v10.4，对应原版 Gui.renderPlayerHealth）。
  *
- * 画在一张 182 × 20 像素的 canvas 上（和原版物品栏一样宽），CSS 放大成像素风。图标是自己画的 9 × 9 像素图，
+ * 画在一张 182 × 36 像素的 canvas 上（和原版物品栏一样宽），CSS 放大成像素风。图标是自己画的 9 × 9 像素图，
  * 不用资源包（公开版 demo 没有资源包）。规则按原版：
  *   心        10 颗，每颗 2 点；伤害吸收的金心接在后面，满 10 颗换一行往上
  *             中毒变绿、凋零变黑；刚受伤闪白边；生命值 ≤ 4 时每颗心随机抖一下；生命恢复时一颗颗往上跳
  *   饥饿值    10 个鸡腿，从右往左；饥饿效果变绿；饱和度没了时偶尔抖一下
  *   氧气泡    眼睛在水里或者氧气没满时显示，在饥饿值上面一行；快用完的那个是破泡泡
+ * v18：最下面一条经验条（原版 Gui.renderExperienceBar：182 × 5，填 进度 × 183 像素），等级数字在它上面正中间、绿色带黑边，0 级不写。
  * 创造模式不显示（原版也是）。
  */
 
 const W = 182
+/** 心、饥饿值的部分有多高；下面 6 像素是经验条（v18） */
 const H = 30
+const FULL_H = 36
 
 // 9 × 9 的像素图：. 透明，o 描边，其余字母按调色板上色
 const HEART = [
@@ -73,6 +76,26 @@ const POP = [
   '.........',
   '.........'
 ]
+
+// v18：等级数字（5 × 7 像素，和原版默认字体的样子一样粗）
+const DIGITS = [
+  '.xxx.x...xx..xxx.x.xxx..xx...x.xxx.',
+  '..x...xx....x....x....x....x..xxxxx',
+  '.xxx.x...x....x..xx..x...x...xxxxxx',
+  '.xxx.x...x....x..xx.....xx...x.xxx.',
+  '...xx..x.x.x..xxxxxx....x....x....x',
+  'xxxxxx....xxxx.....x....xx...x.xxx.',
+  '..xx..x...x....xxxx.x...xx...x.xxx.',
+  'xxxxxx...x....x...x...x....x....x..',
+  '.xxx.x...xx...x.xxx.x...xx...x.xxx.',
+  '.xxx.x...xx...x.xxxx....x...x..xx..'
+]
+
+/** 写一串数字，(x, y) 是左上角 */
+function digits(g: CanvasRenderingContext2D, text: string, x: number, y: number, color: string): void {
+  g.fillStyle = color
+  for (const [i, ch] of [...text].entries()) for (let k = 0; k < 35; k++) if (DIGITS[Number(ch)]?.[k] === 'x') g.fillRect(x + i * 6 + (k % 5), y + Math.floor(k / 5), 1, 1)
+}
 
 type Palette = Record<string, string>
 const CONTAINER: Palette = { o: '#1a0a0a', x: '#3a3030', w: '#3a3030', b: '#3a3030' }
@@ -137,11 +160,11 @@ export default class Hud {
     const regen = v.effects.has('regeneration')
     const showAir = p.eyeInWater || v.air < v.maxAir
     // 只有会变的东西变了才重画（抖动、跳动每 tick 都变，这时候每 tick 画一次）
-    const key = [v.armor, Math.ceil(v.health), Math.ceil(v.absorption), v.food.foodLevel, v.air, showAir, [...v.effects.keys()].join(), v.invulnerableTime > 10 ? Math.floor(v.invulnerableTime / 3) % 2 : -1, low || regen || v.food.saturation <= 0 ? t : 0].join('|')
+    const key = [c.xp.level, c.xp.progress, v.armor, Math.ceil(v.health), Math.ceil(v.absorption), v.food.foodLevel, v.air, showAir, [...v.effects.keys()].join(), v.invulnerableTime > 10 ? Math.floor(v.invulnerableTime / 3) % 2 : -1, low || regen || v.food.saturation <= 0 ? t : 0].join('|')
     if (key === this.last) return
     this.last = key
     const g = this.g
-    g.clearRect(0, 0, W, H)
+    g.clearRect(0, 0, W, FULL_H)
 
     // ---- 心
     const kind = v.effects.has('wither') ? 'wither' : v.effects.has('poison') ? 'poison' : 'normal'
@@ -197,6 +220,30 @@ export default class Hud {
         if (i * 2 + 1 < armor) sprite(g, CHESTPLATE, ARMOR_COLORS, x, y)
         else if (i * 2 + 1 === armor) sprite(g, CHESTPLATE, ARMOR_COLORS, x, y, true)
       }
+    }
+
+    // ---- 经验条、等级（v18）
+    const bar = H + 1
+    g.fillStyle = '#0a0f05'
+    g.fillRect(0, bar, W, 5)
+    g.fillStyle = '#2b3a1c'
+    g.fillRect(1, bar + 1, W - 2, 3)
+    const fill = Math.min(Math.trunc(c.xp.progress * (W + 1)), W)
+    if (fill > 0) {
+      g.fillStyle = '#5c9a12'
+      g.fillRect(0, bar, fill, 5)
+      g.fillStyle = '#80ff20'
+      g.fillRect(0, bar + 1, fill, 2)
+    }
+    // 每 1/18 一道刻度
+    g.fillStyle = 'rgba(0, 0, 0, 0.45)'
+    for (let i = 1; i < 18; i++) g.fillRect(Math.round((i * W) / 18), bar + 1, 1, 3)
+    if (c.xp.level > 0) {
+      const text = String(c.xp.level)
+      const x = Math.floor((W - text.length * 6) / 2)
+      const y = bar - 6
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) digits(g, text, x + dx, y + dy, '#000')
+      digits(g, text, x, y, '#80ff20')
     }
   }
 }

@@ -37,7 +37,7 @@ mod 只能注册自己命名空间下的方块和物品（`rubies:ruby_ore`）�
   "version": "1.0.0",
   "description": "……",
   "blocks": [
-    { "id": "rubies:ruby_ore", "name": "红宝石矿石", "textures": "rubies:ruby_ore", "hardness": 3, "resistance": 3, "requiresTool": true },
+    { "id": "rubies:ruby_ore", "name": "红宝石矿石", "textures": "rubies:ruby_ore", "hardness": 3, "resistance": 3, "requiresTool": true, "experience": [3, 7] },
     { "id": "rubies:ruby_lamp", "name": "红宝石灯", "textures": "rubies:ruby_lamp", "hardness": 0.3, "light": 15 }
   ],
   "items": [{ "id": "rubies:ruby", "name": "红宝石" }],
@@ -57,6 +57,7 @@ mod 只能注册自己命名空间下的方块和物品（`rubies:ruby_ore`）�
 | `hardness` | 破坏时间（原版 destroyTime：石头 1.5，矿石 3，黑曜石 50，-1 挖不动） | 1.5 |
 | `resistance` | 爆炸抗性（石头 6，黑曜石 1200） | 6 |
 | `requiresTool` | 要用对的工具才掉东西（哪种工具算对看标签，见下面） | false |
+| `experience` | 挖掉给多少经验：一个数，或者 `[最少, 最多]`（v18；钻石矿是 `[3, 7]`） | 0 |
 | `light` | 发光亮度 0..15 | 0 |
 | `lightBlock` | 挡光 0..15 | 完整方块 15，其他 0 |
 | `properties` / `default` | 方块状态的属性：`{ "lit": ["false", "true"] }` | 没有 |
@@ -176,7 +177,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
 也可以 `ctx.reply(文字)` 回好几行。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
-你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`、`/tp <x> <y> <z>`（`~` 相对坐标）、
+你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`、`/xp <数量> [points 或 levels]`、`/tp <x> <y> <z>`（`~` 相对坐标）、
 `/time set <day|noon|night|midnight|数字>`、`/time query`、`/gamerule randomTickSpeed [数字]`。
 
 ### 世界和玩家
@@ -186,6 +187,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `mc.world.getBlock(x, y, z)` | `block`；区块没加载是 `null` |
 | `mc.world.setBlock(x, y, z, 方块, 属性?)` | 方块可以带属性（`'oak_log[axis=x]'`），也可以另给 `{ axis: 'x' }`；会通知邻居（门、红石照常反应）。区块没加载返回 `false` |
 | `mc.world.dropItem(x, y, z, 物品, 数量?)` | 在这格方块中间掉东西（和挖方块掉的一样） |
+| `mc.world.dropXp(x, y, z, 点数)` | 在这格方块中间掉经验球（v18） |
 | `mc.world.time` | 时间（tick，能写） |
 | `mc.world.randomTickSpeed` | 随机刻速度（能写） |
 | `mc.player.x / y / z` | 脚的位置 |
@@ -193,6 +195,8 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `mc.player.mode / sneaking / heldItem` | `'creative'` 或 `'survival'`、按着 Shift 没有、手上的东西 |
 | `mc.player.give(物品, 数量?)` | 放进背包，放不下的扔在脚下 |
 | `mc.player.heal(n) / setHealth(n)` | 回血、设生命值 |
+| `mc.player.level`、`mc.player.totalXp` | 经验等级、一共得过多少点（v18） |
+| `mc.player.giveXp(点数)`、`mc.player.giveLevels(级数)` | 直接加经验 / 等级，负数是扣（v18） |
 | `mc.player.consumeHeld(n?)` | 生存模式下手上的东西少 n 个（创造模式不少，和原版一样） |
 | `mc.player.teleport(x, y, z)` | 传送 |
 | `mc.player.message(文字) / actionBar(文字)` | 聊天栏、快捷栏上方的提示 |

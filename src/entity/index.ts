@@ -6,6 +6,9 @@ import type { SpawnedMob } from './spawn'
 import { DYE, Mob, randomSheepColor, type MobSave, type MobWorld } from './mob'
 import { Monster } from './monster'
 import { Arrow, type ArrowWorld } from './arrow'
+import { awardXp, ExperienceOrb, type OrbWorld } from './orb'
+import { mixWool } from './breed'
+import type { ThrownItem, ThrownWorld } from './thrown'
 import { shouldDespawn, spawnMonsters, type NaturalWorld } from './natural'
 import { isAnimalKind, isMonsterKind, type MobKind } from './types'
 
@@ -23,6 +26,9 @@ const loadMob = (s: MobSave): Mob => (isMonsterKind(s.kind) ? Monster.load(s) : 
 export class EntityManager {
   mobs: Mob[] = []
   arrows: Arrow[] = []
+  /** 经验球、扔出去的鸡蛋 / 雪球 / 附魔之瓶（v18，和箭一样不存档） */
+  orbs: ExperienceOrb[] = []
+  thrown: ThrownItem[] = []
   /** 没加载的区块里的动物 */
   private stored = new Map<string, MobSave[]>()
   /** 放过动物的区块（第一次生成时放；读存档时有记录的也算） */
@@ -44,16 +50,21 @@ export class EntityManager {
       loot?: { tables: LootTables; has(): boolean; load(name: string): Promise<void> }
       /** v11.1：箭飞的时候看到的世界（方块、能射中的东西） */
       arrowWorld?(): ArrowWorld
+      /** v18：经验球、投掷物看到的世界 */
+      orbWorld?(): Omit<OrbWorld, 'orbs'>
+      thrownWorld?(): ThrownWorld
       /** v11.1：刷怪要的世界；返回 null 就不刷（比如还没出生） */
       natural?(): NaturalWorld | null
     }
   ) {}
 
-  /** 读存档：区块 → 动物 */
-  load(saved: Map<string, MobSave[]>): void {
+  /** 读存档：区块 → 动物；strays 是还没放过动物的区块里的生物（v18） */
+  load(saved: Map<string, MobSave[]>, strays?: Map<string, MobSave[]>): void {
     this.mobs = []
     this.arrows = []
-    this.stored = new Map(saved)
+    this.orbs = []
+    this.thrown = []
+    this.stored = new Map([...saved, ...(strays ?? [])])
     this.spawned = new Set(saved.keys())
     this.touched.clear()
   }
@@ -125,6 +136,8 @@ export class EntityManager {
       if (m.dead && !m.looted) {
         m.looted = true
         this.dropLoot(m)
+        // v18：被玩家打死的（最后一次挨玩家打是 100 tick 内）给经验
+        if (m.killedByPlayer) this.dropXp(m.pos.x, m.pos.y, m.pos.z, m.xpReward(world.random))
       }
       // 怪物离远了、和平模式：消失（v11.1）
       if (m instanceof Monster && !m.dead && !m.removed && world.hostile && shouldDespawn(m, world.player, world.hostile.difficulty, world.random)) m.removed = true
@@ -144,6 +157,17 @@ export class EntityManager {
       for (const a of this.arrows) a.tick(aw)
       this.arrows = this.arrows.filter((a) => !a.removed)
     }
+    // v18：扔出去的东西、经验球
+    if (this.thrown.length && this.env.thrownWorld) {
+      const tw = this.env.thrownWorld()
+      for (const t of this.thrown) t.tick(tw)
+      this.thrown = this.thrown.filter((t) => !t.removed)
+    }
+    if (this.orbs.length && this.env.orbWorld) {
+      const ow = { ...this.env.orbWorld(), orbs: this.orbs }
+      for (const o of this.orbs) if (!o.removed && this.env.ready(Math.floor(o.pos.x / 16), Math.floor(o.pos.z / 16))) o.tick(ow)
+      this.orbs = this.orbs.filter((o) => !o.removed)
+    }
     // v11.1：刷怪
     const nw = this.env.natural?.()
     if (nw) for (const m of spawnMonsters(nw)) this.touched.add(chunkKey(m.pos))
@@ -154,6 +178,47 @@ export class EntityManager {
     let n = 0
     for (const m of this.mobs) if (m instanceof Monster && !m.dead) n++
     return n
+  }
+
+  // ---------------------------------------------------------------- 经验、繁殖（v18）
+
+  /** 掉经验：拆成几个球（原版 ExperienceOrb.award） */
+  dropXp(x: number, y: number, z: number, amount: number): void {
+    awardXp(this.orbs, x, y, z, amount)
+  }
+
+  /** 8 格内能生宝宝的对象里最近的（原版 BreedGoal.getFreePartner）：同种、也在求爱、没在恐慌 */
+  findMate(m: Mob): Mob | null {
+    let best: Mob | null = null
+    let bd = 64
+    for (const o of this.mobs) {
+      if (o === m || o.kind !== m.kind || o.love <= 0 || o.dead || o.panicking) continue
+      const d = (o.pos.x - m.pos.x) ** 2 + (o.pos.y - m.pos.y) ** 2 + (o.pos.z - m.pos.z) ** 2
+      if (d <= bd) {
+        bd = d
+        best = o
+      }
+    }
+    return best
+  }
+
+  /** 生宝宝（原版 Animal.spawnChildFromBreeding）：爸妈冷却 5 分钟，宝宝 20 分钟长大，掉 1..7 点经验 */
+  breed(a: Mob, b: Mob, random: () => number = Math.random): Mob {
+    const baby = this.summonBaby(a.kind, a.pos.x, a.pos.y, a.pos.z, 0)
+    if (a.kind === 'sheep') baby.color = mixWool(a.color, b.color, random)
+    a.age = b.age = 6000
+    a.love = b.love = 0
+    // 原版这里直接放一个球，不拆
+    this.orbs.push(new ExperienceOrb(a.pos.x, a.pos.y, a.pos.z, 1 + Math.floor(random() * 7)))
+    return baby
+  }
+
+  /** 放一只幼崽 */
+  summonBaby(kind: MobKind, x: number, y: number, z: number, yaw: number): Mob {
+    const m = this.summon(kind, x, y, z, yaw)
+    m.age = -24000
+    m.syncBody()
+    return m
   }
 
   // ---------------------------------------------------------------- 掉东西
@@ -230,7 +295,18 @@ export class EntityManager {
 
   /** 一个区块现在的动物；没放过动物的区块返回 undefined */
   save(key: string): MobSave[] | undefined {
-    if (!this.spawned.has(key)) return undefined
+    return this.spawned.has(key) ? this.mobsIn(key) : undefined
+  }
+
+  /**
+   * 还没放过动物的区块里的生物（v18）：鸡蛋砸出来的小鸡落在还没点亮的区块里；导入的原版存档从来不放动物，里面的全走这里
+   * （以前这些都不存，重新加载就没了）。空的也返回，好盖掉上次存的
+   */
+  strays(key: string): MobSave[] | undefined {
+    return this.spawned.has(key) ? undefined : this.mobsIn(key)
+  }
+
+  private mobsIn(key: string): MobSave[] {
     const live = this.mobs.filter((m) => !m.dead && chunkKey(m.pos) === key).map((m) => m.toJSON())
     return [...(this.stored.get(key) ?? []), ...live]
   }

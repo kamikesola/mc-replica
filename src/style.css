@@ -541,11 +541,11 @@ canvas {
   color: #d6dbe0;
 }
 
-/* v10.4：心、饥饿值、氧气（ui/hud.ts 画在 182 × 30 的 canvas 上，放大 2.4 倍和物品栏一样宽；v12 多一排护甲） */
+/* v10.4：心、饥饿值、氧气（ui/hud.ts 画在 182 × 36 的 canvas 上，放大 2.4 倍和物品栏一样宽；v12 多一排护甲，v18 多一条经验条） */
 #vitalsHud {
   display: block;
   width: 436px;
-  height: 72px;
+  height: 86px;
   margin: 0 auto 4px;
   image-rendering: pixelated;
 }

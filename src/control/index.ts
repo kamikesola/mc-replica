@@ -13,8 +13,8 @@ import { builtinLoot } from '../items/builtinLoot'
 import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
 import { chestPartnerDir, DIR_VEC, dirOf, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
 import { isConductor, useRedstone } from '../terrain/redstone'
-import { hasBlockEntity } from '../items/containers'
-import { type MoveInput } from './movement'
+import { hasBlockEntity, takeFurnaceXp, type FurnaceEntity } from '../items/containers'
+import { fluidAt, type MoveInput } from './movement'
 import { livingTick, type LivingWorld } from '../player/living'
 import { DAMAGE, damageHas, EXHAUSTION, FOODS, Vitals, type Difficulty } from '../player/vitals'
 import { EntityManager } from '../entity'
@@ -23,6 +23,9 @@ import { mobTarget, Monster, type HostileWorld } from '../entity/monster'
 import { Arrow, type ArrowTarget, type ArrowWorld } from '../entity/arrow'
 import { armorSlotOf, armorStats, hurtArmor } from '../items/armor'
 import { bowFov, bowPower } from '../items/bow'
+import { Experience } from '../player/xp'
+import { blockXp } from '../entity/orb'
+import { bottleXp, chicksFromEgg, THROWN, ThrownItem, thrownKind, type ThrownWorld } from '../entity/thrown'
 import type { NaturalWorld } from '../entity/natural'
 import type { CreatureSpawner } from '../entity/spawn'
 import { explodedBlocks, explosionHit } from '../entity/explosion'
@@ -115,6 +118,10 @@ export default class Control {
   onOpenScreen: ((screen: { kind: 'crafting_table' } | { kind: 'container'; x: number; y: number; z: number }) => void) | null = null
   /** 生命值、饥饿、氧气、着火、药水效果（v10.4） */
   vitals = new Vitals()
+  /** 经验（v18） */
+  xp = new Experience()
+  /** 动物冒小心心、绿星星（v18，game.ts 画） */
+  onSparkle: ((x: number, y: number, z: number, kind: 'heart' | 'happy') => void) | null = null
   /** 动物（v11） */
   entities: EntityManager
   /** 准星对着的动物（v11）：比方块近时它优先，左键打它、右键剪毛 / 挤奶 */
@@ -193,6 +200,14 @@ export default class Control {
       addDrop: (e) => this.drops.push(e),
       loot: { tables: lootTables, has: hasLootTables, load: loadLootTable },
       arrowWorld: () => this.arrowWorld(),
+      orbWorld: () => ({
+        shape: this.world.shape,
+        block: this.world.block,
+        fluidAt: (x, y, z) => fluidAt(this.world, x, y, z),
+        player: this.vitals.dead ? null : { pos: this.player.pos, eyeHeight: this.player.body.eye },
+        random: Math.random
+      }),
+      thrownWorld: () => this.thrownWorld(),
       natural: () => this.naturalWorld()
     })
     this.world = {
@@ -305,6 +320,14 @@ export default class Control {
       get held() {
         return self.held
       },
+      get level() {
+        return self.xp.level
+      },
+      get totalXp() {
+        return self.xp.total
+      },
+      giveXp: (n: number) => this.xp.add(n),
+      giveLevels: (n: number) => this.xp.addLevels(n),
       setHealth: (h: number) => this.vitals.setHealth(h),
       consumeHeld: (n: number) => {
         if (this.mode === 'survival' && n > 0) this.inventory.take(this.slot, n)
@@ -319,6 +342,7 @@ export default class Control {
         return true
       },
       dropItem: (x, y, z, st) => void this.drops.push(popResource(x, y, z, st)),
+      dropXp: (x, y, z, n) => this.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, n),
       give: (st) => {
         const left = this.inventory.addStack({ ...st })
         if (left > 0) this.throwStack({ item: st.item, count: left })
@@ -439,6 +463,7 @@ export default class Control {
     // v10.3：箱子、熔炉里的东西撒出来（创造模式也撒，原版 Containers.dropContents 不看游戏模式）
     const be = this.terrain.blockEntities.remove(t.x, t.y, t.z)
     if (be) for (const st of be.items) if (st) this.drops.push(...dropContents(t.x, t.y, t.z, st))
+    if (be?.kind === 'furnace') this.dropFurnaceXp(be, t.x + 0.5, t.y + 0.5, t.z + 0.5)
     // 含水的方块挖掉以后留下水（原版：方块没了，流体状态还在）
     this.setAndUpdate(t.x, t.y, t.z, FLUIDS[type].kind === FluidKind.water && FLUIDS[type].source && BLOCK_OF[type] !== BlockType.water ? BlockType.water : BlockType.air)
     if (this.mode !== 'survival') return
@@ -447,10 +472,17 @@ export default class Control {
     // v10.4：挖掉一块加 0.005 消耗度——只在会掉东西时（原版是在 Block.playerDestroy 里加的，手上工具不对就不调用它）
     if (!NEEDS_TOOL[type] || isCorrectTool(held?.item, type)) {
       this.dropLoot(t.x, t.y, t.z, type, held?.item)
+      // v18：矿石、刷怪笼给经验（原版 Block.popExperience，方块正中间）
+      this.entities.dropXp(t.x + 0.5, t.y + 0.5, t.z + 0.5, blockXp(NAME_BY_BLOCK[BLOCK_OF[type]]))
       this.vitals.causeExhaustion(EXHAUSTION.mine)
     }
     // 工具掉耐久，用完就坏了（原版 ItemStack.mineBlock → hurtAndBreak）
     if (held && !damageTool(held, HARDNESS[type])) this.inventory.slots[this.slot] = null
+  }
+
+  /** 熔炉里攒的经验（v18）：拿走产物时掉在玩家脚下，挖掉熔炉时掉在方块中间 */
+  dropFurnaceXp(be: FurnaceEntity, x: number, y: number, z: number): void {
+    for (const n of takeFurnaceXp(be)) this.entities.dropXp(x, y, z, n)
   }
 
   /** 眼睛的位置（v10.3：容器界面离方块太远就关掉） */
@@ -716,6 +748,8 @@ export default class Control {
       this.using = { slot: this.slot, item: held.item, remaining: 20, total: 20, kind: 'bow', ticks: 0 }
       return
     }
+    // v18：鸡蛋、雪球、附魔之瓶
+    if (this.throwHeld()) return
     const food = held && FOODS[held.item]
     if (!food || this.using || this.useDelay > 0 || !this.vitals.canEat(food)) return
     this.using = { slot: this.slot, item: held.item, remaining: food.ticks, total: food.ticks }
@@ -729,7 +763,7 @@ export default class Control {
     if (this.useDelay > 0) this.useDelay--
     const u = this.using
     if (!u) {
-      if (this.rightDown && this.control.isLocked && !this.vitals.dead && (!this.target || this.held?.item && (FOODS[this.held.item] || this.held.item === 'minecraft:bow'))) this.startUsing()
+      if (this.rightDown && this.control.isLocked && !this.vitals.dead && (!this.target || this.held?.item && (FOODS[this.held.item] || this.held.item === 'minecraft:bow' || thrownKind(this.held.item)))) this.startUsing()
       return
     }
     // v12：弓：按着就一直拉（拉满 20 tick 以后不再变）；松开右键射出去（原版 releaseUsing）；换了格子就放下不射
@@ -825,6 +859,12 @@ export default class Control {
       this.drops.push(scatterItem(eye, this.cursor))
       this.cursor = null
     }
+    // v18：掉 等级 × 7 点经验（最多 100），剩下的没了；分数留着给死亡界面
+    const p = this.player.pos
+    this.entities.dropXp(p.x, p.y, p.z, this.xp.deathReward)
+    const score = this.xp.score
+    this.xp.reset()
+    this.xp.score = score
   }
 
   /**
@@ -833,6 +873,7 @@ export default class Control {
    */
   respawn(): void {
     this.vitals.respawn()
+    this.xp.reset()
     this.deathHandled = false
     const p = this.player
     p.velocity = { x: 0, y: 0, z: 0 }
@@ -1051,6 +1092,7 @@ export default class Control {
       pitch: this.head.rotation.x,
       flying: this.player.flying,
       vitals: this.vitals.toJSON(),
+      xp: this.xp.toJSON(),
       // v13：重生点、正在睡的床
       ...(this.respawnPoint ? { spawn: this.respawnPoint } : {}),
       ...(this.sleeping ? { sleeping: this.sleeping.head } : {})
@@ -1099,6 +1141,7 @@ export default class Control {
     if (!this.sleeping) this.tickUsing()
     this.updateArmor()
     this.pickUpArrows()
+    this.pickUpXp()
     this.tickDrops()
     if (!p.sprinting) this.sprintByDoubleTap = false // 撞墙停下后，要重新双击才能再跑
 
@@ -1233,7 +1276,13 @@ export default class Control {
   /** 右键动物：剪刀剪羊毛、桶挤牛奶（原版 Sheep / Cow.mobInteract）。做了什么返回 true */
   private interactMob(m: Mob): boolean {
     const held = this.held
-    if (!held || m.isBaby || m.dead) return false
+    if (!held || m.dead) return false
+    // v18：喂爱吃的：大的求爱，小的长大一点
+    if (m.likes(held.item) && m.feed(this.mobWorld())) {
+      if (this.mode === 'survival') this.inventory.take(this.slot, 1)
+      return true
+    }
+    if (m.isBaby) return false
     if (held.item === 'minecraft:shears' && m.kind === 'sheep' && !m.sheared) {
       this.entities.shear(m)
       if (this.mode === 'survival' && !damageOnAttack(held, 1)) this.inventory.slots[this.slot] = null
@@ -1274,6 +1323,8 @@ export default class Control {
         height: this.player.body.height
       },
       hostile: this.hostileWorld(),
+      love: { mate: (m) => this.entities.findMate(m), breed: (a, b) => this.breed(a, b) },
+      sparkle: (m, kind, n) => this.sparkle(m, kind, n),
       setBlock: (x, y, z, s) => this.terrain.updateBlock(x, y, z, s),
       grass: GRASS,
       drop: (item, x, y, z) => this.drops.push(new ItemEntity({ item, count: 1 }, { x, y, z }, { x: (Math.random() - Math.random()) * 0.1, y: 0.2, z: (Math.random() - Math.random()) * 0.1 }, 10)),
@@ -1290,6 +1341,72 @@ export default class Control {
           }
         }
         return best?.pos ?? null
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- 经验、繁殖、扔东西（v18）
+
+  /**
+   * 捡经验球（原版 Player.aiStep → ExperienceOrb.playerTouch）：玩家的碰撞箱扩大（1, 0.5, 1）碰到的球里随机一个，
+   * 每 2 tick 最多吃一份
+   */
+  private pickUpXp(): void {
+    if (this.xp.takeDelay > 0) this.xp.takeDelay--
+    if (this.vitals.dead || this.xp.takeDelay > 0) return
+    const p = this.player
+    const w = p.body.width / 2
+    const box = new AABB(p.pos.x - w - 1, p.pos.y - 0.5, p.pos.z - w - 1, p.pos.x + w + 1, p.pos.y + p.body.height + 0.5, p.pos.z + w + 1)
+    const near = this.entities.orbs.filter((o) => !o.removed && box.intersects(o.box))
+    if (!near.length) return
+    const o = near[Math.floor(Math.random() * near.length)]
+    this.xp.takeDelay = 2
+    this.xp.add(o.value)
+    if (--o.count <= 0) o.removed = true
+  }
+
+  /** 生宝宝；妈妈头上冒一圈心 */
+  private breed(a: Mob, b: Mob): void {
+    this.entities.breed(a, b)
+    this.sparkle(a, 'heart', 7)
+  }
+
+  /** 原版 getRandomX(1) / getRandomY() + 0.5 / getRandomZ(1)：身体周围随机的位置 */
+  private sparkle(m: Mob, kind: 'heart' | 'happy', n: number): void {
+    const { width, height } = m.body.body
+    const r = () => (Math.random() * 2 - 1) * width
+    for (let i = 0; i < n; i++) this.onSparkle?.(m.pos.x + r(), m.pos.y + Math.random() * height + 0.5, m.pos.z + r(), kind)
+  }
+
+  /** 手上是鸡蛋、雪球、附魔之瓶就扔出去（原版 Projectile.spawnProjectileFromRotation）：从眼睛下面 0.1 格，加上玩家自己的速度 */
+  private throwHeld(): boolean {
+    const kind = thrownKind(this.held?.item)
+    if (!kind || this.useDelay > 0) return false
+    const p = this.player
+    const t = new ThrownItem(kind, p.pos.x, p.pos.y + this.eye - 0.1, p.pos.z, this.playerArrowTarget())
+    // 附魔之瓶往上抬 20°：原版只改竖直分量，水平的不变，再归一化
+    const { x: pitch, y: yaw } = this.head.rotation
+    const h = Math.cos(pitch)
+    const { speed, lift } = THROWN[kind]
+    t.shoot(-Math.sin(yaw) * h, Math.sin(pitch + (lift * Math.PI) / 180), -Math.cos(yaw) * h, speed, 1, Math.random)
+    t.velocity.x += p.velocity.x
+    t.velocity.z += p.velocity.z
+    if (!p.onGround) t.velocity.y += p.velocity.y
+    this.entities.thrown.push(t)
+    this.useDelay = 4
+    if (this.mode === 'survival') this.inventory.take(this.slot, 1)
+    return true
+  }
+
+  private thrownWorld(): ThrownWorld {
+    return {
+      shape: this.world.shape,
+      inWater: (x, y, z) => fluidAt(this.world, x, y, z) === 'water',
+      targets: () => [...(this.vitals.dead ? [] : [this.playerArrowTarget()]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget)],
+      onHit: (t) => {
+        const { x, y, z } = t.pos
+        if (t.kind === 'experience_bottle') this.entities.dropXp(x, y, z, bottleXp())
+        if (t.kind === 'egg') for (let n = chicksFromEgg(); n > 0; n--) this.entities.summonBaby('chicken', x, y, z, 0)
       }
     }
   }
@@ -1510,6 +1627,7 @@ export default class Control {
       if (s === null || s === BlockType.air || !BLOCKS[BLOCK_OF[s]].breakable) continue
       const be = this.terrain.blockEntities.remove(bx, by, bz)
       if (be) for (const st of be.items) if (st) this.drops.push(...dropContents(bx, by, bz, st))
+      if (be?.kind === 'furnace') this.dropFurnaceXp(be, bx + 0.5, by + 0.5, bz + 0.5)
       this.setAndUpdate(bx, by, bz, BlockType.air)
       this.dropExploded(bx, by, bz, s, r)
     }

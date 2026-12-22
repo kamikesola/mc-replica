@@ -81,6 +81,7 @@ export default class UI {
       if (this.inventoryOpen) this.closeInventory(false)
       this.menu.classList.add('hidden')
       $('deathMessage').textContent = message
+      $('deathScore').textContent = String(this.control.xp.score) // v18：分数 = 得过的经验
       $('deathScreen').classList.remove('hidden')
       this.control.control.unlock()
     }
@@ -332,9 +333,11 @@ export default class UI {
     this.containerParts = parts as BlockEntity[]
     this.containerAt = at
     const furnace = parts[0]!.kind === 'furnace'
-    this.container = new ContainerMenu(furnace ? 'furnace' : 'chest', this.containerParts, this.control.inventory.slots, (before) =>
-      furnaceInputChanged(parts[0] as FurnaceEntity, before)
-    )
+    this.container = new ContainerMenu(furnace ? 'furnace' : 'chest', this.containerParts, this.control.inventory.slots, (before) => furnaceInputChanged(parts[0] as FurnaceEntity, before), () => {
+      // v18：拿走烧好的东西：经验掉在玩家脚下
+      const p = this.control.player.pos
+      this.control.dropFurnaceXp(parts[0] as FurnaceEntity, p.x, p.y, p.z)
+    })
     const titles: Record<string, string> = {
       'minecraft:chest': at.length > 1 ? '大型箱子' : '箱子',
       'minecraft:trapped_chest': at.length > 1 ? '大型箱子' : '箱子',

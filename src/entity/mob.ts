@@ -40,8 +40,11 @@ export interface MobSave {
   health: number
   fire?: number
   air?: number
-  /** < 0 是幼崽：还要多少 tick 长大（原版 Age） */
+  /** < 0 是幼崽：还要多少 tick 长大；> 0 是生过宝宝以后的冷却（原版 Age） */
   age?: number
+  /** v18：求爱还剩多少 tick（原版 InLove）、喂大了多少 tick（ForcedAge） */
+  love?: number
+  forcedAge?: number
   color?: number
   sheared?: boolean
   /** 鸡：还要多少 tick 下蛋 */
@@ -96,11 +99,20 @@ export interface MobWorld extends LivingWorld {
   random(): number
   /** 附近（8 格内）同种的大动物（幼崽跟着它走） */
   adultNear(m: Mob): { x: number; y: number; z: number } | null
+  /** v18：求爱（只有动物的测试里可以没有） */
+  love?: {
+    /** 8 格内能和它生宝宝的同种动物，挑最近的（原版 BreedGoal.getFreePartner） */
+    mate(m: Mob): Mob | null
+    /** 生宝宝 */
+    breed(a: Mob, b: Mob): void
+  }
+  /** v18：冒小心心 / 绿色的星星（只管画） */
+  sparkle?(m: Mob, kind: 'heart' | 'happy', n: number): void
   /** v11.1：怪物要的（光照、时间、难度、打玩家、射箭、爆炸），见 monster.ts。只有动物的测试里可以没有 */
   hostile?: import('./monster').HostileWorld
 }
 
-type Goal = 'panic' | 'tempt' | 'parent' | 'eat' | 'stroll' | null
+type Goal = 'panic' | 'breed' | 'tempt' | 'parent' | 'eat' | 'stroll' | null
 
 export class Mob {
   readonly id = nextId++
@@ -118,8 +130,17 @@ export class Mob {
   walkPos = 0
   walkSpeed = 0
   prevWalkSpeed = 0
-  /** < 0 是幼崽 */
+  /** < 0 是幼崽（数到 0 长大）；> 0 是刚生过宝宝，数到 0 才能再生（v18） */
   age = 0
+  /** v18：求爱还剩多少 tick（原版 inLove：喂一次 600） */
+  love = 0
+  /** v18：喂大了多少 tick（原版 forcedAge）：不是自己长大、而是“催熟”到 0 的那一下，会变成这么长的冷却时间 */
+  forcedAge = 0
+  /** v18：喂幼崽以后冒绿星星还剩几 tick（原版 forcedAgeTimer） */
+  private happyTicks = 0
+  /** v18：正在找的对象、在一起多久了 */
+  private mate: Mob | null = null
+  private loveTime = 0
   color = 0
   sheared = false
   /** 羊吃草的动画（原版 eatAnimationTick：40 → 0） */
@@ -169,6 +190,8 @@ export class Mob {
     this.vitals.maxHealth = t.attributes!.max_health
     this.vitals.health = t.health ?? this.vitals.maxHealth
     this.yaw = this.prevYaw = this.headYaw = this.prevHeadYaw = yaw
+    // v18：受伤就没心情了（原版 Animal.actuallyHurt → resetLove）
+    this.vitals.onHurt = () => (this.love = 0)
     if (kind === 'chicken') this.eggTime = 6000 + Math.floor(Math.random() * 6000)
   }
 
@@ -208,9 +231,15 @@ export class Mob {
     this.prevPitch = this.pitch
     this.prevWalkSpeed = this.walkSpeed
     // 幼崽长大（只有动物：小僵尸不会长大）
-    if (this.isBaby && isAnimalKind(this.kind)) {
-      this.age++
-      if (this.age === 0) this.syncBody()
+    if (isAnimalKind(this.kind)) {
+      if (this.age < 0) {
+        this.age++
+        if (this.age === 0) this.syncBody()
+      } else if (this.age > 0) this.age--
+      // v18：求爱：每 10 tick 冒一颗心
+      if (this.age !== 0) this.love = 0
+      if (this.love > 0 && --this.love % 10 === 0) world.sparkle?.(this, 'heart', 1)
+      if (this.happyTicks > 0 && this.happyTicks-- % 4 === 0) world.sparkle?.(this, 'happy', 1)
     }
     if (this.hurtByPlayer >= 0 && ++this.hurtByPlayer > 100) this.hurtByPlayer = -1
     if (this.hurtByMob >= 0 && ++this.hurtByMob > 100) this.hurtByMob = -1
@@ -271,19 +300,26 @@ export class Mob {
     if (b.inWater && b.waterHeight > (b.body.eye < 0.4 ? 0.2 : 0.4) && r() < 0.8) input.jump = true
 
     // 1. 恐慌：挨了玩家的打（100 tick 内）、着火了
-    const panic = this.hurtByMob >= 0 || this.vitals.onFire
+    const panic = this.panicking
+    // 2. 求爱（v18）：在 8 格内找对象；找到了就一直是他，直到他不想了、跑了，或者 120 tick 还没成
+    if (panic || this.love <= 0) this.mate = null
+    else if (this.goal === 'breed' && this.mate) {
+      if (this.mate.dead || this.mate.removed || this.mate.love <= 0 || this.loveTime >= 120 || this.mate.panicking) this.mate = null
+    } else this.mate = world.love?.mate(this) ?? null
     // 3. 被诱惑：10 格内的玩家手上拿着爱吃的
     const food = this.type.food ?? []
     const temptedBy = p && p.alive && p.held && (food.includes(p.held) || (this.kind === 'pig' && p.held === 'minecraft:carrot_on_a_stick')) && dist2(b.pos, p) < 100 ? p : null
 
     let want: Goal = null
     if (panic) want = 'panic'
+    else if (this.mate) want = 'breed'
     else if (temptedBy) want = 'tempt'
-    else if (this.goal && this.goal !== 'panic' && this.goal !== 'tempt') want = this.goal as Goal
+    else if (this.goal && this.goal !== 'panic' && this.goal !== 'breed' && this.goal !== 'tempt') want = this.goal as Goal
     // 有了更重要的目标，打断现在的
     if (want !== this.goal) {
       this.goal = want
       this.goalTicks = 0
+      this.loveTime = 0
       this.path = null
     }
 
@@ -292,6 +328,12 @@ export class Mob {
         const t = this.randomPos(world, 5, 4, false)
         if (t) this.navigate(world, t, sp.panic)
       }
+    } else if (this.goal === 'breed' && this.mate) {
+      const o = this.mate
+      this.lookAt(o.pos.x, o.pos.y + o.body.body.eye, o.pos.z)
+      if (this.goalTicks % 10 === 0) this.navigate(world, { x: Math.floor(o.pos.x), y: Math.floor(o.pos.y), z: Math.floor(o.pos.z) }, 1)
+      // 原版 60 tick 以后、离得不到 3 格就生
+      if (++this.loveTime >= 60 && dist2(b.pos, o.pos) < 9) world.love!.breed(this, o)
     } else if (this.goal === 'tempt' && temptedBy) {
       this.lookAt(temptedBy.x, temptedBy.eyeY, temptedBy.z)
       if (dist2(b.pos, temptedBy) < 6.25) this.path = null
@@ -329,7 +371,7 @@ export class Mob {
     this.goalTicks++
 
     // 看：被诱惑时已经看着玩家了；否则 2% 的概率看 6 格内的玩家，或者随便看看
-    if (this.goal !== 'tempt') {
+    if (this.goal !== 'tempt' && this.goal !== 'breed') {
       if (this.lookTicks > 0) {
         this.lookTicks--
         if (this.lookTarget) this.lookAt(this.lookTarget.x, this.lookTarget.y, this.lookTarget.z)
@@ -347,7 +389,7 @@ export class Mob {
 
     this.followPath(input)
     // 头跟着身体转回来（原版 BodyRotationControl / LookControl 没目标时）
-    if (!this.lookTarget && this.goal !== 'tempt') this.headYaw = approachDeg(this.headYaw, this.yaw, 10)
+    if (!this.lookTarget && this.goal !== 'tempt' && this.goal !== 'breed') this.headYaw = approachDeg(this.headYaw, this.yaw, 10)
     this.pitch = this.goal === 'eat' ? 0 : this.pitch
   }
 
@@ -385,7 +427,51 @@ export class Mob {
     else if (NAME_BY_BLOCK[BLOCK_OF[world.block(x, y - 1, z)]] === 'minecraft:grass_block') world.setBlock(x, y - 1, z, world.grass.dirt)
     else return
     this.sheared = false
-    if (this.isBaby) this.age = Math.min(0, this.age + 60 * 20)
+    if (this.isBaby) this.ageUp(60, false)
+  }
+
+  // ---------------------------------------------------------------- 繁殖（v18）
+
+  /** 在恐慌吗（原版 isPanicking）：挨了打 100 tick 内、着火 */
+  get panicking(): boolean {
+    return this.hurtByMob >= 0 || this.vitals.onFire
+  }
+
+  /** 是爱吃的吗（原版 isFood） */
+  likes(item: string | undefined): boolean {
+    return !!item && !!this.type.food?.includes(item)
+  }
+
+  /** 喂一口（原版 Animal.mobInteract）：大的开始求爱，小的长大一点（剩下时间的 10%）。不想吃返回 false */
+  feed(world?: MobWorld): boolean {
+    if (!isAnimalKind(this.kind) || this.dead) return false
+    if (this.age === 0 && this.love <= 0) {
+      this.love = 600
+      world?.sparkle?.(this, 'heart', 7)
+      return true
+    }
+    if (!this.isBaby) return false
+    this.ageUp(feedSeconds(-this.age), true)
+    return true
+  }
+
+  /** 催熟（原版 AgeableMob.ageUp）：最多到 0。forced（喂的）记下来，之后催熟到 0 的那一下变成冷却时间 */
+  ageUp(seconds: number, forced: boolean): void {
+    const from = this.age
+    this.age = Math.min(0, from + seconds * 20)
+    if (forced) {
+      this.forcedAge += this.age - from
+      if (this.happyTicks === 0) this.happyTicks = 40
+    }
+    if (this.age === 0) {
+      this.age = this.forcedAge
+      this.syncBody()
+    }
+  }
+
+  /** 死的时候给多少经验（原版 getBaseExperienceReward）：动物 1..3，幼崽没有；怪物见 monster.ts */
+  xpReward(random: () => number): number {
+    return this.isBaby ? 0 : 1 + Math.floor(random() * 3)
   }
 
   /**
@@ -542,6 +628,8 @@ export class Mob {
     if (this.vitals.fireTicks > 0) out.fire = this.vitals.fireTicks
     if (this.vitals.air < 300) out.air = this.vitals.air
     if (this.age) out.age = this.age
+    if (this.love > 0) out.love = this.love
+    if (this.forcedAge) out.forcedAge = this.forcedAge
     if (this.kind === 'sheep') Object.assign(out, { color: this.color, sheared: this.sheared })
     if (this.kind === 'chicken') out.eggTime = this.eggTime
     return out
@@ -554,6 +642,8 @@ export class Mob {
     if (s.fire) m.vitals.fireTicks = s.fire
     if (s.air !== undefined) m.vitals.air = s.air
     m.age = s.age ?? 0
+    m.love = s.love ?? 0
+    m.forcedAge = s.forcedAge ?? 0
     m.color = s.color ?? 0
     m.sheared = s.sheared ?? false
     if (s.eggTime) m.eggTime = s.eggTime
@@ -561,6 +651,9 @@ export class Mob {
     return m
   }
 }
+
+/** 喂一次长大多少秒（原版 getSpeedUpSecondsWhenFeeding）：还差多少 tick 长大，换成秒，取 10% */
+export const feedSeconds = (ticks: number): number => Math.trunc(Math.fround(Math.trunc(ticks / 20) * Math.fround(0.1)))
 
 const dist2 = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2
 const wrapDeg = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180

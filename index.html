@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>mc-replica v17</title>
+    <title>mc-replica v18</title>
   </head>
   <body>
     <!-- 游戏画面（canvas）由 Core 插入到 body 里；下面是 UI，由 src/ui 控制 -->
@@ -11,7 +11,7 @@
     <!-- 菜单：没锁定鼠标时显示 -->
     <div id="menu">
       <div class="panel">
-        <h1>mc-replica <span class="ver">v17</span></h1>
+        <h1>mc-replica <span class="ver">v18</span></h1>
         <p class="sub">用 TypeScript 复刻 Minecraft Java 版 1.21.4 · 地形来自原版密度函数</p>
         <p id="worldInfo" class="info"></p>
 
@@ -84,7 +84,7 @@
 
     <div id="crosshair">+</div>
     <!-- v10.4：心、饥饿、氧气（画在 canvas 上，ui/hud.ts）；吃东西的进度 -->
-    <div id="hotbarWrap"><div id="actionBar"></div><div id="slotName"></div><canvas id="vitalsHud" width="182" height="30"></canvas><div id="hotbar"></div></div>
+    <div id="hotbarWrap"><div id="actionBar"></div><div id="slotName"></div><canvas id="vitalsHud" width="182" height="36"></canvas><div id="hotbar"></div></div>
     <div id="useBar" class="hidden"><i></i></div>
     <!-- v11：攻击冷却（准星下面的小条，原版 attack indicator） -->
     <div id="attackBar" class="hidden"><i></i></div>
@@ -100,6 +100,7 @@
     <div id="deathScreen" class="hidden">
       <h1>你死了！</h1>
       <p id="deathMessage"></p>
+      <p>分数：<b id="deathScore">0</b></p>
       <button id="respawn" class="primary">重生</button>
     </div>
     <!-- v10：背包（E） -->

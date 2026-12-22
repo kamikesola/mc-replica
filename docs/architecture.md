@@ -198,6 +198,19 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - `items/builtinLoot.ts`：没有原版战利品表时庄稼、树叶、草掉什么
 - `worldgen/feature/tree.ts`：`setDirtAt` 走 `setLog`（泥土算进原木集合）；`updateLeaves` 按 Java HashSet 的顺序取（`JavaPosSet`），所以结果和绝对坐标有关
 
+### 动物繁殖和经验（v18）
+
+- `player/xp.ts`：`Experience`（等级、进度、总数、分数）。进度是 float，每一步都 `fround`
+- `entity/orb.ts`：`ExperienceOrb.tick(OrbWorld)`、`awardXp`（拆成球、和旁边的并）、`blockXp`（挖矿给多少；mod 方块的 `experience` 也在这里查）。
+  `entity/thrown.ts`：`ThrownItem`。两种都由 `EntityManager` 拿着（`orbs`、`thrown`，和箭一样不存档），`dropXp(x, y, z, 点数)` 是唯一的入口
+- 谁给经验：`Control.breakBlock`、`EntityManager.tick`（死的时候看 `killedByPlayer`）、`dropFurnaceXp`（`FurnaceEntity.used` 记着烧了什么，`ContainerMenu` 的 `onFurnaceTake` 或者挖掉熔炉时结账）、`EntityManager.breed`、`Control.die`。
+  玩家每 2 tick 捡一份（`Control.pickUpXp`）
+- 繁殖：`Mob.feed` → `love`（600 tick）→ AI 的 `breed` 目标（优先级在恐慌和被诱惑中间）→ `MobWorld.love.breed`。`age` > 0 是冷却。受伤清空 `love`（`vitals.onHurt`）。
+  `ageUp(秒, forced)` 是催熟，`forcedAge` 照原版
+- `entity/breed.ts`：`mixWool` 用合成表（`recipeBook`）算颜色
+- 存档：`ChunkEdits.strays` 是还没放过动物的区块里的生物（`EntityManager.strays`），和 `entities`（同时表示“放过了”）分开
+- 画：`entity/render.ts` 的 `OrbRenderer`、`ThrownRenderer`、`SparkleFx`（小心心，`Control.onSparkle`）；经验条在 `ui/hud.ts`
+
 ### 脚本 mod（v16）
 
 - `mod/script.ts`：`ScriptHost`。`load(mods())` 按 id 顺序用 `new Function('mc', 源代码)` 运行每个 mod 的脚本，给它一个自己的 `mc` 对象；
@@ -384,6 +397,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/bed.test.ts` | 爬梯子、起床站在哪和原版服务端对照；睡觉的检查顺序、跳过夜晚、sleepCounter（v13） |
 | `tests/mods.test.ts` | 示例 mod 的方块、物品、纹理、标签、工具、配方、战利品表、群系修改器；带 / 不带 mod 生成区块逐格比较（v14） |
 | `tests/growth.test.ts` | 作物、树苗、草、树叶……和原版服务端同一个种子逐格对照（含 612 棵树）；canSurvive 对照；树的参数；树叶腐烂、支撑没了、播种、内置战利品表、水冲不掉耕地（v17） |
+| `tests/xp.test.ts` | 经验等级、经验球和投掷物的轨迹、挖矿经验、羊毛混色、喂幼崽和原版服务端对照；繁殖、冷却、熔炉经验、打死生物给多少（v18） |
 | `tests/scripts.test.ts` | 随机刻的挑格子公式和原版对照、范围、跳过；示例 mod「魔法花园」的每个事件和命令；内置命令、聊天；脚本出错、命令重名、mc.world；包里的脚本（v16）。用假的世界（真的 Chunk） |
 | `tests/modzip.test.ts` | 读 ZIP、PNG（各种格式和滤波）、纹理缩放、包 → mod、数据包、装不了的包、启动时选 mod；用 zip 里的 mod 和数据包完整启动（v15）。测试用的 zip / PNG 由 `tests/helpers/fileFormats.ts` 现场生成 |
 | `tests/monsters.test.ts` | 爆炸伤害、箭的飞行和原版服务端逐个对照；天黑程度、刷怪规则、难度、护甲；四种怪物的行为、刷怪和消失、存档（v11.1） |

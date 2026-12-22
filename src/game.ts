@@ -21,7 +21,7 @@ import Terrain from './terrain'
 import UI from './ui'
 import { IdbStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
-import { ArrowRenderer, ExplosionFx, MobRenderer } from './entity/render'
+import { ArrowRenderer, ExplosionFx, MobRenderer, OrbRenderer, SparkleFx, ThrownRenderer } from './entity/render'
 import { WorldSave } from './save/WorldSave'
 import { fullStateName, parseState } from './terrain/blocks'
 import { modCatalog, mods } from './mod/content'
@@ -88,9 +88,10 @@ async function start() {
     if (meta!.inventory) control.inventory.load(meta!.inventory)
     // v10.4：生命值、饥饿、难度
     if (meta!.player?.vitals) control.vitals.load(meta!.player.vitals)
+    control.xp.load(meta!.player?.xp) // v18
     control.difficulty = meta!.difficulty ?? 'normal'
     // v11：动物
-    control.entities.load(opened.entities)
+    control.entities.load(opened.entities, opened.strays)
   }
   // v11：区块第一次生成时按原版放动物（Worker 算光照时顺便算）
   terrain.wantsSpawn = control.entities.wantsSpawn
@@ -133,6 +134,11 @@ const mobs = new MobRenderer(core.scene, terrain)
 const arrows = new ArrowRenderer(core.scene, terrain)
 const explosions = new ExplosionFx(core.scene)
 control.onExplode = (x, y, z, r) => explosions.add(x, y, z, r)
+// v18：经验球、扔出去的东西、小心心
+const orbs = new OrbRenderer(core.scene, terrain)
+const thrown = new ThrownRenderer(core.scene, terrain)
+const sparkles = new SparkleFx(core.scene)
+control.onSparkle = (x, y, z, kind) => sparkles.add(x, y, z, kind)
 
 // animation
 const clock = new THREE.Clock()
@@ -152,6 +158,9 @@ const clock = new THREE.Clock()
   mobs.update(control.entities.mobs, control.partialTick, f.lightmap)
   arrows.update(control.entities.arrows, control.partialTick, f.lightmap)
   explosions.update(dt * 20)
+  orbs.update(control.entities.orbs, control.partialTick, f.lightmap)
+  thrown.update(control.entities.thrown, control.partialTick, f.lightmap)
+  sparkles.update(dt * 20)
   crack.update(control.mining)
   core.setAirFog(f.color, f.start, f.end)
   terrain.materials.setLightmap(f.lightmap, sky.dim === 'nether')

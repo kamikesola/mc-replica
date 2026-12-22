@@ -1,5 +1,6 @@
 import type { MobSave } from '../entity/mob'
 import type { VitalsSave } from '../player/vitals'
+import type { XpSave } from '../player/xp'
 import { fullStateName } from '../terrain/blocks'
 import { readLevelDat, regionDir } from './anvil'
 import { BlockMapper } from './blockMap'
@@ -29,7 +30,7 @@ export class WorldSave {
   static async open(
     store: SaveStore,
     id: string
-  ): Promise<{ world: WorldSave; edits: Map<string, Map<number, number>>; blockEntities: Map<string, [number, BlockEntity][]>; entities: Map<string, MobSave[]> } | null> {
+  ): Promise<{ world: WorldSave; edits: Map<string, Map<number, number>>; blockEntities: Map<string, [number, BlockEntity][]>; entities: Map<string, MobSave[]>; strays: Map<string, MobSave[]> } | null> {
     const meta = await store.getWorld(id)
     if (!meta) return null
     const raw = await store.getChunks(id)
@@ -37,14 +38,16 @@ export class WorldSave {
     const edits = new Map<string, Map<number, number>>()
     const blockEntities = new Map<string, [number, BlockEntity][]>()
     const entities = new Map<string, MobSave[]>()
+    const strays = new Map<string, MobSave[]>()
     for (const [key, e] of raw) {
       edits.set(key, decodeEdits(e, mapper))
       if (e.blockEntities) blockEntities.set(key, e.blockEntities)
       if (e.entities) entities.set(key, e.entities)
+      if (e.strays?.length) strays.set(key, e.strays)
     }
     meta.lastPlayed = Date.now()
     await store.putWorld(meta)
-    return { world: new WorldSave(store, meta), edits, blockEntities, entities }
+    return { world: new WorldSave(store, meta), edits, blockEntities, entities, strays }
   }
 
   /** 新建一个生成的世界（不存在才建） */
@@ -108,7 +111,7 @@ export class WorldSave {
     edits: Map<string, Map<number, number>>,
     state: { player: PlayerSave | null; dayTime: number; daylightCycle: boolean } & Partial<Pick<WorldMeta, 'mode' | 'inventory' | 'difficulty'>>,
     blockEntities?: { save(key: string): [number, BlockEntity][] | undefined },
-    entities?: { save(key: string): MobSave[] | undefined; dirtyKeys(): string[] }
+    entities?: { save(key: string): MobSave[] | undefined; strays?(key: string): MobSave[] | undefined; dirtyKeys(): string[] }
   ): Promise<void> {
     while (this.saving) await this.saving.catch(() => {})
     for (const k of entities?.dirtyKeys() ?? []) this.dirty.add(k) // v11：动物进出过的区块也要存
@@ -120,7 +123,8 @@ export class WorldSave {
       // v10.3：方块实体按区块一起存（存的是这一刻的副本，熔炉接着烧不影响这次保存）
       const be = blockEntities?.save(k)
       const en = entities?.save(k)
-      if (e || be || en) chunks.set(k, { ...(e ? encodeEdits(e) : { palette: [], entries: new Int32Array(0) }), ...(be ? { blockEntities: be } : {}), ...(en ? { entities: en } : {}) })
+      const st = entities?.strays?.(k)
+      if (e || be || en || st) chunks.set(k, { ...(e ? encodeEdits(e) : { palette: [], entries: new Int32Array(0) }), ...(be ? { blockEntities: be } : {}), ...(en ? { entities: en } : {}), ...(st ? { strays: st } : {}) })
     }
     this.meta = { ...this.meta, ...state, lastPlayed: Date.now() }
     this.saving = (async () => {
@@ -168,8 +172,9 @@ export function decodeEdits(c: ChunkEdits, mapper = new BlockMapper()): Map<numb
  * 原版玩家的朝向 → 我们的：原版 yaw 0 朝南（+z）、顺时针增加，pitch 正数往下看（都是角度）；
  * 我们的 yaw 0 朝北（-z）、逆时针增加，pitch 正数往上看（弧度）
  */
-export function vanillaPlayer(p: { x: number; y: number; z: number; yaw: number; pitch: number; flying: boolean; vitals?: VitalsSave }): PlayerSave {
+export function vanillaPlayer(p: { x: number; y: number; z: number; yaw: number; pitch: number; flying: boolean; vitals?: VitalsSave; xp?: XpSave }): PlayerSave {
   const out: PlayerSave = { x: p.x, y: p.y, z: p.z, yaw: Math.PI - (p.yaw * Math.PI) / 180, pitch: (-p.pitch * Math.PI) / 180, flying: p.flying }
   if (p.vitals) out.vitals = p.vitals
+  if (p.xp) out.xp = p.xp
   return out
 }

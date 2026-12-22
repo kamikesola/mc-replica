@@ -1,4 +1,5 @@
 import type { VitalsSave } from '../player/vitals'
+import type { XpSave } from '../player/xp'
 import { BlockType } from '../terrain/blocks'
 import type { BlockMapper } from './blockMap'
 import { inflate, readNbt, type Nbt, type NbtCompound } from './nbt'
@@ -120,7 +121,7 @@ export interface LevelInfo {
   dayTime: number
   spawn: { x: number; y: number; z: number }
   /** 单人存档里有玩家（服务端存档的玩家在 playerdata/ 里，这里没有） */
-  player: { x: number; y: number; z: number; yaw: number; pitch: number; dimension: string; flying: boolean; vitals: VitalsSave } | null
+  player: { x: number; y: number; z: number; yaw: number; pitch: number; dimension: string; flying: boolean; vitals: VitalsSave; xp: XpSave } | null
   /** 难度（v10.4）：0 和平 1 简单 2 普通 3 困难 */
   difficulty: number
   /** 存档的数据版本（1.21.4 是 4189） */
@@ -153,7 +154,7 @@ export async function readLevelDat(bytes: Uint8Array): Promise<LevelInfo> {
       fallDistance: num(p.FallDistance),
       effects
     }
-    player = { x: pos[0], y: pos[1], z: pos[2], yaw: rot[0], pitch: rot[1], dimension: String(p.Dimension ?? 'minecraft:overworld'), flying: num(abilities?.flying) === 1, vitals }
+    player = { x: pos[0], y: pos[1], z: pos[2], yaw: rot[0], pitch: rot[1], dimension: String(p.Dimension ?? 'minecraft:overworld'), flying: num(abilities?.flying) === 1, vitals, xp: { level: num(p.XpLevel), progress: num(p.XpP), total: num(p.XpTotal), score: num(p.Score) } }
   }
   return {
     name: String(d.LevelName ?? ''),

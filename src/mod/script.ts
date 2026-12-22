@@ -12,8 +12,8 @@
  *   mc.on('chat', ...)                               在聊天栏里说话（不是命令；cancel 就不显示）
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.command('grow', (args, ctx) => '回复', { usage, description })
- *   mc.world.getBlock / setBlock / dropItem / time / randomTickSpeed
- *   mc.player.x / y / z / health / food / heldItem / give / heal / consumeHeld / teleport / message ...
+ *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed
+ *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / heal / consumeHeld / teleport / message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
  * 这里不防恶意脚本，只防写错：事件里抛错不会让游戏停下，在聊天栏报一次、记在 mod 列表里，别的照常。
@@ -43,6 +43,11 @@ export interface PlayerHandle {
   setHealth(h: number): void
   /** 生存模式：手上的东西少 n 个（创造模式不少，和原版一样） */
   consumeHeld(n: number): void
+  /** v18：经验等级、一共多少点；加（负数是扣） */
+  readonly level: number
+  readonly totalXp: number
+  giveXp(points: number): void
+  giveLevels(levels: number): void
   teleport(x: number, y: number, z: number): void
 }
 
@@ -53,6 +58,8 @@ export interface GameBridge {
   setBlock(x: number, y: number, z: number, state: number): boolean
   /** 在方块中间掉一个物品（和挖方块掉东西一样） */
   dropItem(x: number, y: number, z: number, stack: ItemStack): void
+  /** v18：在方块中间掉经验球 */
+  dropXp(x: number, y: number, z: number, amount: number): void
   /** 放进背包，放不下的扔在玩家脚下 */
   give(stack: ItemStack): void
   message(text: string, where: 'chat' | 'actionbar'): void
@@ -358,6 +365,22 @@ export class ScriptHost {
       },
       { usage: '<x> <y> <z>', description: '传送' }
     )
+    // v18：原版 /experience add <玩家> <数量> [points|levels]，这里只有自己一个人，省掉玩家
+    this.addCommand(
+      null,
+      'xp',
+      (args) => {
+        const p = g.player()
+        if (args[0] === 'query') return `${p.level} 级，一共 ${p.totalXp} 点经验`
+        const [n, unit = 'points'] = args[0] === 'add' ? args.slice(1) : args
+        if (n === undefined || !/^(points|levels)$/.test(unit)) throw new Error('用法：/xp <数量> [points|levels]，/xp query')
+        const k = Math.floor(num(n, '数量'))
+        if (unit === 'levels') p.giveLevels(k)
+        else p.giveXp(k)
+        return `给了 ${k} ${unit === 'levels' ? '级' : '点经验'}`
+      },
+      { usage: '<数量> [points|levels] | query', description: '加经验' }
+    )
     // 原版 TimeCommand：day 1000、noon 6000、night 13000、midnight 18000
     const NAMED: Record<string, number> = { day: 1000, noon: 6000, night: 13000, midnight: 18000 }
     this.addCommand(
@@ -418,6 +441,18 @@ export class ScriptHost {
       get sneaking() {
         return g.player().sneaking
       },
+      get level() {
+        return g.player().level
+      },
+      get totalXp() {
+        return g.player().totalXp
+      },
+      giveXp(points: number) {
+        g.player().giveXp(Math.floor(num(points, '经验')))
+      },
+      giveLevels(levels: number) {
+        g.player().giveLevels(Math.floor(num(levels, '等级')))
+      },
       get heldItem(): ItemInfo | null {
         return itemInfo(g.player().held)
       },
@@ -463,6 +498,9 @@ export class ScriptHost {
           g.dropItem(Math.floor(x), Math.floor(y), Math.floor(z), { item: id, count: n })
           left -= n
         }
+      },
+      dropXp(x: number, y: number, z: number, amount: number) {
+        g.dropXp(Math.floor(x), Math.floor(y), Math.floor(z), Math.floor(num(amount, '经验')))
       },
       get time() {
         return g.getTime()

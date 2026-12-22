@@ -1,5 +1,6 @@
 import type { MobSave } from '../entity/mob'
 import type { VitalsSave } from '../player/vitals'
+import type { XpSave } from '../player/xp'
 /**
  * 存档的存储（v8）：浏览器里是 IndexedDB，测试里是内存。
  *
@@ -22,6 +23,8 @@ export interface PlayerSave {
   flying: boolean
   /** 生命值、饥饿、氧气、效果（v10.4） */
   vitals?: VitalsSave
+  /** 经验（v18） */
+  xp?: XpSave
   /** 重生点（v13，床头的位置） */
   spawn?: RespawnPoint
   /** 存档时正在睡的床（v13，床头的位置）：进游戏时从这张床上起来 */
@@ -74,6 +77,11 @@ export interface ChunkEdits {
    * 动物（v11）：这个区块里的动物。有这个字段（哪怕是空数组）就说明区块生成时放过动物了，以后不再放
    */
   entities?: MobSave[]
+  /**
+   * 走进来的生物（v18）：区块还没放过动物（还没点亮，或者是导入的原版存档，那里不放），但里面有生物。
+   * 单独存，不能算进 entities，不然这个区块以后就不放动物了
+   */
+  strays?: MobSave[]
 }
 
 export interface SaveStore {

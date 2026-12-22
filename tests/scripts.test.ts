@@ -18,6 +18,7 @@ const { parseState, fullStateName } = await import('../src/terrain/blocks')
 const { default: Chunk } = await import('../src/terrain/chunk/Chunk')
 const { RandomTicker } = await import('../src/terrain/randomTick')
 const { ScriptHost, blockInfo } = await import('../src/mod/script')
+const { Experience } = await import('../src/player/xp')
 type Bridge = import('../src/mod/script').GameBridge
 type ItemStack = import('../src/items/items').ItemStack
 
@@ -44,6 +45,8 @@ function fakeWorld() {
   const messages: [string, string][] = []
   const drops: [number, number, number, ItemStack][] = []
   const inventory: ItemStack[] = []
+  const xp = new Experience()
+  const xpDrops: [number, number, number, number][] = []
   const state = { x: 0.5, y: 5, z: 0.5, health: 10, mode: 'survival' as 'survival' | 'creative', sneaking: false, held: null as ItemStack | null, time: 0, consumed: 0 }
   const player = {
     get x() {
@@ -73,6 +76,14 @@ function fakeWorld() {
     consumeHeld: (n: number) => {
       if (state.mode === 'survival') state.consumed += n
     },
+    get level() {
+      return xp.level
+    },
+    get totalXp() {
+      return xp.total
+    },
+    giveXp: (n: number) => xp.add(n),
+    giveLevels: (n: number) => xp.addLevels(n),
     teleport: (x: number, y: number, z: number) => Object.assign(state, { x, y, z })
   }
   const bridge: Bridge = {
@@ -87,6 +98,7 @@ function fakeWorld() {
       return true
     },
     dropItem: (x, y, z, st) => void drops.push([x, y, z, st]),
+    dropXp: (x, y, z, n) => void xpDrops.push([x, y, z, n]),
     give: (st) => void inventory.push(st),
     message: (text, where) => void messages.push([where, text]),
     player: () => player,
@@ -94,7 +106,7 @@ function fakeWorld() {
     getTime: () => state.time,
     setTime: (t) => void (state.time = t)
   }
-  return { bridge, state, messages, drops, inventory, chunks }
+  return { bridge, state, messages, drops, inventory, chunks, xp, xpDrops }
 }
 
 /** 一个只有脚本的 mod */
@@ -439,4 +451,20 @@ test('mod 包里的脚本：读进来；mod.json 写了但没有文件、路径�
   await assert.rejects(packageFromFiles(files({ 'mod.json': JSON.stringify(manifest) }), 'zz.zip'), /script: main\.js，但包里没有这个文件/)
   for (const bad of ['../main.js', '/main.js', 'main.ts', 'a/../../b.js']) assert.throws(() => validateMod({ ...manifest, script: bad }), /script 要是/, bad)
   validateMod({ ...manifest, script: 'scripts/main.js' })
+})
+
+test('v18：经验：/xp 命令、mc.player.level / giveXp / giveLevels、mc.world.dropXp', () => {
+  const g = fakeWorld()
+  const host = new ScriptHost(g.bridge)
+  host.input('/xp 100')
+  assert.equal(g.xp.total, 100)
+  assert.equal(g.xp.level, 7)
+  host.input('/xp add 3 levels')
+  assert.equal(g.xp.level, 10)
+  assert.match(host.input('/xp query')[0], /10 级，一共 100 点/)
+  assert.match(host.input('/xp abc')[0], /数量要是数字/)
+  host.load([scriptMod('x', "mc.on('eat', () => { mc.world.dropXp(1.5, 2, 3, 9); mc.player.giveXp(1); mc.player.message(mc.player.level + '/' + mc.player.totalXp) })")])
+  host.emit('eat', { item: { id: 'minecraft:apple', count: 1 } })
+  assert.deepEqual(g.xpDrops, [[1, 2, 3, 9]])
+  assert.deepEqual(g.messages.at(-1), ['chat', '10/101'])
 })

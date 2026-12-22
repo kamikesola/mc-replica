@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import type Terrain from '../terrain'
 import { itemIcon } from '../ui/icons'
 import type { Arrow } from './arrow'
+import { orbIcon, type ExperienceOrb } from './orb'
+import type { ThrownItem } from './thrown'
 import type { Mob } from './mob'
 import { Monster } from './monster'
 import { cubeFaces, MODELS, SHEEP_FUR, SPIDER_EYES, woolColor, type ModelDef } from './models'
@@ -496,6 +498,223 @@ function paintArrow(): HTMLCanvasElement {
   g.fillRect(1, 6, 3, 3)
   g.fillStyle = '#6b4a2b'
   g.fillRect(2, 7, 1, 1)
+  return c
+}
+
+// ---------------------------------------------------------------- 经验球、投掷物、小心心（v18）
+
+const pixelTexture = (image: HTMLCanvasElement | HTMLImageElement): THREE.Texture => {
+  const t = new THREE.Texture(image)
+  t.magFilter = THREE.NearestFilter
+  t.minFilter = THREE.NearestFilter
+  t.colorSpace = THREE.SRGBColorSpace
+  t.needsUpdate = true
+  return t
+}
+
+/** 光照贴图里 (方块光, 天空光) 那一格的颜色 */
+const lightColor = (lightmap: Uint8Array, sky: number, block: number): [number, number, number] => {
+  const i = (sky * 16 + block) * 3
+  return [lightmap[i] / 255, lightmap[i + 1] / 255, lightmap[i + 2] / 255]
+}
+
+/**
+ * 经验球（原版 ExperienceOrbRenderer）：始终朝着镜头的 0.3 格小图，11 种大小（贴图 4 × 4 格，点数越多越大）；
+ * 颜色在黄绿之间来回变：红 = (sin(时间 / 2) + 1) / 2，绿 1，蓝 = (sin(时间 / 2 + 4.19) + 1) / 10；自己带 7 级亮度，半透明
+ */
+export class OrbRenderer {
+  private readonly group = new THREE.Group()
+  private readonly sprites = new Map<ExperienceOrb, THREE.Sprite>()
+  private readonly canvas = paintOrbs()
+  private readonly icons: THREE.Texture[]
+
+  constructor(
+    scene: THREE.Scene,
+    private readonly terrain: Terrain
+  ) {
+    scene.add(this.group)
+    this.icons = Array.from({ length: 11 }, (_, i) => {
+      const t = pixelTexture(this.canvas)
+      t.repeat.set(0.25, 0.25)
+      t.offset.set((i % 4) / 4, 1 - (Math.floor(i / 4) + 1) / 4)
+      return t
+    })
+    terrain.pack?.image('entity/experience_orb').then((img) => {
+      if (!img) return
+      const g = this.canvas.getContext('2d')!
+      g.clearRect(0, 0, 64, 64)
+      g.drawImage(img, 0, 0, 64, 64)
+      for (const t of this.icons) t.needsUpdate = true
+    })
+  }
+
+  update(orbs: ExperienceOrb[], t: number, lightmap: Uint8Array): void {
+    const alive = new Set(orbs)
+    for (const [o, sp] of this.sprites) {
+      if (alive.has(o)) continue
+      this.group.remove(sp)
+      sp.material.dispose()
+      this.sprites.delete(o)
+    }
+    for (const o of orbs) {
+      let sp = this.sprites.get(o)
+      if (!sp) {
+        sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.icons[orbIcon(o.value)], transparent: true, opacity: 0.75, alphaTest: 0.05 }))
+        sp.scale.setScalar(0.3)
+        this.sprites.set(o, sp)
+        this.group.add(sp)
+      }
+      const lp = (a: number, b: number) => a + (b - a) * t
+      const [x, y, z] = [lp(o.prevPos.x, o.pos.x), lp(o.prevPos.y, o.pos.y), lp(o.prevPos.z, o.pos.z)]
+      sp.position.set(x, y + 0.175, z)
+      const l = this.terrain.lightAt(Math.floor(x), Math.floor(y + 0.25), Math.floor(z))
+      const [r, g, b] = lightColor(lightmap, l?.sky ?? 15, Math.min(15, (l?.block ?? 0) + 7))
+      const f = (o.age + t) / 2
+      sp.material.color.setRGB(((Math.sin(f) + 1) / 2) * r, g, ((Math.sin(f + 4.1887903) + 1) / 10) * b, THREE.SRGBColorSpace)
+    }
+  }
+}
+
+/** 没有资源包时的经验球：11 个越来越大的小圆球，白的，上色交给材质 */
+function paintOrbs(): HTMLCanvasElement {
+  const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 })
+  const g = c.getContext('2d')!
+  for (let i = 0; i < 11; i++) {
+    const r = 2 + i * 0.55
+    for (let y = 0; y < 16; y++)
+      for (let x = 0; x < 16; x++) {
+        const d = Math.hypot(x - 7.5, y - 7.5)
+        if (d > r) continue
+        // 中间亮，外面一圈暗，左上角一点高光
+        const v = Math.hypot(x - 6, y - 6) < r * 0.3 ? 255 : d > r - 1.2 ? 150 : 215
+        g.fillStyle = `rgb(${v},${v},${v})`
+        g.fillRect((i % 4) * 16 + x, Math.floor(i / 4) * 16 + y, 1, 1)
+      }
+  }
+  return c
+}
+
+/** 扔出去的鸡蛋、雪球、附魔之瓶（原版 ThrownItemRenderer）：朝着镜头的物品图标 */
+export class ThrownRenderer {
+  private readonly group = new THREE.Group()
+  private readonly sprites = new Map<ThrownItem, THREE.Sprite>()
+  private readonly textures = new Map<string, THREE.Texture>()
+
+  constructor(
+    scene: THREE.Scene,
+    private readonly terrain: Terrain
+  ) {
+    scene.add(this.group)
+  }
+
+  private texture(item: string): THREE.Texture {
+    let t = this.textures.get(item)
+    if (!t) {
+      const canvas = paintThrown(item)
+      const tex = pixelTexture(canvas)
+      t = tex
+      this.textures.set(item, tex)
+      this.terrain.pack?.image(`item/${item.replace('minecraft:', '')}`).then((img) => {
+        if (!img) return
+        const g = canvas.getContext('2d')!
+        g.clearRect(0, 0, 16, 16)
+        g.drawImage(img, 0, 0, 16, 16)
+        tex.needsUpdate = true
+      })
+    }
+    return t
+  }
+
+  update(list: ThrownItem[], t: number, lightmap: Uint8Array): void {
+    const alive = new Set(list)
+    for (const [o, sp] of this.sprites) {
+      if (alive.has(o)) continue
+      this.group.remove(sp)
+      sp.material.dispose()
+      this.sprites.delete(o)
+    }
+    for (const o of list) {
+      let sp = this.sprites.get(o)
+      if (!sp) {
+        sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.texture(o.item), transparent: true, alphaTest: 0.1 }))
+        sp.scale.setScalar(0.5)
+        this.sprites.set(o, sp)
+        this.group.add(sp)
+      }
+      const lp = (a: number, b: number) => a + (b - a) * t
+      sp.position.set(lp(o.prevPos.x, o.pos.x), lp(o.prevPos.y, o.pos.y) + 0.125, lp(o.prevPos.z, o.pos.z))
+      const l = this.terrain.lightAt(Math.floor(sp.position.x), Math.floor(sp.position.y), Math.floor(sp.position.z))
+      sp.material.color.setRGB(...lightColor(lightmap, l?.sky ?? 15, l?.block ?? 0), THREE.SRGBColorSpace)
+    }
+  }
+}
+
+/** 没有资源包时的投掷物：椭圆的蛋、圆的雪球、装着黄绿色东西的瓶子 */
+function paintThrown(item: string): HTMLCanvasElement {
+  const c = Object.assign(document.createElement('canvas'), { width: 16, height: 16 })
+  const g = c.getContext('2d')!
+  const [fill, edge, rx, ry] = item === 'minecraft:egg' ? ['#e6d5a0', '#b59a63', 4.5, 6] : item === 'minecraft:snowball' ? ['#ffffff', '#b9cfe0', 5.5, 5.5] : ['#c8e05a', '#8fa8a8', 5, 5]
+  const cy = item === 'minecraft:experience_bottle' ? 9.5 : 7.5
+  for (let y = 0; y < 16; y++)
+    for (let x = 0; x < 16; x++) {
+      const d = Math.hypot((x - 7.5) / (rx as number), (y - cy) / (ry as number))
+      if (d > 1) continue
+      g.fillStyle = (d > 0.8 ? edge : fill) as string
+      g.fillRect(x, y, 1, 1)
+    }
+  if (item === 'minecraft:experience_bottle') {
+    g.fillStyle = '#8fa8a8'
+    g.fillRect(6, 3, 4, 2)
+    g.fillStyle = '#9b6b3a'
+    g.fillRect(6, 1, 4, 2)
+  }
+  return c
+}
+
+/** 动物头上的小心心（原版 HeartParticle：慢慢往上飘，16 tick 消失）、喂幼崽时的绿星星 */
+export class SparkleFx {
+  private readonly group = new THREE.Group()
+  private readonly list: { sprite: THREE.Sprite; age: number; vy: number }[] = []
+  private readonly heart = pixelTexture(paintArt(['.oo...oo.', 'oxxo.oxxo', 'oxwxoxxxo', 'oxxxxxxxo', 'oxxxxxxxo', '.oxxxxxo.', '..oxxxo..', '...oxo...', '....o....'], { o: '#7a0c0c', x: '#e02020', w: '#ffb0b0' }))
+  private readonly happy = pixelTexture(paintArt(['....x....', '....x....', '...xwx...', '..xwwwx..', 'xxwwwwwxx', '..xwwwx..', '...xwx...', '....x....', '....x....'], { x: '#3fbf3f', w: '#b8ffb0' }))
+
+  constructor(scene: THREE.Scene) {
+    scene.add(this.group)
+  }
+
+  add(x: number, y: number, z: number, kind: 'heart' | 'happy'): void {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: kind === 'heart' ? this.heart : this.happy, alphaTest: 0.1 }))
+    sprite.position.set(x, y, z)
+    sprite.scale.setScalar(kind === 'heart' ? 0.3 : 0.18)
+    this.group.add(sprite)
+    this.list.push({ sprite, age: 0, vy: kind === 'heart' ? 0.1 : 0.02 })
+  }
+
+  /** dt：经过了多少 tick */
+  update(dt: number): void {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const p = this.list[i]
+      p.age += dt
+      p.sprite.position.y += p.vy * dt
+      p.vy *= Math.pow(0.86, dt)
+      if (p.age < 16) continue
+      this.group.remove(p.sprite)
+      p.sprite.material.dispose()
+      this.list.splice(i, 1)
+    }
+  }
+}
+
+function paintArt(rows: string[], palette: Record<string, string>): HTMLCanvasElement {
+  const c = Object.assign(document.createElement('canvas'), { width: rows[0].length, height: rows.length })
+  const g = c.getContext('2d')!
+  rows.forEach((r, y) =>
+    [...r].forEach((ch, x) => {
+      if (!palette[ch]) return
+      g.fillStyle = palette[ch]
+      g.fillRect(x, y, 1, 1)
+    })
+  )
   return c
 }
 

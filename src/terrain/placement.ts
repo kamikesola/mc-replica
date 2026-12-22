@@ -1,6 +1,7 @@
 import { BLOCK_BY_NAME, BLOCK_OF, BlockType, COLLISION, FLUIDS, FluidKind, NAME_BY_STATE, propOf, stateOf, STURDY, withState } from './blocks'
 import TAGS from './worldgen/feature/blockTags.json'
 import { wireShape } from './redstone'
+import { NEEDS_SUPPORT, survives } from './plants'
 
 /**
  * 放方块、方块更新（v9）：原版的 getStateForPlacement 和 updateShape。
@@ -12,12 +13,14 @@ import { wireShape } from './redstone'
  *      （栅栏连过来，楼梯拐弯，门的另一半跟着开关、跟着被挖掉……）。邻居改了又会通知它的邻居
  * 挖方块也一样，只是放的是空气。
  *
- * 这里照抄了常见的几类方块；红石线、箱子拼成大箱子、能不能“存活”（比如火把底下的方块被挖掉）还没做。
+ * 这里照抄了常见的几类方块；v17 起植物有了“能不能存活”（plants.ts）；火把、梯子之类底下的方块被挖掉还不会掉。
  */
 
 /** 读方块的接口：没加载的地方返回 null */
 export interface PlaceWorld {
   get(x: number, y: number, z: number): number | null
+  /** v17：天空光、方块光（作物、蘑菇要看）；不给就当成够亮 */
+  light?(x: number, y: number, z: number): { sky: number; block: number } | null
 }
 
 // ---------------------------------------------------------------- 方向（原版 Direction 的顺序）
@@ -235,6 +238,9 @@ function chestPlacement(w: PlaceWorld, x: number, y: number, z: number, b: numbe
  */
 export function updateShape(w: PlaceWorld, x: number, y: number, z: number, s: number, d: Dir, n: number): number {
   const name = nameOf(s)
+  // v17：植物待不住了（下面的土没了、甘蔗旁边的水没了……）；瓜被摘了，茎变回长满的样子
+  if (NEEDS_SUPPORT[s] && !survives(w, x, y, z, s)) return BlockType.air
+  if (name.startsWith('attached_') && DIR_NAMES[d] === propOf(s, 'facing') && nameOf(n) !== name.slice(9, -5)) return stateOf(block(name.slice(9)), { age: 7 })
   // v9.1：红石线的连接（见 redstone.ts）
   if (name === 'redstone_wire') return wireShape(w, x, y, z, s)
   // 含水的方块：原版在这里安排水的计划刻，我们的流体按格子更新，不用管
@@ -399,6 +405,7 @@ export function placement(w: PlaceWorld, ctx: PlaceContext): Placement | null {
     if (above === null || !replaceable(above)) return null
     let lower = finish(b)
     if (propOf(b, 'facing') !== undefined) lower = withState(lower, { facing: DIR_NAMES[opposite(player)] }) // 小型垂滴叶
+    if (!survives(w, x, y, z, lower)) return null // v17
     const aboveWater = isWaterSource(above)
     let upper = withState(lower, { half: 'upper' })
     if (propOf(upper, 'waterlogged') !== undefined) upper = withState(upper, { waterlogged: aboveWater })
@@ -427,6 +434,18 @@ export function placement(w: PlaceWorld, ctx: PlaceContext): Placement | null {
         : withState(b, { facing: DIR_NAMES[opposite(player)], half: ctx.face === Dir.up ? 'bottom' : 'top' })
   } else if (inTag('fence_gates', b)) {
     s = withState(b, { facing: DIR_NAMES[player] })
+  } else if (inTag('leaves', b)) {
+    // v17：玩家放的树叶不会腐烂（persistent）；distance = 离原木几格（原版 LeavesBlock.updateDistance）
+    let distance = 7
+    for (const [dx, dy, dz] of DIR_VEC) {
+      const n = w.get(x + dx, y + dy, z + dz)
+      if (n !== null) distance = Math.min(distance, (inTag('logs', n) ? 0 : inTag('leaves', n) ? Number(propOf(n, 'distance')) : 7) + 1)
+    }
+    s = withState(b, { persistent: true, distance })
+  } else if (isBlock(b, 'cocoa')) {
+    // v17：贴在点的那一面上，朝着原木
+    if (ctx.face < 2) return null
+    s = withState(b, { facing: DIR_NAMES[opposite(ctx.face)] })
   } else if (isBlock(b, 'ladder')) {
     if (ctx.face < 2) return null
     s = withState(b, { facing: DIR_NAMES[ctx.face] })
@@ -438,6 +457,7 @@ export function placement(w: PlaceWorld, ctx: PlaceContext): Placement | null {
   } else if (propOf(b, 'facing') !== undefined) {
     s = withState(b, { facing: facingFor(b, name, ctx, player) })
   }
+  if (!survives(w, x, y, z, s)) return null // v17：花草、作物要放在能长的地方
   // 连接、形状：按周围的方块算一遍（和放下以后邻居通知自己的结果一样）
   s = finish(s)
   for (let d = 0; d < 6; d++) {
@@ -508,9 +528,9 @@ export function useBlock(s: number, yaw: number): number | null {
 
 /**
  * 原版 updateNeighbourShapes：(x,y,z) 变了，6 个邻居各自 updateShape；变了的邻居再通知它的邻居（最多 depth 层）。
- * set 负责真正写进世界（会顺便重建网格、更新光照）
+ * set 负责真正写进世界（会顺便重建网格、更新光照）；v17 起多给一个 old（原来的状态：变成空气的植物要掉东西）
  */
-export function neighborUpdates(w: PlaceWorld, set: (x: number, y: number, z: number, s: number) => void, x: number, y: number, z: number, depth = 16): void {
+export function neighborUpdates(w: PlaceWorld, set: (x: number, y: number, z: number, s: number, old: number) => void, x: number, y: number, z: number, depth = 16): void {
   if (depth <= 0) return
   const s = w.get(x, y, z)
   if (s === null) return
@@ -523,7 +543,7 @@ export function neighborUpdates(w: PlaceWorld, set: (x: number, y: number, z: nu
     if (n === null || n === BlockType.air) continue
     const next = updateShape(w, nx, ny, nz, n, opposite(d as Dir), s)
     if (next !== n) {
-      set(nx, ny, nz, next)
+      set(nx, ny, nz, next, n)
       neighborUpdates(w, set, nx, ny, nz, depth - 1)
     }
   }

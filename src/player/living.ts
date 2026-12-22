@@ -33,6 +33,8 @@ import { EXHAUSTION, type Vitals } from './vitals'
 export interface LivingWorld extends MoveWorld {
   /** 世界最低的 y（主世界 -64）：低于它 64 格就是掉出世界 */
   minY: number
+  /** v17：落到 (x, y, z) 这个方块上（摔了 distance 格；size = 宽² × 高，原版耕地看它决定踩不踩得坏） */
+  onLand?(x: number, y: number, z: number, distance: number, size: number): void
 }
 
 export interface TickInfo {
@@ -166,7 +168,12 @@ function afterMove(p: Player, v: Vitals, sneaking: boolean, world: LivingWorld):
   }
   if (p.flying) v.fallDistance = 0
   else if (p.onGround) {
-    if (v.fallDistance > 0) fallOn(v, world.block(...onPosLegacy(p, world)), v.fallDistance, sneaking)
+    if (v.fallDistance > 0) {
+      const at = onPosLegacy(p, world)
+      const s = world.block(...at)
+      world.onLand?.(...at, v.fallDistance, p.body.width * p.body.width * p.body.height)
+      fallOn(v, s, v.fallDistance, sneaking)
+    }
     v.fallDistance = 0
   } else if (p.movedY < 0) v.fallDistance = Math.fround(v.fallDistance - Math.fround(p.movedY))
 

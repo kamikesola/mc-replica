@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { BLOCK_OF, BlockType, FLUID_KIND, FluidKind, isSolid, withState } from './blocks'
+import { BLOCK_OF, BlockType, FLUID_KIND, FluidKind, FLUIDS, isSolid, propOf, withState } from './blocks'
 import Chunk, { CHUNK_SIZE } from './chunk/Chunk'
 import Section from './chunk/Section'
 import { FluidTicker } from './fluid/FluidTicker'
@@ -13,7 +13,9 @@ import type { ChunkData, WorldInfo } from './worker/protocol'
 import { bakeAll, setModels } from './models'
 import { loadPackTextures, loadResourcePack, type LoadedPack } from './models/pack'
 import { regionChunk } from '../save/anvil'
-import { neighborUpdates } from './placement'
+import { neighborUpdates, type PlaceWorld } from './placement'
+import { Growth, type GrowthWorld } from './growth'
+import { NEEDS_SUPPORT } from './plants'
 import { Redstone } from './redstone'
 import type { WorldSave } from '../save/WorldSave'
 import WorkerPool from './worker/pool'
@@ -73,16 +75,50 @@ export default class Terrain {
   /**
    * 玩家改一格（v9 / v9.1）：写进去，邻居的形状跟着变（placement.neighborUpdates），再让红石算一遍
    */
-  updateBlock(x: number, y: number, z: number, s: number): void {
-    const world = { get: (x: number, y: number, z: number) => this.getBlock(x, y, z) }
-    this.setBlock(x, y, z, s)
-    this.redstone.changed(x, y, z)
-    neighborUpdates(world, (nx, ny, nz, ns) => {
-      this.setBlock(nx, ny, nz, ns)
-      this.redstone.changed(nx, ny, nz)
+  updateBlock(x: number, y: number, z: number, s: number, now = true): void {
+    // v17：now = false 时不马上重建网格，等这一帧结束一起重建（作物、树自己长的，一次可能改几百格）
+    const set = (x: number, y: number, z: number, s: number) => {
+      if (now) this.setBlock(x, y, z, s)
+      else if (this.writeBlock(x, y, z, s)) this.fluids.blockChanged(x, y, z)
+      this.redstone.changed(x, y, z)
+      this.growth.changed(x, y, z)
+    }
+    set(x, y, z, s)
+    neighborUpdates(this.placeWorld, (nx, ny, nz, ns, old) => {
+      set(nx, ny, nz, ns)
+      // v17：待不住的植物掉东西；两格高的花草，另一半没了跟着没的那一半不掉（挖的那一半已经掉了）
+      if (ns === BlockType.air && NEEDS_SUPPORT[old] && !(propOf(old, 'half') === 'lower' && this.getBlock(nx, ny + 1, nz) === BlockType.air)) this.onDrop?.(nx, ny, nz, old)
     }, x, y, z)
     this.redstone.process()
   }
+
+  /** 给放方块、方块更新看的世界（v17 起带光照：作物、蘑菇要看亮度） */
+  readonly placeWorld: PlaceWorld = { get: (x, y, z) => this.getBlock(x, y, z), light: (x, y, z) => this.lightAt(x, y, z) }
+
+  /** v17：方块自己掉了（植物没了支撑、树叶腐烂），按战利品表掉东西（Control 设） */
+  onDrop: ((x: number, y: number, z: number, s: number) => void) | null = null
+  /** v17：耕地变回泥土时把站在上面的往上抬（Control 设） */
+  onPushUp: ((x: number, y: number, z: number) => void) | null = null
+  /** v17：天黑的程度 0..11（Control 设） */
+  skyDarken: () => number = () => 0
+
+  /** 作物、树苗、草、树叶……自己变化（v17）；哪些格子被挑中见 randomTick.ts */
+  growth = new Growth(
+    ((t: Terrain): GrowthWorld => ({
+      get minY() {
+        return t.info?.minY ?? -64
+      },
+      get height() {
+        return t.info?.height ?? 384
+      },
+      get: (x, y, z) => t.getBlock(x, y, z),
+      set: (x, y, z, s) => t.updateBlock(x, y, z, s, false),
+      light: (x, y, z) => t.lightAt(x, y, z),
+      skyDarken: () => t.skyDarken(),
+      drop: (x, y, z, s) => t.onDrop?.(x, y, z, s),
+      pushUp: (x, y, z) => t.onPushUp?.(x, y, z)
+    }))(this)
+  )
 
   /** 打开着的存档（v8）；null 表示不保存 */
   world: WorldSave | null = null
@@ -113,7 +149,12 @@ export default class Terrain {
   /** 流体流动（计划刻） */
   fluids = new FluidTicker({
     get: (x, y, z) => this.getBlock(x, y, z),
-    set: (x, y, z, b) => this.writeBlock(x, y, z, b)
+    set: (x, y, z, b) => {
+      // v17：水冲掉花草、庄稼时掉东西（原版 WaterFluid.beforeDestroyingBlock；岩浆是烧掉，不掉）
+      const old = this.getBlock(x, y, z)
+      if (old !== null && old !== BlockType.air && FLUIDS[old].kind === FluidKind.none && FLUIDS[b].kind === FluidKind.water) this.onDrop?.(x, y, z, old)
+      return this.writeBlock(x, y, z, b)
+    }
   })
 
   constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
@@ -130,6 +171,7 @@ export default class Terrain {
     for (const [k, list] of blockEntities ?? []) this.blockEntities.load(k, list)
     this.redstone.clear()
     this.fluids.clear()
+    this.growth.clear()
     this.reload()
     this.info = await this.pool.broadcast('init', { seed, settings })
     this.gen.reset(this.info.features)
@@ -317,6 +359,7 @@ export default class Terrain {
   tick(): void {
     this.fluids.tick()
     this.redstone.tick()
+    this.growth.tick()
     this.tickBlockEntities()
     if (this.daylightCycle) this.dayTime++
   }

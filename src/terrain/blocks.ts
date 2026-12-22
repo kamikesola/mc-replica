@@ -521,10 +521,22 @@ for (const d of modBlocks()) {
   NAME_BY_BLOCK[b] = d.id
 }
 
+const CROP_TEXTURE = /^minecraft:(wheat|carrots|potatoes|beetroots|nether_wart|(?:attached_)?(?:melon|pumpkin)_stem)$/
 // v13：没有资源包时床和梯子的画法（原版的床是方块实体，没有方块模型；梯子原来画成了十字）
 BLOCKS.forEach((info, b) => {
   const name = NAME_BY_BLOCK[b] ?? ''
   if (name.endsWith('_bed')) Object.assign(info, { shape: 'bed', textures: { top: 'bed_top_foot', side: 'bed_side', bottom: 'planks' } })
+  // v17：庄稼按 age 换纹理（FACE_TEXTURES 里），这里只定形状和第一级的样子
+  const crop = CROP_TEXTURE.exec(name)?.[1]
+  if (crop) {
+    const t = `${crop.endsWith('_stem') ? 'gourd_stem' : crop}_0` as TextureName
+    Object.assign(info, { shape: 'cross', textures: { top: t, side: t, bottom: t } })
+  }
+  if (/^minecraft:(oak|spruce|birch|jungle|acacia|cherry|dark_oak|pale_oak)_sapling$/.test(name)) {
+    const t = name.slice(10) as TextureName
+    Object.assign(info, { shape: 'cross', textures: { top: t, side: t, bottom: t } })
+  }
+  if (name === 'minecraft:farmland') Object.assign(info, { textures: { top: 'farmland', side: 'dirt', bottom: 'dirt' } })
   if (name === 'minecraft:ladder') Object.assign(info, { shape: 'ladder', textures: { top: 'ladder', side: 'ladder', bottom: 'ladder' } })
 })
 
@@ -622,6 +634,14 @@ export const FACE_TEXTURES: Uint16Array = (() => {
     else if (axis === 'z') faces = [side, side, side, side, top, top]
     if (p('snowy') === 'true') faces = [faces[0], faces[1], faces[2], faces[3], faces[4], faces[5]].map((f, i) => (i === 2 || i === 3 ? f : 'grass_snow_side')) as TextureName[]
     if (/_mushroom_block$|mushroom_stem$/.test(NAME_BY_BLOCK[BLOCK_OF[s]] ?? '')) faces = faces.map((f, i) => (p(MUSHROOM_FACES[i]) === 'false' ? 'mushroom_block_inside' : f))
+    // v17：庄稼的每一级（原版：胡萝卜、马铃薯 8 级只有 4 张图，下界疣 4 级 3 张图）
+    const crop = CROP_TEXTURE.exec(NAME_BY_BLOCK[BLOCK_OF[s]] ?? '')?.[1]
+    if (crop) {
+      const age = Number(p('age') ?? 7)
+      const tex = crop.endsWith('_stem') ? `gourd_stem_${age}` : crop === 'wheat' || crop === 'beetroots' ? `${crop}_${age}` : crop === 'nether_wart' ? `nether_wart_${[0, 1, 1, 2][age]}` : `${crop}_${[0, 0, 1, 1, 2, 2, 2, 3][age]}`
+      faces = faces.map(() => tex as TextureName)
+    }
+    if (p('moisture') === '7') faces[3] = 'farmland_moist'
     if (p('berries') === 'true') faces = faces.map((f) => (f === 'cave_vines' ? 'cave_vines_lit' : f === 'cave_vines_plant' ? 'cave_vines_plant_lit' : f))
     if (p('half') === 'lower' && /sunflower|lilac|rose_bush|peony/.test(NAME_BY_BLOCK[BLOCK_OF[s]] ?? '')) faces = faces.map(() => 'tall_flower_bottom')
     t.set(

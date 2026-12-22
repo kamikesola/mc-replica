@@ -1,4 +1,17 @@
-import { BlockType, FLUIDS, FluidKind, type FluidState, fluidBlock, SOLID } from '../blocks'
+import { BlockType, FLUIDS, FluidKind, type FluidState, fluidBlock, NAME_BY_STATE, propOf, SOLID, STATE_COUNT } from '../blocks'
+import { isSolidBlock } from '../plants'
+
+/**
+ * 流体进不去的方块（原版 FlowingFluid.canHoldAnyFluid：isSolid 的，外加门、告示牌、梯子、甘蔗……；
+ * 能含水的方块只收水源，流动的水也进不去——canPlaceLiquid）。已经含水的照旧，水能从它里面流出来。
+ * v17 以前只看是不是完整方块，水会把耕地、台阶、楼梯、栅栏、垂滴叶冲掉
+ */
+const BLOCKS_FLOW = Uint8Array.from({ length: STATE_COUNT }, (_, s) => {
+  if (SOLID[s]) return 1
+  const logged = propOf(s, 'waterlogged')
+  if (logged === 'true') return 0
+  return logged === 'false' || isSolidBlock(s) || /_door$|_sign$|^minecraft:(ladder|sugar_cane|bubble_column|nether_portal|end_portal|structure_void)$/.test(NAME_BY_STATE[s]) ? 1 : 0
+})
 
 /**
  * 流体流动：移植自原版 1.21.1 的 FlowingFluid / WaterFluid / LavaFluid / LiquidBlock。
@@ -79,7 +92,7 @@ export class FluidTicker {
   /** 实心或没加载（流体不能进去） */
   private blocked(x: number, y: number, z: number): boolean {
     const b = this.world.get(x, y, z)
-    return b === null || SOLID[b] === 1
+    return b === null || BLOCKS_FLOW[b] === 1
   }
 
   /** 安排 (x, y, z) 在 delay tick 后更新（已经安排过就不重复安排） */

@@ -7,8 +7,7 @@ import type Chunk from './chunk/Chunk'
  * 挑到的方块如果“会随机刻”，就调它的 randomTick（原版：作物长大、草蔓延、树叶腐烂、冰融化……）。
  * 一格方块平均 4096 / 3 ≈ 1365 tick（68 秒）被挑中一次。
  *
- * 原版自己的那些随机刻行为我们还没做，所以现在“会随机刻”的只有 mod 脚本用 mc.onRandomTick 登记过的方块；
- * 一个都没登记时整个跳过（不花时间，也不动别的东西）。
+ * “会随机刻”的方块：v17 起是原版的那些（growth.ts 的 RANDOM_TICKING），加上 mod 脚本用 mc.onRandomTick 登记过的。
  *
  * 挑格子用原版的 LCG（ServerLevel.getBlockRandomPos）：randValue = randValue × 3 + 1013904223，
  * 取 k = randValue >> 2，x = k & 15，y = k >> 16 & 15，z = k >> 8 & 15。

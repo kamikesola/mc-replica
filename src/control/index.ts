@@ -9,6 +9,7 @@ import { Inventory } from '../items/inventory'
 import { destroyProgress } from '../items/mining'
 import { canBreakInCreative, damageOnAttack, damageTool, isCorrectTool, miningSpeed } from '../items/tools'
 import { blockOfItem, itemOfBlock, type ItemStack } from '../items/items'
+import { builtinLoot } from '../items/builtinLoot'
 import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
 import { chestPartnerDir, DIR_VEC, dirOf, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
 import { isConductor, useRedstone } from '../terrain/redstone'
@@ -29,6 +30,7 @@ import { lineOfSight } from '../entity/clip'
 import { fixedTime, serverSkyDarken } from '../sky/formulas'
 import { cos as mthCos } from '../terrain/worldgen/math/Mth'
 import { blockLootTable } from '../mod/content'
+import { RANDOM_TICKING } from '../terrain/growth'
 import { blockInfo, type Face, type GameBridge, type ScriptHost } from '../mod/script'
 import {
   bedAt,
@@ -201,10 +203,15 @@ export default class Control {
         return b === null ? FULL_CUBE : collisionBoxes(b)
       },
       block: (x, y, z) => terrain.getBlock(x, y, z) ?? BlockType.bedrock,
+      onLand: (x, y, z, distance, size) => this.trample(x, y, z, distance, size),
       get minY() {
         return terrain.info?.minY ?? -64
       }
     }
+    // v17：自己掉的方块（没了支撑的植物、腐烂的树叶）、耕地变泥土、天黑的程度
+    terrain.onDrop = (x, y, z, s) => void this.dropLoot(x, y, z, s)
+    terrain.onPushUp = (x, y, z) => this.pushUp(x, y, z)
+    terrain.skyDarken = () => this.skyDarken
     this.initKeyboard()
     this.initMouse()
     // 创造模式的默认物品栏：v1 起的那 9 种方块
@@ -320,7 +327,10 @@ export default class Control {
       player: () => player,
       chunks: () => this.terrain.chunks.values(),
       getTime: () => this.terrain.dayTime,
-      setTime: (t) => void (this.terrain.dayTime = t)
+      setTime: (t) => void (this.terrain.dayTime = t),
+      // v17：作物、树苗、草、树叶……
+      vanillaTicking: RANDOM_TICKING,
+      vanillaRandomTick: (x, y, z, s) => this.terrain.growth.randomTick(x, y, z, s)
     }
   }
 
@@ -414,7 +424,9 @@ export default class Control {
   // ---------------------------------------------------------------- 挖 / 放
 
   /** 方块世界的读接口（v9，给 terrain/placement.ts 用） */
-  private placeWorld: PlaceWorld = { get: (x, y, z) => this.terrain.getBlock(x, y, z) }
+  private get placeWorld(): PlaceWorld {
+    return this.terrain.placeWorld
+  }
   /** 写一格并通知邻居（v9）：门的另一半、栅栏的连接、楼梯拐弯……；v9.1 起红石也跟着算（Terrain.updateBlock） */
   private setAndUpdate = (x: number, y: number, z: number, s: number) => this.terrain.updateBlock(x, y, z, s)
 
@@ -478,6 +490,7 @@ export default class Control {
       await loadLootTable(name)
       stacks = lootTables.blockDrops(s, tool)
     }
+    stacks ??= builtinLoot(s, tool) // v17：没有原版的表时，庄稼、树叶照样掉对的东西
     if (stacks === null) {
       const item = itemOfBlock(s)
       stacks = item ? [{ item, count: 1 }] : []
@@ -570,12 +583,16 @@ export default class Control {
         if (!this.chestBlocked(t.x, t.y, t.z, s)) this.onOpenScreen({ kind: 'container', x: t.x, y: t.y, z: t.z })
         return true
       }
+      // v17：甜浆果丛摘果子
+      if (s !== null && this.pickBerries(t.x, t.y, t.z, s)) return true
       const used = s === null ? null : (useRedstone(s) ?? useBlock(s, this.yaw))
       if (used !== null) {
         this.setAndUpdate(t.x, t.y, t.z, used)
         return true
       }
     }
+    // v17：锄头、骨粉
+    if (this.useOnBlock(t.x, t.y, t.z, t.ny)) return true
     // v10：手上的物品放下去是哪个方块（木棍、钻石之类放不下去）
     const held = this.held
     const block = held && blockOfItem(held.item)
@@ -603,6 +620,63 @@ export default class Control {
     for (const [x, y, z, s] of result) this.terrain.updateBlock(x, y, z, s)
     if (this.mode === 'survival') this.inventory.take(this.slot, 1)
     return true
+  }
+
+  // ---------------------------------------------------------------- 种地（v17）
+
+  /** 对着方块用锄头、骨粉；用上了返回 true */
+  private useOnBlock(x: number, y: number, z: number, ny: number): boolean {
+    const held = this.held
+    const s = this.terrain.getBlock(x, y, z)
+    if (!held || s === null) return false
+    if (held.item === 'minecraft:bone_meal') {
+      if (!this.terrain.growth.boneMeal(x, y, z, s)) return false
+      if (this.mode === 'survival') this.inventory.take(this.slot, 1)
+      return true
+    }
+    if (!/^minecraft:\w+_hoe$/.test(held.item)) return false
+    // 原版 HoeItem.TILLABLES：草方块、泥土、土径 → 耕地，砂土 → 泥土（都不能点底面，上面要是空气）；缠根泥土 → 泥土，掉一个垂根
+    const name = NAME_BY_BLOCK[BLOCK_OF[s]]
+    let to: string
+    if (name === 'minecraft:rooted_dirt') to = 'minecraft:dirt'
+    else {
+      if (ny < 0 || this.terrain.getBlock(x, y + 1, z) !== BlockType.air) return false
+      if (/^minecraft:(grass_block|dirt|dirt_path)$/.test(name)) to = 'minecraft:farmland'
+      else if (name === 'minecraft:coarse_dirt') to = 'minecraft:dirt'
+      else return false
+    }
+    this.setAndUpdate(x, y, z, parseState(to)!)
+    if (name === 'minecraft:rooted_dirt') this.drops.push(popResource(x, y, z, { item: 'minecraft:hanging_roots', count: 1 }))
+    if (this.mode === 'survival' && !damageOnAttack(held, 1)) this.inventory.slots[this.slot] = null
+    return true
+  }
+
+  /** 原版 SweetBerryBushBlock：长到 2、3 级能摘，摘完回到 1 级；没熟透时拿着骨粉右键是撒骨粉 */
+  private pickBerries(x: number, y: number, z: number, s: number): boolean {
+    if (NAME_BY_BLOCK[BLOCK_OF[s]] !== 'minecraft:sweet_berry_bush') return false
+    const age = Number(propOf(s, 'age'))
+    if (age < 2 || (age < 3 && this.held?.item === 'minecraft:bone_meal')) return false
+    this.drops.push(popResource(x, y, z, { item: 'minecraft:sweet_berries', count: 1 + Math.floor(Math.random() * 2) + (age === 3 ? 1 : 0) }))
+    this.setAndUpdate(x, y, z, withState(s, { age: 1 }))
+    return true
+  }
+
+  /** 踩坏耕地（原版 FarmBlock.fallOn）：摔得越高越容易，跳一下（1.25 格）是 75%；太小的生物（鸡）踩不坏 */
+  private trample(x: number, y: number, z: number, distance: number, size: number): void {
+    const s = this.terrain.getBlock(x, y, z)
+    if (s === null || NAME_BY_BLOCK[BLOCK_OF[s]] !== 'minecraft:farmland') return
+    if (Math.random() < distance - 0.5 && size > 0.512) this.terrain.growth.toDirt(x, y, z)
+  }
+
+  /** 耕地（15/16 高）变成完整的泥土：站在上面的抬上来，不然会陷进去 1/16 格 */
+  private pushUp(x: number, y: number, z: number): void {
+    const lift = (pos: Vec3, width: number) => {
+      const h = width / 2
+      if (pos.x + h > x && pos.x - h < x + 1 && pos.z + h > z && pos.z - h < z + 1 && pos.y >= y + 0.9 && pos.y < y + 1) pos.y = y + 1
+    }
+    lift(this.player.pos, this.player.body.width)
+    for (const m of this.entities.mobs) lift(m.pos, m.body.body.width)
+    for (const d of this.drops) lift(d.pos, 0.25)
   }
 
   /**
@@ -1456,6 +1530,7 @@ export default class Control {
       await loadLootTable(blockLootTable(NAME_BY_BLOCK[BLOCK_OF[s]]))
       stacks = lootTables.blockDrops(s, undefined, r)
     }
+    stacks ??= builtinLoot(s, undefined)?.filter(() => Math.random() <= 1 / r) ?? null
     if (stacks === null) {
       const item = itemOfBlock(s)
       stacks = item && Math.random() <= 1 / r ? [{ item, count: 1 }] : []

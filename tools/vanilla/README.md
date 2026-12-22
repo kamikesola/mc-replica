@@ -211,3 +211,12 @@ python3 tools/vanilla/make-bed-fixture.py   server-extract/META-INF/versions/1.2
   召唤 5 个给定位置和速度的盔甲架，每 `tick step 1` 读一次 Pos，共 40 tick
 - `make-bed-fixture.py` → `tests/fixtures/bed13.json`：12 种床边的场景，召唤带 `SleepingX/Y/Z` 的村民（召唤出来就睡在床上），
   `damage <它> 0` 让它醒（`hurtServer` 一开头就 `stopSleeping`），读 Pos 和 Rotation
+
+## 作物、树苗、草的随机刻（v17）
+
+```text
+javac -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/GrowthDump.java
+python3 tools/vanilla/make-growth-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+写出 `tests/fixtures/growth17.json`。`GrowthDump` 在服务端进程里用固定种子直接调方块的 `randomTick`、骨粉、`canSurvive`，约 2 分半钟。

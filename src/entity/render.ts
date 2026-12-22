@@ -75,7 +75,8 @@ export class MobRenderer {
       this.textures.set(def.texture, (t = tex))
       this.terrain.pack?.image(def.texture).then((img) => {
         if (!img) return
-        const g = canvas.getContext('2d')!
+        // canvas 是 HTMLCanvasElement | OffscreenCanvas，两种的 getContext 合在一起 TypeScript 推不出是 2d 的，要写明
+        const g = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
         g.clearRect(0, 0, canvas.width, canvas.height)
         g.drawImage(img, 0, 0, canvas.width, canvas.height)
         tex.needsUpdate = true

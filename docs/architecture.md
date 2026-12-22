@@ -185,6 +185,19 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 弓：`items/bow.ts`（力度、视野）；Control 的 `using.kind === 'bow'`：按住时 `ticks` 增加，松开 `releaseBow` 造 `Arrow`
   （`pickup`、`crit`、`fromPlayer`），每 tick `pickUpArrows`
 
+### 种地和随机刻（v17）
+
+- `terrain/growth.ts`：`Growth`。`randomTick(x, y, z, s, r)` 按方块种类分派，消耗随机数的顺序和原版一样；`boneMeal`（能不能用、成功率）→ `performBoneMeal`；
+  `changed(x, y, z)` 由 `Terrain.updateBlock` 每写一格调一次，给旁边的树叶、下面的耕地排计划刻，`tick()` 里执行。只通过 `GrowthWorld` 读写世界
+- 亮度两种：`raw`（不减天黑，作物、茎、浆果）、`bright`（减，树苗、草）。没点亮的区块当成 0
+- `terrain/saplings.ts`：`advanceTree` → 用地物的 `treeFeature` 长在一张临时表里，长不下、伸到没加载的区块就作废。`TREES` 是手抄的参数，测试里和数据包比
+- `terrain/plants.ts`：`survives`、`NEEDS_SUPPORT`。`placement.updateShape` 开头检查，待不住返回空气；`Terrain.updateBlock` 看到“植物变空气”就 `onDrop`。
+  `isSolidBlock` = 原版 `calculateSolid`（按碰撞箱外框），耕地、仙人掌、流体都用它
+- `Terrain.updateBlock(…, now = false)`：不马上重建网格，等这一帧的 `flushRemesh`（一棵树几百格）
+- `Control`：`useOnBlock`（锄头、骨粉）、`pickBerries`、`trample`（`LivingWorld.onLand`）、`pushUp`（耕地变泥土时抬 1/16 格）
+- `items/builtinLoot.ts`：没有原版战利品表时庄稼、树叶、草掉什么
+- `worldgen/feature/tree.ts`：`setDirtAt` 走 `setLog`（泥土算进原木集合）；`updateLeaves` 按 Java HashSet 的顺序取（`JavaPosSet`），所以结果和绝对坐标有关
+
 ### 脚本 mod（v16）
 
 - `mod/script.ts`：`ScriptHost`。`load(mods())` 按 id 顺序用 `new Function('mc', 源代码)` 运行每个 mod 的脚本，给它一个自己的 `mc` 对象；
@@ -194,7 +207,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 事件在 `control/index.ts` 里发：`placeBlock`（右键）开头 `useBlock`，放之前 `placeBlock`；`breakBlock` 开头；鼠标右键没用掉时 `useItem`（在吃、拉弓之前）；
   `tickUsing` 吃完 `eat`；`attack` 算完伤害、还没扣血时（能改 `damage`）；`tick()` 里 `scripts.tick()`（`tick` 事件 + 随机刻）。没人听的事件不准备事件对象
 - `terrain/randomTick.ts`：`RandomTicker`，原版 `ServerLevel.tickChunk` 的随机刻：区块中心离玩家 < 128 格，每个 section 挑 `speed` 格，原版的 LCG；
-  用调色板跳过没有会随机刻的方块的 section。只有 `mc.onRandomTick` 登记的方块会随机刻，一个都没有时不跑
+  用调色板跳过没有会随机刻的方块的 section。v17 起会随机刻的 = `growth.ts` 的 `RANDOM_TICKING` + `mc.onRandomTick` 登记的（`GameBridge.vanillaTicking`、`vanillaRandomTick`）
 - 聊天栏：`ui/index.ts` 的 `initChat`、`openChat`、`closeChat`（T、/、回车、Esc、上下键），`#chatInput`
 - 装带脚本的 mod：`installMods` 里 `confirm(scriptWarning(…))`；`ModCatalogEntry.script`、`scriptError`
 
@@ -370,6 +383,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/armor.test.ts` | 盔甲减伤和原版服务端对照；掉耐久、盔甲格、存档；弓的力度、玩家射的箭（v12） |
 | `tests/bed.test.ts` | 爬梯子、起床站在哪和原版服务端对照；睡觉的检查顺序、跳过夜晚、sleepCounter（v13） |
 | `tests/mods.test.ts` | 示例 mod 的方块、物品、纹理、标签、工具、配方、战利品表、群系修改器；带 / 不带 mod 生成区块逐格比较（v14） |
+| `tests/growth.test.ts` | 作物、树苗、草、树叶……和原版服务端同一个种子逐格对照（含 612 棵树）；canSurvive 对照；树的参数；树叶腐烂、支撑没了、播种、内置战利品表、水冲不掉耕地（v17） |
 | `tests/scripts.test.ts` | 随机刻的挑格子公式和原版对照、范围、跳过；示例 mod「魔法花园」的每个事件和命令；内置命令、聊天；脚本出错、命令重名、mc.world；包里的脚本（v16）。用假的世界（真的 Chunk） |
 | `tests/modzip.test.ts` | 读 ZIP、PNG（各种格式和滤波）、纹理缩放、包 → mod、数据包、装不了的包、启动时选 mod；用 zip 里的 mod 和数据包完整启动（v15）。测试用的 zip / PNG 由 `tests/helpers/fileFormats.ts` 现场生成 |
 | `tests/monsters.test.ts` | 爆炸伤害、箭的飞行和原版服务端逐个对照；天黑程度、刷怪规则、难度、护甲；四种怪物的行为、刷怪和消失、存档（v11.1） |

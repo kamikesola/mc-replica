@@ -174,6 +174,9 @@ test('其他：原木的轴、熔炉的脸朝玩家、活板门、两格高的�
   assert.match(w.name(3, 0, 0), /facing=south/)
   w.place('oak_trapdoor', [3, 0, 0], Dir.west, YAW.east, 0.7) // 点熔炉西面的上半
   assert.match(w.name(2, 0, 0), /facing=west,half=top/)
+  w.place('sunflower', [5, -1, 0], Dir.up, YAW.north) // v17：石头上种不了
+  assert.equal(w.name(5, 0, 0), 'air')
+  w.set(5, -1, 0, S('dirt'))
   w.place('sunflower', [5, -1, 0], Dir.up, YAW.north)
   assert.match(w.name(5, 1, 0), /sunflower\[half=upper/)
   w.break(5, 1, 0)

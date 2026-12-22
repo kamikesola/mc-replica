@@ -58,6 +58,43 @@ export function javaHashOrder(list: Pos[]): Pos[] {
     .map((e) => e.p)
 }
 
+/**
+ * 一边加一边取“第一个”的 Java HashSet<BlockPos>（v17，updateLeaves 用）：遍历顺序 = 桶的顺序，同一个桶里按插入顺序；
+ * 元素数超过 0.75 × 桶数时桶数翻倍，删掉元素不会缩小
+ */
+class JavaPosSet {
+  private table: Pos[][] = Array.from({ length: 16 }, () => [])
+  private size = 0
+  /** 第一个可能不空的桶 */
+  private first = 0
+  private bucket(p: Pos): number {
+    const h = posHash(p[0], p[1], p[2])
+    return (h ^ (h >>> 16)) & (this.table.length - 1)
+  }
+  get empty(): boolean {
+    return this.size === 0
+  }
+  add(p: Pos): void {
+    const i = this.bucket(p)
+    const b = this.table[i]
+    for (const q of b) if (q[0] === p[0] && q[1] === p[1] && q[2] === p[2]) return
+    b.push(p)
+    if (i < this.first) this.first = i
+    if (++this.size > this.table.length * 0.75) {
+      const old = this.table
+      this.table = Array.from({ length: old.length * 2 }, () => [])
+      for (const o of old) for (const q of o) this.table[this.bucket(q)].push(q)
+      this.first = 0
+    }
+  }
+  /** 取出遍历时的第一个 */
+  shift(): Pos {
+    while (this.table[this.first].length === 0) this.first++
+    this.size--
+    return this.table[this.first].shift()!
+  }
+}
+
 /** 有插入顺序的位置集合（模拟 HashSet，遍历时用 javaHashOrder） */
 class PosSet {
   private readonly map = new Map<string, Pos>()
@@ -416,7 +453,9 @@ function trunkPlacer(json: Record<string, unknown>): TrunkPlacer {
 function setDirtAt(t: TreeContext, x: number, y: number, z: number): void {
   const b = t.level.getBlock(x, y, z)
   const isDirt = inTag(b, 'minecraft:dirt') && b !== 'minecraft:grass_block' && b !== 'minecraft:mycelium'
-  if (t.cfg.forceDirt || !isDirt) t.level.setBlock(x, y, z, t.cfg.dirt(t.r, x, y, z))
+  // v17：用的是放原木的那个函数，所以这格泥土也算在“原木”里——灰化土圈、藤蔓、蜂巢的高度从它算起
+  // （和原版服务端里长出来的树对照时发现的；原来是直接写世界）
+  if (t.cfg.forceDirt || !isDirt) t.setLog(x, y, z, t.cfg.dirt(t.r, x, y, z))
 }
 
 /** 原版 FancyTrunkPlacer（大橡树） */
@@ -1120,7 +1159,8 @@ export function treeFeature(cfgJson: Record<string, unknown>, features: { place:
  *
  * 只在这棵树的包围盒里走（盒子 = 树根、原木、树叶、装饰的所有位置）；装饰和树根的位置先标成“走过了”，不经过它们。
  * 树叶原来的 distance 也算数：碰到别的树已经算好 distance 的树叶，取 min(它原来的, 当前 + 1)。走不到的树叶留在 7。
- * 每一步用 7 个集合按距离分桶（原版是 HashSet，取“第一个”元素；这里按插入顺序，只在极少的重复入桶时可能不同）。
+ * 每一步用 7 个集合按距离分桶，每次取 HashSet 遍历的“第一个”。同一片树叶可能先后进两个桶（1 和 2），后出来的会把 1 盖成 2——
+ * 原版就是这样，所以刚长好的树有些树叶的 distance 偏大（1 tick 后的计划刻会改对）。v17 起取的顺序也和 Java 一样（JavaPosSet）。
  */
 function updateLeaves(level: WorldGenLevel, all: Pos[], logs: Pos[], blocked: Pos[]): void {
   if (all.length === 0) return
@@ -1145,14 +1185,12 @@ function updateLeaves(level: WorldGenLevel, all: Pos[], logs: Pos[], blocked: Po
   const idx = (x: number, y: number, z: number) => ((x - x0) * H + (y - y0)) * D + (z - z0)
   const filled = new Uint8Array(W * H * D)
   for (const [x, y, z] of blocked) if (inside(x, y, z)) filled[idx(x, y, z)] = 1
-  const buckets: Map<number, Pos>[] = Array.from({ length: 7 }, () => new Map())
-  for (const p of logs) buckets[0].set(key(p), p)
+  const buckets = Array.from({ length: 7 }, () => new JavaPosSet())
+  for (const p of javaHashOrder(logs)) buckets[0].add(p)
   let i = 0
   for (;;) {
-    while (i < 7 && buckets[i].size > 0) {
-      const [k0, pos] = buckets[i].entries().next().value as [number, Pos]
-      buckets[i].delete(k0)
-      const [x, y, z] = pos
+    while (i < 7 && !buckets[i].empty) {
+      const [x, y, z] = buckets[i].shift()
       if (!inside(x, y, z)) continue
       if (i !== 0) level.setBlock(x, y, z, withProp(level.getState(x, y, z), 'distance', i))
       filled[idx(x, y, z)] = 1
@@ -1167,7 +1205,7 @@ function updateLeaves(level: WorldGenLevel, all: Pos[], logs: Pos[], blocked: Po
         if (Number.isNaN(opt)) continue
         const k = Math.min(opt, i + 1)
         if (k < 7) {
-          buckets[k].set(key([nx, ny, nz]), [nx, ny, nz])
+          buckets[k].add([nx, ny, nz])
           i = Math.min(i, k)
         }
       }
@@ -1176,9 +1214,6 @@ function updateLeaves(level: WorldGenLevel, all: Pos[], logs: Pos[], blocked: Po
     i++
   }
 }
-
-/** 位置 → 数字 key（够用的范围：x、z ±2^20，y ±2^10） */
-const key = (p: Pos) => ((p[0] + 1048576) * 2097152 + (p[2] + 1048576)) * 2048 + (p[1] + 1024)
 
 /** 原版 Direction.values() 的顺序：下、上、北、南、西、东 */
 const DIRECTIONS: Pos[] = [

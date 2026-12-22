@@ -61,6 +61,9 @@ export interface GameBridge {
   chunks(): Iterable<Chunk>
   getTime(): number
   setTime(t: number): void
+  /** v17：游戏自己的随机刻（作物、草……，terrain/growth.ts）：哪些状态会、挑中了做什么。mod 登记的在它之后调 */
+  vanillaTicking?: Uint8Array
+  vanillaRandomTick?(x: number, y: number, z: number, state: number): void
 }
 
 // ---------------------------------------------------------------- 脚本看到的
@@ -175,6 +178,7 @@ export class ScriptHost {
 
   constructor(private game: GameBridge) {
     this.builtins()
+    this.rebuildTicking()
   }
 
   /** 有没有登记任何东西（没有 mod 脚本时游戏这边可以跳过） */
@@ -216,6 +220,8 @@ export class ScriptHost {
 
   private rebuildTicking(): void {
     this.ticking.fill(0)
+    const vanilla = this.game.vanillaTicking
+    if (vanilla) this.ticking.set(vanilla)
     for (let s = 0; s < STATE_COUNT; s++) if (this.random.has(BLOCK_OF[s])) this.ticking[s] = 1
   }
 
@@ -261,9 +267,10 @@ export class ScriptHost {
   tick(): void {
     this.ticks++
     if (this.listens('tick')) this.emit('tick', { tick: this.ticks })
-    if (this.random.size === 0) return
+    if (this.random.size === 0 && !this.game.vanillaRandomTick) return
     const p = this.game.player()
     this.ticker.tick(this.game.chunks(), p.x, p.z, this.ticking, (x, y, z, s) => {
+      if (this.game.vanillaTicking?.[s]) this.game.vanillaRandomTick?.(x, y, z, s)
       for (const h of this.random.get(BLOCK_OF[s]) ?? []) {
         try {
           ;(h.fn as (e: { x: number; y: number; z: number; block: BlockInfo }) => void)({ x, y, z, block: blockInfo(s) })

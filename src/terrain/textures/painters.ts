@@ -891,6 +891,81 @@ const bubbles = sprite(0xd8e8ff, (set, r) => {
   for (let i = 0; i < 8; i++) set(Math.floor(r() * 16), Math.floor(r() * 16))
 })
 
+// ---------------------------------------------------------------- 庄稼（v17）
+
+/** 小麦：越长越高，熟了变黄、有穗 */
+const wheatStage = (age: number) =>
+  sprite(age === 7 ? 0xd8b048 : age >= 5 ? 0xa8a840 : 0x4f9a34, (set, r) => {
+    const h = 3 + Math.round(age * 1.6)
+    for (let x = 1; x < 16; x += 2) {
+      const top = 16 - h + Math.floor(r() * 2)
+      for (let y = top; y < 16; y++) set(x, y, y > 12 ? 0.8 : 1)
+      if (age >= 4) for (let y = top; y < top + 4; y++) set(x + (y % 2 ? 1 : -1), y, 1.15)
+    }
+  })
+/** 胡萝卜、马铃薯、甜菜根：一丛叶子，最后一级底下露出果实 */
+const rootStage = (leaf: number, fruit: number) => (stage: number) => (c: Canvas, r: () => number) => {
+  sprite(leaf, (set, rr) => {
+    const h = [3, 5, 7, 9][stage]
+    for (const x0 of [2, 7, 12])
+      for (let i = 0; i < 10 + stage * 6; i++) set(x0 + Math.floor((rr() - 0.4) * (2 + stage * 1.5)), 15 - Math.floor(rr() * h), 0.8 + rr() * 0.4)
+  })(c, r)
+  if (stage === 3) for (const x of [2, 7, 12]) for (let y = 13; y < 16; y++) for (let d = 0; d < 2; d++) c.set(x + d, y, shade(hex(fruit), 0.9 + r() * 0.2), 255)
+}
+const carrotStage = rootStage(0x3f9a2e, 0xf08a1e)
+const potatoStage = rootStage(0x4f8a3a, 0xc8a050)
+const beetStage = rootStage(0x4a8a30, 0x9a2438)
+/** 西瓜、南瓜的茎：一根，越来越高、越来越黄 */
+const stemStage = (age: number) => (c: Canvas, r: () => number) => {
+  sprite(0, () => {})(c, r) // 先全透明
+  for (let i = 0; i < 2 + age * 2; i++) {
+    const col = shade(mix(hex(0x4f9a34), hex(0xc8a838), age / 7), 0.9 + r() * 0.2)
+    c.set(7, 15 - i, col, 255)
+    c.set(8, 15 - i, col, 255)
+    if (i % 4 === 2) c.set(i % 8 === 2 ? 6 : 9, 15 - i, col, 255)
+  }
+}
+const wartStage = (stage: number) =>
+  sprite(0x9a1a22, (set, r) => {
+    const h = [4, 7, 11][stage]
+    for (const x of [3, 8, 12]) {
+      for (let y = 16 - h; y < 16; y++) set(x, y, 0.75)
+      for (let i = 0; i < 6 + stage * 5; i++) set(x - 1 + Math.floor(r() * 3), 16 - h + Math.floor(r() * 4), 1.2)
+    }
+  })
+/** 树苗：一根小树干，上面一团叶子 */
+const sapling = (trunk: number, leaf: number, narrow = false) => (c: Canvas, r: () => number) => {
+  sprite(leaf, (set, rr) => {
+    for (let y = 1; y < 12; y++) {
+      const w = narrow ? 1 + y * 0.4 : Math.min(y + 1.5, 13 - y, 5.5)
+      for (let x = 0; x < 16; x++) if (Math.abs(x - 7.5) < w && rr() < 0.8) set(x, y, 0.75 + rr() * 0.5)
+    }
+  })(c, r)
+  for (let y = 9; y < 16; y++) for (const x of [7, 8]) c.set(x, y, shade(hex(trunk), 0.85 + r() * 0.25), 255)
+}
+const farmland = (base: number) => (c: Canvas, r: () => number) => c.fill((_, y) => shade(hex(base), (y % 4 === 0 ? 0.72 : y % 4 === 1 ? 0.88 : 1) * (0.93 + r() * 0.14)))
+
+type Wood = 'oak' | 'spruce' | 'birch' | 'jungle' | 'acacia' | 'cherry' | 'dark_oak' | 'pale_oak'
+type Age8 = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
+type CropTexture = `wheat_${Age8}` | `gourd_stem_${Age8}` | `${'carrots' | 'potatoes' | 'beetroots'}_${0 | 1 | 2 | 3}` | `nether_wart_${0 | 1 | 2}` | `${Wood}_sapling`
+const stages = <K extends string>(name: K, n: number, f: (i: number) => (c: Canvas, r: () => number) => void) => Array.from({ length: n }, (_, i) => [`${name}_${i}`, f(i)] as const)
+const CROPS = Object.fromEntries([
+  ...stages('wheat', 8, wheatStage),
+  ...stages('gourd_stem', 8, stemStage),
+  ...stages('carrots', 4, carrotStage),
+  ...stages('potatoes', 4, potatoStage),
+  ...stages('beetroots', 4, beetStage),
+  ...stages('nether_wart', 3, wartStage),
+  ['oak_sapling', sapling(0x6b5230, 0x4f8f2f)],
+  ['spruce_sapling', sapling(0x4a3520, 0x3a6a45, true)],
+  ['birch_sapling', sapling(0xd8d4c4, 0x7fae4f)],
+  ['jungle_sapling', sapling(0x5a4a20, 0x3f8f1f)],
+  ['acacia_sapling', sapling(0x6e6358, 0x86a02a)],
+  ['cherry_sapling', sapling(0x3a1a24, 0xe8a6c4)],
+  ['dark_oak_sapling', sapling(0x3a2814, 0x2f6a1c)],
+  ['pale_oak_sapling', sapling(0x8a8580, 0x8a9488)]
+]) as Record<CropTexture, (c: Canvas, r: () => number) => void>
+
 export const PAINTERS = {
   stone,
   deepslate,
@@ -1146,7 +1221,11 @@ export const PAINTERS = {
   ladder,
   end_gateway: spawner,
   iron_bars: ironBars,
-  bubble_column: bubbles
+  bubble_column: bubbles,
+  // v17
+  farmland: farmland(0x8a6242),
+  farmland_moist: farmland(0x54381f),
+  ...CROPS
 } satisfies Record<string, (c: Canvas, r: () => number) => void>
 
 export type TextureName = keyof typeof PAINTERS
@@ -1277,6 +1356,7 @@ export const TINT_BY_LAYER: Uint8Array = (() => {
   for (const n of ['pale_hanging_moss', 'mangrove_propagule', 'cocoa'] as const) t[TEXTURE_LAYER[n]] = CUTOUT
   for (const n of ['cave_vines_lit', 'cave_vines_plant_lit', 'tall_flower_bottom'] as const) t[TEXTURE_LAYER[n]] = CUTOUT
   // v5.1
+  for (const n of Object.keys(CROPS) as CropTexture[]) t[TEXTURE_LAYER[n]] = CUTOUT // v17
   t[TEXTURE_LAYER.short_grass] = Tint.grass | CUTOUT
   t[TEXTURE_LAYER.fern] = Tint.grass | CUTOUT
   t[TEXTURE_LAYER.tall_grass] = Tint.grass | CUTOUT

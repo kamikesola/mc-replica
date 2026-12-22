@@ -1,5 +1,5 @@
 import { AABB, type ShapeFn, type Vec3 } from '../control/physics'
-import { boxContains, clipBlocks, segmentBox } from './clip'
+import { boxContains, clipBlocks, type ClipHit, segmentBox } from './clip'
 
 /**
  * 扔出去的东西（v18，原版 ThrowableItemProjectile）：鸡蛋、雪球、附魔之瓶。
@@ -8,20 +8,24 @@ import { boxContains, clipBlocks, segmentBox } from './clip'
  * 每 tick：竖直速度 − 重力（鸡蛋、雪球 0.03，附魔之瓶 0.07）→ 速度 × 0.99（上一 tick 结束时在水里就 × 0.8）→
  * 沿着速度连一条线，先碰到方块还是生物（碰撞箱扩 0.3）就砸在那里。
  * 轨迹用原版服务端对照过（tests/fixtures/xp18.json 的 throw）。
+ *
+ * v22：发射器喷的火焰弹也是它（原版 SmallFireball）：没有重力，反而每 tick 沿着飞的方向加速 0.1，所以越飞越快，最后停在 1.9 左右。
+ * 对照在 tests/fixtures/machines22.json 的 ball。
  */
 
-export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle'
+export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball'
 
 /** 扔的力度、往上抬多少度、重力（原版 EggItem / SnowballItem / ExperienceBottleItem 和各自的 getDefaultGravity） */
-export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: number }> = {
+export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: number; size?: number }> = {
   egg: { speed: 1.5, lift: 0, gravity: 0.03 },
   snowball: { speed: 1.5, lift: 0, gravity: 0.03 },
-  experience_bottle: { speed: 0.7, lift: 20, gravity: 0.07 }
+  experience_bottle: { speed: 0.7, lift: 20, gravity: 0.07 },
+  small_fireball: { speed: 1, lift: 0, gravity: 0, size: 0.3125 }
 }
 
 export const thrownKind = (item: string | undefined): ThrownKind | null => {
   const n = item?.replace('minecraft:', '')
-  return n && n in THROWN ? (n as ThrownKind) : null
+  return n && n !== 'small_fireball' && n in THROWN ? (n as ThrownKind) : null
 }
 
 export interface ThrownTarget {
@@ -38,8 +42,11 @@ export interface ThrownWorld {
   inWater(x: number, y: number, z: number): boolean
   targets(): ThrownTarget[]
   /** 砸到东西了（在 t.pos） */
-  onHit(t: ThrownItem): void
+  onHit(t: ThrownItem, hit: ThrownHit): void
 }
+
+/** 砸到了什么：生物，或者方块（点到的那一面的方向） */
+export type ThrownHit = { target: ThrownTarget } | { x: number; y: number; z: number; nx: number; ny: number; nz: number }
 
 const SIZE = 0.25
 const f32 = Math.fround
@@ -64,7 +71,7 @@ export class ThrownItem {
   }
 
   get item(): string {
-    return `minecraft:${this.kind}`
+    return this.kind === 'small_fireball' ? 'minecraft:fire_charge' : `minecraft:${this.kind}`
   }
 
   /** 原版 Projectile.shoot：和箭一样，方向归一化 + 一点散布，乘速度 */
@@ -75,16 +82,20 @@ export class ThrownItem {
   }
 
   private box(): AABB {
-    return AABB.body(this.pos, SIZE, SIZE)
+    const s = THROWN[this.kind].size ?? SIZE
+    return AABB.body(this.pos, s, s)
   }
 
   tick(w: ThrownWorld): void {
     this.prevPos = { ...this.pos }
     const v = this.velocity
-    const drag = f32(this.wet ? 0.8 : 0.99)
-    v.x *= drag
-    v.y = (v.y - THROWN[this.kind].gravity) * drag
-    v.z *= drag
+    const ball = this.kind === 'small_fireball'
+    const drag = f32(this.wet ? 0.8 : ball ? 0.95 : 0.99)
+    // 火焰弹：沿着飞的方向加速
+    const push = ball ? 0.1 / (Math.hypot(v.x, v.y, v.z) || 1) : 0
+    v.x = (v.x + v.x * push) * drag
+    v.y = (v.y + v.y * push - THROWN[this.kind].gravity) * drag
+    v.z = (v.z + v.z * push) * drag
     const from = this.prevPos
     const to = { x: from.x + v.x, y: from.y + v.y, z: from.z + v.z }
     const block = clipBlocks(w.shape, from, to)
@@ -100,7 +111,7 @@ export class ThrownItem {
     }
     if (hit || block) {
       hit?.target.hurtByThrown?.(this)
-      w.onHit(this)
+      w.onHit(this, hit ? { target: hit.target } : { x: block!.bx, y: block!.by, z: block!.bz, ...hitFace(w.shape, block!, v) })
       this.removed = true
     }
   }
@@ -123,6 +134,19 @@ export class ThrownItem {
     }
     return best
   }
+}
+
+/** 撞到的是哪一面：撞上的点在哪个盒子的哪个面上，而且是迎着飞过来的 */
+function hitFace(shape: ShapeFn, h: ClipHit, v: Vec3): { nx: number; ny: number; nz: number } {
+  const [x, y, z] = [h.x - h.bx, h.y - h.by, h.z - h.bz]
+  const on = (a: number, b: number) => Math.abs(a - b) < 1e-6
+  for (const b of shape(h.bx, h.by, h.bz)) {
+    if (x < b.minX - 1e-6 || x > b.maxX + 1e-6 || y < b.minY - 1e-6 || y > b.maxY + 1e-6 || z < b.minZ - 1e-6 || z > b.maxZ + 1e-6) continue
+    if (v.x && on(x, v.x > 0 ? b.minX : b.maxX)) return { nx: -Math.sign(v.x), ny: 0, nz: 0 }
+    if (v.y && on(y, v.y > 0 ? b.minY : b.maxY)) return { nx: 0, ny: -Math.sign(v.y), nz: 0 }
+    if (v.z && on(z, v.z > 0 ? b.minZ : b.maxZ)) return { nx: 0, ny: 0, nz: -Math.sign(v.z) }
+  }
+  return { nx: 0, ny: 1, nz: 0 }
 }
 
 /** 一个鸡蛋砸出几只小鸡（原版 ThrownEgg.onHit）：1/8 的概率有 1 只，其中 1/32 是 4 只 */

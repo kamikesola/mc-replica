@@ -252,6 +252,16 @@ python3 tools/vanilla/make-fishing-fixture.py server-extract/META-INF/versions/1
 在服务端进程里直接放出点着的 TNT、掉落物、浮标，一 tick 一 tick 记位置；每个方块状态各倒一次水、一次岩浆、舀一次；钓鱼的表用 0、1、2……的种子各抽一次。
 跑之前 `/tick freeze`，不然摆好的水会自己流开。
 
+## 会掉的方块、发射器、漏斗（v22）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/WeatherDump.java tools/vanilla/FishDump.java tools/vanilla/MachineDump.java
+python3 tools/vanilla/make-machine-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+不到 1 分钟，写出 `tests/fixtures/machines22.json`。摆 293 个小场景，在服务端进程里让方块掉下来、让发射器喷一次、让漏斗一 tick 一 tick 地跑，记下结果再还原。
+种子要隔得开：`java.util.Random` 挨着的小种子（0、1、2……），第一个 `nextFloat` 全是 0.73 左右。
+
 ## 天气（v20）
 
 ```bash

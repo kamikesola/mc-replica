@@ -14,7 +14,7 @@ import { cookingRecipe, fuelTicks, type CookingKind } from './smelting'
  * 方块实体放在哪、什么时候 tick、怎么存，见 terrain/blockEntities.ts。
  */
 
-/** 箱子、陷阱箱、木桶：27 格 */
+/** 箱子、陷阱箱、木桶：27 格；发射器、投掷器：9 格 */
 export interface ChestEntity {
   kind: 'chest'
   items: (ItemStack | null)[]
@@ -40,19 +40,31 @@ export interface FurnaceEntity {
   used?: Record<string, number>
 }
 
-export type BlockEntity = ChestEntity | FurnaceEntity
+/** 漏斗（v22）：5 格；cooldown 还要歇几 tick；ticked 上一次轮到它是第几 tick（不用存档） */
+export interface HopperEntity {
+  kind: 'hopper'
+  items: (ItemStack | null)[]
+  cooldown: number
+  ticked?: number
+}
+
+export type BlockEntity = ChestEntity | FurnaceEntity | HopperEntity
 
 /** 哪些方块有方块实体（按方块名，不带 minecraft:） */
 const FURNACE_KIND: Record<string, CookingKind> = { furnace: 'smelting', blast_furnace: 'blasting', smoker: 'smoking' }
 const CHESTS = new Set(['chest', 'trapped_chest', 'barrel'])
+/** 发射器、投掷器（v22）：9 格，里面和箱子一样，所以也是 kind: 'chest' */
+const DISPENSERS = new Set(['dispenser', 'dropper'])
 
-export const hasBlockEntity = (blockName: string) => CHESTS.has(strip(blockName)) || strip(blockName) in FURNACE_KIND
+export const hasBlockEntity = (blockName: string) => CHESTS.has(strip(blockName)) || DISPENSERS.has(strip(blockName)) || strip(blockName) === 'hopper' || strip(blockName) in FURNACE_KIND
 const strip = (n: string) => n.replace(/^minecraft:/, '')
 
 /** 新放下的方块的方块实体（空的） */
 export function createBlockEntity(blockName: string): BlockEntity | null {
   const n = strip(blockName)
   if (CHESTS.has(n)) return { kind: 'chest', items: new Array(27).fill(null) }
+  if (DISPENSERS.has(n)) return { kind: 'chest', items: new Array(9).fill(null) }
+  if (n === 'hopper') return { kind: 'hopper', items: new Array(5).fill(null), cooldown: -1 }
   const cooking = FURNACE_KIND[n]
   if (cooking) return { kind: 'furnace', cooking, items: [null, null, null], litTimeRemaining: 0, litTotalTime: 0, cookingTimeSpent: 0, cookingTotalTime: 0 }
   return null

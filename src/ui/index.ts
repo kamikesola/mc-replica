@@ -437,6 +437,7 @@ export default class UI {
 
   /** 打开着的容器界面；null = 没打开（背包 / 工作台用合成格子） */
   private container: ContainerMenu | StationMenu | null = null
+  private containerTick = -1
   /** 容器的方块实体和位置（检查还在不在、标记要存档） */
   private containerParts: BlockEntity[] = []
   private containerAt: [number, number, number][] = []
@@ -474,7 +475,10 @@ export default class UI {
       'minecraft:barrel': '木桶',
       'minecraft:furnace': '熔炉',
       'minecraft:blast_furnace': '高炉',
-      'minecraft:smoker': '烟熏炉'
+      'minecraft:smoker': '烟熏炉',
+      'minecraft:dispenser': '发射器',
+      'minecraft:dropper': '投掷器',
+      'minecraft:hopper': '漏斗'
     }
     // 木桶打开时盖子是开着的（原版 BarrelBlock 的 open 状态）
     if (name === 'minecraft:barrel') t.updateBlock(x, y, z, withState(s, { open: true }))
@@ -528,6 +532,8 @@ export default class UI {
     $('enchantArea').classList.toggle('hidden', menu?.kind !== 'enchanting_table')
     $('combineArea').classList.toggle('hidden', menu?.kind !== 'anvil' && menu?.kind !== 'grindstone')
     $('anvilName').classList.toggle('hidden', menu?.kind !== 'anvil')
+    // v22：发射器 3×3，漏斗一排 5 个
+    if (menu?.kind === 'chest') $('containerGrid').style.gridTemplateColumns = `repeat(${{ 5: 5, 9: 3 }[menu.size] ?? 9}, 44px)`
     if (menu?.kind === 'chest')
       $('containerGrid').innerHTML = Array.from({ length: menu.size }, (_, i) => `<div class="slot" data-m="${i}"><img alt=""><b></b></div>`).join('')
     const g = $('craftGrid')
@@ -823,7 +829,11 @@ export default class UI {
     // v10.3：容器界面：方块没了 / 走远了就关掉；熔炉每帧刷新（进度条、烧出来的东西）
     if (this.inventoryOpen && this.container) {
       if (!this.containerValid()) this.closeInventory(true)
-      else if (this.container.kind === 'furnace') this.renderInventory()
+      // v22：开着的箱子、漏斗里的东西也会自己动（漏斗在搬）
+      else if (this.container instanceof ContainerMenu && this.containerTick !== this.terrain.gameTick) {
+        this.containerTick = this.terrain.gameTick
+        this.renderInventory()
+      }
     }
 
     // 加载进度：出生前显示在菜单里

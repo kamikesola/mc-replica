@@ -34,6 +34,10 @@ const SHAPES: Record<string, string[]> = {
   tag: ['................', '..........kk....', '.........kllk...', '........kl..lk..', '.......kll..mk..', '......kllllmmk..', '.....klllmmmdk..', '....klllmmmdk...', '...klllmmmdk....', '..klllmmmdk.....', '.klllmmmdk......', '.kmmmmmdk.......', '..kmmmdk........', '...kddk.........', '....kk..........', '................'],
   saddle: ['................', '................', '................', '...kk......kkk..', '..kllkkkkkkllmk.', '..kllllmmmmmmdk.', '..klmmmmmmmmddk.', '...kmmmmmmmddk..', '...kmmmkkkkkk...', '...kmmdk.k......', '....kmdk.k......', '....kddk.k......', '.....kk.fff.....', '........f.f.....', '........fff.....', '................'],
   shell: ['................', '................', '.....kkkkk......', '...kkllmmmkk....', '..kllwwwmmmdk...', '..klwwllwwmmdk..', '.kllwllllwmmdk..', '.kmwwlkklwmmdk..', '.kmwwllklwwmdk..', '.kmmwwwwwwmmdkk.', '..kmmmwwmmmddmk.', '..kkmmmmmmddmmk.', '....kkkkkkkkkk..', '................', '................', '................'],
+  // v22
+  hopper: ['................', '................', '.kkkkkkkkkkkkkk.', '.klllllllllllmk.', '.klyyyyyyyyyymk.', '.klyyyyyyyyyymk.', '.klmmmmmmmmmmdk.', '.kmmmmmmmmmmddk.', '..kkkkmmmmkkkk..', '.....kmmmdk.....', '.....kmmmdk.....', '.....kkmdkk.....', '......kmdk......', '......kmdk......', '......kkkk......', '................'],
+  anvil: ['................', '................', '.kkkkkkkkkkkkkk.', 'kllllllllllllmmk', 'klmmmmmmmmmmmmdk', 'kmmmmmmmmmmmmddk', '.kkkmmmmmmddkkk.', '....kkmmmdkk....', '.....kmmmdk.....', '.....kmmmdk.....', '....kklmmdkk....', '...kllmmmmddk...', '..kllmmmmmmddk..', '..kmmmmmmmmddk..', '..kkkkkkkkkkkk..', '................'],
+  egg: ['................', '................', '......kkkk......', '.....kllmmk.....', '....kllmcmmk....', '....klccmmmk....', '...kllccmmmdk...', '...klmmmmccdk...', '...klmmmmccdk...', '...kmcmmmmmdk...', '...kmccmmmddk...', '....kmmmcddk....', '.....kkddkk.....', '.......kk.......', '................', '................'],
   bowl: ['................', '................', '................', '................', '................', '..kkkkkkkkkkkk..', '.kddddddddddddk.', '.kldddddddddddk.', '.kllmmmmmmmmmdk.', '..kllmmmmmmmdk..', '...kllmmmmmdk...', '....kkmmmmkk....', '......kkkk......', '................', '................', '................']
 }
 const COMMON: Record<string, string> = { s: '#8a6436', t: '#5c4122', w: '#e6e6e6', p: '#efe6cf', f: '#5b5b5b', g: '#3a3a3a', y: '#161616' }
@@ -49,6 +53,8 @@ const MATERIAL: Record<string, [string, string, string, string]> = {
   chainmail: ['#c4c4c4', '#8d8d8d', '#646464', '#2f2f2f'],
   turtle: ['#8be06f', '#4fae44', '#33762f', '#173a18']
 }
+/** 刷怪蛋：底色 + 斑点的颜色 */
+const egg = (base: string, spot: string): [string, [string, string, string, string], Record<string, string>] => ['egg', [base, base, base, '#2a2a2a'], { c: spot }]
 /** 形状、颜色，还有个别字母换别的颜色（桶里装的东西 c） */
 const SINGLE: Record<string, [string, [string, string, string, string], Record<string, string>?]> = {
   book: ['book', ['#b78a56', '#8a5a2c', '#6a4220', '#3a2210']],
@@ -88,6 +94,19 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   pufferfish: ['puffer', ['#ffe37a', '#eab52a', '#b8841a', '#5c420c']],
   glass_bottle: ['bottle', ['#ffffff', '#cfe4ea', '#a4c2cc', '#5c7680'], { c: '#00000000' }],
   potion: ['bottle', ['#ffffff', '#cfe4ea', '#a4c2cc', '#5c7680'], { c: '#3f63e0' }],
+  // v22
+  hopper: ['hopper', ['#7c7c82', '#56565b', '#414146', '#232326']],
+  anvil: ['anvil', ['#7a7a80', '#55555a', '#404045', '#222225']],
+  chipped_anvil: ['anvil', ['#7a7a80', '#4e4e53', '#38383c', '#222225']],
+  damaged_anvil: ['anvil', ['#6a6a70', '#434347', '#2c2c30', '#1a1a1c']],
+  pig_spawn_egg: egg('#f0a5a2', '#db635f'),
+  cow_spawn_egg: egg('#443626', '#a1a1a1'),
+  sheep_spawn_egg: egg('#e7e7e7', '#ffb5b5'),
+  chicken_spawn_egg: egg('#a1a1a1', '#ff0000'),
+  zombie_spawn_egg: egg('#00afaf', '#799c65'),
+  skeleton_spawn_egg: egg('#c1c1c1', '#494949'),
+  creeper_spawn_egg: egg('#0da70b', '#1a1a1a'),
+  spider_spawn_egg: egg('#342d27', '#a80e0e'),
   bone: ['bone', ['#f4f1e2', '#d2ccb4', '#a8a288', '#5e5a48']],
   string: ['string', ['#e8e8e8', '#c8c8c8', '#a0a0a0', '#606060']],
   leather: ['hide', MATERIAL.leather],

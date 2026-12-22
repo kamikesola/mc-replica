@@ -12,6 +12,7 @@ import { mixWool } from './breed'
 import type { ThrownItem, ThrownWorld } from './thrown'
 import type { MoverWorld } from './move'
 import { PrimedTnt, TNT_FUSE } from './tnt'
+import { FallingBlock, type FallingBlockWorld } from './fallingBlock'
 import { shouldDespawn, spawnMonsters, type NaturalWorld } from './natural'
 import { isAnimalKind, isMonsterKind, type MobKind } from './types'
 
@@ -34,6 +35,8 @@ export class EntityManager {
   thrown: ThrownItem[] = []
   /** 点着的 TNT（v21，也不存档） */
   tnts: PrimedTnt[] = []
+  /** 正在往下掉的方块（v22；存档之前会先落地，见 settle） */
+  falling: FallingBlock[] = []
   /** 没加载的区块里的动物 */
   private stored = new Map<string, MobSave[]>()
   /** 放过动物的区块（第一次生成时放；读存档时有记录的也算） */
@@ -61,6 +64,8 @@ export class EntityManager {
       /** v21：TNT 看到的世界；炸了 */
       moverWorld?(): MoverWorld
       explodeTnt?(t: PrimedTnt): void
+      /** v22：往下掉的方块看到的世界 */
+      fallingWorld?(): FallingBlockWorld
       /** v11.1：刷怪要的世界；返回 null 就不刷（比如还没出生） */
       natural?(): NaturalWorld | null
     }
@@ -73,6 +78,7 @@ export class EntityManager {
     this.orbs = []
     this.thrown = []
     this.tnts = []
+    this.falling = []
     this.stored = new Map([...saved, ...(strays ?? [])])
     this.spawned = new Set(saved.keys())
     this.touched.clear()
@@ -178,6 +184,12 @@ export class EntityManager {
       for (const t of [...this.tnts]) if (this.env.ready(Math.floor(t.pos.x / 16), Math.floor(t.pos.z / 16)) && t.tick(w)) this.env.explodeTnt?.(t)
       this.tnts = this.tnts.filter((t) => !t.removed)
     }
+    // v22：往下掉的方块
+    if (this.falling.length && this.env.fallingWorld) {
+      const w = this.env.fallingWorld()
+      for (const f of [...this.falling]) if (this.env.ready(Math.floor(f.pos.x / 16), Math.floor(f.pos.z / 16))) f.tick(w)
+      this.falling = this.falling.filter((f) => !f.removed)
+    }
     if (this.orbs.length && this.env.orbWorld) {
       const ow = { ...this.env.orbWorld(), orbs: this.orbs }
       for (const o of this.orbs) if (!o.removed && this.env.ready(Math.floor(o.pos.x / 16), Math.floor(o.pos.z / 16))) o.tick(ow)
@@ -186,6 +198,18 @@ export class EntityManager {
     // v11.1：刷怪
     const nw = this.env.natural?.()
     if (nw) for (const m of spawnMonsters(nw)) this.touched.add(chunkKey(m.pos))
+  }
+
+  /**
+   * 存档前：还在半空的方块一口气掉到底（方块已经从世界里拿掉了，实体又不存，不落地就没了）。
+   * 平时的自动保存会等它们掉完再存（game.ts），走到这里的只有关页面的那一刻
+   */
+  settle(): void {
+    if (!this.falling.length || !this.env.fallingWorld) return
+    const w = this.env.fallingWorld()
+    // 落地会带动上面的，不过那些还是方块，照样存得下来
+    for (const f of [...this.falling]) for (let i = 0; i < 601 && !f.removed; i++) f.tick(w)
+    this.falling = []
   }
 
   /** 现在有多少只怪物（F3 用） */

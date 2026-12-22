@@ -88,6 +88,8 @@ function fakeWorld() {
     setHeld: (st: ItemStack | null) => void (state.held = st),
     teleport: (x: number, y: number, z: number) => Object.assign(state, { x, y, z })
   }
+  const box: (ItemStack | null)[] = [{ item: 'minecraft:stone', count: 3 }, null]
+  const falls: unknown[][] = []
   const bridge: Bridge = {
     getBlock: (x, y, z) => {
       const c = chunkAt(x, z)
@@ -114,11 +116,14 @@ function fakeWorld() {
       weather.bolts.push([x, y, z, visualOnly])
       return true
     },
+    fall: (x, y, z) => y > 0 && !!falls.push([x, y, z]),
+    container: (x, y, z) => (y === 3 ? { size: box.length, get: (i) => box[i], set: (i, st) => void (box[i] = st), changed: () => void falls.push(['存', x, z]) } : null),
+    insert: (_x, _y, _z, st) => Math.max(0, st.count - 10),
     explode: (x, y, z, power, fire) => void weather.booms.push([x, y, z, power, fire]),
     summon: (kind, x, y, z) => /^(pig|zombie|tnt)$/.test(kind) && !!weather.mobs.push([kind, x, y, z]),
     rules: { doWeatherCycle: { type: 'boolean', get: () => weather.cycle, set: (v) => void (weather.cycle = !!v) }, snowAccumulationHeight: { type: 'number', get: () => weather.snow, set: (v) => void (weather.snow = Number(v)) } }
   }
-  return { bridge, state, weather, messages, drops, inventory, chunks, xp, xpDrops }
+  return { bridge, box, falls, state, weather, messages, drops, inventory, chunks, xp, xpDrops }
 }
 
 /** 一个只有脚本的 mod */
@@ -392,6 +397,27 @@ test('钓鱼、爆炸的接口（v21）：fish 事件能改钓到的东西、能
   assert.deepEqual(w.weather.booms, [[1, 2, 3, 6, true]])
   assert.match(host.input('/boom 99').join(), /^$/)
   assert.match(w.messages.at(-1)![1], /威力/)
+})
+
+test('沙子、发射器、容器的接口（v22）：dispense 事件能拦、能改用掉几个；fall、getItems、setItem、insertItem', () => {
+  const w = fakeWorld()
+  const host = new ScriptHost(w.bridge)
+  host.load([scriptMod('machines', `
+    mc.on('dispense', (e) => { if (e.item.id === 'minecraft:diamond') { e.cancel(); e.consume = 1 } })
+    mc.command('t', (a) => String(JSON.stringify(a[0] === 'fall' ? mc.world.fall(1.5, 2, 3) : a[0] === 'get' ? [mc.world.getItems(0, 3, 0), mc.world.getItems(0, 9, 0)] : a[0] === 'put' ? mc.world.insertItem(0, 3, 0, 'stone', 12) : mc.world.setItem(0, 3, 0, Number(a[0]), a[1] ?? null, a[2]))))
+  `)])
+  const fire = (id: string) => host.emit('dispense', { x: 0, y: 0, z: 0, face: 'up', block: { id: 'minecraft:dispenser', props: {}, state: '' }, item: { id, count: 1 }, consume: 0 })
+  assert.equal(fire('minecraft:arrow').cancelled, false)
+  assert.deepEqual([fire('minecraft:diamond').cancelled, fire('minecraft:diamond').consume], [true, 1])
+  assert.deepEqual(host.input('/t fall'), ['true'])
+  assert.deepEqual(host.input('/t get'), ['[[{"id":"minecraft:stone","count":3},null],null]'])
+  assert.deepEqual(host.input('/t put'), ['2'])
+  host.input('/t 1 dirt 5')
+  host.input('/t 0')
+  assert.deepEqual(w.box, [null, { item: 'minecraft:dirt', count: 5 }])
+  assert.deepEqual(w.falls, [[1, 2, 3], ['存', 0, 0], ['存', 0, 0]])
+  host.input('/t 7 dirt')
+  assert.match(w.messages.at(-1)![1], /只有 2 格/)
 })
 
 test('内置命令：/give、/tp（~ 相对坐标）、/time、/gamerule randomTickSpeed；不认识的命令、聊天', () => {

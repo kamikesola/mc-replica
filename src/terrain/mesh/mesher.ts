@@ -2,6 +2,7 @@ import { BLOCK_OF, BlockType, FACE_MASK, FLUID_KIND, FLUIDS, FluidKind, propOf, 
 import { TEXTURE_LAYER } from '../textures/painters'
 import { LIGHT_BLOCK, LIGHT_EMISSION } from '../light/LightEngine'
 import type { BakedPart, BakedQuad } from '../models/bakery'
+import { boxesOf } from './boxes'
 import { FACE_LOOKS, fluidLayer, MODELS, OCCLUDES, OFFSET_MAX, OFFSET_TYPE, PACK_LAYER0, PROC_FACE, procTint, SKIPS_SAME, SPLIT, TINT_ALPHA, tintFor, USE_MODEL, worldUV } from '../models'
 import { getSeed } from '../worldgen/math/Mth'
 import { LegacyRandomSource } from '../worldgen/random/LegacyRandomSource'
@@ -600,6 +601,11 @@ function shapedBlocks(out: Builder, blocks: Uint16Array, light: Uint8Array | und
           bedBlock(out, b, x, y, z, own)
         } else if (shape === 6) {
           ladderBlock(out, b, x, y, z, own)
+        } else if (shape === 7) {
+          for (const { box, faces, layer } of boxesOf(b)) {
+            const cells = box.map((v) => v / 16)
+            for (const f of faces) boxFace(out, x, y, z, cells, f, layer, own)
+          }
         } else {
           const look = FACE_LOOKS[PROC_FACE[b * 6] - 1]
           const x0 = x * S

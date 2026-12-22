@@ -61,6 +61,7 @@ mod 只能注册自己命名空间下的方块和物品（`rubies:ruby_ore`）�
 | `experience` | 挖掉给多少经验：一个数，或者 `[最少, 最多]`（v18；钻石矿是 `[3, 7]`） | 0 |
 | `light` | 发光亮度 0..15 | 0 |
 | `lightBlock` | 挡光 0..15 | 完整方块 15，其他 0 |
+| `falling` | 像沙子一样，脚下空了就往下掉（只有 `cube`，v22） | false |
 | `properties` / `default` | 方块状态的属性：`{ "lit": ["false", "true"] }` | 没有 |
 | `item` | 自动注册同名的方块物品；`false` 不注册，`{ "maxStack": 16 }` 改堆叠数 | true |
 
@@ -171,6 +172,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `chat` | 在聊天栏里说话（不是命令） | `text` | 能：不显示 |
 | `weather` | 天气变了（v20） | `weather`：`'clear'` `'rain'` `'thunder'` | 不能 |
 | `fish` | 钓上来了，还没飞过来（v21） | `x y z`（浮标在哪） `items`（能改：换成别的、清空） `rod` `openWater` | 能：什么都没有，鱼竿照样掉耐久 |
+| `dispense` | 发射器、投掷器要喷了，已经挑好了是哪个东西（v22） | `x y z` `face`（朝哪） `block` `item` `consume` | 能：不喷。想自己做别的反应就 cancel，`e.consume = 1` 用掉一个 |
 | `lightning` | 要落雷了（v20） | `x y z`（落在哪） | 能：不落 |
 
 `block` 是 `{ id: 'minecraft:oak_stairs', props: { facing: 'east', … }, state: 'minecraft:oak_stairs[facing=east,…]' }`，
@@ -205,6 +207,10 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `mc.world.strikeLightning(x, y, z, { visualOnly }?)` | 劈一道闪电；`visualOnly: true` 只有样子，不伤人不点火（v20） |
 | `mc.world.summon(生物, x, y, z)` | 放一只生物：`pig` `cow` `sheep` `chicken` `zombie` `skeleton` `creeper` `spider`（v20），`tnt` 是点着的 TNT（v21） |
 | `mc.world.explode(x, y, z, 威力?, { fire }?)` | 炸一下，威力默认 4（TNT），最大 32；`fire: true` 炸完点火（v21） |
+| `mc.world.fall(x, y, z)` | 让这一格往下掉，什么方块都行（箱子里的东西会没）；是空的、是水、没加载返回 `false`（v22） |
+| `mc.world.getItems(x, y, z)` | 箱子、熔炉、漏斗……里的东西：一格一个 `item` 或 `null`；大箱子是 54 格；不是容器返回 `null`（v22） |
+| `mc.world.setItem(x, y, z, 第几格, 物品, 数量?)` | 改容器的一格，物品写 `null` 是清空；不是容器会抛错（v22） |
+| `mc.world.insertItem(x, y, z, 物品, 数量?)` | 往容器里塞，返回塞不下几个（v22） |
 | `mc.player.x / y / z` | 脚的位置 |
 | `mc.player.health / maxHealth / food` | 生命值（20 = 10 颗心）、饥饿值 |
 | `mc.player.mode / sneaking / heldItem` | `'creative'` 或 `'survival'`、按着 Shift 没有、手上的东西 |

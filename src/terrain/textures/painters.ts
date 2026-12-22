@@ -1024,6 +1024,110 @@ const CROPS = Object.fromEntries([
   ['pale_oak_sapling', sapling(0x8a8580, 0x8a9488)]
 ]) as Record<CropTexture, (c: Canvas, r: () => number) => void>
 
+// ---------------------------------------------------------------- v22：机器、铁砧、混凝土
+
+/** 金属：几乎一个颜色，横着一道一道很淡的亮纹 */
+function iron(base: number, lo: number, hi: number) {
+  return (c: Canvas, r: () => number) => {
+    const rows = Array.from({ length: TEX }, () => lo + r() * (hi - lo))
+    c.fill((_x, y) => shade(hex(base), rows[y] * (0.97 + r() * 0.06)))
+  }
+}
+
+/** 熔炉、发射器、投掷器的石头外壳：浅灰的框，中间深一点；顶面是一整块石板 */
+function machine(top: boolean) {
+  return (c: Canvas, r: () => number) => {
+    c.fill((x, y) => {
+      const edge = Math.min(x, y, 15 - x, 15 - y)
+      const base = top ? (edge === 0 ? 0x6f6f6f : edge < 3 ? 0x8f8f8f : 0x7f7f7f) : edge === 0 ? 0x6a6a6a : y === 6 || y === 7 ? 0x707070 : 0x868686
+      return shade(hex(base), 0.94 + r() * 0.12)
+    })
+  }
+}
+
+type Front = 'furnace' | 'furnace_on' | 'dispenser' | 'dropper'
+/** 正面：熔炉是下半截的炉口，发射器是一张张开的嘴，投掷器是一道扁口子；朝上、朝下的口子在正中间 */
+function machineFront(kind: Front, vertical = false) {
+  return (c: Canvas, r: () => number) => {
+    machine(vertical)(c, r)
+    const dark = hex(0x1c1c1e)
+    const rim = hex(0x585858)
+    const hole = (x0: number, y0: number, x1: number, y1: number, col: RGB) => {
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) c.set(x, y, shade(col, 0.94 + r() * 0.12))
+    }
+    if (vertical) {
+      hole(4, 4, 11, 11, rim)
+      if (kind === 'dispenser') hole(5, 5, 10, 10, dark)
+      else hole(6, 5, 9, 10, dark)
+      return
+    }
+    if (kind === 'furnace' || kind === 'furnace_on') {
+      hole(3, 2, 12, 5, rim)
+      hole(4, 3, 11, 4, dark)
+      hole(3, 8, 12, 14, rim)
+      hole(4, 9, 11, 13, dark)
+      if (kind === 'furnace_on') for (let x = 4; x <= 11; x++) for (let y = 13 - Math.floor(r() * 3) - 1; y <= 13; y++) c.set(x, y, y > 11 ? hex(0xffd35a) : hex(0xf0801e))
+      return
+    }
+    if (kind === 'dropper') {
+      hole(4, 6, 11, 11, rim)
+      hole(5, 8, 10, 9, dark)
+      return
+    }
+    // 发射器：两只眼睛，圆圆的嘴
+    hole(4, 3, 5, 4, dark)
+    hole(10, 3, 11, 4, dark)
+    hole(5, 7, 10, 12, rim)
+    hole(6, 8, 9, 11, dark)
+  }
+}
+
+/** 铁砧顶面：越破裂纹越多 */
+function anvilTop(cracks: number) {
+  return (c: Canvas, r: () => number) => {
+    iron(0x5a5a5e, 0.94, 1.08)(c, r)
+    for (let i = 0; i < cracks * 4; i++) {
+      let x = 2 + Math.floor(r() * 12)
+      let y = 2 + Math.floor(r() * 12)
+      for (let k = 0; k < 6; k++) {
+        c.set(x, y, hex(0x2a2a2c))
+        if (r() < 0.6) x += r() < 0.5 ? 1 : -1
+        else y += r() < 0.5 ? 1 : -1
+      }
+    }
+  }
+}
+
+/** 16 种染料的颜色（混凝土的样子：很匀，几乎没有纹理；粉末亮一点、一粒一粒的） */
+const CONCRETE_COLORS = {
+  white: 0xcfd5d6,
+  orange: 0xe06101,
+  magenta: 0xa9309f,
+  light_blue: 0x2489c7,
+  yellow: 0xf1af15,
+  lime: 0x5ea918,
+  pink: 0xd6658f,
+  gray: 0x373a3e,
+  light_gray: 0x7d7d73,
+  cyan: 0x157788,
+  purple: 0x64209c,
+  blue: 0x2d2f8f,
+  brown: 0x603c20,
+  green: 0x495b24,
+  red: 0x8e2121,
+  black: 0x080a0f
+}
+type Dye = keyof typeof CONCRETE_COLORS
+const CONCRETE = Object.fromEntries(
+  (Object.entries(CONCRETE_COLORS) as [Dye, number][]).flatMap(([n, col]) => {
+    const light = mix(hex(col), [255, 255, 255], 0.14)
+    return [
+      [`${n}_concrete`, (c: Canvas, r: () => number) => speckle(c, hex(col), 0.03, r)],
+      [`${n}_concrete_powder`, (c: Canvas, r: () => number) => speckle(c, light, 0.11, r)]
+    ]
+  })
+) as Record<`${Dye}_concrete` | `${Dye}_concrete_powder`, (c: Canvas, r: () => number) => void>
+
 export const PAINTERS = {
   stone,
   deepslate,
@@ -1296,6 +1400,24 @@ export const PAINTERS = {
   // v21
   tnt_side: tntSide,
   tnt_top: tntTop,
+  // v22：熔炉、发射器一家的石头外壳和正面，漏斗、铁砧，16 种颜色的混凝土和粉末
+  machine_side: machine(false),
+  machine_top: machine(true),
+  furnace_front: machineFront('furnace'),
+  furnace_front_on: machineFront('furnace_on'),
+  dispenser_front: machineFront('dispenser'),
+  dropper_front: machineFront('dropper'),
+  dispenser_front_vertical: machineFront('dispenser', true),
+  dropper_front_vertical: machineFront('dropper', true),
+  hopper_outside: iron(0x4a4a4e, 0.9, 1.12),
+  hopper_inside: iron(0x353538, 0.9, 1.08),
+  anvil: iron(0x4c4c4f, 0.88, 1.1),
+  anvil_top: anvilTop(0),
+  chipped_anvil_top: anvilTop(1),
+  damaged_anvil_top: anvilTop(2),
+  ...CONCRETE,
+  redstone_on: (c, r) => speckle(c, hex(0xd8200c), 0.18, r),
+  redstone_off: (c, r) => speckle(c, hex(0x5a0a06), 0.18, r),
   ...CROPS
 } satisfies Record<string, (c: Canvas, r: () => number) => void>
 

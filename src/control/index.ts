@@ -11,7 +11,7 @@ import { canBreakInCreative, damageOnAttack, damageTool, isCorrectTool, miningSp
 import { blockOfItem, isItem, itemOfBlock, maxStack, type ItemStack } from '../items/items'
 import { builtinLoot } from '../items/builtinLoot'
 import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
-import { chestPartnerDir, DIR_VEC, dirOf, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
+import { chestPartnerDir, DIR_NAMES, DIR_VEC, dirOf, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
 import { isConductor, useRedstone } from '../terrain/redstone'
 import { hasBlockEntity, takeFurnaceXp, type FurnaceEntity } from '../items/containers'
 import { fluidAt, type MoveInput } from './movement'
@@ -25,14 +25,18 @@ import { armorSlotOf, armorStats, hurtArmor } from '../items/armor'
 import { bowFov, bowPower } from '../items/bow'
 import { Experience } from '../player/xp'
 import { blockXp, ExperienceOrb } from '../entity/orb'
-import { ignitable, isFire } from '../terrain/fire'
+import { fireState, ignitable, isFire } from '../terrain/fire'
+import { survives } from '../terrain/plants'
 import type { WeatherKind } from '../weather/cycle'
 import type { LightningBolt } from '../weather/lightning'
 import { isAnimalKind, isMonsterKind } from '../entity/types'
 import { castHook, FishingHook, mathRandom, pullHooked, reelVelocity, type HookFx, type HookTarget, type HookWorld } from '../entity/fishing'
+import { FALLING_SIZE, FallingBlock, type FallingBlockWorld } from '../entity/fallingBlock'
+import { dispense, facingDir, type DispenseWorld } from '../items/dispenser'
+import { containerAt, addItem } from '../items/hopper'
 import { chainFuse, TNT_POWER, TNT_SIZE, type PrimedTnt } from '../entity/tnt'
 import { bucketLiquid, holdsWater, isSource, pour, scoop, useCauldron } from '../items/bucket'
-import { bottleXp, chicksFromEgg, THROWN, ThrownItem, thrownKind, type ThrownWorld } from '../entity/thrown'
+import { bottleXp, chicksFromEgg, THROWN, ThrownItem, thrownKind, type ThrownHit, type ThrownWorld } from '../entity/thrown'
 import { ammoUse, attributeValue, enchantAttributes, enchantBlockXp, enchantDamage, enchantKnockback, fishingLuck, fishingSpeed, hasEnchantEffect, postAttack, projectileFire, xpRepair, type EnchantContext, type Equipment, type PostAttack, type Slot } from '../items/enchant'
 import type { NaturalWorld } from '../entity/natural'
 import type { CreatureSpawner } from '../entity/spawn'
@@ -223,6 +227,7 @@ export default class Control {
       thrownWorld: () => this.thrownWorld(),
       moverWorld: () => this.world,
       explodeTnt: (t) => this.explodeTnt(t),
+      fallingWorld: () => this.fallingWorld(),
       natural: () => this.naturalWorld()
     })
     this.world = {
@@ -250,6 +255,13 @@ export default class Control {
       onBolt: (b: LightningBolt) => this.struck(b),
       prime: (x: number, y: number, z: number) => void this.entities.primeTnt(x, y, z),
       living: (x: number, y: number, z: number) => this.livingNear(x, y, z),
+      // v22：沙子掉下来、发射器喷东西、漏斗吸地上的
+      fall: (x: number, y: number, z: number, s: number) => void this.entities.falling.push(new FallingBlock(x, y, z, s)),
+      dispense: (x: number, y: number, z: number, s: number) => this.dispense(x, y, z, s),
+      items: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
+        const box = new AABB(x0, y0, z0, x1, y1, z1)
+        return this.drops.filter((d) => !d.removed && d.box.intersects(box))
+      },
       beforeStrike: (x: number, y: number, z: number) => !this.scripts?.listens('lightning') || !this.scripts.emit('lightning', { x, y, z }).cancelled
     })
     terrain.weather.onChange = (weather) => this.scripts?.listens('weather') && this.scripts.emit('weather', { weather })
@@ -386,6 +398,18 @@ export default class Control {
       setWeather: (kind, ticks) => this.terrain.weather.state.set(kind, this.terrain.weather.random, ticks),
       isRainingAt: (x, y, z) => this.terrain.weather.rainingAt(x, y, z),
       strikeLightning: (x, y, z, visualOnly) => this.terrain.weather.strike(x, y, z, visualOnly) !== null,
+      // v22：让一格方块掉下来；容器里的东西
+      fall: (x, y, z) => {
+        const s = this.terrain.getBlock(x, y, z)
+        if (s === null || s === BlockType.air || isPureFluid(s)) return false
+        this.terrain.fall(x, y, z, s)
+        return true
+      },
+      container: (x, y, z) => containerAt(this.terrain.hopperWorld, x, y, z),
+      insert: (x, y, z, st) => {
+        const c = containerAt(this.terrain.hopperWorld, x, y, z)
+        return c ? (addItem(null, c, st, null)?.count ?? 0) : st.count
+      },
       explode: (x, y, z, power, fire) => this.explode(null, x, y, z, power, { fire, damage: 'explosion' }),
       summon: (kind, x, y, z) => {
         // v21：点着的 TNT 也能放
@@ -770,6 +794,11 @@ export default class Control {
     }
     // v20：打火石、火焰弹
     if (this.useIgniter(t)) return true
+    // v22：刷怪蛋：放在点到的那一面外面
+    if (this.held?.item.endsWith('_spawn_egg') && this.useSpawnEgg(this.held.item, t.x + t.nx, t.y + t.ny, t.z + t.nz)) {
+      if (this.mode === 'survival') this.inventory.take(this.slot, 1)
+      return true
+    }
     // v17：锄头、骨粉
     if (this.useOnBlock(t.x, t.y, t.z, t.ny)) return true
     // v10：手上的物品放下去是哪个方块（木棍、钻石之类放不下去）
@@ -1624,8 +1653,9 @@ export default class Control {
       shape: this.world.shape,
       inWater: (x, y, z) => fluidAt(this.world, x, y, z) === 'water',
       targets: () => [...(this.vitals.dead ? [] : [this.playerArrowTarget()]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget)],
-      onHit: (t) => {
+      onHit: (t, hit) => {
         const { x, y, z } = t.pos
+        if (t.kind === 'small_fireball') this.fireballHit(hit)
         if (t.kind === 'experience_bottle') this.entities.dropXp(x, y, z, bottleXp())
         if (t.kind === 'egg') for (let n = chicksFromEgg(); n > 0; n--) this.entities.summonBaby('chicken', x, y, z, 0)
       }
@@ -1720,6 +1750,112 @@ export default class Control {
     this.explode(null, x, y, z, TNT_POWER, { damage: t.byPlayer ? 'player_explosion' : 'explosion', decay: this.tntDecay })
   }
   private tntDecay = false
+
+  // ---------------------------------------------------------------- 沙子、发射器（v22）
+
+  private fallingWorld(): FallingBlockWorld {
+    const t = this.terrain
+    const info = t.info
+    return {
+      shape: this.world.shape,
+      block: this.world.block,
+      get: (x, y, z) => t.getBlock(x, y, z),
+      minY: info?.minY ?? -64,
+      maxY: (info?.minY ?? -64) + (info?.height ?? 384) - 1,
+      survives: (x, y, z, s) => survives(this.placeWorld, x, y, z, s),
+      living: () => [
+        ...(this.vitals.dead ? [] : [{ pos: this.player.pos, width: this.player.body.width, height: this.player.body.height, hurt: (n: number) => void this.hurtByMob({ name: '' }, 'falling_anvil', n, null) }]),
+        ...this.entities.mobs.filter((m) => !m.dead).map((m) => ({ pos: m.pos, width: m.body.body.width, height: m.body.body.height, hurt: (n: number) => void m.hurtBy('falling_anvil', n) }))
+      ],
+      random: Math.random,
+      place: (x, y, z, s) => t.updateBlock(x, y, z, s, false),
+      // 碎了：掉的是方块自己，不看战利品表（沙砾不会变成燧石）
+      drop: (x, y, z, s) => {
+        const item = itemOfBlock(s)
+        if (item) this.drops.push(new ItemEntity({ item, count: 1 }, { x, y, z }, { x: Math.random() * 0.2 - 0.1, y: 0.2, z: Math.random() * 0.2 - 0.1 }, 10))
+      }
+    }
+  }
+
+  /** 发射器、投掷器喷一次；规则在 items/dispenser.ts */
+  private dispense(x: number, y: number, z: number, s: number): void {
+    const t = this.terrain
+    const be = t.blockEntities.getOrCreate(x, y, z, NAME_BY_BLOCK[BLOCK_OF[s]])
+    if (!be) return
+    const inCell = (cx: number, cy: number, cz: number, p: Vec3, w: number, h: number) => new AABB(cx, cy, cz, cx + 1, cy + 1, cz + 1).intersects(AABB.body(p, w, h))
+    const w: DispenseWorld = {
+      get: (x, y, z) => t.getBlock(x, y, z),
+      set: (x, y, z, s) => t.updateBlock(x, y, z, s, false),
+      random: t.weather.random,
+      evaporates: /nether/.test(t.info?.settings ?? ''),
+      before: (st) => {
+        if (!this.scripts?.listens('dispense')) return null
+        const e = this.scripts.emit('dispense', { x, y, z, face: DIR_NAMES[facingDir(s)], block: blockInfo(s), item: itemInfo(st)!, consume: 0 })
+        return e.cancelled ? Math.max(0, Math.floor(Number(e.consume)) || 0) : null
+      },
+      item: (e) => void this.drops.push(e),
+      prime: (x, y, z) => void this.entities.primeTnt(x, y, z),
+      container: (x, y, z) => containerAt(t.hopperWorld, x, y, z),
+      boneMeal: (x, y, z, s) => t.growth.boneMeal(x, y, z, s),
+      washed: (x, y, z, s) => void this.dropLoot(x, y, z, s),
+      shoot: (kind, _item, p, d, power, uncertainty) => {
+        if (kind === 'arrow') {
+          const a = new Arrow(p.x, p.y, p.z, null)
+          a.pickup = 'allowed'
+          a.shoot(d.x, d.y, d.z, power, uncertainty, Math.random)
+          this.entities.arrows.push(a)
+          return
+        }
+        const o = new ThrownItem(kind, p.x, p.y, p.z, null)
+        o.shoot(d.x, d.y, d.z, power, uncertainty, Math.random)
+        this.entities.thrown.push(o)
+      },
+      shear: (x, y, z) => {
+        const m = this.entities.mobs.find((m) => m.kind === 'sheep' && !m.dead && !m.isBaby && !m.sheared && inCell(x, y, z, m.pos, m.body.body.width, m.body.body.height))
+        if (m) void this.entities.shear(m)
+        return !!m
+      },
+      equip: (x, y, z, st) => {
+        const slot = armorSlotOf(st.item)
+        const p = this.player
+        if (this.vitals.dead || this.inventory.armor[slot] || !inCell(x, y, z, p.pos, p.body.width, p.body.height)) return false
+        this.inventory.armor[slot] = st
+        return true
+      },
+      spawnEgg: (item, x, y, z) => this.useSpawnEgg(item, x, y, z)
+    }
+    const [dx, dy, dz] = DIR_VEC[facingDir(s)]
+    if (dispense(w, be, x, y, z, s)) for (let i = 0; i < 3; i++) this.onPuff?.(x + 0.5 + dx * 0.7, y + 0.5 + dy * 0.7, z + 0.5 + dz * 0.7, 'smoke')
+    t.blockEntityChanged(x, z)
+  }
+
+  /** 刷怪蛋（v22）：放在 (x, y, z) 这一格；只认得做了的那几种生物 */
+  private useSpawnEgg(item: string, x: number, y: number, z: number): boolean {
+    const kind = /^minecraft:(\w+)_spawn_egg$/.exec(item)?.[1]
+    if (!kind || (!isAnimalKind(kind) && !isMonsterKind(kind))) return false
+    if (isMonsterKind(kind) && this.difficulty === 'peaceful') return true
+    this.entities.summon(kind, x + 0.5, y, z + 0.5, Math.random() * 360)
+    return true
+  }
+
+  /** 火焰弹砸到东西（原版 SmallFireball）：生物着火 5 秒、掉 5 点血；方块在砸到的那一面外面点火，TNT、营火、蜡烛直接着 */
+  private fireballHit(h: ThrownHit): void {
+    if ('target' in h) {
+      const m = (h.target as { mob?: Mob }).mob
+      const v = m?.vitals ?? this.vitals
+      const before = v.fireTicks
+      if (!m && this.mode !== 'survival') return
+      v.ignite(100)
+      if (!(m ? m.hurtBy('fireball', 5) : this.hurtByMob({ name: '' }, 'fireball', 5, null))) v.fireTicks = before
+      return
+    }
+    const s = this.terrain.getBlock(h.x, h.y, h.z)
+    if (s === null) return
+    if (NAME_BY_STATE[s] === 'minecraft:tnt') return this.primeAt(h.x, h.y, h.z)
+    if (propOf(s, 'lit') === 'false' && propOf(s, 'waterlogged') !== 'true' && /(campfire|candle|candle_cake)$/.test(NAME_BY_STATE[s])) this.setAndUpdate(h.x, h.y, h.z, withState(s, { lit: true }))
+    const [x, y, z] = [h.x + h.nx, h.y + h.ny, h.z + h.nz]
+    if (this.terrain.getBlock(x, y, z) === BlockType.air) this.setAndUpdate(x, y, z, fireState(this.placeWorld, x, y, z))
+  }
 
   // ---------------------------------------------------------------- 钓鱼（v21）
 
@@ -2061,6 +2197,14 @@ export default class Control {
       t.velocity.y += h.push.y
       t.velocity.z += h.push.z
     }
+    // v22：正在掉的沙子也一样
+    for (const f of this.entities.falling) {
+      const h = f.removed ? null : explosionHit(shape, center, r, f.pos, f.pos.y, FALLING_SIZE.width, FALLING_SIZE.height)
+      if (!h) continue
+      f.velocity.x += h.push.x
+      f.velocity.y += h.push.y
+      f.velocity.z += h.push.z
+    }
     for (const o of this.entities.orbs) {
       const h = explosionHit(shape, center, r, o.pos, o.pos.y + 0.425, 0.5, 0.5)
       if (h && h.damage >= 5) o.removed = true
@@ -2217,7 +2361,9 @@ const DEATH_MESSAGES: Record<string, string> = {
   starve: '饿死了',
   magic: '被魔法杀死了',
   wither: '凋零了',
-  lightningBolt: '被闪电击中'
+  lightningBolt: '被闪电击中',
+  anvil: '被坠落的铁砧压扁了',
+  fireball: '被火球烧死了'
 }
 /** 从什么上摔下来（v13，原版 death.fell.accident.*，zh_cn） */
 const FELL_FROM: Record<string, string> = {

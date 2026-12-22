@@ -12,10 +12,11 @@
  *   mc.on('chat', ...)                               在聊天栏里说话（不是命令；cancel 就不显示）
  *   mc.on('weather', ...)                            天气变了：e.weather 是 'clear' | 'rain' | 'thunder'（v20）
  *   mc.on('fish', ...)                               钓上来了：e.items 能改（换成别的、清空），cancel 就什么都没有（v21）
+ *   mc.on('dispense', ...)                           发射器、投掷器要喷了：cancel 就不喷，e.consume 写用掉几个（v22）
  *   mc.on('lightning', ...)                          要落雷了：e.x / y / z，cancel 就不落（v20）
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.command('grow', (args, ctx) => '回复', { usage, description })
- *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'）/ explode
+ *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'）/ explode / fall / getItems / setItem / insertItem（v22）
  *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / heal / consumeHeld / teleport / message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
@@ -28,6 +29,7 @@ import type Chunk from '../terrain/chunk/Chunk'
 import { BLOCK_BY_NAME, BLOCK_OF, fullStateName, NAME_BY_BLOCK, parseState, STATE_COUNT } from '../terrain/blocks'
 import { compatible, ENCHANTED_BOOK, enchantName, ENCHANTMENTS, enchantsOf, setEnchants } from '../items/enchant'
 import { isItem, maxStack, type ItemStack } from '../items/items'
+import type { ContainerView } from '../items/hopper'
 import { RandomTicker } from '../terrain/randomTick'
 import type { WeatherKind } from '../weather/cycle'
 import type { ModPackage } from './content'
@@ -88,6 +90,12 @@ export interface GameBridge {
   summon(kind: string, x: number, y: number, z: number): boolean
   /** v21：炸一下；fire：炸完点火 */
   explode(x: number, y: number, z: number, power: number, fire: boolean): void
+  /** v22：让这一格的方块往下掉；是空的、流体、没加载返回 false */
+  fall(x: number, y: number, z: number): boolean
+  /** v22：这一格的容器（大箱子是两半合起来的）；不是容器返回 null */
+  container(x: number, y: number, z: number): Pick<ContainerView, 'size' | 'get' | 'set' | 'changed'> | null
+  /** v22：往容器里塞，返回塞不下几个 */
+  insert(x: number, y: number, z: number, stack: ItemStack): number
   /** 游戏规则（randomTickSpeed 以外的） */
   rules: Record<string, { type: 'boolean' | 'number'; get(): boolean | number; set(v: boolean | number): void }>
 }
@@ -127,6 +135,7 @@ export interface ScriptEvents {
   chat: Cancellable & { text: string }
   weather: { weather: WeatherKind }
   lightning: Cancellable & { x: number; y: number; z: number }
+  dispense: Cancellable & { x: number; y: number; z: number; face: Face; block: BlockInfo; item: ItemInfo; consume: number }
   fish: Cancellable & { x: number; y: number; z: number; items: ItemInfo[]; rod: ItemInfo; openWater: boolean }
 }
 export type EventName = keyof ScriptEvents
@@ -145,7 +154,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish']
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense']
 
 // ---------------------------------------------------------------- 工具
 
@@ -200,6 +209,15 @@ function stateFrom(block: string, props?: Record<string, string | number | boole
   const s = parseState(full)
   if (s === undefined) throw new Error(`不认识的方块：${name}`)
   return s
+}
+
+/** 物品名 + 个数 → 一组（不超过一组的上限） */
+function stackFrom(item: string, count: unknown): ItemStack {
+  const id = withNs(String(item))
+  if (!isItem(id)) throw new Error(`没有这个物品：${id}`)
+  const n = Math.floor(num(count, '数量'))
+  if (n < 1 || n > maxStack(id)) throw new Error(`${id} 一格能放 1 到 ${maxStack(id)} 个：${n}`)
+  return { item: id, count: n }
 }
 
 const num = (v: unknown, what: string): number => {
@@ -622,6 +640,25 @@ export class ScriptHost {
         const r = num(power, '威力')
         if (r <= 0 || r > 32) throw new Error(`威力要在 0 到 32 之间：${r}`)
         g.explode(num(x, 'x'), num(y, 'y'), num(z, 'z'), r, !!opts.fire)
+      },
+      // v22：往下掉、容器
+      fall(x: number, y: number, z: number): boolean {
+        return g.fall(Math.floor(x), Math.floor(y), Math.floor(z))
+      },
+      getItems(x: number, y: number, z: number): (ItemInfo | null)[] | null {
+        const c = g.container(Math.floor(x), Math.floor(y), Math.floor(z))
+        return c && Array.from({ length: c.size }, (_, i) => itemInfo(c.get(i)))
+      },
+      setItem(x: number, y: number, z: number, slot: number, item: string | null, count = 1) {
+        const c = g.container(Math.floor(x), Math.floor(y), Math.floor(z))
+        if (!c) throw new Error(`(${x}, ${y}, ${z}) 不是容器`)
+        const i = num(slot, '第几格')
+        if (!Number.isInteger(i) || i < 0 || i >= c.size) throw new Error(`这个容器只有 ${c.size} 格（从 0 数）：${slot}`)
+        c.set(i, item === null ? null : stackFrom(item, count))
+        c.changed()
+      },
+      insertItem(x: number, y: number, z: number, item: string, count = 1): number {
+        return g.insert(Math.floor(x), Math.floor(y), Math.floor(z), stackFrom(item, count))
       },
       get randomTickSpeed() {
         return host.ticker.speed

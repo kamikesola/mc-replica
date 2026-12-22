@@ -23,6 +23,8 @@ export interface RedstoneWorld extends PlaceWorld {
   set(x: number, y: number, z: number, s: number): void
   /** v21：通电的 TNT 点着了（方块已经拿掉） */
   prime?(x: number, y: number, z: number): void
+  /** v22：发射器、投掷器该喷一次了 */
+  dispense?(x: number, y: number, z: number, s: number): void
 }
 
 const nameOf = (s: number) => (NAME_BY_STATE[s] ?? '').slice(10)
@@ -36,6 +38,7 @@ const isWire = (s: number) => is(s, /^redstone_wire$/)
 const isTorch = (s: number) => is(s, /^redstone_(wall_)?torch$/)
 const isRepeater = (s: number) => is(s, /^repeater$/)
 const isButton = (s: number) => is(s, /_button$/)
+const isDispenser = (s: number) => is(s, /^(dispenser|dropper)$/)
 const isPiston = (s: number) => is(s, /^(sticky_)?piston$/)
 
 /**
@@ -322,6 +325,16 @@ export class Redstone {
       if (powered !== on(s, 'powered')) this.set(x, y, z, withState(s, { powered, open: powered }))
     } else if (isPiston(s)) {
       this.checkPiston(x, y, z, s)
+    } else if (isDispenser(s)) {
+      // v22：和活塞一样，上面那格旁边有信号也算。信号刚来的那一下才喷，过 4 tick
+      const powered = hasNeighborSignal(this.w, x, y, z) || hasNeighborSignal(this.w, x, y + 1, z)
+      if (powered === on(s, 'triggered')) return
+      if (powered) this.schedule(x, y, z, 4)
+      this.w.set(x, y, z, withState(s, { triggered: powered }))
+    } else if (name === 'hopper') {
+      // v22：有信号的漏斗停下
+      const enabled = !hasNeighborSignal(this.w, x, y, z)
+      if (enabled !== on(s, 'enabled')) this.w.set(x, y, z, withState(s, { enabled }))
     }
   }
 
@@ -338,7 +351,7 @@ export class Redstone {
       if (on(s, 'lit') && !hasNeighborSignal(this.w, x, y, z)) this.set(x, y, z, withState(s, { lit: false }))
     } else if (isButton(s) || name === 'lightning_rod') {
       if (on(s, 'powered')) this.set(x, y, z, withState(s, { powered: false }))
-    }
+    } else if (isDispenser(s)) this.w.dispense?.(x, y, z, s)
   }
 
   /** 火把插着的方块有没有信号（原版 RedstoneTorchBlock.hasNeighborSignal） */

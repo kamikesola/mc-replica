@@ -1,5 +1,5 @@
 import { itemArt } from './itemArt'
-import { BLOCKS, type BlockType } from '../terrain/blocks'
+import { BLOCKS, NAME_BY_BLOCK, type BlockType } from '../terrain/blocks'
 import { blockOfItem } from '../items/items'
 import { resourceName } from '../terrain/models/bakery'
 import type { LoadedPack } from '../terrain/models/pack'
@@ -43,6 +43,8 @@ export function blockIcon(type: BlockType): string {
   const hit = cache.get(type)
   if (hit) return hit
   const { top, side } = BLOCKS[type].textures
+  // v22：熔炉、发射器、投掷器：左边那面画正面
+  const front = /^minecraft:(furnace|dispenser|dropper)$/.exec(NAME_BY_BLOCK[type] ?? '')?.[1]
   const size = 64
   const c = document.createElement('canvas')
   c.width = c.height = size
@@ -57,7 +59,7 @@ export function blockIcon(type: BlockType): string {
   g.drawImage(layerCanvas(TEXTURE_LAYER[top], 1), 0, 0)
   // 左面
   g.setTransform(k, k / 2, 0, k, 0, h)
-  g.drawImage(layerCanvas(TEXTURE_LAYER[side], 0.8), 0, 0)
+  g.drawImage(layerCanvas(TEXTURE_LAYER[front ? (`${front}_front` as TextureName) : side], 0.8), 0, 0)
   // 右面
   g.setTransform(k, -k / 2, 0, k, s, s)
   g.drawImage(layerCanvas(TEXTURE_LAYER[side], 0.6), 0, 0)

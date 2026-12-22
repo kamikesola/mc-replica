@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { BLOCK_OF, BlockType, FLUID_KIND, FluidKind, FLUIDS, isSolid, propOf, withState } from './blocks'
+import { BLOCK_OF, BlockType, COLLISION, FLUID_KIND, FluidKind, FLUIDS, isSolid, NAME_BY_STATE, propOf, withState } from './blocks'
 import Chunk, { CHUNK_SIZE } from './chunk/Chunk'
 import Section from './chunk/Section'
 import { FluidTicker } from './fluid/FluidTicker'
@@ -27,8 +27,12 @@ import { ChunkGenerator } from './generator'
 import { fixedTime } from '../sky/formulas'
 import { BlockEntities } from './blockEntities'
 import { furnaceTick, type BlockEntity } from '../items/containers'
+import { hopperTick, type HopperWorld } from '../items/hopper'
+import { Falling, type FallingWorld } from './falling'
 
 export { BlockType } from './blocks'
+
+const isHopper = (s: number) => NAME_BY_STATE[s] === 'minecraft:hopper'
 
 /**
  * Terrain：管理整个世界的区块（对应原项目的 Terrain 类）。
@@ -74,8 +78,27 @@ export default class Terrain {
   redstone = new Redstone({
     get: (x, y, z) => this.getBlock(x, y, z),
     set: (x, y, z, s) => this.setBlock(x, y, z, s),
-    prime: (x, y, z) => this.hooks.prime?.(x, y, z)
+    prime: (x, y, z) => this.hooks.prime?.(x, y, z),
+    dispense: (x, y, z, s) => this.hooks.dispense?.(x, y, z, s)
   })
+
+  /** v22：沙子、沙砾、粉末、铁砧：脚下空了就掉 */
+  falling = new Falling(
+    ((t: Terrain): FallingWorld => ({
+      get minY() {
+        return t.info?.minY ?? -64
+      },
+      get: (x, y, z) => t.getBlock(x, y, z),
+      set: (x, y, z, s) => t.updateBlock(x, y, z, s, false),
+      drop: (x, y, z, s) => t.fall(x, y, z, s)
+    }))(this)
+  )
+
+  /** v22：这一格变成实体往下掉（mod 也能叫别的方块掉） */
+  fall(x: number, y: number, z: number, s: number): void {
+    this.updateBlock(x, y, z, propOf(s, 'waterlogged') === 'true' ? BlockType.water : BlockType.air, false)
+    this.hooks.fall?.(x, y, z, s)
+  }
 
   /**
    * 玩家改一格（v9 / v9.1）：写进去，邻居的形状跟着变（placement.neighborUpdates），再让红石算一遍
@@ -152,7 +175,11 @@ export default class Terrain {
     /** 要落雷了；返回 false 就不落（mod） */
     beforeStrike: null as ((x: number, y: number, z: number) => boolean) | null,
     /** v21：这一格的 TNT 点着了（红石、火）；方块已经没了 */
-    prime: null as ((x: number, y: number, z: number) => void) | null
+    prime: null as ((x: number, y: number, z: number) => void) | null,
+    /** v22：这一格的方块开始往下掉；发射器喷一次；地上的物品（漏斗吸） */
+    fall: null as ((x: number, y: number, z: number, s: number) => void) | null,
+    dispense: null as ((x: number, y: number, z: number, s: number) => void) | null,
+    items: null as HopperWorld['items'] | null
   }
 
   /** v20：天气 */
@@ -243,6 +270,7 @@ export default class Terrain {
     this.fluids.clear()
     this.growth.clear()
     this.fire.clear()
+    this.falling.clear()
     this.reload()
     this.info = await this.pool.broadcast('init', { seed, settings })
     this.gen.reset(this.info.features)
@@ -428,7 +456,7 @@ export default class Terrain {
     }
   }
 
-  /** 一个游戏 tick（由 Control 的 20 TPS 循环调用）：推进流体、红石、熔炉 */
+  /** 一个游戏 tick（由 Control 的 20 TPS 循环调用）：推进流体、红石、熔炉、漏斗 */
   tick(): void {
     this.gameTick++
     this.weather.tick()
@@ -436,6 +464,7 @@ export default class Terrain {
     this.redstone.tick()
     this.growth.tick()
     this.fire.tick()
+    this.falling.tick()
     this.tickBlockEntities()
     if (this.daylightCycle) this.dayTime++
   }
@@ -446,14 +475,30 @@ export default class Terrain {
    */
   private tickBlockEntities(): void {
     for (const [x, y, z, be, key] of this.blockEntities.entries()) {
-      if (be.kind !== 'furnace') continue
+      if (be.kind === 'chest') continue
       const s = this.getBlock(x, y, z)
       if (s === null) continue
+      if (be.kind === 'hopper') {
+        hopperTick(this.hopperWorld, x, y, z, s, be)
+        continue
+      }
       const r = furnaceTick(be)
       if (r.litChanged) this.setBlock(x, y, z, withState(s, { lit: be.litTimeRemaining > 0 }))
       if (r.changed) this.world?.dirty.add(key)
     }
   }
+
+  /** v22：漏斗、投掷器看到的世界 */
+  readonly hopperWorld: HopperWorld = ((t: Terrain): HopperWorld => ({
+    get: (x, y, z) => t.getBlock(x, y, z),
+    entity: (x, y, z, name) => t.blockEntities.getOrCreate(x, y, z, name),
+    items: (...box) => t.hooks.items?.(...box) ?? [],
+    fullBlock: (s) => COLLISION[s] === 1,
+    changed: (x, z) => t.blockEntityChanged(x, z),
+    get time() {
+      return t.gameTick
+    }
+  }))(this)
 
   /** 方块实体被改了（界面里挪了东西）：下次自动保存时存这个区块 */
   blockEntityChanged(x: number, z: number): void {
@@ -523,6 +568,7 @@ export default class Terrain {
         const y = (i >> 8) + chunk.minY
         chunk.set(lx, y, lz, type)
         this.fire.changed(data.cx * 16 + lx, y, data.cz * 16 + lz, type) // v20：存档里还在烧的火接着烧
+        if (isHopper(type)) this.blockEntities.getOrCreate(data.cx * 16 + lx, y, data.cz * 16 + lz, 'minecraft:hopper') // v22：以前放的漏斗没有记录
       }
 
     // 含水层边上的水 / 岩浆：加载后马上更新一次，让它们流进旁边的洞里（原版的区块后处理）
@@ -630,7 +676,11 @@ export default class Terrain {
     const old = c.get(lx, y, lz)
     c.set(lx, y, lz, type)
     // v10.3：方块换成了别的方块，方块实体跟着没了（同一种方块只是状态变了，比如熔炉点着、箱子拼起来，保留）
-    if (BLOCK_OF[old] !== BLOCK_OF[type]) this.blockEntities.remove(x, y, z)
+    if (BLOCK_OF[old] !== BLOCK_OF[type]) {
+      this.blockEntities.remove(x, y, z)
+      // v22：漏斗没人打开过也要干活
+      if (isHopper(type)) this.blockEntities.getOrCreate(x, y, z, 'minecraft:hopper')
+    }
     // 光照（v6）：区块已经点亮了才增量更新；没点亮的，点亮时会用新的方块算
     if (c.light && old !== type) updateLight(this.lightWorld, x, y, z, old, type)
 
@@ -649,6 +699,8 @@ export default class Terrain {
         }
       }
     }
+    // v22：不管是谁改的（玩家、活塞、流体、爆炸），旁边的沙子都要看一眼脚下
+    if (old !== type) this.falling.changed(x, y, z)
     return true
   }
 
@@ -809,14 +861,33 @@ export default class Terrain {
     if (c.waterMeshes[sy]) c.waterMeshes[sy]!.renderOrder = 1 // 水最后画
   }
 
-  private toMesh(a: SectionMesh, material: THREE.Material, c: Chunk, sy: number): THREE.Mesh | null {
-    if (a.indices.length === 0) return null
+  private geometry(a: SectionMesh): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(a.positions, 3))
     g.setAttribute('uv', new THREE.BufferAttribute(a.uv, 2))
     g.setAttribute('info', new THREE.BufferAttribute(a.info, 4))
     g.setAttribute('light', new THREE.BufferAttribute(a.light, 2))
     g.setIndex(new THREE.BufferAttribute(a.indices, 1))
+    return g
+  }
+
+  /**
+   * 只画一个方块的网格（v22，掉下来的沙子）：放在一个空的 section 里照常生成，所以有没有资源包、什么形状，都和放着的时候一模一样。
+   * 整个方块一个亮度。方块在 (0, 0, 0) 那一格，网格放在哪由调用的人定
+   */
+  blockMesh(s: number, sky: number, block: number): THREE.Mesh {
+    const hood = new Uint16Array(N * N * N)
+    hood[nIndex(0, 0, 0)] = s
+    const m = meshSection(hood, { light: new Uint8Array(N * N * N).fill(sky | (block << 4)) })
+    const a = m.opaque.indices.length ? m.opaque : m.water
+    const mesh = new THREE.Mesh(this.geometry(a), a === m.opaque ? this.materials.opaque : this.materials.water)
+    mesh.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.5, 0.5, 0.5), 1)
+    return mesh
+  }
+
+  private toMesh(a: SectionMesh, material: THREE.Material, c: Chunk, sy: number): THREE.Mesh | null {
+    if (a.indices.length === 0) return null
+    const g = this.geometry(a)
     // 位置是放大 16 倍存的，three 自己算出来的包围球会大 16 倍。
     // 一个 section 就是 16³ 的立方体，包围球直接写死（视锥剔除用它判断这个 section 在不在屏幕里）
     const S = 16 * POSITION_SCALE

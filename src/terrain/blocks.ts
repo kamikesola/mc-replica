@@ -132,7 +132,8 @@ export interface BlockInfo {
    */
   /** multiface（v5.1）：发光地衣、幽匿脉络、藤蔓——贴在旁边实心方块的面上；旁边没有实心方块时画成十字 */
   /** bed（v13）：床垫 + 两条腿，按 facing、part 摆；ladder（v13）：贴着墙的一片 */
-  shape: 'cube' | 'slab' | 'cross' | 'multiface' | 'none' | 'bed' | 'ladder'
+  /** boxes（v22）：几个小盒子拼起来（漏斗、铁砧、火把、拉杆……），见 mesh/boxes.ts */
+  shape: 'cube' | 'slab' | 'cross' | 'multiface' | 'none' | 'bed' | 'ladder' | 'boxes'
   /** slab 的高度（1/16 格） */
   height: number
 }
@@ -465,6 +466,11 @@ const perVanillaState = <T>(v: T | T[], i: number): T => (Array.isArray(v) ? v[i
 /** 没有资源包时用哪张程序纹理 */
 const PROC_TEXTURES: [RegExp, TextureName, TextureName?][] = [
   [/^enchanting_table$/, 'enchanting_table_top', 'enchanting_table_side'],
+  [/^redstone_block$/, 'redstone_on'],
+  [/^(stone|polished_blackstone)_button$/, 'cobblestone'],
+  [/_button$/, 'planks'],
+  // v22（混凝土、粉末的纹理和方块同名，在下面单独换）
+  [/^(dispenser|dropper|furnace)$/, 'machine_top', 'machine_side'],
   // v21
   [/^tnt$/, 'tnt_top', 'tnt_side'],
   // v20
@@ -532,6 +538,8 @@ for (const d of modBlocks()) {
 }
 
 const CROP_TEXTURE = /^minecraft:(wheat|carrots|potatoes|beetroots|nether_wart|(?:attached_)?(?:melon|pumpkin)_stem)$/
+/** v22：用小盒子拼出来的方块（mesh/boxes.ts） */
+const BOXES = /^minecraft:(hopper|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater)$/
 // v13：没有资源包时床和梯子的画法（原版的床是方块实体，没有方块模型；梯子原来画成了十字）
 BLOCKS.forEach((info, b) => {
   const name = NAME_BY_BLOCK[b] ?? ''
@@ -547,6 +555,13 @@ BLOCKS.forEach((info, b) => {
     Object.assign(info, { shape: 'cross', textures: { top: t, side: t, bottom: t } })
   }
   if (name === 'minecraft:farmland') Object.assign(info, { textures: { top: 'farmland', side: 'dirt', bottom: 'dirt' } })
+  if (/_concrete(_powder)?$/.test(name)) {
+    const t = name.slice(10) as TextureName
+    info.textures = { top: t, side: t, bottom: t }
+  }
+  if (name === 'minecraft:hopper') Object.assign(info, { textures: { top: 'hopper_inside', side: 'hopper_outside', bottom: 'hopper_outside' } })
+  if (/^minecraft:(chipped_|damaged_)?anvil$/.test(name)) Object.assign(info, { textures: { top: `${name.slice(10)}_top`, side: 'anvil', bottom: 'anvil' } })
+  if (BOXES.test(name)) info.shape = 'boxes'
   if (name === 'minecraft:ladder') Object.assign(info, { shape: 'ladder', textures: { top: 'ladder', side: 'ladder', bottom: 'ladder' } })
 })
 
@@ -642,6 +657,14 @@ export const FACE_TEXTURES: Uint16Array = (() => {
     const axis = p('axis')
     if (axis === 'x') faces = [top, top, side, side, side, side] // 横着的原木：两头是年轮
     else if (axis === 'z') faces = [side, side, side, side, top, top]
+    // v22：熔炉、发射器、投掷器的正面朝着 facing；朝上、朝下的侧面全是石板
+    const front = /^minecraft:(furnace|dispenser|dropper)$/.exec(NAME_BY_BLOCK[BLOCK_OF[s]] ?? '')?.[1]
+    if (front) {
+      const i = MUSHROOM_FACES.indexOf(p('facing') ?? 'north')
+      const vertical = i === 2 || i === 3
+      if (vertical) faces = faces.map(() => 'machine_top')
+      faces[i] = (front === 'furnace' ? (p('lit') === 'true' ? 'furnace_front_on' : 'furnace_front') : `${front}_front${vertical ? '_vertical' : ''}`) as TextureName
+    }
     if (p('snowy') === 'true') faces = [faces[0], faces[1], faces[2], faces[3], faces[4], faces[5]].map((f, i) => (i === 2 || i === 3 ? f : 'grass_snow_side')) as TextureName[]
     if (/_mushroom_block$|mushroom_stem$/.test(NAME_BY_BLOCK[BLOCK_OF[s]] ?? '')) faces = faces.map((f, i) => (p(MUSHROOM_FACES[i]) === 'false' ? 'mushroom_block_inside' : f))
     // v17：庄稼的每一级（原版：胡萝卜、马铃薯 8 级只有 4 张图，下界疣 4 级 3 张图）
@@ -680,12 +703,12 @@ export const SOLID: Uint8Array = perState(Uint8Array.from({ length: BLOCK_COUNT 
 
 export const isSolid = (b: number) => SOLID[b] === 1
 
-/** 形状（v5）：0 完整方块，1 slab（雪层、地毯），2 十字（藤蔓等），3 多面，4 不画，5 床，6 梯子（v13） */
+/** 形状（v5）：0 完整方块，1 slab（雪层、地毯），2 十字（藤蔓等），3 多面，4 不画，5 床，6 梯子（v13），7 小盒子（v22） */
 for (const b of [BlockType.vine, BlockType.glow_lichen, BlockType.sculk_vein]) BLOCKS[b].shape = 'multiface'
 export const SHAPE: Uint8Array = perState(
   Uint8Array.from({ length: BLOCK_COUNT }, (_, b) => {
     const s = BLOCKS[b]?.shape
-    return s === 'slab' ? 1 : s === 'cross' ? 2 : s === 'multiface' ? 3 : s === 'none' ? 4 : s === 'bed' ? 5 : s === 'ladder' ? 6 : 0
+    return s === 'slab' ? 1 : s === 'cross' ? 2 : s === 'multiface' ? 3 : s === 'none' ? 4 : s === 'bed' ? 5 : s === 'ladder' ? 6 : s === 'boxes' ? 7 : 0
   })
 )
 /** slab 的高度（1/16 格） */

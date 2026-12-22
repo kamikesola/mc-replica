@@ -58,6 +58,8 @@ export interface ModBlockDef {
   light?: number
   /** 挡光：0..15，完整方块默认 15，其他默认 0 */
   lightBlock?: number
+  /** v22：像沙子一样，脚下空了就往下掉（只有 cube 形状的） */
+  falling?: boolean
   /** 自动注册同名的方块物品（默认 true）；能写最大堆叠数 */
   item?: boolean | { maxStack?: number }
 }
@@ -195,6 +197,7 @@ export interface ModBlock {
   experience: [number, number]
   light: number
   lightBlock: number
+  falling: boolean
   item: { maxStack: number } | null
 }
 
@@ -219,6 +222,7 @@ export function modBlocks(): ModBlock[] {
         experience: typeof d.experience === 'number' ? [d.experience, d.experience] : (d.experience ?? [0, 0]),
         light: d.light ?? 0,
         lightBlock: d.lightBlock ?? (shape === 'cube' ? 15 : 0),
+        falling: shape === 'cube' && d.falling === true,
         item: d.item === false ? null : { maxStack: (typeof d.item === 'object' && d.item.maxStack) || 64 }
       }
     })

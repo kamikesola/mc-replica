@@ -5,6 +5,7 @@ import type { Arrow } from './arrow'
 import { orbIcon, type ExperienceOrb } from './orb'
 import type { FishingHook, HookFx } from './fishing'
 import type { PrimedTnt } from './tnt'
+import type { FallingBlock } from './fallingBlock'
 import { Canvas, PAINTERS, rng, type TextureName } from '../terrain/textures/painters'
 import type { ThrownItem } from './thrown'
 import type { Mob } from './mob'
@@ -656,14 +657,15 @@ export class ThrownRenderer {
       let sp = this.sprites.get(o)
       if (!sp) {
         sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.texture(o.item), transparent: true, alphaTest: 0.1 }))
-        sp.scale.setScalar(0.5)
+        // 火焰弹画得大一点（原版 0.75）
+        sp.scale.setScalar(o.kind === 'small_fireball' ? 0.75 : 0.5)
         this.sprites.set(o, sp)
         this.group.add(sp)
       }
       const lp = (a: number, b: number) => a + (b - a) * t
       sp.position.set(lp(o.prevPos.x, o.pos.x), lp(o.prevPos.y, o.pos.y) + 0.125, lp(o.prevPos.z, o.pos.z))
       const l = this.terrain.lightAt(Math.floor(sp.position.x), Math.floor(sp.position.y), Math.floor(sp.position.z))
-      sp.material.color.setRGB(...lightColor(lightmap, l?.sky ?? 15, l?.block ?? 0))
+      sp.material.color.setRGB(...lightColor(lightmap, l?.sky ?? 15, o.kind === 'small_fireball' ? 15 : (l?.block ?? 0)))
     }
   }
 }
@@ -672,7 +674,7 @@ export class ThrownRenderer {
 function paintThrown(item: string): HTMLCanvasElement {
   const c = Object.assign(document.createElement('canvas'), { width: 16, height: 16 })
   const g = c.getContext('2d')!
-  const [fill, edge, rx, ry] = item === 'minecraft:egg' ? ['#e6d5a0', '#b59a63', 4.5, 6] : item === 'minecraft:snowball' ? ['#ffffff', '#b9cfe0', 5.5, 5.5] : ['#c8e05a', '#8fa8a8', 5, 5]
+  const [fill, edge, rx, ry] = item === 'minecraft:egg' ? ['#e6d5a0', '#b59a63', 4.5, 6] : item === 'minecraft:snowball' ? ['#ffffff', '#b9cfe0', 5.5, 5.5] : item === 'minecraft:fire_charge' ? ['#f7a13a', '#8c2f12', 5, 5] : ['#c8e05a', '#8fa8a8', 5, 5]
   const cy = item === 'minecraft:experience_bottle' ? 9.5 : 7.5
   for (let y = 0; y < 16; y++)
     for (let x = 0; x < 16; x++) {
@@ -855,6 +857,47 @@ export class TntRenderer {
         const k = [0.6, 0.6, 1, 0.5, 0.8, 0.8][i]
         m.color.setRGB(r * k, gr * k, b * k)
       })
+    }
+  }
+}
+
+/** 往下掉的方块（v22，原版 FallingBlockRenderer）：和放着的时候同一张网格、同一种材质，亮度取它现在那一格的 */
+export class FallingRenderer {
+  private readonly meshes = new Map<FallingBlock, { mesh: THREE.Mesh; key: number }>()
+
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly terrain: Terrain
+  ) {}
+
+  private drop(f: FallingBlock, mesh: THREE.Mesh): void {
+    this.scene.remove(mesh)
+    mesh.geometry.dispose()
+    this.meshes.delete(f)
+  }
+
+  update(list: FallingBlock[], t: number): void {
+    const alive = new Set(list)
+    for (const [f, { mesh }] of this.meshes) if (!alive.has(f)) this.drop(f, mesh)
+    for (const f of list) {
+      const lp = (a: number, b: number) => a + (b - a) * t
+      const [x, y, z] = [lp(f.prevPos.x, f.pos.x), lp(f.prevPos.y, f.pos.y), lp(f.prevPos.z, f.pos.z)]
+      const l = this.terrain.lightAt(Math.floor(x), Math.floor(y + 0.5), Math.floor(z))
+      const sky = l?.sky ?? 15
+      const block = l?.block ?? 0
+      // 亮度写在网格的顶点里：暗了、亮了（或者铁砧裂了）就重新做一张
+      const key = f.state * 256 + sky * 16 + block
+      let m = this.meshes.get(f)
+      if (m && m.key !== key) {
+        this.drop(f, m.mesh)
+        m = undefined
+      }
+      if (!m) {
+        m = { mesh: this.terrain.blockMesh(f.state, sky, block), key }
+        this.meshes.set(f, m)
+        this.scene.add(m.mesh)
+      }
+      m.mesh.position.set(x - 0.5, y, z - 0.5)
     }
   }
 }

@@ -1,0 +1,108 @@
+import { BLOCK_OF, BLOCKS, NAME_BY_BLOCK, propOf } from '../blocks'
+import { TEXTURE_LAYER, type TextureName } from '../textures/painters'
+
+/**
+ * 用几个小盒子拼出来的方块（v22，没有资源包时）：漏斗、铁砧，还有火把、拉杆、按钮、红石线、中继器。
+ * 以前火把、拉杆画成两片大叉，红石电路根本看不懂。尺寸照原版的模型，斜着的（墙上的火把、拉杆的杆）用几截错开的小方块代替。
+ */
+export interface Box {
+  /** 像素坐标 [x0, y0, z0, x1, y1, z1]，一格 16 */
+  box: number[]
+  /** 画哪几面（-x +x -y +y -z +z） */
+  faces: number[]
+  layer: number
+}
+
+const ALL = [0, 1, 2, 3, 4, 5]
+const SIDE4 = [0, 1, 4, 5]
+const L = (n: TextureName) => TEXTURE_LAYER[n]
+const at = (box: number[], t: TextureName, faces = ALL): Box => ({ box, faces, layer: L(t) })
+
+const cache = new Map<number, Box[]>()
+export function boxesOf(s: number): Box[] {
+  let b = cache.get(s)
+  if (!b) cache.set(s, (b = make(s)))
+  return b
+}
+
+/** 从朝北的样子转到 facing（绕 y 轴，90° 一下） */
+function turn(b: Box[], facing: string): Box[] {
+  const n = ['north', 'east', 'south', 'west'].indexOf(facing)
+  if (n <= 0) return b
+  // 朝向的下标：-x 0、+x 1、-z 4、+z 5；顺时针转一下：北 → 东 → 南 → 西
+  const next: Record<number, number> = { 4: 1, 1: 5, 5: 0, 0: 4, 2: 2, 3: 3 }
+  let out = b
+  for (let i = 0; i < n; i++) out = out.map(({ box: [x0, y0, z0, x1, y1, z1], faces, layer }) => ({ box: [16 - z1, y0, x0, 16 - z0, y1, x1], faces: faces.map((f) => next[f]), layer }))
+  return out
+}
+
+/** 贴在地上的样子 → 贴在墙上（朝北，背后是南墙）、天花板上 */
+function attach(b: Box[], face: string): Box[] {
+  if (face === 'floor') return b
+  const map: (b: number[]) => number[] = face === 'ceiling' ? ([x0, y0, z0, x1, y1, z1]) => [x0, 16 - y1, z0, x1, 16 - y0, z1] : ([x0, y0, z0, x1, y1, z1]) => [x0, 16 - z1, 16 - y1, x1, 16 - z0, 16 - y0]
+  return b.map((q) => ({ ...q, box: map(q.box), faces: ALL }))
+}
+
+function make(s: number): Box[] {
+  const name = NAME_BY_BLOCK[BLOCK_OF[s]].replace('minecraft:', '')
+  const p = (k: string) => String(propOf(s, k))
+  const facing = p('facing')
+  if (name === 'hopper') return hopper(facing)
+  if (name.endsWith('anvil')) {
+    const b = [at([2, 0, 2, 14, 4, 14], 'anvil'), at([4, 4, 3, 12, 5, 13], 'anvil'), at([6, 5, 4, 10, 10, 12], 'anvil', SIDE4), at([3, 10, 0, 13, 16, 16], 'anvil', [0, 1, 2, 4, 5]), at([3, 10, 0, 13, 16, 16], `${name}_top` as TextureName, [3])]
+    return turn(b, facing)
+  }
+  if (name.endsWith('torch')) {
+    const head: TextureName = name.startsWith('soul') ? 'light_blue_concrete' : name.startsWith('redstone') ? (p('lit') === 'true' ? 'redstone_on' : 'redstone_off') : 'yellow_concrete'
+    if (!name.includes('wall')) return [at([7, 0, 7, 9, 8, 9], 'planks', SIDE4), at([7, 8, 7, 9, 10, 9], head)]
+    // 朝北的插在南墙上，往北歪
+    return turn([at([7, 3, 14, 9, 6, 16], 'planks'), at([7, 6, 13, 9, 9, 15], 'planks'), at([7, 9, 12, 9, 11, 14], 'planks'), at([7, 11, 11.5, 9, 13, 13.5], head)], facing)
+  }
+  if (name === 'lever') {
+    // 杆歪向哪边：没拉的时候朝着 facing（在墙上就是朝上），拉了倒过来
+    const d = p('powered') === 'true' ? 1 : -1
+    const stick = [0, 1, 2].map((i) => at([7, 3 + i * 2.5, 7 + d * (0.5 + i * 1.8), 9, 5.5 + i * 2.5, 9 + d * (0.5 + i * 1.8)], 'planks'))
+    return turn(attach([at([5, 0, 4, 11, 3, 12], 'cobblestone'), ...stick], p('face')), facing)
+  }
+  if (name.endsWith('_button')) {
+    const t = BLOCKS[BLOCK_OF[s]].textures.top
+    return turn(attach([at([5, 0, 6, 11, p('powered') === 'true' ? 1 : 2, 10], t)], p('face')), facing)
+  }
+  if (name === 'repeater') {
+    const torch = (z: number): Box[] => [at([7, 2, z, 9, 5, z + 2], 'planks', SIDE4), at([7, 5, z, 9, 7, z + 2], p('powered') === 'true' ? 'redstone_on' : 'redstone_off')]
+    // facing 指着输入那边；朝南的输出在北边，那边的火把不动，另一个跟着延迟往后挪
+    const b = [at([0, 0, 0, 16, 2, 16], 'machine_top'), ...torch(2), ...torch(4 + 2 * Number(p('delay')))]
+    return turn(b, { south: 'north', west: 'east', north: 'south', east: 'west' }[facing] ?? 'north')
+  }
+  // 红石线：中间一个点，连着的方向伸出去，爬墙的贴着墙往上
+  const t: TextureName = p('power') === '0' ? 'redstone_off' : 'redstone_on'
+  const out = [at([5, 0, 5, 11, 0.25, 11], t, [3])]
+  for (const d of ['north', 'east', 'south', 'west']) {
+    const c = p(d)
+    if (c === 'none') continue
+    const arm = [at([7, 0, 0, 9, 0.25, 5], t, [3])]
+    if (c === 'up') arm.push(at([7, 0, 0, 9, 16, 0.25], t, [5]))
+    out.push(...turn(arm, d))
+  }
+  return out
+}
+
+/** 漏斗：上面一个敞口的斗，中间收窄，下面的管子朝着 facing（原版 hopper.json） */
+function hopper(facing: string): Box[] {
+  const o: TextureName = 'hopper_outside'
+  const i: TextureName = 'hopper_inside'
+  const spout = facing === 'down' ? [at([6, 0, 6, 10, 4, 10], o)] : turn([at([6, 4, 0, 10, 8, 4], o)], facing)
+  return [
+    at([0, 10, 0, 16, 16, 16], o, [0, 1, 2, 4, 5]),
+    // 口沿一圈
+    ...[[0, 10, 0, 16, 16, 2], [0, 10, 14, 16, 16, 16], [0, 10, 2, 2, 16, 14], [14, 10, 2, 16, 16, 14]].map((b) => at(b, o, [3])),
+    // 里面四壁朝里，底在 11
+    at([2, 11, 2, 2, 16, 14], i, [1]),
+    at([14, 11, 2, 14, 16, 14], i, [0]),
+    at([2, 11, 2, 14, 16, 2], i, [5]),
+    at([2, 11, 14, 14, 16, 14], i, [4]),
+    at([2, 11, 2, 14, 11, 14], i, [3]),
+    at([4, 4, 4, 12, 10, 12], o, [0, 1, 2, 4, 5]),
+    ...spout
+  ]
+}

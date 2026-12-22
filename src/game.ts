@@ -24,7 +24,7 @@ import { cloudColor, timeOfDay } from './sky/formulas'
 import { LightningRenderer, RainRenderer } from './weather/render'
 import { IdbStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
-import { ArrowRenderer, ExplosionFx, HookRenderer, MobRenderer, OrbRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
+import { ArrowRenderer, ExplosionFx, FallingRenderer, HookRenderer, MobRenderer, OrbRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
 import { WorldSave } from './save/WorldSave'
 import { fullStateName, parseState } from './terrain/blocks'
 import { modCatalog, mods } from './mod/content'
@@ -117,11 +117,19 @@ start()
 function save() {
   const w = terrain.world
   if (!w || !control.spawned) return
+  // v22：还在半空的沙子先落地（它既不在世界里也不存）
+  control.entities.settle()
   w.save(terrain.edits, { player: control.saveState, dayTime: terrain.dayTime, daylightCycle: terrain.daylightCycle, mode: control.mode, inventory: control.inventory.toJSON(), difficulty: control.difficulty, ...control.weatherSave }, terrain.blockEntities, control.entities)
     .then(() => ui.saves.saved())
     .catch((e) => console.error('保存失败', e))
 }
-setInterval(save, 10000)
+// 有方块正往下掉就等它们掉完，最多等 5 秒
+let waited = 0
+setInterval(() => {
+  if (++waited < 10 || (control.entities.falling.length && waited < 15)) return
+  waited = 0
+  save()
+}, 1000)
 document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && save())
 window.addEventListener('pagehide', save)
 
@@ -155,6 +163,8 @@ const sweeps = new SweepFx(core.scene)
 control.onSweep = (x, y, z) => sweeps.add(x, y, z)
 // v21：点着的 TNT、浮标和鱼线、烟和水花
 const tnts = new TntRenderer(core.scene, terrain)
+// v22：往下掉的沙子
+const falling = new FallingRenderer(core.scene, terrain)
 const hook = new HookRenderer(core.scene, terrain)
 const puffs = new PuffFx(core.scene)
 control.onPuff = (x, y, z, kind) => puffs.add(x, y, z, kind)
@@ -189,6 +199,7 @@ const clock = new THREE.Clock()
   sparkles.update(dt * 20)
   sweeps.update(dt * 20)
   tnts.update(control.entities.tnts, control.partialTick, f.lightmap)
+  falling.update(control.entities.falling, control.partialTick)
   hook.update(control.hook, control.partialTick, camera, f.lightmap)
   puffs.update(dt * 20)
   crack.update(control.mining)

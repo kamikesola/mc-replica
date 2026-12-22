@@ -298,7 +298,7 @@ export default class UI {
         if (m < 0) return
         if (e.shiftKey) this.container.quickMove(m)
         else c.cursor = this.container.click(m, c.cursor, right)
-        if (this.container instanceof ContainerMenu) for (const p of this.containerAt) this.terrain.blockEntityChanged(p[0], p[2])
+        if (this.container instanceof ContainerMenu) for (const p of this.containerAt) this.terrain.blockEntityChanged(...p)
         else this.syncAnvilName()
         this.renderInventory()
         return
@@ -463,6 +463,7 @@ export default class UI {
     if (parts.some((p) => !p)) return
     this.containerParts = parts as BlockEntity[]
     this.containerAt = at
+    t.setOpened(at)
     const furnace = parts[0]!.kind === 'furnace'
     this.container = new ContainerMenu(furnace ? 'furnace' : 'chest', this.containerParts, this.control.inventory.slots, (before) => furnaceInputChanged(parts[0] as FurnaceEntity, before), () => {
       // v18：拿走烧好的东西：经验掉在玩家脚下
@@ -514,6 +515,7 @@ export default class UI {
     this.container = null
     this.containerParts = []
     this.containerAt = []
+    t.setOpened([])
   }
 
   /** 打开背包（2×2 合成）或工作台（3×3 合成） */

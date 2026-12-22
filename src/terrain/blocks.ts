@@ -467,6 +467,15 @@ const perVanillaState = <T>(v: T | T[], i: number): T => (Array.isArray(v) ? v[i
 const PROC_TEXTURES: [RegExp, TextureName, TextureName?][] = [
   [/^enchanting_table$/, 'enchanting_table_top', 'enchanting_table_side'],
   [/^redstone_block$/, 'redstone_on'],
+  // v23
+  [/^observer$/, 'observer_top', 'observer_side'],
+  [/^target$/, 'target_top', 'target_side'],
+  [/^daylight_detector$/, 'daylight_top', 'planks'],
+  [/^redstone_lamp$/, 'redstone_lamp'],
+  [/^(stone|polished_blackstone)_pressure_plate$/, 'cobblestone'],
+  [/^light_weighted_pressure_plate$/, 'yellow_concrete'],
+  [/^heavy_weighted_pressure_plate$/, 'white_concrete'],
+  [/_pressure_plate$/, 'planks'],
   [/^(stone|polished_blackstone)_button$/, 'cobblestone'],
   [/_button$/, 'planks'],
   // v22（混凝土、粉末的纹理和方块同名，在下面单独换）
@@ -539,7 +548,7 @@ for (const d of modBlocks()) {
 
 const CROP_TEXTURE = /^minecraft:(wheat|carrots|potatoes|beetroots|nether_wart|(?:attached_)?(?:melon|pumpkin)_stem)$/
 /** v22：用小盒子拼出来的方块（mesh/boxes.ts） */
-const BOXES = /^minecraft:(hopper|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater)$/
+const BOXES = /^minecraft:(hopper|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate)$/
 // v13：没有资源包时床和梯子的画法（原版的床是方块实体，没有方块模型；梯子原来画成了十字）
 BLOCKS.forEach((info, b) => {
   const name = NAME_BY_BLOCK[b] ?? ''
@@ -665,6 +674,16 @@ export const FACE_TEXTURES: Uint16Array = (() => {
       if (vertical) faces = faces.map(() => 'machine_top')
       faces[i] = (front === 'furnace' ? (p('lit') === 'true' ? 'furnace_front_on' : 'furnace_front') : `${front}_front${vertical ? '_vertical' : ''}`) as TextureName
     }
+    // v23：侦测器：脸朝 facing，反面是输出；阳光探测器反过来是深色的；红石灯亮不亮
+    const name = NAME_BY_BLOCK[BLOCK_OF[s]]
+    if (name === 'minecraft:observer') {
+      const i = MUSHROOM_FACES.indexOf(p('facing')!)
+      if (i === 2 || i === 3) faces = faces.map(() => 'observer_side')
+      faces[i] = 'observer_front'
+      faces[i ^ 1] = p('powered') === 'true' ? 'observer_back_on' : 'observer_back'
+    }
+    if (name === 'minecraft:daylight_detector' && p('inverted') === 'true') faces[3] = 'daylight_inverted_top'
+    if (name === 'minecraft:redstone_lamp' && p('lit') === 'true') faces = faces.map(() => 'redstone_lamp_on')
     if (p('snowy') === 'true') faces = [faces[0], faces[1], faces[2], faces[3], faces[4], faces[5]].map((f, i) => (i === 2 || i === 3 ? f : 'grass_snow_side')) as TextureName[]
     if (/_mushroom_block$|mushroom_stem$/.test(NAME_BY_BLOCK[BLOCK_OF[s]] ?? '')) faces = faces.map((f, i) => (p(MUSHROOM_FACES[i]) === 'false' ? 'mushroom_block_inside' : f))
     // v17：庄稼的每一级（原版：胡萝卜、马铃薯 8 级只有 4 张图，下界疣 4 级 3 张图）

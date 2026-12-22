@@ -129,6 +129,7 @@ export function blockEntityFromNbt(n: NbtCompound): [number, number, number, Blo
     if (st && slot >= 0 && slot < be.items.length) be.items[slot] = st
   }
   if (be.kind === 'hopper') be.cooldown = Number(n.TransferCooldown ?? -1)
+  if (be.kind === 'comparator') be.output = Number(n.OutputSignal ?? 0)
   if (be.kind === 'furnace') {
     const f = be as FurnaceEntity
     const num = (...keys: string[]) => {

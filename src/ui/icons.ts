@@ -1,5 +1,6 @@
 import { itemArt } from './itemArt'
-import { BLOCKS, NAME_BY_BLOCK, type BlockType } from '../terrain/blocks'
+import { BLOCKS, NAME_BY_BLOCK, propOf, withState, type BlockType } from '../terrain/blocks'
+import { boxesOf } from '../terrain/mesh/boxes'
 import { blockOfItem } from '../items/items'
 import { resourceName } from '../terrain/models/bakery'
 import type { LoadedPack } from '../terrain/models/pack'
@@ -39,9 +40,52 @@ function layerCanvas(layer: number, brightness: number): HTMLCanvasElement {
 
 const cache = new Map<BlockType, string>()
 
+/** 小盒子拼的方块（v23：火把、拉杆、比较器、压力板……）：每个盒子画看得见的三个面，远的先画 */
+function boxesIcon(type: BlockType): string {
+  // 拉杆、按钮画放在地上的样子；中继器、比较器转过来，看得见火把
+  let s: number = type
+  if (propOf(s, 'face') !== undefined) s = withState(s, { face: 'floor' })
+  const size = 64
+  const c = document.createElement('canvas')
+  c.width = c.height = size
+  const g = c.getContext('2d')!
+  g.imageSmoothingEnabled = false
+  const k = 2
+  const mid = size / 2
+  const depth = (b: number[]) => b[0] + b[3] + b[1] + b[4] + b[2] + b[5]
+  const layers = new Map<string, HTMLCanvasElement>()
+  const canvas = (layer: number, light: number) => {
+    const key = `${layer},${light}`
+    if (!layers.has(key)) layers.set(key, layerCanvas(layer, light))
+    return layers.get(key)!
+  }
+  for (const { box, faces, layer } of [...boxesOf(s)].sort((a, b) => depth(a.box) - depth(b.box))) {
+    const [x0, y0, z0, x1, y1, z1] = box
+    const draw = (light: number, u: number, v: number, w: number, h: number) => w > 0 && h > 0 && g.drawImage(canvas(layer, light), u, v, w, h, u, v, w, h)
+    if (faces.includes(3)) {
+      g.setTransform(k, k / 2, -k, k / 2, mid, (16 - y1) * k)
+      draw(1, x0, z0, x1 - x0, z1 - z0)
+    }
+    if (faces.includes(5)) {
+      g.setTransform(k, k / 2, 0, k, mid - z1 * k, (z1 * k) / 2)
+      draw(0.8, x0, 16 - y1, x1 - x0, y1 - y0)
+    }
+    if (faces.includes(1)) {
+      g.setTransform(k, -k / 2, 0, k, mid + (x1 - 16) * k, ((x1 + 16) * k) / 2)
+      draw(0.6, 16 - z1, 16 - y1, z1 - z0, y1 - y0)
+    }
+  }
+  return c.toDataURL()
+}
+
 export function blockIcon(type: BlockType): string {
   const hit = cache.get(type)
   if (hit) return hit
+  if (BLOCKS[type].shape === 'boxes') {
+    const url = boxesIcon(type)
+    cache.set(type, url)
+    return url
+  }
   const { top, side } = BLOCKS[type].textures
   // v22：熔炉、发射器、投掷器：左边那面画正面
   const front = /^minecraft:(furnace|dispenser|dropper)$/.exec(NAME_BY_BLOCK[type] ?? '')?.[1]

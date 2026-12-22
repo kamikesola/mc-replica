@@ -39,7 +39,7 @@ export interface HopperWorld {
   items(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): ItemEntity[]
   /** 碰撞箱是不是完整的一格 */
   fullBlock(s: number): boolean
-  changed(x: number, z: number): void
+  changed(x: number, y: number, z: number): void
   /** 现在是第几 tick */
   readonly time: number
 }
@@ -52,9 +52,9 @@ export function containerAt(w: Omit<HopperWorld, 'items' | 'time' | 'fullBlock'>
   if (s === null) return null
   const name = NAME_BY_BLOCK[BLOCK_OF[s]]
   const be = w.entity(x, y, z, name)
-  if (!be) return null
+  if (!be || !be.items.length) return null
   const parts: BlockEntity[] = [be]
-  const cells: [number, number][] = [[x, z]]
+  const cells: [number, number, number][] = [[x, y, z]]
   if (/chest$/.test(name) && (propOf(s, 'type') ?? 'single') !== 'single') {
     const [dx, , dz] = DIR_VEC[chestPartnerDir(s)]
     const p = w.get(x + dx, y, z + dz)
@@ -64,11 +64,11 @@ export function containerAt(w: Omit<HopperWorld, 'items' | 'time' | 'fullBlock'>
         // 原版 ChestBlock.combine：type = right 的那一半在前面
         if (propOf(s, 'type') === 'right') parts.push(other)
         else parts.unshift(other)
-        cells.push([x + dx, z + dz])
+        cells.push([x + dx, y, z + dz])
       }
     }
   }
-  return view(parts, () => cells.forEach(([cx, cz]) => w.changed(cx, cz)))
+  return view(parts, () => cells.forEach((c) => w.changed(...c)))
 }
 
 export function view(parts: BlockEntity[], changed: () => void): ContainerView {
@@ -145,7 +145,7 @@ function eject(w: HopperWorld, x: number, y: number, z: number, s: number, be: H
 
 /** 从上面拿一个 / 吸一堆 */
 function suck(w: HopperWorld, x: number, y: number, z: number, be: HopperEntity): boolean {
-  const own = view([be], () => w.changed(x, z))
+  const own = view([be], () => w.changed(x, y, z))
   const from = containerAt(w, x, y + 1, z)
   if (from) {
     for (const i of from.slots(Dir.down)) {
@@ -185,7 +185,7 @@ export function hopperTick(w: HopperWorld, x: number, y: number, z: number, s: n
   if (!be.items.every((i) => i && i.count === maxStack(i.item))) moved = suck(w, x, y, z, be) || moved
   if (moved) {
     be.cooldown = 8
-    w.changed(x, z)
+    w.changed(x, y, z)
   }
   return moved
 }

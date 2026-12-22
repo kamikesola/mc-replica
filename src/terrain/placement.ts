@@ -1,7 +1,7 @@
 import { fireShape } from './fire'
 import { BLOCK_BY_NAME, BLOCK_OF, BlockType, COLLISION, FLUIDS, FluidKind, NAME_BY_STATE, propOf, stateOf, STURDY, withState } from './blocks'
 import TAGS from './worldgen/feature/blockTags.json'
-import { wireShape } from './redstone'
+import { wireCross, wireShape } from './redstone'
 import { NEEDS_SUPPORT, survives } from './plants'
 
 /**
@@ -375,8 +375,13 @@ export function placement(w: PlaceWorld, ctx: PlaceContext): Placement | null {
   // 贴墙的变体：点侧面放贴墙的（朝外），点顶面放立着的，点底面放不了（火把）/ 立着的
   const wall = wallVariant(name)
   if (wall !== undefined) {
-    if (ctx.face >= 2) return [[x, y, z, finish(stateOf(wall, { facing: DIR_NAMES[ctx.face] }))]]
+    if (ctx.face >= 2) {
+      const s = finish(stateOf(wall, { facing: DIR_NAMES[ctx.face] }))
+      // v23：墙面靠不住的（台阶、栅栏……），火把改成立在地上
+      if (survives(w, x, y, z, s) || !/torch/.test(name)) return [[x, y, z, s]]
+    }
     if (ctx.face === Dir.down && /torch/.test(name)) return null
+    if (!survives(w, x, y, z, b)) return null
     // 立着的告示牌、旗帜、头颅：16 个方向（原版 RotationSegment.convertToSegment(yRot + 180)）
     const rotation = Math.floor((vanillaYaw(ctx.yaw) + 180) / 22.5 + 0.5) & 15
     return [[x, y, z, finish(propOf(b, 'rotation') !== undefined ? withState(b, { rotation }) : b)]]
@@ -457,6 +462,8 @@ export function placement(w: PlaceWorld, ctx: PlaceContext): Placement | null {
     s = ctx.face >= 2 ? withState(b, { face: 'wall', facing: DIR_NAMES[ctx.face] }) : withState(b, { face: ctx.face === Dir.up ? 'floor' : 'ceiling', facing: DIR_NAMES[player] })
   } else if (propOf(b, 'axis') !== undefined) {
     s = withState(b, { axis: axisOf(ctx.face) })
+  } else if (isBlock(b, 'redstone_wire')) {
+    s = wireCross(b)
   } else if (propOf(b, 'facing') !== undefined) {
     s = withState(b, { facing: facingFor(b, name, ctx, player) })
   }

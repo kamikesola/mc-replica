@@ -228,3 +228,21 @@ test('v19：mod 的附魔：和原版同样的 JSON，名字、能附什么、�
   const r = new LegacyRandomSource(0n)
   for (let seed = 0; seed < 300; seed++) for (const o of E.tableOptions(r, seed, { item: 'minecraft:book', count: 1 }, 15)) assert.ok(!o.result.some(([id]) => id.startsWith('rubies:')))
 })
+
+test('mod 方块发红石信号、给比较器读（v23）：写数字，或者拿一个属性当强度', async () => {
+  const { validateMod } = await import('../src/mod/content')
+  const block = (extra: object) => ({ id: 'foo', name: 'foo', version: '1', blocks: [{ id: 'foo:bar', textures: 'stone', ...extra }] })
+  validateMod(block({ redstone: 15 }))
+  validateMod(block({ redstone: 'power', properties: { power: ['0', '7'] } }))
+  assert.throws(() => validateMod(block({ redstone: 16 })), /0 到 15/)
+  assert.throws(() => validateMod(block({ comparator: 'level' })), /属性名/)
+  const { signalOf, isSignalSource, analogOf } = await import('../src/terrain/redstone')
+  const w = { get: () => 0 }
+  // 示例 mod：红宝石块往四面发 7
+  assert.equal(signalOf({ get: () => 0 }, 0, 0, 0, RUBY_BLOCK, 1), 7)
+  assert.equal(isSignalSource(RUBY_BLOCK), true)
+  // 红宝石灯不发
+  assert.equal(signalOf(w, 0, 0, 0, LAMP, 1), 0)
+  assert.equal(isSignalSource(LAMP), false)
+  assert.equal(analogOf(LAMP), null)
+})

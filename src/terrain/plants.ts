@@ -1,5 +1,7 @@
-import { COLLISION, COLLISION_SHAPES, FLUIDS, FluidKind, NAME_BY_STATE, propOf, STATE_COUNT, STURDY } from './blocks'
+import { COLLISION, COLLISION_SHAPES, FLUIDS, FluidKind, NAME_BY_STATE, parseState, propOf, STATE_COUNT, STURDY } from './blocks'
 import FORCE_SOLID from './forceSolid.json'
+import STATE_DEFS from './stateDefs.json'
+import SUPPORT_RUNS from './support.json'
 import { canSurvive, isAir, type WorldGenLevel } from './worldgen/feature/core'
 import { inTag } from './worldgen/feature/tags'
 
@@ -8,6 +10,8 @@ import { inTag } from './worldgen/feature/tags'
  *
  * 地物生成时已经有一份（worldgen/feature/core.ts 的 canSurvive，按方块名），这里接着用它，补上地物里没有的：
  * 作物（还要亮度 ≥ 8）、下界疣、可可果、地毯、雪层，以及蘑菇真正的亮度判断（生成时还没有光照）。
+ *
+ * v23：火把、红石线、中继器、压力板、铁轨、拉杆、按钮也在这里：脚下（或者贴着的那面墙）没了就掉。
  *
  * 用在两个地方：放的时候（placement：放不了就不放）、旁边变了的时候（updateShape：待不住就掉下来）。
  */
@@ -23,13 +27,30 @@ const CARPET = /_carpet$/
 const PLANTS =
   /^(short_grass|fern|tall_grass|large_fern|dead_bush|dandelion|torchflower|poppy|blue_orchid|allium|azure_bluet|.+_tulip|oxeye_daisy|cornflower|wither_rose|lily_of_the_valley|(open|closed)_eyeblossom|sunflower|lilac|rose_bush|peony|pitcher_plant|pink_petals|.+_sapling|mangrove_propagule|azalea|flowering_azalea|sweet_berry_bush|brown_mushroom|red_mushroom|(crimson|warped)_(fungus|roots)|nether_sprouts|nether_wart|cocoa|sugar_cane|cactus|bamboo|bamboo_sapling|lily_pad|snow)$/
 
+/** 要靠着东西的零件（v23） */
+const ATTACHED = /^((soul_|redstone_)?(wall_)?torch|redstone_wire|repeater|comparator|.+_pressure_plate|((powered|detector|activator)_)?rail|lever|.+_button)$/
+
+/**
+ * 顶面托不托得住小东西（v23，从原版导出，support.json）：1 正中间托得住（火把：栅栏、墙顶上也行），2 四边托得住（中继器、压力板、铁轨）。
+ * 文件里按原版的状态顺序，连着一样的合在一起
+ */
+const SUPPORT = new Uint8Array(STATE_COUNT)
+for (const [name, runs] of Object.entries(SUPPORT_RUNS as unknown as Record<string, [number, number][]>)) {
+  const defs = (STATE_DEFS as unknown as Record<string, { props: [string, string[]][] }>)[`minecraft:${name}`]
+  let list = ['']
+  for (const [k, values] of defs?.props ?? []) list = list.flatMap((t) => values.map((v) => `${t},${k}=${v}`))
+  const states = list.map((t) => parseState(t ? `minecraft:${name}[${t.slice(1)}]` : `minecraft:${name}`))
+  let i = 0
+  for (const [bits, n] of runs) for (let j = 0; j < n; j++, i++) if (states[i] !== undefined) SUPPORT[states[i]!] = bits
+}
+
 const short = (s: number) => (NAME_BY_STATE[s] ?? '').replace('minecraft:', '')
 
 /** 状态 → 要不要检查“待不待得住” */
 export const NEEDS_SUPPORT = new Uint8Array(STATE_COUNT)
 for (let s = 0; s < STATE_COUNT; s++) {
   const n = short(s)
-  if (!(PLANTS.test(n) || CROPS.test(n) || STEMS.test(n) || CARPET.test(n))) continue
+  if (!(PLANTS.test(n) || CROPS.test(n) || STEMS.test(n) || CARPET.test(n) || ATTACHED.test(n))) continue
   // 两格高的：上半只看下半在不在（placement.updateShape 管）；挂着的红树胎生苗长在树叶下面，不查
   if (propOf(s, 'half') === 'upper' || propOf(s, 'hanging') === 'true') continue
   NEEDS_SUPPORT[s] = 1
@@ -63,6 +84,28 @@ const brightness = (w: SurviveWorld, x: number, y: number, z: number) => {
 
 const SIDE: Record<string, [number, number]> = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] }
 
+/** 零件待不待得住（v23） */
+function attached(n: string, s: number, under: number, at: (x: number, y: number, z: number) => number | null, x: number, y: number, z: number): boolean {
+  const face = propOf(s, 'face')
+  if (face === 'ceiling') {
+    const above = at(x, y + 1, z)
+    return above === null || (STURDY[above] & 1) === 1
+  }
+  if (face === 'wall' || n.includes('wall_torch')) {
+    // 朝北的贴在南边的方块的北面上（STURDY 的位：下 上 北 南 西 东）
+    const facing = propOf(s, 'facing')!
+    const [dx, dz] = SIDE[facing]
+    const wall = at(x - dx, y, z - dz)
+    return wall === null || ((STURDY[wall] >> ['down', 'up', 'north', 'south', 'west', 'east'].indexOf(facing)) & 1) === 1
+  }
+  const full = ((STURDY[under] >> 1) & 1) === 1
+  if (face === 'floor') return full
+  if (n === 'redstone_wire') return full || short(under) === 'hopper'
+  if (n.endsWith('torch')) return (SUPPORT[under] & 1) === 1
+  if (n.endsWith('pressure_plate')) return SUPPORT[under] !== 0
+  return (SUPPORT[under] & 2) !== 0
+}
+
 /** 方块 s 能不能待在 (x, y, z)；不是植物的都返回 true */
 export function survives(w: SurviveWorld, x: number, y: number, z: number, s: number): boolean {
   if (!NEEDS_SUPPORT[s]) return true
@@ -74,6 +117,7 @@ export function survives(w: SurviveWorld, x: number, y: number, z: number, s: nu
   if (CROPS.test(n)) return below === 'minecraft:farmland' && brightness(w, x, y, z) >= 8
   if (STEMS.test(n)) return below === 'minecraft:farmland'
   if (CARPET.test(n)) return !isAir(below)
+  if (ATTACHED.test(n)) return attached(n, s, under, at, x, y, z)
   switch (n) {
     case 'nether_wart':
       return below === 'minecraft:soul_sand'

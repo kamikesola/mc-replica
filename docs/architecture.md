@@ -198,6 +198,17 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - `items/builtinLoot.ts`：没有原版战利品表时庄稼、树叶、草掉什么
 - `worldgen/feature/tree.ts`：`setDirtAt` 走 `setLog`（泥土算进原木集合）；`updateLeaves` 按 Java HashSet 的顺序取（`JavaPosSet`），所以结果和绝对坐标有关
 
+### 比较器、侦测器和压力板（v23）
+
+- 都在 `terrain/redstone.ts`。它要从外面知道的（容器多满、压力板上有几个、天多亮、谁开着陷阱箱）全在 `RedstoneWorld` 的可选方法里，`Terrain` 填，测试里换成假的
+- 计划刻：`schedule(x, y, z, 延迟, 优先级)`，按“位置 + 方块”去重。`tick` 把到期的按 到期时间 → 优先级 → 约的先后 排好，跑一个就 `process` 一次；还没轮到的在 `running` 里，不能重复约
+- 侦测器不走 `changed`，走 `observed`：`Terrain.writeBlock` 每改写一格叫一次
+- 比较器的强度存在方块实体（`kind: 'comparator'`，没有格子）。`analogOf` 读方块状态，`fullnessOf` 算容器；容器里的东西变了统一走 `Terrain.blockEntityChanged` → `analogChanged`。`isContainer` 才是能右键打开的
+- 右键改了比较器、阳光探测器以后要叫 `Redstone.used`，放下以后叫 `placed`（原版的 setPlacedBy）
+- `Control.touchBlocks` 每 tick 看每个实体碰到的格子（`TOUCHABLE` 表），碰到压力板、按钮就 `touched`；松开是计划刻自己回头看
+- 支撑：`plants.ts` 的 `attached`，顶面托不托得住在 `support.json`（1 正中间，2 四边）。`NEEDS_SUPPORT` 现在也包括这些零件
+- 计划刻不存档：区块读进来时 `WAKES` 里的状态重新约一次
+
 ### 沙子、发射器和漏斗（v22）
 
 - `terrain/falling.ts`：`Falling`，和 `Fire` 一样自己管计划刻，但入口在 `Terrain.writeBlock`（活塞、流体、爆炸改方块也要惊动沙子）。脚下空了 → `Terrain.fall` 拿掉方块、调 `hooks.fall` → `Control` 往 `EntityManager.falling` 里加实体。粉末碰水变硬也在 `changed` 里
@@ -446,6 +457,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/enchant.test.ts` | 附魔台、铁砧、砂轮、伤害、减伤、属性和原版服务端对照（1384 条）；三个界面、耐久、时运、抢夺（v19） |
 | `tests/fishing.test.ts` | 点着的 TNT、掉落物、浮标逐 tick 和原版服务端对照；每个状态的倒和舀、开阔水面、甩竿、收线、8500 次钓鱼的战利品；炼药锅、掉落物合并（v21） |
 | `tests/machines.test.ts` | 会掉的方块、发射器、投掷器、火焰弹、漏斗和原版服务端对照（27866 个状态、505 次运行）；红石怎么触发、读原版存档、小盒子模型（v22） |
+| `tests/circuits.test.ts` | 150 个红石电路逐 tick、每个状态的信号和支撑、阳光探测器、标靶和原版服务端对照；零件掉落、红石线的点、陷阱箱（v23） |
 | `tests/weather.test.ts` | 天气循环、降水、天黑程度、积雪结冰、火、闪电和原版服务端对照；着火和下雨、雷暴刷怪、闪电苦力怕、避雷针的红石、存档、颜色（v20） |
 | `tests/scripts.test.ts` | 随机刻的挑格子公式和原版对照、范围、跳过；示例 mod「魔法花园」的每个事件和命令；内置命令、聊天；脚本出错、命令重名、mc.world；包里的脚本（v16）。用假的世界（真的 Chunk） |
 | `tests/modzip.test.ts` | 读 ZIP、PNG（各种格式和滤波）、纹理缩放、包 → mod、数据包、装不了的包、启动时选 mod；用 zip 里的 mod 和数据包完整启动（v15）。测试用的 zip / PNG 由 `tests/helpers/fileFormats.ts` 现场生成 |

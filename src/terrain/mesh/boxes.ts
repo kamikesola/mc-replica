@@ -74,8 +74,25 @@ function make(s: number): Box[] {
     const b = [at([0, 0, 0, 16, 2, 16], 'machine_top'), ...torch(2), ...torch(4 + 2 * Number(p('delay')))]
     return turn(b, { south: 'north', west: 'east', north: 'south', east: 'west' }[facing] ?? 'north')
   }
+  if (name === 'comparator') {
+    // 输入那边两个小火把跟着亮灭，输出那边一个是模式：减法亮着，比较灭着、缩下去一截
+    const lit: TextureName = p('powered') === 'true' ? 'redstone_on' : 'redstone_off'
+    const torch = (x: number, z: number, t: TextureName, low = 0): Box[] => [at([x, 2, z, x + 2, 5 - low, z + 2], 'planks', SIDE4), at([x, 5 - low, z, x + 2, 7 - low, z + 2], t)]
+    const sub = p('mode') === 'subtract'
+    const b = [at([0, 0, 0, 16, 2, 16], 'machine_top'), ...torch(4, 11, lit), ...torch(10, 11, lit), ...torch(7, 2, sub ? 'redstone_on' : 'redstone_off', sub ? 0 : 2)]
+    return turn(b, { south: 'north', west: 'east', north: 'south', east: 'west' }[facing] ?? 'north')
+  }
+  if (name === 'cake') {
+    const x0 = 1 + 2 * Number(p('bites'))
+    return [at([x0, 0, 1, 15, 5, 15], 'brown_concrete_powder', [0, 1, 2, 4, 5]), at([x0, 5, 1, 15, 8, 15], 'white_concrete')]
+  }
+  if (name.endsWith('_pressure_plate')) {
+    const down = p('powered') === 'true' || Number(propOf(s, 'power') ?? 0) > 0
+    return [at([1, 0, 1, 15, down ? 0.5 : 1, 15], BLOCKS[BLOCK_OF[s]].textures.top)]
+  }
   // 红石线：中间一个点，连着的方向伸出去，爬墙的贴着墙往上
-  const t: TextureName = p('power') === '0' ? 'redstone_off' : 'redstone_on'
+  const power = Number(p('power'))
+  const t: TextureName = power === 0 ? 'redstone_off' : power < 5 ? 'redstone_low' : power < 9 ? 'redstone_mid' : power < 13 ? 'redstone_high' : 'redstone_on'
   const out = [at([5, 0, 5, 11, 0.25, 11], t, [3])]
   for (const d of ['north', 'east', 'south', 'west']) {
     const c = p(d)

@@ -62,6 +62,8 @@ mod 只能注册自己命名空间下的方块和物品（`rubies:ruby_ore`）�
 | `light` | 发光亮度 0..15 | 0 |
 | `lightBlock` | 挡光 0..15 | 完整方块 15，其他 0 |
 | `falling` | 像沙子一样，脚下空了就往下掉（只有 `cube`，v22） | false |
+| `redstone` | 往四面发多少红石信号：0..15，或者 `properties` 里的一个属性名（拿它的值当强度，`true` 是 15）（v23） | 不发 |
+| `comparator` | 比较器从它读到多少，写法同上（v23） | 读不了 |
 | `properties` / `default` | 方块状态的属性：`{ "lit": ["false", "true"] }` | 没有 |
 | `item` | 自动注册同名的方块物品；`false` 不注册，`{ "maxStack": 16 }` 改堆叠数 | true |
 
@@ -184,6 +186,14 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 和原版一样：每个 tick，玩家周围（区块中心 128 格以内）每个 16×16×16 的 section 随机挑 3 格（`/gamerule randomTickSpeed`），
 挑到登记过的方块就调一次，`e` 是 `{ x, y, z, block }`。一格平均 68 秒被挑中一次。原版方块（小麦、草方块……）也能登记：先做原版的，再调你的，`e.block` 是原版动作之前的样子。
 
+### 红石信号：`mc.onSignal(方块, (e) => …)`（v23）
+
+你的方块周围的红石信号变了就调一次，`e` 是 `{ x, y, z, block, power }`，`power` 是 0..15。只能听 mod 自己的方块。做一盏灯：
+
+```js
+mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', { lit: e.power > 0 }))
+```
+
 ### 命令：`mc.command(名字, (args, ctx) => 回复, { usage, description })`
 
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
@@ -211,6 +221,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `mc.world.getItems(x, y, z)` | 箱子、熔炉、漏斗……里的东西：一格一个 `item` 或 `null`；大箱子是 54 格；不是容器返回 `null`（v22） |
 | `mc.world.setItem(x, y, z, 第几格, 物品, 数量?)` | 改容器的一格，物品写 `null` 是清空；不是容器会抛错（v22） |
 | `mc.world.insertItem(x, y, z, 物品, 数量?)` | 往容器里塞，返回塞不下几个（v22） |
+| `mc.world.getSignal(x, y, z)` | 这一格从周围收到多强的红石信号，0..15（v23） |
 | `mc.player.x / y / z` | 脚的位置 |
 | `mc.player.health / maxHealth / food` | 生命值（20 = 10 颗心）、饥饿值 |
 | `mc.player.mode / sneaking / heldItem` | `'creative'` 或 `'survival'`、按着 Shift 没有、手上的东西 |

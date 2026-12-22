@@ -252,6 +252,16 @@ python3 tools/vanilla/make-fishing-fixture.py server-extract/META-INF/versions/1
 在服务端进程里直接放出点着的 TNT、掉落物、浮标，一 tick 一 tick 记位置；每个方块状态各倒一次水、一次岩浆、舀一次；钓鱼的表用 0、1、2……的种子各抽一次。
 跑之前 `/tick freeze`，不然摆好的水会自己流开。
 
+## 红石电路（v23）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/{WeatherDump,FishDump,MachineDump,CircuitDump}.java
+python3 tools/vanilla/make-circuit-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+不到 1 分钟。写出 `tests/fixtures/circuits23.json` 和 `src/terrain/support.json`（方块顶面托不托得住火把、中继器）。
+每个电路是一串“第几 tick 在哪做什么”，加一个电路只要在 `make-circuit-fixture.py` 里写一行 `circ(...)`，测试会自己跟上。
+
 ## 会掉的方块、发射器、漏斗（v22）
 
 ```bash

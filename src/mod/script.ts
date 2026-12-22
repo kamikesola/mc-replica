@@ -15,8 +15,9 @@
  *   mc.on('dispense', ...)                           发射器、投掷器要喷了：cancel 就不喷，e.consume 写用掉几个（v22）
  *   mc.on('lightning', ...)                          要落雷了：e.x / y / z，cancel 就不落（v20）
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
+ *   mc.onSignal('mymod:lamp', (e) => ...)            这种方块收到的红石信号变了：e.power 是 0..15（v23）
  *   mc.command('grow', (args, ctx) => '回复', { usage, description })
- *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'）/ explode / fall / getItems / setItem / insertItem（v22）
+ *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）
  *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / heal / consumeHeld / teleport / message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
@@ -94,6 +95,10 @@ export interface GameBridge {
   fall(x: number, y: number, z: number): boolean
   /** v22：这一格的容器（大箱子是两半合起来的）；不是容器返回 null */
   container(x: number, y: number, z: number): Pick<ContainerView, 'size' | 'get' | 'set' | 'changed'> | null
+  /** v23：这一格从周围收到多强的红石信号 */
+  signalAt(x: number, y: number, z: number): number
+  /** v23：这种方块的信号变了要告诉 ScriptHost.signal */
+  listenSignal(block: number): void
   /** v22：往容器里塞，返回塞不下几个 */
   insert(x: number, y: number, z: number, stack: ItemStack): number
   /** 游戏规则（randomTickSpeed 以外的） */
@@ -238,6 +243,8 @@ export class ScriptHost {
   private handlers = new Map<EventName, Handler[]>(EVENTS.map((e) => [e, []]))
   /** 方块编号 → 随机刻处理 */
   private random = new Map<number, Handler[]>()
+  /** 方块编号 → 信号变了做什么（v23） */
+  private signals = new Map<number, Handler[]>()
   /** 状态 → 会不会随机刻（给 RandomTicker） */
   private ticking = new Uint8Array(STATE_COUNT)
   private commands = new Map<string, Command>()
@@ -254,7 +261,7 @@ export class ScriptHost {
 
   /** 有没有登记任何东西（没有 mod 脚本时游戏这边可以跳过） */
   get active(): boolean {
-    return this.random.size > 0 || EVENTS.some((e) => this.handlers.get(e)!.length > 0) || [...this.commands.values()].some((c) => c.mod)
+    return this.random.size > 0 || this.signals.size > 0 || EVENTS.some((e) => this.handlers.get(e)!.length > 0) || [...this.commands.values()].some((c) => c.mod)
   }
 
   // ---------------------------------------------------------------- 加载
@@ -280,6 +287,7 @@ export class ScriptHost {
 
   private unregister(mod: string): void {
     for (const list of this.handlers.values()) list.splice(0, list.length, ...list.filter((h) => h.mod !== mod))
+    for (const [b, list] of this.signals) this.signals.set(b, list.filter((h) => h.mod !== mod))
     for (const [b, list] of this.random) {
       const rest = list.filter((h) => h.mod !== mod)
       if (rest.length) this.random.set(b, rest)
@@ -350,6 +358,17 @@ export class ScriptHost {
         }
       }
     })
+  }
+
+  /** 登记过 onSignal 的方块收到的信号变了（v23） */
+  signal(x: number, y: number, z: number, s: number, power: number): void {
+    for (const h of this.signals.get(BLOCK_OF[s]) ?? []) {
+      try {
+        ;(h.fn as (e: { x: number; y: number; z: number; block: BlockInfo; power: number }) => void)({ x, y, z, block: blockInfo(s), power })
+      } catch (err) {
+        this.report(h.mod, `信号 ${NAME_BY_BLOCK[BLOCK_OF[s]]}`, err)
+      }
+    }
   }
 
   // ---------------------------------------------------------------- 聊天栏、命令
@@ -660,6 +679,9 @@ export class ScriptHost {
       insertItem(x: number, y: number, z: number, item: string, count = 1): number {
         return g.insert(Math.floor(x), Math.floor(y), Math.floor(z), stackFrom(item, count))
       },
+      getSignal(x: number, y: number, z: number): number {
+        return g.signalAt(Math.floor(x), Math.floor(y), Math.floor(z))
+      },
       get randomTickSpeed() {
         return host.ticker.speed
       },
@@ -681,6 +703,15 @@ export class ScriptHost {
         if (typeof fn !== 'function') throw new Error(`mc.onRandomTick('${id}', …) 的第二个参数要是函数`)
         host.random.set(b, [...(host.random.get(b) ?? []), { mod, fn }])
         host.rebuildTicking()
+      },
+      onSignal(block: string, fn: (e: never) => void) {
+        const id = withNs(block)
+        const b = BLOCK_BY_NAME[id]
+        if (b === undefined) throw new Error(`不认识的方块：${id}`)
+        if (id.startsWith('minecraft:')) throw new Error(`mc.onSignal 只能听 mod 自己的方块：${id}`)
+        if (typeof fn !== 'function') throw new Error(`mc.onSignal('${id}', …) 的第二个参数要是函数`)
+        host.signals.set(b, [...(host.signals.get(b) ?? []), { mod, fn }])
+        g.listenSignal(b)
       },
       command(name: string, fn: CommandFn, opts?: { usage?: string; description?: string }) {
         if (typeof fn !== 'function') throw new Error(`mc.command('${name}', …) 的第二个参数要是函数`)

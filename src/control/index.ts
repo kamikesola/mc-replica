@@ -12,8 +12,8 @@ import { blockOfItem, isItem, itemOfBlock, maxStack, type ItemStack } from '../i
 import { builtinLoot } from '../items/builtinLoot'
 import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
 import { chestPartnerDir, DIR_NAMES, DIR_VEC, dirOf, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
-import { isConductor, useRedstone } from '../terrain/redstone'
-import { hasBlockEntity, takeFurnaceXp, type FurnaceEntity } from '../items/containers'
+import { bestNeighborSignal, isConductor, targetPower, toggleWire, TOUCHABLE, useRedstone } from '../terrain/redstone'
+import { isContainer, takeFurnaceXp, type FurnaceEntity } from '../items/containers'
 import { fluidAt, type MoveInput } from './movement'
 import { livingTick, type LivingWorld } from '../player/living'
 import { DAMAGE, damageHas, EXHAUSTION, FOODS, Vitals, type Difficulty } from '../player/vitals'
@@ -36,7 +36,7 @@ import { dispense, facingDir, type DispenseWorld } from '../items/dispenser'
 import { containerAt, addItem } from '../items/hopper'
 import { chainFuse, TNT_POWER, TNT_SIZE, type PrimedTnt } from '../entity/tnt'
 import { bucketLiquid, holdsWater, isSource, pour, scoop, useCauldron } from '../items/bucket'
-import { bottleXp, chicksFromEgg, THROWN, ThrownItem, thrownKind, type ThrownHit, type ThrownWorld } from '../entity/thrown'
+import { bottleXp, chicksFromEgg, hitFace, THROWN, ThrownItem, thrownKind, type ThrownHit, type ThrownWorld } from '../entity/thrown'
 import { ammoUse, attributeValue, enchantAttributes, enchantBlockXp, enchantDamage, enchantKnockback, fishingLuck, fishingSpeed, hasEnchantEffect, postAttack, projectileFire, xpRepair, type EnchantContext, type Equipment, type PostAttack, type Slot } from '../items/enchant'
 import type { NaturalWorld } from '../entity/natural'
 import type { CreatureSpawner } from '../entity/spawn'
@@ -262,6 +262,19 @@ export default class Control {
         const box = new AABB(x0, y0, z0, x1, y1, z1)
         return this.drops.filter((d) => !d.removed && d.box.intersects(box))
       },
+      // v23：压力板上有几个；mod 听信号
+      pressing: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
+        const box = new AABB(x0, y0, z0, x1, y1, z1)
+        const n = { all: 0, living: 0, arrows: 0 }
+        for (const b of this.bodies()) {
+          if (!b.box.intersects(box)) continue
+          n.all++
+          if (b.kind === 'living') n.living++
+          if (b.kind === 'arrow') n.arrows++
+        }
+        return n
+      },
+      signal: (x: number, y: number, z: number, s: number, power: number) => this.scripts?.signal(x, y, z, s, power),
       beforeStrike: (x: number, y: number, z: number) => !this.scripts?.listens('lightning') || !this.scripts.emit('lightning', { x, y, z }).cancelled
     })
     terrain.weather.onChange = (weather) => this.scripts?.listens('weather') && this.scripts.emit('weather', { weather })
@@ -406,6 +419,8 @@ export default class Control {
         return true
       },
       container: (x, y, z) => containerAt(this.terrain.hopperWorld, x, y, z),
+      signalAt: (x, y, z) => bestNeighborSignal(this.terrain.placeWorld, x, y, z),
+      listenSignal: (b) => void this.terrain.redstone.listening.add(b),
       insert: (x, y, z, st) => {
         const c = containerAt(this.terrain.hopperWorld, x, y, z)
         return c ? (addItem(null, c, st, null)?.count ?? 0) : st.count
@@ -778,7 +793,7 @@ export default class Control {
         return true
       }
       // v10.3：箱子、木桶、熔炉打开界面（箱子上面压着能导电的方块打不开，原版 ChestBlock.isChestBlockedAt；大箱子两半都要看）
-      if (s !== null && hasBlockEntity(NAME_BY_BLOCK[BLOCK_OF[s]]) && this.onOpenScreen) {
+      if (s !== null && isContainer(NAME_BY_BLOCK[BLOCK_OF[s]]) && this.onOpenScreen) {
         if (!this.chestBlocked(t.x, t.y, t.z, s)) this.onOpenScreen({ kind: 'container', x: t.x, y: t.y, z: t.z })
         return true
       }
@@ -786,9 +801,10 @@ export default class Control {
       if (s !== null && this.useCauldronAt(t.x, t.y, t.z, s)) return true
       // v17：甜浆果丛摘果子
       if (s !== null && this.pickBerries(t.x, t.y, t.z, s)) return true
-      const used = s === null ? null : (useRedstone(s) ?? useBlock(s, this.yaw))
+      const used = s === null ? null : (useRedstone(s) ?? toggleWire(this.placeWorld, t.x, t.y, t.z, s) ?? useBlock(s, this.yaw))
       if (used !== null) {
         this.setAndUpdate(t.x, t.y, t.z, used)
+        this.terrain.redstone.used(t.x, t.y, t.z) // v23：比较器换模式、阳光探测器反过来，马上重新算
         return true
       }
     }
@@ -826,6 +842,7 @@ export default class Control {
       if (this.scripts.emit('placeBlock', { x, y, z, block: blockInfo(s), item: this.heldInfo() }).cancelled) return true
     }
     for (const [x, y, z, s] of result) this.terrain.updateBlock(x, y, z, s)
+    this.terrain.redstone.placed(result[0][0], result[0][1], result[0][2])
     if (this.mode === 'survival') {
       // v21：细雪桶放下去还剩一个桶
       if (held?.item === 'minecraft:powder_snow_bucket') this.inventory.slots[this.slot] = { item: 'minecraft:bucket', count: 1 }
@@ -1317,6 +1334,7 @@ export default class Control {
       this.attackTicker = 0
     }
     this.entities.tick()
+    this.touchBlocks()
     this.terrain.tick()
     // v16：mod 脚本的 tick 事件、随机刻
     this.scripts?.tick()
@@ -1656,6 +1674,7 @@ export default class Control {
       onHit: (t, hit) => {
         const { x, y, z } = t.pos
         if (t.kind === 'small_fireball') this.fireballHit(hit)
+        if (!('target' in hit)) this.hitTarget(hit, t.pos, 8)
         if (t.kind === 'experience_bottle') this.entities.dropXp(x, y, z, bottleXp())
         if (t.kind === 'egg') for (let n = chicksFromEgg(); n > 0; n--) this.entities.summonBaby('chicken', x, y, z, 0)
       }
@@ -1826,7 +1845,39 @@ export default class Control {
     }
     const [dx, dy, dz] = DIR_VEC[facingDir(s)]
     if (dispense(w, be, x, y, z, s)) for (let i = 0; i < 3; i++) this.onPuff?.(x + 0.5 + dx * 0.7, y + 0.5 + dy * 0.7, z + 0.5 + dz * 0.7, 'smoke')
-    t.blockEntityChanged(x, z)
+    t.blockEntityChanged(x, y, z)
+  }
+
+  /** 射中标靶（v23）：越靠近正中信号越强 */
+  private hitTarget(h: { x: number; y: number; z: number; nx: number; ny: number; nz: number }, at: Vec3, ticks: number): void {
+    this.terrain.redstone.hitTarget(h.x, h.y, h.z, targetPower(dirOf(h.nx, h.ny, h.nz), at.x - h.x, at.y - h.y, at.z - h.z), ticks)
+  }
+
+  /** 会压到东西的实体（v23）：玩家、生物、掉落物、经验球、箭、扔出去的、TNT、掉下来的方块 */
+  private *bodies(): Iterable<{ kind: 'living' | 'arrow' | 'other'; box: AABB }> {
+    const p = this.player
+    if (!this.vitals.dead) yield { kind: 'living', box: AABB.body(p.pos, p.body.width, p.body.height) }
+    const e = this.entities
+    for (const m of e.mobs) if (!m.dead) yield { kind: 'living', box: AABB.body(m.pos, m.body.body.width, m.body.body.height) }
+    for (const d of this.drops) if (!d.removed) yield { kind: 'other', box: d.box }
+    for (const a of e.arrows) if (!a.removed) yield { kind: 'arrow', box: a.box() }
+    for (const o of e.orbs) if (!o.removed) yield { kind: 'other', box: AABB.body(o.pos, 0.5, 0.5) }
+    for (const o of e.thrown) if (!o.removed) yield { kind: 'other', box: AABB.body(o.pos, 0.25, 0.25) }
+    for (const o of e.tnts) if (!o.removed) yield { kind: 'other', box: AABB.body(o.pos, TNT_SIZE.width, TNT_SIZE.height) }
+    for (const o of e.falling) if (!o.removed) yield { kind: 'other', box: AABB.body(o.pos, FALLING_SIZE.width, FALLING_SIZE.height) }
+  }
+
+  /** 踩着的压力板、插着箭的按钮（v23，原版 Entity.applyEffectsFromBlocks → entityInside） */
+  private touchBlocks(): void {
+    const t = this.terrain
+    for (const { box: b } of this.bodies()) {
+      for (let y = Math.floor(b.minY + 1e-7); y <= Math.floor(b.maxY - 1e-7); y++)
+        for (let z = Math.floor(b.minZ + 1e-7); z <= Math.floor(b.maxZ - 1e-7); z++)
+          for (let x = Math.floor(b.minX + 1e-7); x <= Math.floor(b.maxX - 1e-7); x++) {
+            const s = t.getBlock(x, y, z)
+            if (s !== null && TOUCHABLE[s]) t.redstone.touched(x, y, z, s)
+          }
+    }
   }
 
   /** 刷怪蛋（v22）：放在 (x, y, z) 这一格；只认得做了的那几种生物 */
@@ -2140,6 +2191,7 @@ export default class Control {
       // v21：着火的箭射中 TNT
       onHitBlock: (a, x, y, z, s) => {
         if (a.burning && NAME_BY_STATE[s] === 'minecraft:tnt') this.primeAt(x, y, z)
+        if (NAME_BY_STATE[s] === 'minecraft:target') this.hitTarget({ x, y, z, ...hitFace(this.world.shape, { ...a.pos, bx: x, by: y, bz: z }, a.velocity) }, a.pos, 20)
       },
       targets: () => [...(this.vitals.dead ? [] : [player]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget)]
     }

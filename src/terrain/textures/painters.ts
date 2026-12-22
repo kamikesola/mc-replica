@@ -1082,6 +1082,50 @@ function machineFront(kind: Front, vertical = false) {
   }
 }
 
+/** 侦测器（v23）：正面一张脸，背面一个红石输出口（亮 / 灭），顶面一个箭头指着背面 */
+function observerFace(kind: 'front' | 'back' | 'back_on' | 'top') {
+  return (c: Canvas, r: () => number) => {
+    machine(true)(c, r)
+    const put = (cells: [number, number, number, number][], col: number) => {
+      for (const [x0, y0, x1, y1] of cells) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) c.set(x, y, shade(hex(col), 0.94 + r() * 0.12))
+    }
+    if (kind === 'front') {
+      put([[1, 4, 14, 11]], 0x5c5c5c)
+      put([[3, 5, 5, 7], [10, 5, 12, 7], [4, 10, 11, 10]], 0x26262a)
+      put([[4, 6, 4, 6], [11, 6, 11, 6]], 0xb02a1c)
+    } else if (kind === 'top') put([[7, 3, 8, 12], [6, 11, 9, 11], [5, 10, 10, 10]], 0x4a4a4a)
+    else {
+      put([[5, 5, 10, 10]], 0x4a4a4a)
+      put([[6, 6, 9, 9]], kind === 'back_on' ? 0xff3020 : 0x4a0a06)
+    }
+  }
+}
+
+/** 标靶（v23）：干草色的底，红白圈 */
+function targetFace(top: boolean) {
+  return (c: Canvas, r: () => number) =>
+    c.fill((x, y) => {
+      const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5))
+      const col = d > 7 ? (top ? 0xc8a640 : 0xb89532) : d > 5 ? 0xe8dcd0 : d > 3 ? 0xc8402e : d > 1.5 ? 0xe8dcd0 : 0xc8402e
+      return shade(hex(col), 0.93 + r() * 0.14)
+    })
+}
+
+/** 阳光探测器顶面（v23）：木框里 3 × 3 块玻璃 */
+function daylightTop(frame: number, glass: number) {
+  return (c: Canvas, r: () => number) =>
+    c.fill((x, y) => shade(hex(x % 5 === 0 || y % 5 === 0 ? frame : glass), 0.94 + r() * 0.12))
+}
+
+/** 红石灯（v23）：网格里一块一块的 */
+function lampFace(grid: number, cell: number) {
+  return (c: Canvas, r: () => number) =>
+    c.fill((x, y) => {
+      const edge = x === 0 || y === 0 || x === 15 || y === 15 || (x + y) % 6 === 0 || (x - y + 18) % 6 === 0
+      return shade(hex(edge ? grid : cell), 0.92 + r() * 0.16)
+    })
+}
+
 /** 铁砧顶面：越破裂纹越多 */
 function anvilTop(cracks: number) {
   return (c: Canvas, r: () => number) => {
@@ -1416,7 +1460,23 @@ export const PAINTERS = {
   chipped_anvil_top: anvilTop(1),
   damaged_anvil_top: anvilTop(2),
   ...CONCRETE,
+  // v23
+  observer_front: observerFace('front'),
+  observer_back: observerFace('back'),
+  observer_back_on: observerFace('back_on'),
+  observer_top: observerFace('top'),
+  observer_side: machine(false),
+  target_side: targetFace(false),
+  target_top: targetFace(true),
+  daylight_top: daylightTop(0xc9b48a, 0x7fa3c9),
+  daylight_inverted_top: daylightTop(0x5a4f42, 0x3a4a78),
+  redstone_lamp: lampFace(0x5a3a22, 0x7a5030),
+  redstone_lamp_on: lampFace(0xc07a30, 0xffdf9a),
   redstone_on: (c, r) => speckle(c, hex(0xd8200c), 0.18, r),
+  // 红石线的四档亮度（v23）：看得出强度一格一格变弱
+  redstone_low: (c, r) => speckle(c, hex(0x7a0e08), 0.18, r),
+  redstone_mid: (c, r) => speckle(c, hex(0x9c1209), 0.18, r),
+  redstone_high: (c, r) => speckle(c, hex(0xbc180a), 0.18, r),
   redstone_off: (c, r) => speckle(c, hex(0x5a0a06), 0.18, r),
   ...CROPS
 } satisfies Record<string, (c: Canvas, r: () => number) => void>

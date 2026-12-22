@@ -119,6 +119,8 @@ function fakeWorld() {
     fall: (x, y, z) => y > 0 && !!falls.push([x, y, z]),
     container: (x, y, z) => (y === 3 ? { size: box.length, get: (i) => box[i], set: (i, st) => void (box[i] = st), changed: () => void falls.push(['存', x, z]) } : null),
     insert: (_x, _y, _z, st) => Math.max(0, st.count - 10),
+    signalAt: (x) => x,
+    listenSignal: (b) => void falls.push(['听', b]),
     explode: (x, y, z, power, fire) => void weather.booms.push([x, y, z, power, fire]),
     summon: (kind, x, y, z) => /^(pig|zombie|tnt)$/.test(kind) && !!weather.mobs.push([kind, x, y, z]),
     rules: { doWeatherCycle: { type: 'boolean', get: () => weather.cycle, set: (v) => void (weather.cycle = !!v) }, snowAccumulationHeight: { type: 'number', get: () => weather.snow, set: (v) => void (weather.snow = Number(v)) } }

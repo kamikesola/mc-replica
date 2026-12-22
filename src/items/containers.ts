@@ -48,7 +48,14 @@ export interface HopperEntity {
   ticked?: number
 }
 
-export type BlockEntity = ChestEntity | FurnaceEntity | HopperEntity
+/** 比较器（v23）：现在输出多少。方块状态里只有亮不亮，强度存在这里（原版也是） */
+export interface ComparatorEntity {
+  kind: 'comparator'
+  items: never[]
+  output: number
+}
+
+export type BlockEntity = ChestEntity | FurnaceEntity | HopperEntity | ComparatorEntity
 
 /** 哪些方块有方块实体（按方块名，不带 minecraft:） */
 const FURNACE_KIND: Record<string, CookingKind> = { furnace: 'smelting', blast_furnace: 'blasting', smoker: 'smoking' }
@@ -56,7 +63,8 @@ const CHESTS = new Set(['chest', 'trapped_chest', 'barrel'])
 /** 发射器、投掷器（v22）：9 格，里面和箱子一样，所以也是 kind: 'chest' */
 const DISPENSERS = new Set(['dispenser', 'dropper'])
 
-export const hasBlockEntity = (blockName: string) => CHESTS.has(strip(blockName)) || DISPENSERS.has(strip(blockName)) || strip(blockName) === 'hopper' || strip(blockName) in FURNACE_KIND
+/** 能右键打开、能装东西的 */
+export const isContainer = (blockName: string) => CHESTS.has(strip(blockName)) || DISPENSERS.has(strip(blockName)) || strip(blockName) === 'hopper' || strip(blockName) in FURNACE_KIND
 const strip = (n: string) => n.replace(/^minecraft:/, '')
 
 /** 新放下的方块的方块实体（空的） */
@@ -65,6 +73,7 @@ export function createBlockEntity(blockName: string): BlockEntity | null {
   if (CHESTS.has(n)) return { kind: 'chest', items: new Array(27).fill(null) }
   if (DISPENSERS.has(n)) return { kind: 'chest', items: new Array(9).fill(null) }
   if (n === 'hopper') return { kind: 'hopper', items: new Array(5).fill(null), cooldown: -1 }
+  if (n === 'comparator') return { kind: 'comparator', items: [], output: 0 }
   const cooking = FURNACE_KIND[n]
   if (cooking) return { kind: 'furnace', cooking, items: [null, null, null], litTimeRemaining: 0, litTotalTime: 0, cookingTimeSpent: 0, cookingTotalTime: 0 }
   return null

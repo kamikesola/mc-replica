@@ -20,14 +20,15 @@ import { isRod, type LightningBolt } from '../weather/lightning'
 import { MOTION_BLOCKING, type Climate } from '../weather/precipitation'
 import { Growth, type GrowthWorld } from './growth'
 import { NEEDS_SUPPORT } from './plants'
-import { Redstone } from './redstone'
+import { fullnessOf, isConductor, Redstone, touchBox, WAKES, type Pressing } from './redstone'
 import type { WorldSave } from '../save/WorldSave'
 import WorkerPool from './worker/pool'
 import { ChunkGenerator } from './generator'
-import { fixedTime } from '../sky/formulas'
+import { fixedTime, sunAngle, timeOfDay } from '../sky/formulas'
 import { BlockEntities } from './blockEntities'
-import { furnaceTick, type BlockEntity } from '../items/containers'
-import { hopperTick, type HopperWorld } from '../items/hopper'
+import { furnaceTick, isContainer, type BlockEntity } from '../items/containers'
+import { containerAt, hopperTick, type HopperWorld } from '../items/hopper'
+import { maxStack } from '../items/items'
 import { Falling, type FallingWorld } from './falling'
 
 export { BlockType } from './blocks'
@@ -79,8 +80,45 @@ export default class Terrain {
     get: (x, y, z) => this.getBlock(x, y, z),
     set: (x, y, z, s) => this.setBlock(x, y, z, s),
     prime: (x, y, z) => this.hooks.prime?.(x, y, z),
-    dispense: (x, y, z, s) => this.hooks.dispense?.(x, y, z, s)
+    dispense: (x, y, z, s) => this.hooks.dispense?.(x, y, z, s),
+    // v23
+    drop: (x, y, z, s) => this.onDrop?.(x, y, z, s),
+    output: (x, y, z) => {
+      const be = this.blockEntities.get(x, y, z)
+      return be?.kind === 'comparator' ? be.output : 0
+    },
+    setOutput: (x, y, z, power) => {
+      const be = this.blockEntities.getOrCreate(x, y, z, 'minecraft:comparator')
+      if (be?.kind === 'comparator') be.output = power
+    },
+    fullness: (x, y, z, s) => {
+      const name = NAME_BY_STATE[s]
+      if (!isContainer(name)) return null
+      // 打不开的箱子（上面压着东西）读到 0
+      if (/chest$/.test(name) && isConductor(this.getBlock(x, y + 1, z) ?? BlockType.air)) return 0
+      const c = containerAt(this.hopperWorld, x, y, z)
+      return c && fullnessOf(Array.from({ length: c.size }, (_, i) => c.get(i)), (i) => maxStack(c.get(i)!.item))
+    },
+    openers: (x, y, z) => (this.opened.some((p) => p[0] === x && p[1] === y && p[2] === z) ? 1 : 0),
+    pressing: (x, y, z, s) => {
+      const [x0, y0, z0, x1, y1, z1] = touchBox(s)
+      return this.hooks.pressing?.(x + x0, y + y0, z + z0, x + x1, y + y1, z + z1) ?? { all: 0, living: 0, arrows: 0 }
+    },
+    sky: (x, y, z) => {
+      const l = this.lightAt(x, y, z)
+      return l && this.info?.hasSkyLight ? { light: l.sky - this.skyDarken(), angle: Math.fround(sunAngle(timeOfDay(this.fixedTime ?? this.dayTime))) } : null
+    },
+    signal: (x, y, z, s, power) => this.hooks.signal?.(x, y, z, s, power)
   })
+
+  /** v23：玩家开着的箱子（陷阱箱会发信号） */
+  private opened: [number, number, number][] = []
+  setOpened(at: [number, number, number][]): void {
+    const cells = [...this.opened, ...at].filter(([x, y, z]) => NAME_BY_STATE[this.getBlock(x, y, z) ?? BlockType.air] === 'minecraft:trapped_chest')
+    this.opened = at
+    for (const c of cells) this.redstone.changed(...c)
+    if (cells.length) this.redstone.process()
+  }
 
   /** v22：沙子、沙砾、粉末、铁砧：脚下空了就掉 */
   falling = new Falling(
@@ -179,7 +217,10 @@ export default class Terrain {
     /** v22：这一格的方块开始往下掉；发射器喷一次；地上的物品（漏斗吸） */
     fall: null as ((x: number, y: number, z: number, s: number) => void) | null,
     dispense: null as ((x: number, y: number, z: number, s: number) => void) | null,
-    items: null as HopperWorld['items'] | null
+    items: null as HopperWorld['items'] | null,
+    /** v23：这个盒子里有几个实体；mod 听着的方块信号变了 */
+    pressing: null as ((x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => Pressing) | null,
+    signal: null as ((x: number, y: number, z: number, s: number, power: number) => void) | null
   }
 
   /** v20：天气 */
@@ -475,7 +516,7 @@ export default class Terrain {
    */
   private tickBlockEntities(): void {
     for (const [x, y, z, be, key] of this.blockEntities.entries()) {
-      if (be.kind === 'chest') continue
+      if (be.kind === 'chest' || be.kind === 'comparator') continue
       const s = this.getBlock(x, y, z)
       if (s === null) continue
       if (be.kind === 'hopper') {
@@ -484,7 +525,10 @@ export default class Terrain {
       }
       const r = furnaceTick(be)
       if (r.litChanged) this.setBlock(x, y, z, withState(s, { lit: be.litTimeRemaining > 0 }))
-      if (r.changed) this.world?.dirty.add(key)
+      if (r.changed) {
+        this.world?.dirty.add(key)
+        this.redstone.analogChanged(x, y, z)
+      }
     }
   }
 
@@ -494,14 +538,15 @@ export default class Terrain {
     entity: (x, y, z, name) => t.blockEntities.getOrCreate(x, y, z, name),
     items: (...box) => t.hooks.items?.(...box) ?? [],
     fullBlock: (s) => COLLISION[s] === 1,
-    changed: (x, z) => t.blockEntityChanged(x, z),
+    changed: (x, y, z) => t.blockEntityChanged(x, y, z),
     get time() {
       return t.gameTick
     }
   }))(this)
 
   /** 方块实体被改了（界面里挪了东西）：下次自动保存时存这个区块 */
-  blockEntityChanged(x: number, z: number): void {
+  blockEntityChanged(x: number, y: number, z: number): void {
+    this.redstone.analogChanged(x, y, z) // v23：旁边的比较器
     this.world?.dirty.add(`${Math.floor(x / 16)},${Math.floor(z / 16)}`)
   }
 
@@ -568,6 +613,7 @@ export default class Terrain {
         const y = (i >> 8) + chunk.minY
         chunk.set(lx, y, lz, type)
         this.fire.changed(data.cx * 16 + lx, y, data.cz * 16 + lz, type) // v20：存档里还在烧的火接着烧
+        if (WAKES[type]) this.redstone.wake(data.cx * 16 + lx, y, data.cz * 16 + lz, type) // v23：计划刻不存档，重新约
         if (isHopper(type)) this.blockEntities.getOrCreate(data.cx * 16 + lx, y, data.cz * 16 + lz, 'minecraft:hopper') // v22：以前放的漏斗没有记录
       }
 
@@ -700,7 +746,10 @@ export default class Terrain {
       }
     }
     // v22：不管是谁改的（玩家、活塞、流体、爆炸），旁边的沙子都要看一眼脚下
-    if (old !== type) this.falling.changed(x, y, z)
+    if (old !== type) {
+      this.falling.changed(x, y, z)
+      this.redstone.observed(x, y, z) // v23：侦测器
+    }
     return true
   }
 

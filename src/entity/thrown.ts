@@ -137,7 +137,7 @@ export class ThrownItem {
 }
 
 /** 撞到的是哪一面：撞上的点在哪个盒子的哪个面上，而且是迎着飞过来的 */
-function hitFace(shape: ShapeFn, h: ClipHit, v: Vec3): { nx: number; ny: number; nz: number } {
+export function hitFace(shape: ShapeFn, h: Omit<ClipHit, 't'>, v: Vec3): { nx: number; ny: number; nz: number } {
   const [x, y, z] = [h.x - h.bx, h.y - h.by, h.z - h.bz]
   const on = (a: number, b: number) => Math.abs(a - b) < 1e-6
   for (const b of shape(h.bx, h.by, h.bz)) {

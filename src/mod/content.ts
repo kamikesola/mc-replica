@@ -60,6 +60,10 @@ export interface ModBlockDef {
   lightBlock?: number
   /** v22：像沙子一样，脚下空了就往下掉（只有 cube 形状的） */
   falling?: boolean
+  /** v23：发多少红石信号（0..15）；写属性名就拿那个属性当强度（"true" 是 15） */
+  redstone?: number | string
+  /** v23：比较器从它读到多少（0..15 或者属性名） */
+  comparator?: number | string
   /** 自动注册同名的方块物品（默认 true）；能写最大堆叠数 */
   item?: boolean | { maxStack?: number }
 }
@@ -130,6 +134,11 @@ export function validateMod(m: ModManifest): void {
     if (!NAMESPACED.test(d.id)) throw new Error(`${m.id}：id 要带命名空间（${m.id}:名字）：${d.id}`)
     if (!d.id.startsWith(`${m.id}:`)) throw new Error(`${m.id}：只能注册自己命名空间下的东西：${d.id}`)
   }
+  for (const b of m.blocks ?? [])
+    for (const k of ['redstone', 'comparator'] as const) {
+      const v = b[k]
+      if (typeof v === 'string' ? !b.properties?.[v] : v !== undefined && !(Number.isInteger(v) && v >= 0 && v <= 15)) throw new Error(`${m.id}：${b.id} 的 ${k} 要是 0 到 15 的整数，或者 properties 里有的属性名`)
+    }
   for (const b of m.blocks ?? []) {
     const x = b.experience
     if (x === undefined) continue
@@ -198,6 +207,8 @@ export interface ModBlock {
   light: number
   lightBlock: number
   falling: boolean
+  redstone?: number | string
+  comparator?: number | string
   item: { maxStack: number } | null
 }
 
@@ -223,6 +234,8 @@ export function modBlocks(): ModBlock[] {
         light: d.light ?? 0,
         lightBlock: d.lightBlock ?? (shape === 'cube' ? 15 : 0),
         falling: shape === 'cube' && d.falling === true,
+        redstone: d.redstone,
+        comparator: d.comparator,
         item: d.item === false ? null : { maxStack: (typeof d.item === 'object' && d.item.maxStack) || 64 }
       }
     })

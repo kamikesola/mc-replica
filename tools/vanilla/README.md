@@ -271,6 +271,15 @@ python3 tools/vanilla/make-piston-fixture.py server-extract/META-INF/versions/1.
 和上面用同一个探针（`CircuitDump`），公共的部分在 `circuits.py`。写出 `tests/fixtures/pistons24.json` 和 `src/terrain/push.json`（哪些方块推不动、推就碎、只能推）。
 动作多了 `ent`（放一头牛或者点着的 TNT，每 tick 记位置）。想多试一些随机的机器，改脚本里的种子和 `range(120)` 就行。
 
+## 铁轨和矿车（v25）
+
+```bash
+python3 tools/vanilla/make-rail-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+探针同上，2 分钟左右。写出 `tests/fixtures/rails25.json`。动作多了 `ride`（第几个骑到第几个上）、`load`（往车里放东西）、`fuel`（熔炉矿车）；矿车每 tick 记位置、朝向、装了几个。
+只看某几个场景：`ONLY='track_1' npx tsx --test tests/rails.test.ts`。
+
 ## 会掉的方块、发射器、漏斗（v22）
 
 ```bash

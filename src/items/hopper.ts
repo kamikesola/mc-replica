@@ -40,6 +40,8 @@ export interface HopperWorld {
   /** 碰撞箱是不是完整的一格 */
   fullBlock(s: number): boolean
   changed(x: number, y: number, z: number): void
+  /** v25：这个盒子里能装东西的矿车 */
+  carts?(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): ContainerView[]
   /** 现在是第几 tick */
   readonly time: number
 }
@@ -47,7 +49,15 @@ export interface HopperWorld {
 const range = (n: number) => Array.from({ length: n }, (_, i) => i)
 
 /** (x, y, z) 的容器（原版 HopperBlockEntity.getContainerAt）：大箱子两半合在一起；上面压着东西的箱子照样能存取 */
-export function containerAt(w: Omit<HopperWorld, 'items' | 'time' | 'fullBlock'>, x: number, y: number, z: number): ContainerView | null {
+export function containerAt(w: Omit<HopperWorld, 'items' | 'time' | 'fullBlock'>, x: number, y: number, z: number, at: [number, number, number] = [x + 0.5, y + 0.5, z + 0.5]): ContainerView | null {
+  const b = blockContainer(w, x, y, z)
+  if (b || !w.carts) return b
+  // v25：没有箱子，看看有没有箱子矿车、漏斗矿车（有好几辆就随便挑一辆）
+  const carts = w.carts(at[0] - 0.5, at[1] - 0.5, at[2] - 0.5, at[0] + 0.5, at[1] + 0.5, at[2] + 0.5)
+  return carts.length ? carts[Math.floor(Math.random() * carts.length)] : null
+}
+
+function blockContainer(w: Omit<HopperWorld, 'items' | 'time' | 'fullBlock'>, x: number, y: number, z: number): ContainerView | null {
   const s = w.get(x, y, z)
   if (s === null) return null
   const name = NAME_BY_BLOCK[BLOCK_OF[s]]
@@ -145,8 +155,13 @@ function eject(w: HopperWorld, x: number, y: number, z: number, s: number, be: H
 
 /** 从上面拿一个 / 吸一堆 */
 function suck(w: HopperWorld, x: number, y: number, z: number, be: HopperEntity): boolean {
-  const own = view([be], () => w.changed(x, y, z))
-  const from = containerAt(w, x, y + 1, z)
+  return takeFrom(w, x + 0.5, y + 0.5, z + 0.5, view([be], () => w.changed(x, y, z)), true)
+}
+
+/** 中心在 (cx, cy, cz) 的漏斗（方块，或者漏斗矿车）从上面拿一个、吸一堆，放进 own。solid：上面是完整方块就吸不到 */
+export function takeFrom(w: HopperWorld, cx: number, cy: number, cz: number, own: ContainerView, solid: boolean): boolean {
+  const [x, y, z] = [Math.floor(cx), Math.floor(cy + 1), Math.floor(cz)]
+  const from = containerAt(w, x, y, z, [cx, cy + 1, cz])
   if (from) {
     for (const i of from.slots(Dir.down)) {
       const st = from.get(i)
@@ -158,9 +173,9 @@ function suck(w: HopperWorld, x: number, y: number, z: number, be: HopperEntity)
     }
     return false
   }
-  const above = w.get(x, y + 1, z)
-  if (above !== null && w.fullBlock(above) && !/^minecraft:(beehive|bee_nest)$/.test(NAME_BY_BLOCK[BLOCK_OF[above]])) return false
-  for (const e of w.items(x, y + 11 / 16, z, x + 1, y + 2, z + 1)) {
+  const above = w.get(x, y, z)
+  if (solid && above !== null && w.fullBlock(above) && !/^minecraft:(beehive|bee_nest)$/.test(NAME_BY_BLOCK[BLOCK_OF[above]])) return false
+  for (const e of w.items(cx - 0.5, cy + 3 / 16, cz - 0.5, cx + 0.5, cy + 1.5, cz + 0.5)) {
     if (e.removed) continue
     const left = addItem(null, own, e.stack, null)
     if (left && left.count === e.stack.count) continue

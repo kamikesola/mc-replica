@@ -120,6 +120,7 @@ function fakeWorld() {
     container: (x, y, z) => (y === 3 ? { size: box.length, get: (i) => box[i], set: (i, st) => void (box[i] = st), changed: () => void falls.push(['存', x, z]) } : null),
     insert: (_x, _y, _z, st) => Math.max(0, st.count - 10),
     signalAt: (x) => x,
+    carts: (x, y, z, r) => (r >= 1 ? [{ type: 'minecraft:minecart', x, y, z, vx: 0, vy: 0, vz: 0, rider: null, removed: false, setVelocity: (a, b, c) => void falls.push(['推', a, b, c]), eject: () => {} }] : []),
     listenSignal: (b) => void falls.push(['听', b]),
     explode: (x, y, z, power, fire) => void weather.booms.push([x, y, z, power, fire]),
     summon: (kind, x, y, z) => /^(pig|zombie|tnt)$/.test(kind) && !!weather.mobs.push([kind, x, y, z]),
@@ -490,6 +491,20 @@ test('脚本出错：事件里抛错只报一次、别的 mod 照常；加载时
   host.load([scriptMod('e_api', `mc.command('boom', () => mc.world.setBlock(0, 5, 0, 'minecraft:nope'))`)])
   assert.deepEqual(host.input('/boom'), [])
   assert.match(errors.at(-1)!, /^e_api\|\/boom\|不认识的方块：minecraft:nope/)
+})
+
+test('矿车的接口（v25）：useCart 事件能拦；getCarts 拿到附近的车、推一把', () => {
+  const w = fakeWorld()
+  const host = new ScriptHost(w.bridge)
+  host.load([scriptMod('train', `
+    mc.on('useCart', (e) => { if (e.cart.type === 'minecraft:chest_minecart') e.cancel() })
+    mc.command('push', (a) => { const near = mc.world.getCarts(1, 2, 3, Number(a[0])); near.forEach((c) => c.setVelocity(0.4, 0, 0)); return near.map((c) => c.type + c.rider).join() || '没有' })
+  `)])
+  const use = (type: string) => host.emit('useCart', { cart: { type, x: 0, y: 0, z: 0 }, item: null }).cancelled
+  assert.deepEqual([use('minecraft:chest_minecart'), use('minecraft:minecart')], [true, false])
+  assert.deepEqual(host.input('/push 2'), ['minecraft:minecartnull'])
+  assert.deepEqual(host.input('/push 0.5'), ['没有'])
+  assert.deepEqual(w.falls.slice(-1), [['推', 0.4, 0, 0]])
 })
 
 test('命令重名：短名字先到先得（内置的最先），mod 的总能用 /<mod>:<名字>', () => {

@@ -1,4 +1,5 @@
 import Player from '../player'
+import type { Minecart } from './cart'
 import type { ItemStack } from '../items/items'
 import { livingTick, type LivingWorld } from '../player/living'
 import { Vitals } from '../player/vitals'
@@ -238,6 +239,11 @@ export class Mob {
     return this.body.pos
   }
 
+  /** 坐在哪辆矿车上（v25）；位置由车定，见 EntityManager.seatRiders */
+  riding: Minecart | null = null
+  /** 刚下车：还要多少 tick 才会再被捎上（原版 boardingCooldown） */
+  boardingCooldown = 0
+
   // ---------------------------------------------------------------- 每 tick
 
   tick(world: MobWorld): void {
@@ -247,6 +253,12 @@ export class Mob {
     this.prevHeadYaw = this.headYaw
     this.prevPitch = this.pitch
     this.prevWalkSpeed = this.walkSpeed
+    if (this.boardingCooldown > 0) this.boardingCooldown--
+    // v25：坐着的走不动，也不会摔
+    if (this.riding) {
+      b.velocity.x = b.velocity.y = b.velocity.z = 0
+      v.fallDistance = 0
+    }
     // 幼崽长大（只有动物：小僵尸不会长大）
     if (isAnimalKind(this.kind)) {
       if (this.age < 0) {

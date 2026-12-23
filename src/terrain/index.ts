@@ -122,6 +122,7 @@ export default class Terrain {
       if (m) this.movingCount++
     },
     near: (box) => this.hooks.near?.(box) ?? [],
+    carts: (x, y, z) => this.hooks.carts?.(x, y, z) ?? { count: 0, fullness: 0 },
     beforePiston: (...a) => this.hooks.beforePiston?.(...a) ?? true
   })
 
@@ -249,6 +250,9 @@ export default class Terrain {
     signal: null as ((x: number, y: number, z: number, s: number, power: number) => void) | null,
     /** v24：活塞旁边能推的实体；活塞要推了，返回 false 就不推（mod） */
     near: null as ((region: AABB) => Iterable<PushBody>) | null,
+    /** v25：探测铁轨上的矿车；这个盒子里能装东西的矿车（漏斗、投掷器） */
+    carts: null as ((x: number, y: number, z: number) => { count: number; fullness: number }) | null,
+    cartViews: null as HopperWorld['carts'] | null,
     beforePiston: null as ((x: number, y: number, z: number, facing: Dir, extending: boolean, cells: Cell[]) => boolean) | null
   }
 
@@ -575,6 +579,7 @@ export default class Terrain {
     get: (x, y, z) => t.getBlock(x, y, z),
     entity: (x, y, z, name) => t.blockEntities.getOrCreate(x, y, z, name),
     items: (...box) => t.hooks.items?.(...box) ?? [],
+    carts: (...box) => t.hooks.cartViews?.(...box) ?? [],
     fullBlock: (s) => COLLISION[s] === 1,
     changed: (x, y, z) => t.blockEntityChanged(x, y, z),
     get time() {

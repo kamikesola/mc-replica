@@ -11,7 +11,7 @@ def circ(name, ticks, blocks, acts=(), pad=0):
     i = len(scenes)
     ox, oz = 8 + (i % 14) * 24, 8 + (i // 14) * 24
     a = [f'0/set/{x},{y},{z}/{s}' for x, y, z, s in blocks] + list(acts)
-    at = [list(map(int, t.split('/')[2].split(','))) for t in a if t.split('/')[1] not in ('kill', 'ent')]
+    at = [list(map(int, t.split('/')[2].split(','))) for t in a if t.split('/')[1] not in ('kill', 'ent', 'ride', 'load', 'fuel')] or [[0, 0, 0]]
     lo, hi = [min(p[k] for p in at) - pad for k in range(3)], [max(p[k] for p in at) + pad for k in range(3)]
     lo[1] = max(lo[1], 0)
     scenes[name] = {'ticks': ticks, 'box': lo + hi, 'acts': a}

@@ -12,6 +12,7 @@ import { countBookshelves, enchantName, ENCHANTMENTS, isEnchanted, sortedEnchant
 import { wornAnvil } from '../items/anvil'
 import { StationMenu, type StationKind } from '../items/station'
 import { LegacyRandomSource } from '../terrain/worldgen/random/LegacyRandomSource'
+import type { Minecart } from '../entity/cart'
 import { ContainerMenu, furnaceInputChanged, type BlockEntity, type FurnaceEntity } from '../items/containers'
 import { BLOCK_OF, NAME_BY_BLOCK, parseState, propOf, withState } from '../terrain/blocks'
 import { chestPartnerDir, DIR_VEC } from '../terrain/placement'
@@ -354,6 +355,7 @@ export default class UI {
       else if ((e.code === 'KeyE' || e.code === 'Escape') && this.inventoryOpen) this.closeInventory(e.code === 'KeyE')
     })
     // v10.1：右键工作台；v10.3：箱子、木桶、熔炉
+    this.control.onOpenCart = (c) => this.openCart(c)
     this.control.onOpenScreen = (screen) => (screen.kind === 'crafting_table' ? this.openInventory(3) : screen.kind === 'container' ? this.openContainer(screen.x, screen.y, screen.z) : this.openStation(screen.kind, screen.x, screen.y, screen.z))
     // v19：附魔台的三个选项、铁砧的名字
     $('enchantOptions').addEventListener('click', (e) => {
@@ -486,9 +488,25 @@ export default class UI {
     this.openInventory(2, titles[name] ?? '容器')
   }
 
+  /** 打开箱子矿车、漏斗矿车（v25）：和箱子一样，只是箱子会自己走 */
+  private cart: Minecart | null = null
+  openCart(c: Minecart) {
+    this.containerParts = [{ kind: 'chest', items: c.items }]
+    this.containerAt = []
+    this.cart = c
+    this.container = new ContainerMenu('chest', this.containerParts, this.control.inventory.slots, () => {}, () => {})
+    this.openInventory(2, { chest_minecart: '箱子矿车', hopper_minecart: '漏斗矿车' }[c.kind as string] ?? '矿车')
+  }
+
   /** 容器还能不能用（原版 Container.stillValid：方块实体还在、离得不太远：方块到眼睛 8.5 格以内） */
   private containerValid(): boolean {
     const eye = this.control.eyePosition
+    // 矿车开走了、碎了就关上（原版 canInteractWithEntity：碰得到的距离再加 4 格）
+    if (this.cart) {
+      const { box: b } = this.cart
+      const d = (v: number, lo: number, hi: number) => Math.max(lo - v, 0, v - hi)
+      return !this.cart.removed && Math.hypot(d(eye.x, b.minX, b.maxX), d(eye.y, b.minY, b.maxY), d(eye.z, b.minZ, b.maxZ)) <= 7
+    }
     return this.containerAt.every(([x, y, z], i) => {
       if (this.container instanceof StationMenu) {
         const s = this.terrain.getBlock(x, y, z)
@@ -515,6 +533,7 @@ export default class UI {
     this.container = null
     this.containerParts = []
     this.containerAt = []
+    this.cart = null
     t.setOpened([])
   }
 

@@ -171,6 +171,22 @@ export const CREEPER_ARMOR: ModelDef = {
   parts: MODELS.creeper.parts.map((p) => ({ ...p, cubes: p.cubes.map((c) => [...c.slice(0, 8), 2] as unknown as typeof c) }))
 }
 
+/**
+ * 矿车（v25，原版 MinecartModel）：底板放平（绕 x 转 90°），四面板子各转一个朝向。
+ * 每块板厚 2，外面那圈 20×16，板高 8
+ */
+export const MINECART: ModelDef = {
+  texture: 'entity/minecart',
+  size: [64, 32],
+  parts: [
+    { name: 'bottom', pivot: [0, 4, 0], rot: [HALF_PI, 0, 0], cubes: [[0, 10, -10, -8, -1, 20, 16, 2]] },
+    { name: 'front', pivot: [-9, 4, 0], rot: [0, HALF_PI * 3, 0], cubes: [[0, 0, -8, -9, -1, 16, 8, 2]] },
+    { name: 'back', pivot: [9, 4, 0], rot: [0, HALF_PI, 0], cubes: [[0, 0, -8, -9, -1, 16, 8, 2]] },
+    { name: 'left', pivot: [0, 4, -7], rot: [0, Math.PI, 0], cubes: [[0, 0, -8, -9, -1, 16, 8, 2]] },
+    { name: 'right', pivot: [0, 4, 7], cubes: [[0, 0, -8, -9, -1, 16, 8, 2]] }
+  ]
+}
+
 /** 羊毛的颜色（原版 DyeColor.getTextureDiffuseColor；Sheep.getColor：白色是 0xE6E6E6，别的乘 0.75） */
 const DYE_RGB = [0xf9fffe, 0xf9801d, 0xc74ebd, 0x3ab3da, 0xfed83d, 0x80c71f, 0xf38baa, 0x474f52, 0x9d9d97, 0x169c9c, 0x8932b8, 0x3c44aa, 0x835432, 0x5e7c16, 0xb02e26, 0x1d1d21]
 export function woolColor(dye: number): [number, number, number] {

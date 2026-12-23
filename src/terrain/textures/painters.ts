@@ -558,6 +558,31 @@ function ladder(c: Canvas, r: () => number) {
   })(c, r)
 }
 
+/** 铁轨（v25）：枕木横着、两根轨竖着（南北向）；mid 是中间那一条：动力铁轨、激活铁轨的红石，探测铁轨的压板 */
+const rail = (metal: number, mid?: { color: number; plate?: boolean }) => (c: Canvas, r: () => number) => {
+  const wood = hex(0x7a5632)
+  const m = hex(metal)
+  for (let y = 1; y < TEX; y += 4) for (const dy of [0, 1]) for (let x = 0; x < TEX; x++) c.set(x, y + dy, shade(wood, (dy ? 0.78 : 1) * (0.92 + r() * 0.16)))
+  if (mid) for (let y = 0; y < TEX; y++) for (let x = mid.plate ? 5 : 7; x < (mid.plate ? 11 : 9); x++) if (!mid.plate || (y > 2 && y < 13)) c.set(x, y, shade(hex(mid.color), 0.88 + r() * 0.24))
+  for (let y = 0; y < TEX; y++) for (const x of [2, 12]) {
+    c.set(x, y, shade(m, 1.12))
+    c.set(x + 1, y, shade(m, 0.72))
+  }
+}
+/** 弯道：连着南边和东边，圆心在右下角 */
+function railCorner(c: Canvas, r: () => number) {
+  const wood = hex(0x7a5632)
+  const m = hex(0xa8a8ac)
+  for (let y = 0; y < TEX; y++)
+    for (let x = 0; x < TEX; x++) {
+      const d = Math.hypot(15.5 - x, 15.5 - y)
+      const a = (Math.atan2(15.5 - y, 15.5 - x) * 8) / Math.PI // 0..4，四根枕木
+      const edge = (at: number) => Math.abs(d - at) < 1
+      if (edge(2.5) || edge(12.5)) c.set(x, y, shade(m, d % 5 > 2.5 ? 1.12 : 0.72))
+      else if (d < 15.8 && d > 0.6 && Math.abs((a % 1) - 0.5) < Math.min(0.5, 2.6 / Math.max(d, 1))) c.set(x, y, shade(wood, 0.8 + r() * 0.24))
+    }
+}
+
 /** 避雷针（v20）：一根细杆，顶上一个小方头 */
 function lightningRod(c: Canvas, r: () => number) {
   sprite(0xc06b4d, (set) => {
@@ -1445,6 +1470,15 @@ export const PAINTERS = {
   bed_top_foot: bedTopFoot,
   bed_side: bedSide,
   ladder,
+  // v25
+  rail: rail(0xa8a8ac),
+  rail_corner: railCorner,
+  powered_rail: rail(0xe0a92c, { color: 0x5a0a06 }),
+  powered_rail_on: rail(0xf0bc34, { color: 0xf02810 }),
+  detector_rail: rail(0xa8a8ac, { color: 0x8c8c8c, plate: true }),
+  detector_rail_on: rail(0xa8a8ac, { color: 0xd23c28, plate: true }),
+  activator_rail: rail(0x8a7f78, { color: 0x4a1210 }),
+  activator_rail_on: rail(0x9c8e84, { color: 0xff3a1c }),
   end_gateway: spawner,
   iron_bars: ironBars,
   bubble_column: bubbles,
@@ -1717,6 +1751,7 @@ export const TINT_BY_LAYER: Uint8Array = (() => {
   t[TEXTURE_LAYER.soul_fire] = CUTOUT
   t[TEXTURE_LAYER.iron_bars] = CUTOUT
   t[TEXTURE_LAYER.ladder] = CUTOUT // v13
+  for (const n of ['rail', 'rail_corner', 'powered_rail', 'powered_rail_on', 'detector_rail', 'detector_rail_on', 'activator_rail', 'activator_rail_on'] as const) t[TEXTURE_LAYER[n]] = CUTOUT // v25
   t[TEXTURE_LAYER.lightning_rod] = CUTOUT // v20
   for (const id of MOD_CUTOUT) t[TEXTURE_LAYER[id as TextureName]] = CUTOUT // v14：mod 纹理里有透明像素的
   return t

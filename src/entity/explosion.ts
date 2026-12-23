@@ -41,6 +41,8 @@ export interface ExplosionWorld {
   /** 世界的高度范围（出了范围的射线停下） */
   minY: number
   maxY: number
+  /** v25：这一格炸不掉，也挡不住（点着的 TNT 矿车不炸铁轨和铁轨下面的方块） */
+  spared?(x: number, y: number, z: number): boolean
 }
 
 /** 会被炸掉的方块（原版 calculateExplodedPositions）。random 是 nextFloat：原版用的是世界的随机数 */
@@ -68,8 +70,9 @@ export function explodedBlocks(world: ExplosionWorld, cx: number, cy: number, cz
           const bz = Math.floor(z)
           if (by < world.minY || by >= world.maxY) break
           const r = RESISTANCE[world.block(bx, by, bz)]
-          if (r >= 0) f = f32(f - f32(f32(r + 0.3) * 0.3))
-          if (f > 0) {
+          const spared = world.spared?.(bx, by, bz) ?? false
+          if (r >= 0) f = f32(f - f32(f32((spared ? 0 : r) + 0.3) * 0.3))
+          if (f > 0 && !spared) {
             const key = `${bx},${by},${bz}`
             if (!seen.has(key)) {
               seen.add(key)

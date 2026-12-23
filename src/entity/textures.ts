@@ -18,7 +18,8 @@ const COLORS: Record<string, { base: RGB; parts?: Record<string, RGB> }> = {
   'entity/skeleton/skeleton': { base: [196, 196, 196] },
   'entity/creeper/creeper': { base: [94, 170, 74] },
   'entity/spider/spider': { base: [56, 46, 40], parts: { body1: [48, 40, 34] } },
-  'entity/spider_eyes': { base: [0, 0, 0] }
+  'entity/spider_eyes': { base: [0, 0, 0] },
+  'entity/minecart': { base: [112, 112, 118] }
 }
 
 /** 确定的杂色：同一个像素每次画出来一样 */
@@ -77,6 +78,8 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
       for (const f of cubeFaces(c)) rect(f.uvs[1][0], f.uvs[0][1], f.uvs[0][0], f.uvs[2][1], color, def.texture === 'entity/cow/cow' && !tiny ? [235, 235, 230] : undefined)
     }
   }
+  // v25：矿车：每块板四周一圈深色的边，中间两道横的凹槽
+  if (def.texture === 'entity/minecart') minecartPlates(def, set)
   // 脸：头的第一个块的北面（模型的 -z），画眼睛和鼻子
   const head = def.parts.find((p) => p.name === 'head')?.cubes[0]
   if (head && def.texture !== 'entity/sheep/sheep_fur') face(head, def.texture, set)
@@ -90,6 +93,22 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
   }
   g.putImageData(img, 0, 0)
   return canvas as HTMLCanvasElement
+}
+
+function minecartPlates(def: ModelDef, set: (x: number, y: number, c: RGB, k?: number) => void): void {
+  for (const c of [def.parts[0].cubes[0], def.parts[1].cubes[0]])
+    for (const f of cubeFaces(c)) {
+      const [x0, x1] = [f.uvs[1][0], f.uvs[0][0]].sort((a, b) => a - b)
+      const [y0, y1] = [f.uvs[0][1], f.uvs[2][1]].sort((a, b) => a - b)
+      if (x1 - x0 < 8 || y1 - y0 < 4) continue
+      for (let y = y0; y < y1; y++)
+        for (let x = x0; x < x1; x++) {
+          const edge = Math.min(x - x0, x1 - 1 - x, y - y0, y1 - 1 - y)
+          if (edge === 0) set(x, y, [70, 70, 76], 0.95 + noise(x, y) * 0.1)
+          else if (edge === 1 && y === y0 + 1) set(x, y, [150, 150, 158])
+          else if ((y - y0) % 4 === 0) set(x, y, [92, 92, 98])
+        }
+    }
 }
 
 function face(c: Cube, texture: string, set: (x: number, y: number, c: RGB, k?: number) => void): void {

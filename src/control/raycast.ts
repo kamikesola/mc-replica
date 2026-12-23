@@ -26,7 +26,8 @@ export function raycast(
   dy: number,
   dz: number,
   maxDistance: number,
-  hitTest: (x: number, y: number, z: number) => boolean
+  /** 这一格挡不挡；返回数字的是贴着地的矮盒子有多高（v25：铁轨 2/16，坡 8/16） */
+  hitTest: (x: number, y: number, z: number) => boolean | number
 ): RayHit | null {
   let x = Math.floor(ox)
   let y = Math.floor(oy)
@@ -49,7 +50,13 @@ export function raycast(
   let t = 0
 
   while (t <= maxDistance) {
-    if (hitTest(x, y, z)) return { x, y, z, nx, ny, nz, distance: t }
+    const hit = hitTest(x, y, z)
+    if (hit === true || (typeof hit === 'number' && hit > 0 && oy + dy * t <= y + hit)) return { x, y, z, nx, ny, nz, distance: t }
+    // 从矮盒子上面进来的：往下走，看出这一格之前够不够得着它的顶面
+    if (typeof hit === 'number' && hit > 0 && dy < 0) {
+      const top = (y + hit - oy) / dy
+      if (top <= Math.min(tMaxX, tMaxY, tMaxZ)) return top <= maxDistance ? { x, y, z, nx: 0, ny: 1, nz: 0, distance: top } : null
+    }
     if (tMaxX < tMaxY && tMaxX < tMaxZ) {
       x += stepX
       t = tMaxX

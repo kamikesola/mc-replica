@@ -3,6 +3,7 @@ import { BLOCK_BY_NAME, BLOCK_OF, BlockType, COLLISION, FLUIDS, FluidKind, NAME_
 import TAGS from './worldgen/feature/blockTags.json'
 import { wireCross, wireShape } from './redstone'
 import { NEEDS_SUPPORT, survives } from './plants'
+import { isRail } from './rails'
 
 /**
  * 放方块、方块更新（v9）：原版的 getStateForPlacement 和 updateShape。
@@ -240,7 +241,7 @@ function chestPlacement(w: PlaceWorld, x: number, y: number, z: number, b: numbe
 export function updateShape(w: PlaceWorld, x: number, y: number, z: number, s: number, d: Dir, n: number): number {
   const name = nameOf(s)
   // v17：植物待不住了（下面的土没了、甘蔗旁边的水没了……）；瓜被摘了，茎变回长满的样子
-  if (NEEDS_SUPPORT[s] && !survives(w, x, y, z, s)) return BlockType.air
+  if (NEEDS_SUPPORT[s] && !survives(w, x, y, z, s)) return isRail(s) ? s : BlockType.air // v25：铁轨是被通知“邻居变了”才掉，在 redstone.ts
   if (name.startsWith('attached_') && DIR_NAMES[d] === propOf(s, 'facing') && nameOf(n) !== name.slice(9, -5)) return stateOf(block(name.slice(9)), { age: 7 })
   // v20：火：待不住就灭，烧着哪几面重新看
   if (name === 'fire' || name === 'soul_fire') return fireShape(w, x, y, z, s)
@@ -454,6 +455,9 @@ export function placement(w: PlaceWorld, ctx: PlaceContext): Placement | null {
     // v17：贴在点的那一面上，朝着原木
     if (ctx.face < 2) return null
     s = withState(b, { facing: DIR_NAMES[opposite(ctx.face)] })
+  } else if (isRail(b)) {
+    // v25：先照玩家看的方向放，放下以后再看四周的铁轨连成什么样（terrain/rails.ts）
+    s = withState(b, { shape: player === Dir.east || player === Dir.west ? 'east_west' : 'north_south' })
   } else if (isBlock(b, 'ladder')) {
     if (ctx.face < 2) return null
     s = withState(b, { facing: DIR_NAMES[ctx.face] })

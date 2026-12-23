@@ -14,11 +14,12 @@
  *   mc.on('fish', ...)                               钓上来了：e.items 能改（换成别的、清空），cancel 就什么都没有（v21）
  *   mc.on('dispense', ...)                           发射器、投掷器要喷了：cancel 就不喷，e.consume 写用掉几个（v22）
  *   mc.on('piston', ...)                             活塞要推、要拉方块了：e.blocks 是一起动的那些，cancel 就不动（v24）
+ *   mc.on('useCart', ...)                            右键矿车，坐上去、打开箱子之前：cancel 就不做（v25）
  *   mc.on('lightning', ...)                          要落雷了：e.x / y / z，cancel 就不落（v20）
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.onSignal('mymod:lamp', (e) => ...)            这种方块收到的红石信号变了：e.power 是 0..15（v23）
  *   mc.command('grow', (args, ctx) => '回复', { usage, description })
- *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）
+ *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）
  *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / heal / consumeHeld / teleport / message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
@@ -62,6 +63,24 @@ export interface PlayerHandle {
   teleport(x: number, y: number, z: number): void
 }
 
+/** 一辆矿车（v25）：读到的都是现在的；车没了以后 removed 是 true，再推也没用 */
+export interface CartHandle {
+  readonly type: string
+  readonly x: number
+  readonly y: number
+  readonly z: number
+  readonly vx: number
+  readonly vy: number
+  readonly vz: number
+  /** 谁坐在上面：'minecraft:player'、'minecraft:cow'……，空着是 null */
+  readonly rider: string | null
+  readonly removed: boolean
+  /** 速度，格 / tick；铁轨上走不过 0.4 */
+  setVelocity(x: number, y: number, z: number): void
+  /** 把坐着的请下来 */
+  eject(): void
+}
+
 export interface GameBridge {
   /** 状态编号；区块没加载是 null */
   getBlock(x: number, y: number, z: number): number | null
@@ -100,6 +119,8 @@ export interface GameBridge {
   signalAt(x: number, y: number, z: number): number
   /** v23：这种方块的信号变了要告诉 ScriptHost.signal */
   listenSignal(block: number): void
+  /** v25：这一点周围的矿车，近的在前 */
+  carts(x: number, y: number, z: number, radius: number): CartHandle[]
   /** v22：往容器里塞，返回塞不下几个 */
   insert(x: number, y: number, z: number, stack: ItemStack): number
   /** 游戏规则（randomTickSpeed 以外的） */
@@ -140,6 +161,7 @@ export interface ScriptEvents {
   tick: { tick: number }
   chat: Cancellable & { text: string }
   weather: { weather: WeatherKind }
+  useCart: Cancellable & { cart: { type: string; x: number; y: number; z: number }; item: ItemInfo | null }
   lightning: Cancellable & { x: number; y: number; z: number }
   dispense: Cancellable & { x: number; y: number; z: number; face: Face; block: BlockInfo; item: ItemInfo; consume: number }
   piston: Cancellable & { x: number; y: number; z: number; face: Face; extending: boolean; blocks: (BlockInfo & { x: number; y: number; z: number })[] }
@@ -161,7 +183,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston']
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart']
 
 // ---------------------------------------------------------------- 工具
 
@@ -525,7 +547,7 @@ export class ScriptHost {
       'summon',
       (args) => {
         const kind = (args[0] ?? '').replace('minecraft:', '')
-        if (!kind || (args.length !== 1 && args.length !== 4)) throw new Error('用法：/summon <生物|tnt|lightning_bolt> [x y z]')
+        if (!kind || (args.length !== 1 && args.length !== 4)) throw new Error('用法：/summon <生物|矿车|tnt|lightning_bolt> [x y z]')
         const p = g.player()
         const [x, y, z] = args.length === 4 ? coords(args.slice(1), p) : [p.x, p.y, p.z]
         if (kind === 'lightning_bolt') return g.strikeLightning(x, y, z, false) ? '劈了一道闪电' : '闪电被拦住了'
@@ -683,6 +705,10 @@ export class ScriptHost {
       },
       getSignal(x: number, y: number, z: number): number {
         return g.signalAt(Math.floor(x), Math.floor(y), Math.floor(z))
+      },
+      // v25
+      getCarts(x: number, y: number, z: number, radius = 1): CartHandle[] {
+        return g.carts(num(x, 'x'), num(y, 'y'), num(z, 'z'), Math.max(0, num(radius, '半径')))
       },
       get randomTickSpeed() {
         return host.ticker.speed

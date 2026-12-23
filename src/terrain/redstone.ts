@@ -3,6 +3,7 @@ import { modBlocks } from '../mod/content'
 import { cos as mthCos } from './worldgen/math/Mth'
 import { NEEDS_SUPPORT, survives } from './plants'
 import { BLOCK_BY_NAME, BLOCK_OF, BlockType, COLLISION, NAME_BY_STATE, propOf, STATE_COUNT, STURDY, withState } from './blocks'
+import { ACTIVATOR_RAIL, DETECTOR_RAIL, isRail, isSlope, isStraight, placeRail, POWERED_RAIL, railLinks, railPower, railsAround, shapeOf, type RailWorld } from './rails'
 import { DIR_NAMES, DIR_VEC, Dir, inTag, neighborUpdates, opposite, updateShape, type PlaceWorld } from './placement'
 import { createMoving, facingOf, fitsHead, headState, isMovingState, isPistonBase, isPushable, movingState, PISTON_HEAD, Push, pushEntities, pushReaction, resolvePush, STICKY_PISTON, type Cell, type Moving, type PushBody, type PushWorld } from './piston'
 
@@ -46,6 +47,8 @@ export interface RedstoneWorld extends PlaceWorld {
   signal?(x: number, y: number, z: number, s: number, power: number): void
   /** v23：压力板、按钮那一格里有几个什么 */
   pressing?(x: number, y: number, z: number, s: number): Pressing
+  /** v25：(x, y, z) 的探测铁轨上有几辆矿车；第一辆能装东西的有多满（0..15，没有是 0） */
+  carts?(x: number, y: number, z: number): { count: number; fullness: number }
   /** v24：正在动的方块存在哪；活塞旁边的实体；要推了，返回 false 就不推（mod） */
   moving?(x: number, y: number, z: number): Moving | null
   setMoving?(x: number, y: number, z: number, m: Moving | null): void
@@ -68,6 +71,8 @@ const prop = (s: number, k: string) => propOf(s, k)
 const on = (s: number, k: string) => propOf(s, k) === 'true'
 const dirByName = (n: string | undefined): Dir => DIR_NAMES.indexOf(n as (typeof DIR_NAMES)[number]) as Dir
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`
+/** 同一格排第二次时，键后面加的 */
+const AGAIN = '+'
 
 const isWire = (s: number) => is(s, /^redstone_wire$/)
 const isTorch = (s: number) => is(s, /^redstone_(wall_)?torch$/)
@@ -385,6 +390,15 @@ export { getSignal as signalOf, getDirectSignal as directSignalOf }
 
 /** 只改了状态（亮了、开了）时，原版不通知旁边的（setBlock 的标志没有 1） */
 const QUIET = (s: number) => is(s, /^(redstone_lamp|hopper|dispenser|dropper)$|door$|fence_gate$/)
+/** 等着重新算的一格。direct：原版真的会通知到它；signal：是有信号的方块通知的；placed：自己刚放下 */
+interface Pending {
+  x: number
+  y: number
+  z: number
+  direct: boolean
+  signal: boolean
+  placed: boolean
+}
 /** 通知谁的邻居；第 4 个是 true 时连它自己也通知 */
 type Center = [number, number, number, true?]
 /** 原版 NeighborUpdater.UPDATE_ORDER */
@@ -406,6 +420,8 @@ function notifies(was: number | undefined, now: number, x: number, y: number, z:
   const kept = was !== undefined && BLOCK_OF[was] === BLOCK_OF[now]
   if (kept && QUIET(now)) return []
   const out: Center[] = []
+  // v25：动力铁轨这些通电、断电：下面那格周围也通知，坡还有上面那格周围
+  if (kept && isRail(now) && prop(was, 'powered') !== prop(now, 'powered')) out.push([0, -1, 0], ...(isSlope(shapeOf(now)) ? [[0, 1, 0] as Center] : []))
   for (const s of kept || was === undefined ? [now] : [was, now]) {
     if (isWire(s)) {
       if (kept && prop(was, 'power') === prop(now, 'power')) return []
@@ -420,7 +436,7 @@ function notifies(was: number | undefined, now: number, x: number, y: number, z:
     } else if (is(s, /^lever$|_button$/)) {
       const [dx, dy, dz] = DIR_VEC[attachedDir(s)]
       out.push([-dx, -dy, -dz])
-    } else if (isPlate(s) || is(s, /^(trapped_chest|detector_rail|lectern|(calibrated_)?sculk_sensor)$/)) out.push([0, -1, 0])
+    } else if (isPlate(s) || is(s, /^(trapped_chest|lectern|(calibrated_)?sculk_sensor)$/)) out.push([0, -1, 0])
     else if (is(s, /^(lightning_rod|tripwire_hook)$/)) {
       const [dx, dy, dz] = DIR_VEC[facingOf(s)]
       out.push([-dx, -dy, -dz])
@@ -443,7 +459,7 @@ export class Redstone {
   /** 火把最近熄灭的时间（原版 RECENT_TOGGLES）：60 tick 里灭了 8 次就烧坏了 */
   private toggles: { k: string; t: number }[] = []
   /** 等着重新算的位置（neighborChanged），按先后；最后一个是原版会不会真的通知到它 */
-  private queue = new Map<string, [number, number, number, boolean]>()
+  private queue = new Map<string, Pending>()
   /** 刚改掉的格子原来是什么（observed 记的，changed 用掉） */
   private was = new Map<string, number>()
   /** 等着的方块事件（原版 blockEvents）：活塞要动。一样的只排一次 */
@@ -555,6 +571,9 @@ export class Redstone {
     if (isPlate(s) ? plateSignal(s) === 0 : isButton(s) && !on(s, 'powered')) {
       this.press(x, y, z, s)
       this.process()
+    } else if (BLOCK_OF[s] === DETECTOR_RAIL && !on(s, 'powered')) {
+      this.detect(x, y, z, s)
+      this.process()
     }
   }
 
@@ -585,22 +604,47 @@ export class Redstone {
         this.w.drop?.(x - dx, y - dy, z - dz, b)
       }
     }
-    const push = (dx: number, dy: number, dz: number, near: boolean) => {
+    const push = (dx: number, dy: number, dz: number, near: boolean, signal = false, placed = false) => {
       const k = key(x + dx, y + dy, z + dz)
       const had = this.queue.get(k)
-      if (had && (had[3] || !near)) return
+      // v25：铁轨每被有信号的方块通知一次就重新看一遍四周，前后两次之间旁边可能已经变了，所以两次都要
+      if (had?.direct && near && signal && isRail(this.w.get(x + dx, y + dy, z + dz)) && !had.placed) {
+        this.queue.delete(k + AGAIN)
+        this.queue.set(k + AGAIN, { x: x + dx, y: y + dy, z: z + dz, direct: true, signal, placed })
+        return
+      }
+      if (had && (had.direct || !near)) {
+        had.signal ||= signal
+        had.placed ||= placed
+        return
+      }
       // 原来只是顺便再算一遍的，现在真的被通知到了：排到后面去
       if (had) this.queue.delete(k)
-      this.queue.set(k, [x + dx, y + dy, z + dz, near])
+      this.queue.set(k, { x: x + dx, y: y + dy, z: z + dz, direct: near, signal, placed })
+    }
+    const around = (cx: number, cy: number, cz: number, from: boolean) => {
+      for (const d of UPDATE_ORDER) push(cx + DIR_VEC[d][0], cy + DIR_VEC[d][1], cz + DIR_VEC[d][2], true, from)
     }
     if (direct) {
+      if (was !== undefined && isRail(was) && was !== now) {
+        // v25：铁轨每改一次（连形状变了也算）都先按原来的样子通知（原版 BaseRailBlock.onRemove）：
+        // 坡通知上面那格周围，动力铁轨这些通知自己和下面那格周围。这时候新的那块还没来得及看四周
+        const from = isSignalSource(was)
+        if (isSlope(shapeOf(was))) around(0, 1, 0, from)
+        if (isStraight(was)) {
+          around(0, 0, 0, from)
+          around(0, -1, 0, from)
+        }
+      }
       // 只是换了状态的话，自己不算（原版 onPlace 只在换了方块时才看一眼信号；发射器放下时也不看）
-      if ((was === undefined || BLOCK_OF[was] !== BLOCK_OF[now]) && !isDispenser(now)) push(0, 0, 0, true)
+      if ((was === undefined || BLOCK_OF[was] !== BLOCK_OF[now]) && !isDispenser(now)) push(0, 0, 0, true, false, true)
       // 先后也照原版（西 东 下 上 北 南）：几个活塞同时来电时，先轮到谁就是谁先推
       for (const [cx, cy, cz, front] of notifies(was, now, x, y, z)) {
         // 中继器、侦测器先通知正前面那一格，再通知它的邻居
         if (front) push(cx, cy, cz, true)
-        for (const d of UPDATE_ORDER) push(cx + DIR_VEC[d][0], cy + DIR_VEC[d][1], cz + DIR_VEC[d][2], true)
+        // 是不是“有信号的方块”通知的（三岔口的铁轨只听它们的）：紧挨着的那一圈，原版给的是换掉之前的方块
+        const from = isSignalSource(cx || cy || cz ? (isSignalSource(now) ? now : (was ?? now)) : (was ?? now))
+        around(cx, cy, cz, from)
       }
     }
     for (let dy = -2; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) <= 2) push(dx, dy, dz, false)
@@ -627,12 +671,13 @@ export class Redstone {
   process(): void {
     let n = 0
     while (this.queue.size && n < this.maxPerProcess) {
-      const [k, [x, y, z, direct]] = this.queue.entries().next().value!
+      const [k, p] = this.queue.entries().next().value!
+      const { x, y, z } = p
       this.queue.delete(k)
       n++
       const s = this.w.get(x, y, z)
       if (s === null || s === BlockType.air) continue
-      this.neighborChanged(x, y, z, s, direct)
+      this.neighborChanged(x, y, z, s, p)
     }
     this.lastProcessed = n
     // 剩下的下次再算（不丢）
@@ -661,7 +706,7 @@ export class Redstone {
   }
 
   /** 原版 neighborChanged：周围变了，这一格要不要变 */
-  private neighborChanged(x: number, y: number, z: number, s: number, direct: boolean): void {
+  private neighborChanged(x: number, y: number, z: number, s: number, { direct, signal, placed }: Pending): void {
     if (this.listening.size && this.listening.has(BLOCK_OF[s])) {
       const k = tickKey(x, y, z, s)
       const power = bestNeighborSignal(this.w, x, y, z)
@@ -672,7 +717,13 @@ export class Redstone {
       }
     }
     const name = nameOf(s)
-    if (NEEDS_SUPPORT[s] && isPart(s) && !survives(this.seen, x, y, z, s)) {
+    if (isRail(s) && placed) {
+      // v25：刚放下：看四周决定形状，连上的那几块也转过来
+      s = this.railShape(x, y, z, s, true)
+      // 普通铁轨放下时不检查托不托得住，等旁边变了再说（原版也是）
+      if (!isRail(s) || !isStraight(s)) return
+    }
+    if (NEEDS_SUPPORT[s] && isPart(s) && (direct || !isRail(s)) && !survives(this.seen, x, y, z, s)) {
       // v23：活塞把脚下的方块推走了之类（玩家挖掉的在 Terrain.updateBlock 里已经掉了）
       this.set(x, y, z, BlockType.air)
       this.w.drop?.(x, y, z, s)
@@ -729,6 +780,8 @@ export class Redstone {
       if (powered === on(s, 'triggered')) return
       if (powered) this.schedule(x, y, z, 4)
       this.w.set(x, y, z, withState(s, { triggered: powered }))
+    } else if (isRail(s)) {
+      if (direct) this.railChanged(x, y, z, s, signal, placed)
     } else if (name === 'hopper') {
       // v22：有信号的漏斗停下
       const enabled = !hasNeighborSignal(this.w, x, y, z)
@@ -781,6 +834,9 @@ export class Redstone {
     } else if (name === 'lightning_rod') {
       if (on(s, 'powered')) this.set(x, y, z, withState(s, { powered: false }))
     } else if (isDispenser(s)) this.w.dispense?.(x, y, z, s)
+    else if (BLOCK_OF[s] === DETECTOR_RAIL) {
+      if (on(s, 'powered')) this.detect(x, y, z, s)
+    }
   }
 
   /** 火把插着的方块有没有信号（原版 RedstoneTorchBlock.hasNeighborSignal） */
@@ -848,6 +904,8 @@ export class Redstone {
 
   /** 比较器从 (x, y, z) 读到多少；读不了返回 null */
   private analog(x: number, y: number, z: number, s: number): number | null {
+    // v25：探测铁轨：上面那辆箱子矿车有多满
+    if (BLOCK_OF[s] === DETECTOR_RAIL) return on(s, 'powered') ? (this.w.carts?.(x, y, z).fullness ?? 0) : 0
     return analogOf(s) ?? this.w.fullness?.(x, y, z, s) ?? null
   }
 
@@ -893,6 +951,58 @@ export class Redstone {
     if (i >= 15 || !isConductor(n)) return i
     const far = this.w.get(x + 2 * dx, y, z + 2 * dz)
     return (far === null ? null : this.analog(x + 2 * dx, y, z + 2 * dz, far)) ?? i
+  }
+
+  // ---------------------------------------------------------------- 铁轨（v25）
+
+  private readonly rails: RailWorld = {
+    get: (x, y, z) => this.w.get(x, y, z),
+    set: (x, y, z, s) => {
+      if (this.w.get(x, y, z) !== s) this.set(x, y, z, s)
+    }
+  }
+
+  /** 刚放下的铁轨：每转一块，它引起的通知马上算完，再转下一块（原版 onPlace 不在通知队列里）；本来排着的先放一边 */
+  private readonly railsNow: RailWorld = {
+    get: this.rails.get,
+    set: (x, y, z, s) => {
+      const rest = this.queue
+      this.queue = new Map()
+      this.rails.set(x, y, z, s)
+      this.process()
+      for (const [k, p] of rest) if (!this.queue.has(k)) this.queue.set(k, p)
+    }
+  }
+
+  private railShape(x: number, y: number, z: number, s: number, always: boolean): number {
+    placeRail(always ? this.railsNow : this.rails, x, y, z, s, hasNeighborSignal(this.w, x, y, z), always)
+    const next = this.w.get(x, y, z)!
+    if (always && BLOCK_OF[next] === DETECTOR_RAIL) this.detect(x, y, z, next)
+    return this.w.get(x, y, z)!
+  }
+
+  /** 原版 RailBlock / PoweredRailBlock.updateState */
+  private railChanged(x: number, y: number, z: number, s: number, signal: boolean, placed: boolean): void {
+    const b = BLOCK_OF[s]
+    if (b === POWERED_RAIL || b === ACTIVATOR_RAIL) {
+      const get = this.rails.get
+      const near = (x: number, y: number, z: number) => hasNeighborSignal(this.w, x, y, z)
+      const powered = near(x, y, z) || railPower(get, near, x, y, z, s, true) || railPower(get, near, x, y, z, s, false)
+      if (powered !== on(s, 'powered')) this.set(x, y, z, withState(s, { powered }))
+    } else if (b !== DETECTOR_RAIL && signal && !placed && railsAround(this.rails, x, y, z, s) === 3) this.railShape(x, y, z, s, false)
+  }
+
+  /** 探测铁轨：上面有没有矿车（原版 DetectorRailBlock.checkPressed），20 tick 后再看一眼 */
+  private detect(x: number, y: number, z: number, s: number): void {
+    if (!survives(this.seen, x, y, z, s)) return
+    const carts = this.w.carts?.(x, y, z)
+    const powered = !!carts && carts.count > 0
+    if (powered !== on(s, 'powered')) {
+      this.set(x, y, z, withState(s, { powered }))
+      for (const [a, b, c] of railLinks(s, x, y, z)) if (!this.queue.has(key(a, b, c))) this.queue.set(key(a, b, c), { x: a, y: b, z: c, direct: true, signal: false, placed: false })
+    }
+    if (powered) this.schedule(x, y, z, 20)
+    this.analogChanged(x, y, z)
   }
 
   // ---------------------------------------------------------------- 活塞（v24）

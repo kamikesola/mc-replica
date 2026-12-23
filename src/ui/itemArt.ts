@@ -34,6 +34,9 @@ const SHAPES: Record<string, string[]> = {
   tag: ['................', '..........kk....', '.........kllk...', '........kl..lk..', '.......kll..mk..', '......kllllmmk..', '.....klllmmmdk..', '....klllmmmdk...', '...klllmmmdk....', '..klllmmmdk.....', '.klllmmmdk......', '.kmmmmmdk.......', '..kmmmdk........', '...kddk.........', '....kk..........', '................'],
   saddle: ['................', '................', '................', '...kk......kkk..', '..kllkkkkkkllmk.', '..kllllmmmmmmdk.', '..klmmmmmmmmddk.', '...kmmmmmmmddk..', '...kmmmkkkkkk...', '...kmmdk.k......', '....kmdk.k......', '....kddk.k......', '.....kk.fff.....', '........f.f.....', '........fff.....', '................'],
   shell: ['................', '................', '.....kkkkk......', '...kkllmmmkk....', '..kllwwwmmmdk...', '..klwwllwwmmdk..', '.kllwllllwmmdk..', '.kmwwlkklwmmdk..', '.kmwwllklwwmdk..', '.kmmwwwwwwmmdkk.', '..kmmmwwmmmddmk.', '..kkmmmmmmddmmk.', '....kkkkkkkkkk..', '................', '................', '................'],
+  // v25：矿车；c 是装的东西，e 是它的边，h 是中间那一小块
+  cart: ['................', '................', '................', '................', '................', 'kk............kk', 'klkkkkkkkkkkkklk', 'klllllllllllllmk', 'kmmmmmmmmmmmmmdk', '.kmmmmmmmmmmmdk.', '.kmmmmmmmmmmmdk.', '..kddddddddddk..', '...kkkkkkkkkk...', '...kdk....kdk...', '....k......k....', '................'],
+  loaded_cart: ['................', '...eeeeeeeeee...', '...ecccccccce...', '...eccchhccce...', '...ecccccccce...', 'kk.ecccccccce.kk', 'klkkkkkkkkkkkklk', 'klllllllllllllmk', 'kmmmmmmmmmmmmmdk', '.kmmmmmmmmmmmdk.', '.kmmmmmmmmmmmdk.', '..kddddddddddk..', '...kkkkkkkkkk...', '...kdk....kdk...', '....k......k....', '................'],
   // v22
   hopper: ['................', '................', '.kkkkkkkkkkkkkk.', '.klllllllllllmk.', '.klyyyyyyyyyymk.', '.klyyyyyyyyyymk.', '.klmmmmmmmmmmdk.', '.kmmmmmmmmmmddk.', '..kkkkmmmmkkkk..', '.....kmmmdk.....', '.....kmmmdk.....', '.....kkmdkk.....', '......kmdk......', '......kmdk......', '......kkkk......', '................'],
   anvil: ['................', '................', '.kkkkkkkkkkkkkk.', 'kllllllllllllmmk', 'klmmmmmmmmmmmmdk', 'kmmmmmmmmmmmmddk', '.kkkmmmmmmddkkk.', '....kkmmmdkk....', '.....kmmmdk.....', '.....kmmmdk.....', '....kklmmdkk....', '...kllmmmmddk...', '..kllmmmmmmddk..', '..kmmmmmmmmddk..', '..kkkkkkkkkkkk..', '................'],
@@ -95,6 +98,11 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   glass_bottle: ['bottle', ['#ffffff', '#cfe4ea', '#a4c2cc', '#5c7680'], { c: '#00000000' }],
   potion: ['bottle', ['#ffffff', '#cfe4ea', '#a4c2cc', '#5c7680'], { c: '#3f63e0' }],
   // v22
+  minecart: ['cart', MATERIAL.iron],
+  chest_minecart: ['loaded_cart', MATERIAL.iron, { c: '#a8743a', e: '#4a2f14', h: '#d8d8d8' }],
+  hopper_minecart: ['loaded_cart', MATERIAL.iron, { c: '#48484d', e: '#232326', h: '#2c2c30' }],
+  furnace_minecart: ['loaded_cart', MATERIAL.iron, { c: '#7c7c7c', e: '#3a3a3a', h: '#f08a28' }],
+  tnt_minecart: ['loaded_cart', MATERIAL.iron, { c: '#c8321e', e: '#6a150c', h: '#f0f0f0' }],
   hopper: ['hopper', ['#7c7c82', '#56565b', '#414146', '#232326']],
   anvil: ['anvil', ['#7a7a80', '#55555a', '#404045', '#222225']],
   chipped_anvil: ['anvil', ['#7a7a80', '#4e4e53', '#38383c', '#222225']],

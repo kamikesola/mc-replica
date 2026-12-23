@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { PlayerSave, RespawnPoint } from '../save/store'
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js'
-import Player, { PHYSICS } from '../player'
+import Player, { PHYSICS, POSES } from '../player'
 import type Terrain from '../terrain'
 import { BLOCK_OF, BLOCKS, BlockType, FLUIDS, FluidKind, HARDNESS, HOTBAR, NAME_BY_BLOCK, NAME_BY_STATE, NEEDS_TOOL, parseState, propOf, SOLID, withState } from '../terrain/blocks'
 import { dropContents, ItemEntity, popResource, scatterItem, throwItem } from '../items/entities'
@@ -32,6 +32,8 @@ import type { WeatherKind } from '../weather/cycle'
 import type { LightningBolt } from '../weather/lightning'
 import { isAnimalKind, isMonsterKind } from '../entity/types'
 import { castHook, FishingHook, mathRandom, pullHooked, reelVelocity, type HookFx, type HookTarget, type HookWorld } from '../entity/fishing'
+import { cartOnRail, CART_SIZE, dismountSpot, isCartKind, Minecart, type CartBody, type CartKind, type CartWorld } from '../entity/cart'
+import { isRail, isSlope, shapeOf } from '../terrain/rails'
 import { FALLING_SIZE, FallingBlock, type FallingBlockWorld } from '../entity/fallingBlock'
 import { dispense, facingDir, type DispenseWorld } from '../items/dispenser'
 import { containerAt, addItem } from '../items/hopper'
@@ -47,7 +49,7 @@ import { fixedTime, serverSkyDarken } from '../sky/formulas'
 import { cos as mthCos } from '../terrain/worldgen/math/Mth'
 import { blockLootTable } from '../mod/content'
 import { RANDOM_TICKING } from '../terrain/growth'
-import { blockInfo, itemInfo, type Face, type GameBridge, type ScriptHost } from '../mod/script'
+import { blockInfo, itemInfo, type CartHandle, type Face, type GameBridge, type ScriptHost } from '../mod/script'
 import {
   bedAt,
   bedWorks,
@@ -142,6 +144,12 @@ export default class Control {
   entities: EntityManager
   /** 准星对着的动物（v11）：比方块近时它优先，左键打它、右键剪毛 / 挤奶 */
   mobTarget: Mob | null = null
+  /** 准星对着的矿车（v25） */
+  cartTarget: Minecart | null = null
+  /** 坐着的矿车（v25） */
+  riding: Minecart | null = null
+  /** 右键箱子矿车、漏斗矿车（v25）：UI 打开它的界面 */
+  onOpenCart: ((c: Minecart) => void) | null = null
   /** 攻击冷却（v11，原版 attackStrengthTicker）：上次攻击 / 换物品以后过了多少 tick */
   attackTicker = 0
   private lastHeld: string | undefined
@@ -230,7 +238,8 @@ export default class Control {
       moverWorld: () => this.world,
       explodeTnt: (t) => this.explodeTnt(t),
       fallingWorld: () => this.fallingWorld(),
-      natural: () => this.naturalWorld()
+      natural: () => this.naturalWorld(),
+      cartWorld: () => this.cartEnv()
     })
     this.world = {
       // 没加载的区块当作实心，防止掉进还没生成的地方
@@ -285,6 +294,16 @@ export default class Control {
       signal: (x: number, y: number, z: number, s: number, power: number) => this.scripts?.signal(x, y, z, s, power),
       // v24：活塞推实体；mod 能拦下来
       near: (region: AABB) => this.pushables(region),
+      // v25：探测铁轨看的是格子里缩 0.2 的那一块（原版 getSearchBB）
+      carts: (x: number, y: number, z: number) => {
+        const box = new AABB(x + 0.2, y, z + 0.2, x + 0.8, y + 0.8, z + 0.8)
+        const on = this.entities.carts.filter((c) => !c.removed && c.box.intersects(box))
+        return { count: on.length, fullness: on.find((c) => c.items.length)?.fullness ?? 0 }
+      },
+      cartViews: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
+        const box = new AABB(x0, y0, z0, x1, y1, z1)
+        return this.entities.carts.filter((c) => !c.removed && c.items.length && c.box.intersects(box)).map((c) => c.view(() => {}))
+      },
       beforePiston: (x: number, y: number, z: number, facing: Dir, extending: boolean, cells: [number, number, number][]) =>
         !this.scripts?.listens('piston') || !this.scripts.emit('piston', { x, y, z, face: DIR_NAMES[facing], extending, blocks: cells.map(([x, y, z]) => ({ x, y, z, ...blockInfo(terrain.getBlock(x, y, z)!) })) }).cancelled,
       beforeStrike: (x: number, y: number, z: number) => !this.scripts?.listens('lightning') || !this.scripts.emit('lightning', { x, y, z }).cancelled
@@ -327,6 +346,7 @@ export default class Control {
 
   /** 瞬移（调试、出生用）：位置、上一 tick 位置一起改，速度清零 */
   teleport(x: number, y: number, z: number): void {
+    this.leaveCart(false)
     this.player.pos = { x, y, z }
     this.player.prevPos = { x, y, z }
     this.player.velocity = { x: 0, y: 0, z: 0 }
@@ -433,6 +453,10 @@ export default class Control {
       container: (x, y, z) => containerAt(this.terrain.hopperWorld, x, y, z),
       signalAt: (x, y, z) => bestNeighborSignal(this.terrain.placeWorld, x, y, z),
       listenSignal: (b) => void this.terrain.redstone.listening.add(b),
+      carts: (x, y, z, r) => {
+        const d = (c: Minecart) => Math.hypot(c.pos.x - x, c.pos.y - y, c.pos.z - z)
+        return this.entities.carts.filter((c) => !c.removed && d(c) <= r).sort((a, b) => d(a) - d(b)).map((c) => this.cartHandle(c))
+      },
       insert: (x, y, z, st) => {
         const c = containerAt(this.terrain.hopperWorld, x, y, z)
         return c ? (addItem(null, c, st, null)?.count ?? 0) : st.count
@@ -444,6 +468,11 @@ export default class Control {
           const t = this.entities.primeTnt(0, 0, 0)
           t.pos = { x, y, z }
           t.prevPos = { x, y, z }
+          return true
+        }
+        // v25：矿车
+        if (isCartKind(kind)) {
+          this.entities.carts.push(new Minecart(kind, x, y, z))
           return true
         }
         if (!isAnimalKind(kind) && !isMonsterKind(kind)) return false
@@ -485,6 +514,7 @@ export default class Control {
     const box = new AABB(b.x - 3, b.y - 3, b.z - 3, b.x + 3, b.y + 9, b.z + 3)
     for (const m of this.entities.mobs) if (!m.dead && box.intersects(AABB.body(m.pos, m.body.body.width, m.body.body.height))) m.thunderHit()
     for (const d of this.drops) if (box.intersects(d.box)) d.removed = true
+    for (const c of [...this.entities.carts]) if (box.intersects(c.box)) this.entities.hurtCart(c, 5)
     for (const o of this.entities.orbs) if (box.intersects(o.box)) o.removed = true
     const p = this.player
     const v = this.vitals
@@ -577,6 +607,10 @@ export default class Control {
       if (this.control.isLocked && this.mobTarget) {
         if (e.button === 0) return this.attack(this.mobTarget)
         if (e.button === 2 && this.interactMob(this.mobTarget)) return
+      }
+      if (this.control.isLocked && this.cartTarget) {
+        if (e.button === 0) return this.attackCart(this.cartTarget)
+        if (e.button === 2 && this.interactCart(this.cartTarget)) return
       }
       // v10.4：右键先“用”准星对着的方块（开门、开箱子、放方块）；什么都没发生（手上是食物，或者对着空气）就开始吃
       // v16：mod 脚本的 useItem 事件在吃、拉弓之前，cancel 就什么都不做
@@ -833,6 +867,8 @@ export default class Control {
       if (this.mode === 'survival') this.inventory.take(this.slot, 1)
       return true
     }
+    // v25：矿车放到铁轨上
+    if (this.placeCart(t.x, t.y, t.z)) return true
     // v17：锄头、骨粉
     if (this.useOnBlock(t.x, t.y, t.z, t.ny)) return true
     // v10：手上的物品放下去是哪个方块（木棍、钻石之类放不下去）
@@ -936,7 +972,9 @@ export default class Control {
     const s = this.terrain.getBlock(t.x, t.y, t.z)
     if (s === null || s === BlockType.air || isPureFluid(s)) return
     // v10：选的是物品（贴墙的火把 → 火把，红石线 → 红石粉）
-    const item = itemOfBlock(s)
+    this.pickItem(itemOfBlock(s))
+  }
+  private pickItem(item: string | null | undefined): void {
     if (!item) return
     const slots = this.inventory.slots
     const i = slots.findIndex((st) => st?.item === item)
@@ -1063,6 +1101,7 @@ export default class Control {
     this.using = null
     this.mining = null
     if (this.sleeping) this.stopSleeping()
+    this.leaveCart()
     // 先让 UI 关掉背包（手上、合成格子里的东西放回背包），再一起撒出去
     this.onDeath?.(deathMessage(this.vitals.lastDamage, this.vitals.lastAttacker, this.vitals.lastClimbable))
     const eye = this.eyePosition
@@ -1244,6 +1283,7 @@ export default class Control {
       this.head.rotation.set(r0.pitch, r0.yaw, 0)
       this.player.flying = r0.flying
       const ready = !!this.terrain.getChunk(Math.floor(r0.x), Math.floor(r0.z))?.light
+      if (ready && r0.riding) this.rideBack = 20 // 车要等第一个 tick 才放回来
       // v13：存档时正在睡觉 → 进游戏时从床上起来（原版会接着睡；这里直接起床，免得床一直是“已被占用”）
       if (ready && r0.sleeping) {
         const [x, y, z] = r0.sleeping
@@ -1314,7 +1354,8 @@ export default class Control {
       enchantSeed: this.enchantSeed,
       // v13：重生点、正在睡的床
       ...(this.respawnPoint ? { spawn: this.respawnPoint } : {}),
-      ...(this.sleeping ? { sleeping: this.sleeping.head } : {})
+      ...(this.sleeping ? { sleeping: this.sleeping.head } : {}),
+      ...(this.riding ? { riding: true } : {})
     }
   }
 
@@ -1343,7 +1384,10 @@ export default class Control {
     // v13：睡觉（原版 ServerLevel.tick 开头跳过夜晚，Player.tick 开头数 sleepCounter、天亮了醒来，LivingEntity.tick 床没了就醒）
     this.tickSleep()
     // v10.4：移动 + 摔落、溺水、着火、饥饿（player/living.ts）
+    if (this.rideBack > 0) this.sitBack()
+    if (this.riding && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && !this.sleeping) this.leaveCart()
     livingTick(p, v, this.readInput(), this.world)
+    this.steerCart()
     if (v.dead && !this.deathHandled) this.die()
     // v11：攻击冷却；换了手上的东西重新开始（原版 Player.tick 里比较主手物品）
     this.attackTicker++
@@ -1352,6 +1396,7 @@ export default class Control {
       this.attackTicker = 0
     }
     this.entities.tick()
+    this.sit()
     this.touchBlocks()
     this.terrain.tick()
     // v16：mod 脚本的 tick 事件、随机刻
@@ -1429,6 +1474,7 @@ export default class Control {
     if (this.sleeping) {
       this.target = null
       this.mobTarget = null
+      this.cartTarget = null
       this.terrain.highlight.hide()
       return
     }
@@ -1440,15 +1486,22 @@ export default class Control {
     const oz = p.prevPos.z + (p.pos.z - p.prevPos.z) * t
     this.target = raycast(ox, oy, oz, dir.x, dir.y, dir.z, this.reach, (x, y, z) => {
       const b = this.terrain.getBlock(x, y, z)
-      return b !== null && b !== BlockType.air && !isPureFluid(b)
+      return b !== null && b !== BlockType.air && !isPureFluid(b) && outline(b)
     })
     // 射线打在面上的那一点（v9：放台阶、楼梯、门时要知道点在面上哪个位置）
     if (this.target) this.hit = [ox + dir.x * this.target.distance, oy + dir.y * this.target.distance, oz + dir.z * this.target.distance]
     // v11：动物比方块近就选动物（攻击距离 3，创造模式 5；原版 entity_interaction_range）
     const reach = Math.min(this.mode === 'creative' ? 5 : 3, this.target?.distance ?? Infinity)
-    this.mobTarget = this.entities.pick({ x: ox, y: oy, z: oz }, dir, reach)?.mob ?? null
-    if (this.mobTarget) this.target = null
-    if (this.target) this.terrain.highlight.show(this.target.x, this.target.y, this.target.z)
+    const mob = this.entities.pick({ x: ox, y: oy, z: oz }, dir, reach)
+    // v25：矿车也一样；自己坐着的那辆点不到
+    const cart = this.entities.pickCart({ x: ox, y: oy, z: oz }, dir, reach, this.player)
+    this.mobTarget = mob && !(cart && cart.dist < mob.dist) ? mob.mob : null
+    this.cartTarget = this.mobTarget ? null : (cart?.cart ?? null)
+    if (this.mobTarget || this.cartTarget) this.target = null
+    if (this.target) {
+      const { x, y, z } = this.target
+      this.terrain.highlight.show(x, y, z, outline(this.terrain.getBlock(x, y, z) ?? 0))
+    }
     else this.terrain.highlight.hide()
   }
 
@@ -1688,7 +1741,7 @@ export default class Control {
     return {
       shape: this.world.shape,
       inWater: (x, y, z) => fluidAt(this.world, x, y, z) === 'water',
-      targets: () => [...(this.vitals.dead ? [] : [this.playerArrowTarget()]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget)],
+      targets: () => [...(this.vitals.dead ? [] : [this.playerArrowTarget()]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget), ...this.cartTargets()],
       onHit: (t, hit) => {
         const { x, y, z } = t.pos
         if (t.kind === 'small_fireball') this.fireballHit(hit)
@@ -1768,6 +1821,197 @@ export default class Control {
       return true
     }
     return false
+  }
+
+  // ---------------------------------------------------------------- 矿车（v25）
+
+  private cartEnv(): Omit<CartWorld, 'carts' | 'bodies' | 'eject'> & { player(): CartBody | null; ejectPlayer(c: Minecart): void } {
+    const t = this.terrain
+    const p = this.player
+    return {
+      ...this.world,
+      minY: this.world.minY,
+      conductor: (x, y, z) => isConductor(t.getBlock(x, y, z) ?? BlockType.air),
+      touched: (x, y, z, s) => t.redstone.touched(x, y, z, s),
+      hopper: t.hopperWorld,
+      explode: (c, power) => {
+        // 点着的 TNT 矿车不炸铁轨，也不炸铁轨下面的方块（撞上、摔下来炸的没点着，照炸）
+        const track = (x: number, y: number, z: number) => isRail(t.getBlock(x, y, z))
+        const spared = c.fuse >= 0 ? (x: number, y: number, z: number) => track(x, y, z) || track(x, y + 1, z) : undefined
+        this.explode(null, c.pos.x, c.pos.y, c.pos.z, power, { damage: 'explosion', decay: this.tntDecay, spared })
+      },
+      broken: (c, item) => {
+        const at = { ...c.pos }
+        if (item) this.drops.push(new ItemEntity({ item: `minecraft:${c.kind}`, count: 1 }, at, { x: Math.random() * 0.2 - 0.1, y: 0.2, z: Math.random() * 0.2 - 0.1 }, 10))
+        for (const st of c.items) if (st) this.drops.push(...dropContents(at.x, at.y, at.z, st))
+        c.items.fill(null)
+      },
+      player: () => (this.vitals.dead || this.sleeping ? null : { key: p, box: AABB.body(p.pos, p.body.width, p.body.height), pos: p.pos, velocity: p.velocity, rides: false, riding: !!this.riding }),
+      ejectPlayer: () => this.leaveCart()
+    }
+  }
+
+  /** 给 mod 脚本的 */
+  private cartHandle(c: Minecart): CartHandle {
+    const self = this
+    return Object.freeze({
+      type: `minecraft:${c.kind}`,
+      get x() {
+        return c.pos.x
+      },
+      get y() {
+        return c.pos.y
+      },
+      get z() {
+        return c.pos.z
+      },
+      get vx() {
+        return c.velocity.x
+      },
+      get vy() {
+        return c.velocity.y
+      },
+      get vz() {
+        return c.velocity.z
+      },
+      get rider() {
+        const m = self.entities.riderOf(c)
+        return m ? `minecraft:${m.kind}` : c.rider ? 'minecraft:player' : null
+      },
+      get removed() {
+        return c.removed
+      },
+      setVelocity: (x: number, y: number, z: number) => {
+        if ([x, y, z].every(Number.isFinite)) c.velocity = { x, y, z }
+      },
+      eject: () => (c.rider === this.player ? this.leaveCart() : void (c.rider = null))
+    })
+  }
+
+  /** 手上是矿车、对着铁轨：放上去（原版 MinecartItem.useOn） */
+  private placeCart(x: number, y: number, z: number): boolean {
+    const kind = this.held?.item.replace('minecraft:', '')
+    const s = this.terrain.getBlock(x, y, z)
+    if (!kind || !isCartKind(kind) || !isRail(s)) return false
+    this.entities.carts.push(cartOnRail(kind, x, y, z, s))
+    if (this.mode === 'survival') this.inventory.take(this.slot, 1)
+    return true
+  }
+
+  /** 右键矿车：坐上去；箱子、漏斗矿车打开；熔炉矿车加煤、往前推 */
+  private interactCart(c: Minecart): boolean {
+    const sneaking = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
+    if (this.scripts?.listens('useCart') && this.scripts.emit('useCart', { cart: { type: `minecraft:${c.kind}`, ...c.pos }, item: this.heldInfo() }).cancelled) return true
+    if (c.kind === 'minecart') {
+      if (sneaking || c.rider || this.sleeping) return false
+      this.rideCart(c)
+      return true
+    }
+    if (c.items.length) {
+      this.onOpenCart?.(c)
+      return true
+    }
+    if (c.kind !== 'furnace_minecart') return false
+    if (/^minecraft:(char)?coal$/.test(this.held?.item ?? '') && c.fuel + 3600 <= 32000) {
+      if (this.mode === 'survival') this.inventory.take(this.slot, 1)
+      c.fuel += 3600
+    }
+    const p = this.player.pos
+    if (c.fuel > 0) c.push = { x: c.pos.x - p.x, z: c.pos.z - p.z }
+    return true
+  }
+
+  rideCart(c: Minecart): void {
+    this.leaveCart()
+    const p = this.player
+    c.rider = p
+    this.riding = c
+    p.riding = true
+    p.flying = false
+    p.sprinting = false
+    p.pose = 'standing'
+    this.sit()
+    this.onMessage?.('按左 Shift 键下车', 'actionbar')
+  }
+
+  /** 下车；place 是 false 就留在原地（传送走的） */
+  leaveCart(place = true): void {
+    const c = this.riding
+    if (!c) return
+    const p = this.player
+    this.riding = null
+    p.riding = false
+    c.steer = null
+    if (c.rider === p) c.rider = null
+    p.velocity = { x: 0, y: 0, z: 0 }
+    if (!place) return
+    p.pos = c.removed ? { ...p.pos, y: Math.max(p.pos.y, c.pos.y) } : dismountSpot(this.world, c, p.body.width, [POSES.standing.height, POSES.crouching.height])
+    if (collides(p.pos, POSES.standing.width, POSES.standing.height, this.world.shape)) p.pose = 'crouching'
+  }
+
+  /** 跟着车走 */
+  private sit(): void {
+    const c = this.riding
+    if (!c) return
+    if (c.removed || c.rider !== this.player || this.vitals.dead) return this.leaveCart()
+    this.player.pos = c.seat(Math.fround(0.6))
+    this.player.velocity = { x: 0, y: 0, z: 0 }
+  }
+
+  /** 坐着按方向键：停着的车慢慢推起来 */
+  private steerCart(): void {
+    const c = this.riding
+    if (!c) return
+    const { forward: f, left: l, yaw } = this.readInput()
+    const n = Math.max(1, Math.hypot(f, l))
+    c.steer = f || l ? { x: (-Math.sin(yaw) * f - Math.cos(yaw) * l) / n, z: (-Math.cos(yaw) * f + Math.sin(yaw) * l) / n } : null
+  }
+
+  /** 读档：存的时候坐在车上，等车加载好了坐回去 */
+  private rideBack = 0
+  private sitBack(): void {
+    this.rideBack--
+    if (this.riding) return
+    const p = this.player.pos
+    const d = (c: Minecart) => (c.pos.x - p.x) ** 2 + (c.pos.y - p.y) ** 2 + (c.pos.z - p.z) ** 2
+    const near = this.entities.carts.filter((c) => c.kind === 'minecart' && !c.rider && d(c) < 4).sort((a, b) => d(a) - d(b))[0]
+    if (!near) return
+    this.rideBack = 0
+    this.rideCart(near)
+  }
+
+  /** 左键打矿车（原版 Player.attack → VehicleEntity.hurtServer）：空手几下就碎，冷却好了打得重一些 */
+  private attackCart(c: Minecart): void {
+    const w = weaponStats(this.held?.item)
+    const h = attackStrength(this.attackTicker, w.speed)
+    let damage = w.damage * (0.2 + h * h * 0.8)
+    if (this.scripts?.listens('attack')) {
+      // 矿车没有生命值：给还差几点伤害就碎
+      const e = this.scripts.emit('attack', { target: { type: `minecraft:${c.kind}`, ...c.pos, health: Math.max(0, 4 - c.damage / 10) }, item: this.heldInfo(), damage })
+      if (e.cancelled) return
+      damage = Number(e.damage) || 0
+    }
+    this.attackTicker = 0
+    if (damage > 0) this.entities.hurtCart(c, damage, { creative: this.mode === 'creative' })
+  }
+
+  /** 箭、雪球能砸到的矿车 */
+  private cartTargets() {
+    return this.entities.carts
+      .filter((c) => !c.removed && c !== this.riding)
+      .map((c) => ({
+        pos: c.pos,
+        width: CART_SIZE.width,
+        height: CART_SIZE.height,
+        kind: c.kind,
+        hurtByArrow: (d: number, a: Arrow) => {
+          const { x, y, z } = a.velocity
+          this.entities.hurtCart(c, d, a.burning ? { ignites: true, blast: x * x + y * y + z * z } : {})
+          return true
+        },
+        // 火焰弹烧，别的只是晃一下
+        hurtByThrown: (t: ThrownItem) => this.entities.hurtCart(c, t.kind === 'small_fireball' ? 5 : 0, { ignites: t.kind === 'small_fireball' })
+      }))
   }
 
   // ---------------------------------------------------------------- TNT（v21）
@@ -1859,7 +2103,8 @@ export default class Control {
         this.inventory.armor[slot] = st
         return true
       },
-      spawnEgg: (item, x, y, z) => this.useSpawnEgg(item, x, y, z)
+      spawnEgg: (item, x, y, z) => this.useSpawnEgg(item, x, y, z),
+      cart: (item, x, y, z) => void this.entities.carts.push(new Minecart(item as CartKind, x, y, z))
     }
     const [dx, dy, dz] = DIR_VEC[facingDir(s)]
     if (dispense(w, be, x, y, z, s)) for (let i = 0; i < 3; i++) this.onPuff?.(x + 0.5 + dx * 0.7, y + 0.5 + dy * 0.7, z + 0.5 + dz * 0.7, 'smoke')
@@ -1883,6 +2128,7 @@ export default class Control {
     for (const o of e.thrown) if (!o.removed) yield { kind: 'other', box: AABB.body(o.pos, 0.25, 0.25) }
     for (const o of e.tnts) if (!o.removed) yield { kind: 'other', box: AABB.body(o.pos, TNT_SIZE.width, TNT_SIZE.height) }
     for (const o of e.falling) if (!o.removed) yield { kind: 'other', box: AABB.body(o.pos, FALLING_SIZE.width, FALLING_SIZE.height) }
+    for (const c of e.carts) if (!c.removed) yield { kind: 'other', box: c.box }
   }
 
   /** region 里能被活塞推的（v24）：和 bodies 一样，外加怎么推 */
@@ -1892,13 +2138,14 @@ export default class Control {
       if (AABB.body(e.pos, size.width, size.height).intersects(region)) out.push(pushBody(key, e, size, this.world, step))
     }
     const p = this.player
-    if (!this.vitals.dead && !this.sleeping) add(p, p, p.body, 0.6)
+    if (!this.vitals.dead && !this.sleeping && !this.riding) add(p, p, p.body, 0.6)
     const e = this.entities
-    for (const m of e.mobs) if (!m.dead) add(m, m.body, m.body.body, 0.6)
+    for (const m of e.mobs) if (!m.dead && !m.riding) add(m, m.body, m.body.body, 0.6)
     for (const d of this.drops) if (!d.removed) add(d, d, { width: ItemEntity.SIZE, height: ItemEntity.SIZE })
     for (const o of e.orbs) if (!o.removed) add(o, o, { width: 0.5, height: 0.5 })
     for (const o of e.tnts) if (!o.removed) add(o, o, TNT_SIZE)
     for (const o of e.falling) if (!o.removed) add(o, o, FALLING_SIZE)
+    for (const c of e.carts) if (!c.removed) add(c, c, CART_SIZE)
     for (const a of e.arrows) if (!a.removed) add(a, { pos: a.pos, velocity: a.velocity, onGround: false }, { width: 0.5, height: 0.5 })
     return out
   }
@@ -1928,6 +2175,7 @@ export default class Control {
   /** 火焰弹砸到东西（原版 SmallFireball）：生物着火 5 秒、掉 5 点血；方块在砸到的那一面外面点火，TNT、营火、蜡烛直接着 */
   private fireballHit(h: ThrownHit): void {
     if ('target' in h) {
+      if (isCartKind((h.target as { kind?: string }).kind ?? '')) return
       const m = (h.target as { mob?: Mob }).mob
       const v = m?.vitals ?? this.vitals
       const before = v.fireTicks
@@ -2029,6 +2277,17 @@ export default class Control {
           width: m.body.body.width,
           height: m.body.body.height,
           gone: () => m.dead || m.removed
+        })),
+        ...this.entities.carts.map((c): HookTarget => ({
+          get pos() {
+            return c.pos
+          },
+          get velocity() {
+            return c.velocity
+          },
+          width: CART_SIZE.width,
+          height: CART_SIZE.height,
+          gone: () => c.removed
         })),
         ...this.drops.map((d): HookTarget => ({ pos: d.pos, velocity: d.vel, width: ItemEntity.SIZE, height: ItemEntity.SIZE, gone: () => d.removed, item: true }))
       ],
@@ -2229,7 +2488,7 @@ export default class Control {
         if (a.burning && NAME_BY_STATE[s] === 'minecraft:tnt') this.primeAt(x, y, z)
         if (NAME_BY_STATE[s] === 'minecraft:target') this.hitTarget({ x, y, z, ...hitFace(this.world.shape, { ...a.pos, bx: x, by: y, bz: z }, a.velocity) }, a.pos, 20)
       },
-      targets: () => [...(this.vitals.dead ? [] : [player]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget)]
+      targets: () => [...(this.vitals.dead ? [] : [player]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget), ...this.cartTargets()]
     }
   }
 
@@ -2242,11 +2501,11 @@ export default class Control {
    * decay = false（v21，TNT）：炸掉的方块全都掉东西，不按 1 / 半径 丢掉
    * fire：炸掉的每一格，1/3 的概率在“这格是空气、下面是实心方块”时点火（原版 createFire；下面是灵魂沙、灵魂土就是灵魂火）
    */
-  private explode(source: Monster | null, x: number, y: number, z: number, r: number, opts: { fire?: boolean; damage?: string; decay?: boolean } = {}): void {
+  private explode(source: Monster | null, x: number, y: number, z: number, r: number, opts: { fire?: boolean; damage?: string; decay?: boolean; spared?(x: number, y: number, z: number): boolean } = {}): void {
     const damage = opts.damage ?? 'player_explosion'
     const info = this.terrain.info
     const center = { x, y, z }
-    const blocks = explodedBlocks({ block: this.world.block, minY: info?.minY ?? -64, maxY: (info?.minY ?? -64) + (info?.height ?? 384) }, x, y, z, r, Math.random)
+    const blocks = explodedBlocks({ block: this.world.block, minY: info?.minY ?? -64, maxY: (info?.minY ?? -64) + (info?.height ?? 384), spared: opts.spared }, x, y, z, r, Math.random)
     const shape = this.world.shape
     // 玩家：创造模式不受伤；在飞的创造模式玩家也不会被推
     const p = this.player
@@ -2287,11 +2546,20 @@ export default class Control {
     }
     // v22：正在掉的沙子也一样
     for (const f of this.entities.falling) {
-      const h = f.removed ? null : explosionHit(shape, center, r, f.pos, f.pos.y, FALLING_SIZE.width, FALLING_SIZE.height)
+      const h = f.removed ? null : explosionHit(shape, center, r, f.pos, f.pos.y + FALLING_SIZE.height * 0.85, FALLING_SIZE.width, FALLING_SIZE.height)
       if (!h) continue
       f.velocity.x += h.push.x
       f.velocity.y += h.push.y
       f.velocity.z += h.push.z
+    }
+    // v25：矿车会被炸碎；TNT 矿车会被引着
+    for (const c of [...this.entities.carts]) {
+      const h = c.removed ? null : explosionHit(shape, center, r, c.pos, c.pos.y + CART_SIZE.height * 0.85, CART_SIZE.width, CART_SIZE.height)
+      if (!h) continue
+      this.entities.hurtCart(c, h.damage, { ignites: true })
+      c.velocity.x += h.push.x
+      c.velocity.y += h.push.y
+      c.velocity.z += h.push.z
     }
     for (const o of this.entities.orbs) {
       const h = explosionHit(shape, center, r, o.pos, o.pos.y + 0.425, 0.5, 0.5)
@@ -2479,6 +2747,9 @@ function deathMessage(type: string | null, by: string | null, climbed: string | 
   if (id === 'explosion' || id === 'explosion.player') return '玩家爆炸了'
   return '玩家' + (DEATH_MESSAGES[id] ?? '死了')
 }
+
+/** 准星认的形状有多高：铁轨很矮，上面的矿车才点得到（原版 BaseRailBlock.getShape）；别的方块还是按整格算 */
+const outline = (s: number): number => (!isRail(s) ? 1 : isSlope(shapeOf(s)) ? 0.5 : 0.125)
 
 /** 羊吃草：草方块变成泥土 */
 const GRASS = { tall: BlockType.short_grass, dirt: BlockType.dirt }

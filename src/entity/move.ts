@@ -26,7 +26,7 @@ export interface MoverWorld {
 }
 
 /** 原版 EntityDimensions.makeBoundingBox：半宽是 float（0.98 的一半是 0.49000000953…） */
-const bodyBox = (p: Vec3, { width, height }: MoverSize): AABB => {
+export const bodyBox = (p: Vec3, { width, height }: MoverSize): AABB => {
   const h = f32(f32(width) / 2)
   return new AABB(p.x - h, p.y, p.z - h, p.x + h, p.y + f32(height), p.z + h)
 }

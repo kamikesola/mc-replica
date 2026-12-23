@@ -24,7 +24,7 @@ import { cloudColor, timeOfDay } from './sky/formulas'
 import { LightningRenderer, RainRenderer } from './weather/render'
 import { IdbStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
-import { ArrowRenderer, ExplosionFx, FallingRenderer, HookRenderer, MobRenderer, OrbRenderer, PistonRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
+import { ArrowRenderer, CartRenderer, ExplosionFx, FallingRenderer, HookRenderer, MobRenderer, OrbRenderer, PistonRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
 import { WorldSave } from './save/WorldSave'
 import { fullStateName, parseState } from './terrain/blocks'
 import { modCatalog, mods } from './mod/content'
@@ -102,7 +102,7 @@ async function start() {
       terrain.fire.enabled = meta!.rules.fireTick
     }
     // v11：动物
-    control.entities.load(opened.entities, opened.strays)
+    control.entities.load(opened.entities, opened.strays, opened.carts)
   }
   // v11：区块第一次生成时按原版放动物（Worker 算光照时顺便算）
   terrain.wantsSpawn = control.entities.wantsSpawn
@@ -165,6 +165,8 @@ control.onSweep = (x, y, z) => sweeps.add(x, y, z)
 const tnts = new TntRenderer(core.scene, terrain)
 // v22：往下掉的沙子
 const falling = new FallingRenderer(core.scene, terrain)
+// v25：矿车
+const carts = new CartRenderer(core.scene, terrain, mobs)
 // v24：活塞推着走的方块
 const pistons = new PistonRenderer(core.scene, terrain)
 const hook = new HookRenderer(core.scene, terrain)
@@ -202,6 +204,7 @@ const clock = new THREE.Clock()
   sweeps.update(dt * 20)
   tnts.update(control.entities.tnts, control.partialTick, f.lightmap)
   falling.update(control.entities.falling, control.partialTick)
+  carts.update(control.entities.carts, control.partialTick, f.lightmap)
   pistons.update(control.partialTick)
   hook.update(control.hook, control.partialTick, camera, f.lightmap)
   puffs.update(dt * 20)

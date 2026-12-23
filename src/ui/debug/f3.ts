@@ -146,7 +146,7 @@ export default class F3 {
       this.weatherLine(bx, by, bz),
       `状态: ${this.control.player.state}${this.control.player.onGround ? '  落地' : ''}    速度: ${this.speed()}`,
       this.vitalsLine(),
-      `生物: ${this.control.entities.mobs.length}（怪物 ${this.control.entities.monsterCount}）  箭: ${this.control.entities.arrows.length}  天黑程度: ${this.control.skyDarken}${this.control.mobTarget ? `  准星: ${MOB_NAMES[this.control.mobTarget.kind]} ${Math.round(this.control.mobTarget.vitals.health * 10) / 10}♥` : ''}`,
+      `生物: ${this.control.entities.mobs.length}（怪物 ${this.control.entities.monsterCount}）  矿车: ${this.control.entities.carts.length}  箭: ${this.control.entities.arrows.length}  天黑程度: ${this.control.skyDarken}${this.control.mobTarget ? `  准星: ${MOB_NAMES[this.control.mobTarget.kind]} ${Math.round(this.control.mobTarget.vitals.health * 10) / 10}♥` : ''}`,
       '',
       this.routerLine,
       '',

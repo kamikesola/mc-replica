@@ -54,6 +54,9 @@ export class AABB {
   }
 
   /** 各边往里缩 d */
+  inflate(x: number, y: number, z: number): AABB {
+    return new AABB(this.minX - x, this.minY - y, this.minZ - z, this.maxX + x, this.maxY + y, this.maxZ + z)
+  }
   deflate(d: number): AABB {
     return new AABB(this.minX + d, this.minY + d, this.minZ + d, this.maxX - d, this.maxY - d, this.maxZ - d)
   }
@@ -153,8 +156,9 @@ export function collideWithShapes(m: Vec3, bb: AABB, boxes: readonly AABB[]): Ve
  * 抬高后能走得更远就采用。
  * 完整方块高 1 格 > 0.6，所以普通方块不会触发；v7 有了台阶和半砖才会用上。
  */
-export function collide(bb: AABB, m: Vec3, shape: ShapeFn, stepHeight: number, onGround: boolean): Vec3 {
+export function collide(bb: AABB, m: Vec3, shape: ShapeFn, stepHeight: number, onGround: boolean, solid?: readonly AABB[]): Vec3 {
   const boxes = collectColliders(bb.expandTowards(m.x, m.y, m.z), shape)
+  if (solid) boxes.push(...solid) // v25：矿车还会被别的矿车、生物挡住
   const r = collideWithShapes(m, bb, boxes)
   const hitX = m.x !== r.x
   const hitZ = m.z !== r.z

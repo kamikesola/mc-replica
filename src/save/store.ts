@@ -1,3 +1,4 @@
+import type { CartSave } from '../entity/cart'
 import type { MobSave } from '../entity/mob'
 import type { VitalsSave } from '../player/vitals'
 import type { XpSave } from '../player/xp'
@@ -32,6 +33,8 @@ export interface PlayerSave {
   spawn?: RespawnPoint
   /** 存档时正在睡的床（v13，床头的位置）：进游戏时从这张床上起来 */
   sleeping?: [number, number, number]
+  /** 坐在矿车上（v25）：进游戏时坐回最近的那辆 */
+  riding?: boolean
 }
 
 /** 重生点（v13，原版 respawnPosition + respawnAngle）：床头那一格，设的时候人脸朝哪（原版角度） */
@@ -88,6 +91,8 @@ export interface ChunkEdits {
    * 单独存，不能算进 entities，不然这个区块以后就不放动物了
    */
   strays?: MobSave[]
+  /** 矿车（v25） */
+  carts?: CartSave[]
 }
 
 export interface SaveStore {

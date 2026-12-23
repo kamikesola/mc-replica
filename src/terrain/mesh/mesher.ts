@@ -1,5 +1,5 @@
-import { BLOCK_OF, BlockType, FACE_MASK, FLUID_KIND, FLUIDS, FluidKind, propOf, SHAPE, SHAPE_HEIGHT, SOLID, STATE_COUNT } from '../blocks'
-import { TEXTURE_LAYER } from '../textures/painters'
+import { BLOCK_OF, BlockType, FACE_MASK, FLUID_KIND, FLUIDS, FluidKind, NAME_BY_STATE, propOf, SHAPE, SHAPE_HEIGHT, SOLID, STATE_COUNT } from '../blocks'
+import { TEXTURE_LAYER, type TextureName } from '../textures/painters'
 import { LIGHT_BLOCK, LIGHT_EMISSION } from '../light/LightEngine'
 import type { BakedPart, BakedQuad } from '../models/bakery'
 import { boxesOf } from './boxes'
@@ -601,6 +601,8 @@ function shapedBlocks(out: Builder, blocks: Uint16Array, light: Uint8Array | und
           bedBlock(out, b, x, y, z, own)
         } else if (shape === 6) {
           ladderBlock(out, b, x, y, z, own)
+        } else if (shape === 8) {
+          railBlock(out, b, x, y, z, own)
         } else if (shape === 7) {
           for (const { box, faces, layer } of boxesOf(b)) {
             const cells = box.map((v) => v / 16)
@@ -723,6 +725,34 @@ function ladderBlock(out: Builder, b: number, x: number, y: number, z: number, l
     f === 'north' ? [0, 0, 1 - d, 1, 1, 1 - d] : f === 'south' ? [0, 0, d, 1, 1, d] : f === 'east' ? [d, 0, 0, d, 1, 1] : [1 - d, 0, 0, 1 - d, 1, 1]
   const axis = f === 'north' || f === 'south' ? 2 : 0
   for (const positive of [0, 1]) boxFace(out, x, y, z, plane, axis * 2 + positive, TEXTURE_LAYER.ladder, light)
+}
+
+/** 各种走向的铁轨：贴图（南北向、连着南和东的弯道）顺时针转几个 90° */
+const RAIL_TURN: Record<string, number> = { north_south: 0, east_west: 1, ascending_north: 0, ascending_east: 1, ascending_south: 2, ascending_west: 3, south_east: 0, south_west: 1, north_west: 2, north_east: 3 }
+
+/** 铁轨（v25，没有资源包时）：离地 1 像素的一片，正反两面都画；坡把高的那一头抬高一格（原版 rail_flat / template_rail_raised） */
+function railBlock(out: Builder, b: number, x: number, y: number, z: number, light: number[]): void {
+  const shape = String(propOf(b, 'shape'))
+  const name = NAME_BY_STATE[b].slice(10)
+  const corner = /^(north|south)_(east|west)$/.test(shape)
+  const layer = TEXTURE_LAYER[(corner ? 'rail_corner' : propOf(b, 'powered') === 'true' ? `${name}_on` : name) as TextureName]
+  const up = shape.startsWith('ascending') ? shape.slice(10) : ''
+  const S = POSITION_SCALE
+  const corners: number[] = []
+  const uv: number[] = []
+  // 朝上的面：u 是 z，v 是 x（和 rectCorners 一样）
+  for (let c = 0; c < 4; c++) {
+    const cz = c & 1
+    const cx = c & 2 ? 1 : 0
+    const high = (up === 'east' && cx) || (up === 'west' && !cx) || (up === 'south' && cz) || (up === 'north' && !cz) ? 1 : 0
+    corners.push((x + cx) * S, Math.round((y + 1 / 16 + high) * S), (z + cz) * S)
+    let [u, v] = [cx, cz]
+    for (let i = RAIL_TURN[shape] ?? 0; i > 0; i--) [u, v] = [v, 1 - u]
+    uv.push(u, v)
+  }
+  const look = plainLook(layer)
+  out.rect(corners, uv, 3, layer, look[1], FULL_AO, true, false, light)
+  out.rect(corners, uv, 3, layer, look[1], FULL_AO, false, false, light)
 }
 
 /** 多面方块：每个贴着的面画一片；一片都没画返回 false */

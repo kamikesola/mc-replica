@@ -227,6 +227,7 @@ test('原版对照：发射器、投掷器挑哪一格、喷出什么、前面�
       shear: () => false,
       equip: () => false,
       spawnEgg: () => false,
+      cart: () => {},
       washed: () => {},
       container: (px, py, pz) =>
         containerAt({ get: w.get, changed: () => {}, entity: (a, b, c, n) => store.get(`${a},${b},${c}`) ?? (store.set(`${a},${b},${c}`, createBlockEntity(n)!), store.get(`${a},${b},${c}`)!) }, px, py, pz),

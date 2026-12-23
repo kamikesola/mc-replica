@@ -133,7 +133,8 @@ export interface BlockInfo {
   /** multiface（v5.1）：发光地衣、幽匿脉络、藤蔓——贴在旁边实心方块的面上；旁边没有实心方块时画成十字 */
   /** bed（v13）：床垫 + 两条腿，按 facing、part 摆；ladder（v13）：贴着墙的一片 */
   /** boxes（v22）：几个小盒子拼起来（漏斗、铁砧、火把、拉杆……），见 mesh/boxes.ts */
-  shape: 'cube' | 'slab' | 'cross' | 'multiface' | 'none' | 'bed' | 'ladder' | 'boxes'
+  /** rail（v25）：铁轨，贴着地的一片，坡是斜着的 */
+  shape: 'cube' | 'slab' | 'cross' | 'multiface' | 'none' | 'bed' | 'ladder' | 'boxes' | 'rail'
   /** slab 的高度（1/16 格） */
   height: number
 }
@@ -579,6 +580,8 @@ BLOCKS.forEach((info, b) => {
   // v24：正在被活塞推着走的方块，样子由 PistonRenderer 画
   if (name === 'minecraft:moving_piston') info.shape = 'none'
   if (name === 'minecraft:ladder') Object.assign(info, { shape: 'ladder', textures: { top: 'ladder', side: 'ladder', bottom: 'ladder' } })
+  const track = /^minecraft:((?:powered_|detector_|activator_)?rail)$/.exec(name)?.[1] as TextureName | undefined
+  if (track) Object.assign(info, { shape: 'rail', textures: { top: track, side: track, bottom: track } })
 })
 
 /** 方块种类数（含所有流体状态；v8.1 起包括原版全部方块） */
@@ -731,12 +734,12 @@ for (let s = 0; s < STATE_COUNT; s++) if (/^minecraft:(sticky_)?piston$/.test(NA
 
 export const isSolid = (b: number) => SOLID[b] === 1
 
-/** 形状（v5）：0 完整方块，1 slab（雪层、地毯），2 十字（藤蔓等），3 多面，4 不画，5 床，6 梯子（v13），7 小盒子（v22） */
+/** 形状（v5）：0 完整方块，1 slab（雪层、地毯），2 十字（藤蔓等），3 多面，4 不画，5 床，6 梯子（v13），7 小盒子（v22），8 铁轨（v25） */
 for (const b of [BlockType.vine, BlockType.glow_lichen, BlockType.sculk_vein]) BLOCKS[b].shape = 'multiface'
 export const SHAPE: Uint8Array = perState(
   Uint8Array.from({ length: BLOCK_COUNT }, (_, b) => {
     const s = BLOCKS[b]?.shape
-    return s === 'slab' ? 1 : s === 'cross' ? 2 : s === 'multiface' ? 3 : s === 'none' ? 4 : s === 'bed' ? 5 : s === 'ladder' ? 6 : s === 'boxes' ? 7 : 0
+    return s === 'slab' ? 1 : s === 'cross' ? 2 : s === 'multiface' ? 3 : s === 'none' ? 4 : s === 'bed' ? 5 : s === 'ladder' ? 6 : s === 'boxes' ? 7 : s === 'rail' ? 8 : 0
   })
 )
 /** slab 的高度（1/16 格） */

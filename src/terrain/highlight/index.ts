@@ -36,8 +36,9 @@ export default class Highlight {
   }
 
   /** (x, y, z) 是方块坐标（方块的最小角），边框中心要放在方块中心 */
-  show(x: number, y: number, z: number): void {
-    this.mesh.position.set(x + 0.5, y + 0.5, z + 0.5)
+  show(x: number, y: number, z: number, height = 1): void {
+    this.mesh.position.set(x + 0.5, y + height / 2, z + 0.5)
+    this.mesh.scale.y = height
     this.mesh.visible = true
   }
 

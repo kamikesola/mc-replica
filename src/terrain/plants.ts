@@ -85,6 +85,9 @@ const brightness = (w: SurviveWorld, x: number, y: number, z: number) => {
 const SIDE: Record<string, [number, number]> = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] }
 
 /** 零件待不待得住（v23） */
+/** 坡的高的那一头 */
+const SLOPE: Record<string, [number, number] | undefined> = { ascending_east: [1, 0], ascending_west: [-1, 0], ascending_north: [0, -1], ascending_south: [0, 1] }
+
 function attached(n: string, s: number, under: number, at: (x: number, y: number, z: number) => number | null, x: number, y: number, z: number): boolean {
   const face = propOf(s, 'face')
   if (face === 'ceiling') {
@@ -117,7 +120,14 @@ export function survives(w: SurviveWorld, x: number, y: number, z: number, s: nu
   if (CROPS.test(n)) return below === 'minecraft:farmland' && brightness(w, x, y, z) >= 8
   if (STEMS.test(n)) return below === 'minecraft:farmland'
   if (CARPET.test(n)) return !isAir(below)
-  if (ATTACHED.test(n)) return attached(n, s, under, at, x, y, z)
+  if (ATTACHED.test(n)) {
+    if (!attached(n, s, under, at, x, y, z)) return false
+    // v25：坡上的铁轨，高的那一头也要有方块托着
+    const side = n.endsWith('rail') ? SLOPE[propOf(s, 'shape')!] : undefined
+    if (!side) return true
+    const high = at(x + side[0], y, z + side[1])
+    return high === null || (SUPPORT[high] & 2) !== 0
+  }
   switch (n) {
     case 'nether_wart':
       return below === 'minecraft:soul_sand'

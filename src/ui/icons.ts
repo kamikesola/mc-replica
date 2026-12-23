@@ -89,7 +89,7 @@ export function blockIcon(type: BlockType): string {
   }
   const { top, side } = BLOCKS[type].textures
   // v24：花草、梯子、藤蔓：和原版一样是一张平的小图（以前画成了贴着花的黑方块）
-  if (/^(cross|ladder|multiface)$/.test(BLOCKS[type].shape)) {
+  if (/^(cross|ladder|multiface|rail)$/.test(BLOCKS[type].shape)) {
     const url = layerCanvas(TEXTURE_LAYER[side], 1, true).toDataURL()
     cache.set(type, url)
     return url

@@ -198,6 +198,17 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - `items/builtinLoot.ts`：没有原版战利品表时庄稼、树叶、草掉什么
 - `worldgen/feature/tree.ts`：`setDirtAt` 走 `setLog`（泥土算进原木集合）；`updateLeaves` 按 Java HashSet 的顺序取（`JavaPosSet`），所以结果和绝对坐标有关
 
+### 铁轨和矿车（v25）
+
+- `terrain/rails.ts`：规则，不碰红石队列。`Rail` 对应原版 `RailState`（连着哪两头、看四周定形状、让邻居连过来），`railPower` 是动力铁轨顺着传的那一段。读写世界走 `RailWorld {get, set}`
+- `Redstone.railShape`：刚放下的铁轨用 `railsNow`，每写一格就把引起的通知当场处理完再继续；别的时候用 `rails`，照常排队。`Pending.signal` 记“是不是有信号的方块通知的”，三岔口只听它；同一块铁轨第二次被这样通知时单独再排一次（键后面加 `AGAIN`）
+- `entity/cart.ts`：`Minecart` 对应原版 `AbstractMinecart` + `OldMinecartBehavior`，不碰 three.js，要什么都从 `CartWorld` 拿。`rider` 是坐着的那个（`Mob` 或者 `Player`），反过来的 `Mob.riding` / `Control.riding` 由外面维护
+- `EntityManager.tickCarts`：生物动完以后，先让挤着车的推一下，再走车，最后 `seatRiders` 把坐着的放到车上。区块卸载时车和坐着的生物一起存进 `storedCarts`；坐着的生物不进 `entities`，只存在 `CartSave.rider` 里
+- `Control`：`rideCart` / `leaveCart` / `sit`。`Player.riding` 是真的时候 `livingTick` 跳过移动，位置在 `entities.tick` 之后由车定，所以上一 tick 的位置到这一 tick 的位置照常插值
+- 存档：`ChunkEdits.carts`；`PlayerSave.riding` 只记“坐着”，读档后头 20 tick 里找 2 格内最近的空车坐上去
+- 画：`CartRenderer`，车身斜度用 `trackAhead` 看前后 0.3 格；里面的方块用 `Terrain.blockMesh`
+- `raycast` 的 `hitTest` 能返回高度（0..1）：贴着地的矮盒子。现在只有铁轨用
+
 ### 活塞和粘液块（v24）
 
 - `terrain/piston.ts`：规则，不碰 three.js。`pushReaction / isPushable`（名单在 `push.json`，从原版导出）、`resolvePush`（一起动的是哪些）、`Moving`（正在动的方块，也是方块实体 `kind: 'piston'`）、`movingShape`（它的碰撞箱）、`pushEntities`（推实体）
@@ -468,6 +479,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/enchant.test.ts` | 附魔台、铁砧、砂轮、伤害、减伤、属性和原版服务端对照（1384 条）；三个界面、耐久、时运、抢夺（v19） |
 | `tests/fishing.test.ts` | 点着的 TNT、掉落物、浮标逐 tick 和原版服务端对照；每个状态的倒和舀、开阔水面、甩竿、收线、8500 次钓鱼的战利品；炼药锅、掉落物合并（v21） |
 | `tests/machines.test.ts` | 会掉的方块、发射器、投掷器、火焰弹、漏斗和原版服务端对照（27866 个状态、505 次运行）；红石怎么触发、读原版存档、小盒子模型（v22） |
+| `tests/rails.test.ts` | 389 个铁轨和矿车场景逐 tick、每辆车的位置和下车点和原版服务端对照；打碎、TNT 矿车、存档、放铁轨放车、准星、发射器（v25） |
 | `tests/pistons.test.ts` | 462 个活塞场景逐 tick、实体的位置、每个状态推不推得动和原版服务端对照；掉落、推到一半存档、世界边界、mod 拦截（v24）。重放用的小世界在 `tests/circuitBench.ts`，和电路的测试共用 |
 | `tests/circuits.test.ts` | 150 个红石电路逐 tick、每个状态的信号和支撑、阳光探测器、标靶和原版服务端对照；零件掉落、红石线的点、陷阱箱（v23） |
 | `tests/weather.test.ts` | 天气循环、降水、天黑程度、积雪结冰、火、闪电和原版服务端对照；着火和下雨、雷暴刷怪、闪电苦力怕、避雷针的红石、存档、颜色（v20） |

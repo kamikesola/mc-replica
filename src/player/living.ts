@@ -158,7 +158,16 @@ export function livingTick(p: Player, v: Vitals, input: MoveInput, world: Living
 
   // ---- 4. 移动
   // 死了就不能动了（还是会往下掉）
-  moveTick(p, v.dead ? { ...input, forward: 0, left: 0, jump: false, sprint: false } : input, world)
+  if (p.riding) {
+    // v25：坐着：不走、不摔（原版 LivingEntity.rideTick）
+    p.velocity = { x: 0, y: 0, z: 0 }
+    p.sprinting = false
+    p.onGround = false
+    p.movedY = 0
+    p.jumped = false
+    p.bob *= 0.6
+    v.fallDistance = 0
+  } else moveTick(p, v.dead ? { ...input, forward: 0, left: 0, jump: false, sprint: false } : input, world)
   afterMove(p, v, input.sneak, world)
 
   // ---- 5b. 玩家：饥饿，移动和跳跃的消耗度

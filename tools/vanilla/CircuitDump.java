@@ -205,7 +205,13 @@ public class CircuitDump extends MachineDump {
         put(ard.class, "aa", level, false);
       }
       // 会被活塞推的：TNT 自己也动，牛站着不动
-      if (t > 0) for (bum e : bodies) if (!e.aq().toString().contains("cow")) e.h();
+      if (t > 0) for (bum e : bodies) if (!e.aq().toString().contains("cow") && !e.dQ()) {
+        e.K = e.dA();
+        e.L = e.dC();
+        e.M = e.dG();
+        e.N = e.dL();
+        e.h();
+      }
       // 实体碰到方块（压力板、按钮）
       for (bum e : live) {
         ji q = e.dv();
@@ -246,8 +252,21 @@ public class CircuitDump extends MachineDump {
             bum e = make(TYPES.get(a[3]), level);
             double[] v = Arrays.stream(a[4].split(",")).mapToDouble(Double::parseDouble).toArray();
             e.a_(q.u() + v[0], q.v() + v[1], q.w() + v[2]);
+            if (a.length > 5) {
+              v = Arrays.stream(a[5].split(",")).mapToDouble(Double::parseDouble).toArray();
+              e.i(new fbb(v[0], v[1], v[2]));
+            }
             level.b(e);
             bodies.add(e);
+          }
+          // 矿车（v25）：第 a[3] 个骑到第 a[4] 个上；往第 a[3] 个里放东西；给熔炉矿车加燃料、推一把
+          case "ride" -> bodies.get(Integer.parseInt(a[3])).a(bodies.get(Integer.parseInt(a[4])), true);
+          case "load" -> ((bse) bodies.get(Integer.parseInt(a[3]))).a(Integer.parseInt(a[4]), item(a[5]));
+          case "fuel" -> {
+            cri e = (cri) bodies.get(Integer.parseInt(a[3]));
+            put(cri.class, "i", e, Integer.parseInt(a[4]));
+            double[] v = Arrays.stream(a[5].split(",")).mapToDouble(Double::parseDouble).toArray();
+            e.b = new fbb(v[0], 0, v[1]);
           }
           case "kill" -> {
             for (bum e : live) e.at();
@@ -273,6 +292,15 @@ public class CircuitDump extends MachineDump {
       for (int i = 0; i < bodies.size(); i++) {
         bum e = bodies.get(i);
         String w = (e.dA() - o.u()) + "," + (e.dC() - o.v()) + "," + (e.dG() - o.w());
+        if (e.dQ()) w = "gone";
+        else if (e instanceof cqx) {
+          w += "," + e.dL();
+          if (e instanceof bse c) {
+            int k = 0;
+            for (int j = 0; j < c.b(); j++) k += c.a(j).M();
+            w += "," + k;
+          }
+        }
         if (!w.equals(where.put(e, w))) d.append('@').append(i).append('=').append(w).append(' ');
       }
       if (d.length() > 0) b.append(t).append('|').append(d.toString().trim()).append(';');

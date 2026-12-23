@@ -171,13 +171,14 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `breakBlock` | 挖掉方块之前（生存、创造都发） | `x y z`、`block`、`item` | 能：不挖掉、不掉东西、工具不掉耐久 |
 | `useItem` | 右键用手上的东西：没对着方块，或者方块什么都没做；在吃、拉弓、穿盔甲之前 | `item`（可能是 null） | 能：不吃、不拉弓 |
 | `eat` | 吃完一个东西 | `item` | 不能 |
-| `attack` | 左键打生物，算完伤害、还没扣血 | `target`（`type` `x` `y` `z` `health`）、`item`、`damage`（能改） | 能：当没打 |
+| `attack` | 左键打生物、矿车（v25），算完伤害、还没扣血 | `target`（`type` `x` `y` `z` `health`）、`item`、`damage`（能改） | 能：当没打 |
 | `tick` | 每个游戏 tick（一秒 20 次） | `tick`（第几个） | 不能 |
 | `chat` | 在聊天栏里说话（不是命令） | `text` | 能：不显示 |
 | `weather` | 天气变了（v20） | `weather`：`'clear'` `'rain'` `'thunder'` | 不能 |
 | `fish` | 钓上来了，还没飞过来（v21） | `x y z`（浮标在哪） `items`（能改：换成别的、清空） `rod` `openWater` | 能：什么都没有，鱼竿照样掉耐久 |
 | `dispense` | 发射器、投掷器要喷了，已经挑好了是哪个东西（v22） | `x y z` `face`（朝哪） `block` `item` `consume` | 能：不喷。想自己做别的反应就 cancel，`e.consume = 1` 用掉一个 |
 | `piston` | 活塞要推、粘性活塞要拉方块了（v24） | `x y z`（活塞） `face`（朝哪） `extending`（推还是收） `blocks`（一起动的方块，每个有 `x y z id props`） | 能：不推；收的时候 cancel 是空着手收回来 |
+| `useCart` | 右键矿车，坐上去、打开箱子、加煤之前（v25） | `cart`（`type` `x` `y` `z`） `item` | 能：什么都不做 |
 | `lightning` | 要落雷了（v20） | `x y z`（落在哪） | 能：不落 |
 
 `block` 是 `{ id: 'minecraft:oak_stairs', props: { facing: 'east', … }, state: 'minecraft:oak_stairs[facing=east,…]' }`，
@@ -202,7 +203,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
 也可以 `ctx.reply(文字)` 回好几行。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
 你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、
-`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|tnt|lightning_bolt> [x y z]`、
+`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|lightning_bolt> [x y z]`、
 `/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`、`tntExplosionDropDecay`）。
 
 ### 世界和玩家
@@ -218,13 +219,14 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.world.weather`、`mc.world.setWeather(天气, tick 数?)` | 现在的天气，能写：`'clear'` `'rain'` `'thunder'`；时长不给就按原版的范围随机（v20） |
 | `mc.world.isRainingAt(x, y, z)` | 这一格淋不淋得到雨：在下雨、头顶没东西、不是下雪的地方（v20） |
 | `mc.world.strikeLightning(x, y, z, { visualOnly }?)` | 劈一道闪电；`visualOnly: true` 只有样子，不伤人不点火（v20） |
-| `mc.world.summon(生物, x, y, z)` | 放一只生物：`pig` `cow` `sheep` `chicken` `zombie` `skeleton` `creeper` `spider`（v20），`tnt` 是点着的 TNT（v21） |
+| `mc.world.summon(生物, x, y, z)` | 放一只生物：`pig` `cow` `sheep` `chicken` `zombie` `skeleton` `creeper` `spider`（v20），`tnt` 是点着的 TNT（v21），`minecart` `chest_minecart` `hopper_minecart` `furnace_minecart` `tnt_minecart` 是矿车（v25） |
 | `mc.world.explode(x, y, z, 威力?, { fire }?)` | 炸一下，威力默认 4（TNT），最大 32；`fire: true` 炸完点火（v21） |
 | `mc.world.fall(x, y, z)` | 让这一格往下掉，什么方块都行（箱子里的东西会没）；是空的、是水、没加载返回 `false`（v22） |
 | `mc.world.getItems(x, y, z)` | 箱子、熔炉、漏斗……里的东西：一格一个 `item` 或 `null`；大箱子是 54 格；不是容器返回 `null`（v22） |
 | `mc.world.setItem(x, y, z, 第几格, 物品, 数量?)` | 改容器的一格，物品写 `null` 是清空；不是容器会抛错（v22） |
 | `mc.world.insertItem(x, y, z, 物品, 数量?)` | 往容器里塞，返回塞不下几个（v22） |
 | `mc.world.getSignal(x, y, z)` | 这一格从周围收到多强的红石信号，0..15（v23） |
+| `mc.world.getCarts(x, y, z, 半径?)` | 附近的矿车，近的在前，半径默认 1（v25）。每辆有 `type`、`x y z`、`vx vy vz`（格 / tick）、`rider`（谁坐着，空的是 `null`）、`removed`，能 `setVelocity(x, y, z)`、`eject()` 把人请下来 |
 | `mc.player.x / y / z` | 脚的位置 |
 | `mc.player.health / maxHealth / food` | 生命值（20 = 10 颗心）、饥饿值 |
 | `mc.player.mode / sneaking / heldItem` | `'creative'` 或 `'survival'`、按着 Shift 没有、手上的东西 |

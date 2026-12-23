@@ -1,5 +1,6 @@
 import type { Vec3 } from '../control/physics'
 import { ignitable } from '../terrain/fire'
+import { isRail, isSlope, shapeOf } from '../terrain/rails'
 import { BlockType, NAME_BY_STATE, parseState, propOf, withState } from '../terrain/blocks'
 import { DIR_NAMES, DIR_VEC, Dir, opposite } from '../terrain/placement'
 import { armorSlotOf } from './armor'
@@ -20,7 +21,8 @@ import { maxStack, type ItemStack } from './items'
  *           骨粉催熟；玻璃瓶装水；剪刀剪羊毛；盔甲给站在前面的人穿上；刷怪蛋放一只；其他的吐在地上
  *
  * 吐东西的速度、箭的散布、每种桶对着 18 种方块会怎样，都和原版服务端对照过（tests/fixtures/machines22.json 的 disp）。
- * 还没做的：药水、烟花、船和矿车、给蜂巢装蜜、造铁傀儡——这些现在都吐在地上。
+ * v25：矿车放到前面（或者前面下方）的铁轨上
+ * 还没做的：药水、烟花、船、给蜂巢装蜜、造铁傀儡——这些现在都吐在地上。
  */
 
 export interface DispenseRandom {
@@ -48,6 +50,8 @@ export interface DispenseWorld {
   equip(x: number, y: number, z: number, st: ItemStack): boolean
   /** 刷怪蛋；不认识的返回 false */
   spawnEgg(item: string, x: number, y: number, z: number): boolean
+  /** 放一辆矿车（v25） */
+  cart(kind: string, x: number, y: number, z: number): void
   /** 这一格的方块被水冲掉了，掉东西 */
   washed(x: number, y: number, z: number, s: number): void
   container(x: number, y: number, z: number): ContainerView | null
@@ -209,6 +213,18 @@ export function dispense(w: DispenseWorld, be: BlockEntity, x: number, y: number
   if (armorSlotOf(st.item) >= 0) {
     if (!w.equip(fx, fy, fz, one)) return spitOut()
     use()
+    return one
+  }
+  if (/^(\w+_)?minecart$/.test(name) && name !== 'command_block_minecart') {
+    // 前面就是铁轨，或者前面是空气、再下面是铁轨（原版 MinecartDispenseItemBehavior）
+    const slope = (s: number) => isSlope(shapeOf(s))
+    const under = w.get(fx, fy - 1, fz)
+    let up: number
+    if (isRail(front)) up = slope(front) ? 0.6 : 0.1
+    else if (/^minecraft:(cave_|void_)?air$/.test(NAME_BY_STATE[front]) && isRail(under)) up = d === Dir.down || !slope(under) ? -0.9 : -0.4
+    else return spitOut()
+    use()
+    w.cart(name, x + 0.5 + dx * 1.125, fy + up, z + 0.5 + dz * 1.125)
     return one
   }
   if (name.endsWith('_spawn_egg')) {

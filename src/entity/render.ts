@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type Terrain from '../terrain'
 import { facingOf, headState, isPistonBase, movingOffset, PISTON_HEAD, STICKY_PISTON } from '../terrain/piston'
-import { BLOCK_OF, withState } from '../terrain/blocks'
+import { BLOCK_OF, parseState, withState } from '../terrain/blocks'
 import { itemIcon } from '../ui/icons'
 import type { Arrow } from './arrow'
 import { orbIcon, type ExperienceOrb } from './orb'
@@ -12,7 +12,8 @@ import { Canvas, PAINTERS, rng, type TextureName } from '../terrain/textures/pai
 import type { ThrownItem } from './thrown'
 import type { Mob } from './mob'
 import { Monster } from './monster'
-import { CREEPER_ARMOR, cubeFaces, MODELS, SHEEP_FUR, SPIDER_EYES, woolColor, type ModelDef } from './models'
+import { trackAhead, trackPos, type CartKind, type Minecart } from './cart'
+import { CREEPER_ARMOR, cubeFaces, MINECART, MODELS, SHEEP_FUR, SPIDER_EYES, woolColor, type ModelDef } from './models'
 import { paintTexture } from './textures'
 
 /**
@@ -93,7 +94,7 @@ export class MobRenderer {
     return t
   }
 
-  private buildModel(def: ModelDef, material: THREE.Material): { root: THREE.Group; parts: Map<string, THREE.Object3D> } {
+  buildModel(def: ModelDef, material: THREE.Material): { root: THREE.Group; parts: Map<string, THREE.Object3D> } {
     const root = new THREE.Group()
     const parts = new Map<string, THREE.Object3D>()
     const [tw, th] = def.size
@@ -259,7 +260,7 @@ export class MobRenderer {
     }
 
     // 走路
-    const speed = Math.min(lerp(m.prevWalkSpeed, m.walkSpeed), 1)
+    const speed = m.riding ? 0 : Math.min(lerp(m.prevWalkSpeed, m.walkSpeed), 1) // 坐着腿不动
     const pos = m.walkPos - m.walkSpeed * (1 - t)
     const headYaw = ((lerpDeg(m.prevHeadYaw, m.headYaw) - yaw) * Math.PI) / 180
     const pitch = (lerp(m.prevPitch, m.pitch) * Math.PI) / 180
@@ -331,6 +332,9 @@ export class MobRenderer {
     const head = parts.get('head')!
     parts.get('right_leg')!.rotation.x = swing(0)
     parts.get('left_leg')!.rotation.x = swing(Math.PI)
+    if (m.riding)
+      // v25：坐着：两条腿往前伸、分开一点（原版 HumanoidModel 的 riding）
+      for (const [n, s] of [['right_leg', 1], ['left_leg', -1]] as const) parts.get(n)!.rotation.set(-1.4137167, (s * Math.PI) / 10, s * 0.07853982)
     // 走路时手前后摆（原版 cos(pos × 0.6662 + π) × 2 × speed × 0.5）
     ra.rotation.x = Math.cos(pos * 0.6662 + Math.PI) * speed
     la.rotation.x = Math.cos(pos * 0.6662) * speed
@@ -860,6 +864,118 @@ export class TntRenderer {
         m.color.setRGB(r * k, gr * k, b * k)
       })
     }
+  }
+}
+
+/** 车里装的那个方块：状态，往上抬几个像素（原版 getDefaultDisplayBlockState / getDefaultDisplayOffset） */
+const LOAD: Partial<Record<CartKind, [string, number]>> = {
+  chest_minecart: ['minecraft:chest[facing=north]', 8],
+  hopper_minecart: ['minecraft:hopper', 1],
+  furnace_minecart: ['minecraft:furnace[facing=north]', 6],
+  tnt_minecart: ['minecraft:tnt', 6]
+}
+
+/**
+ * 矿车（v25，原版 AbstractMinecartRenderer）：车身的方向、斜度不看 yaw，看铁轨——
+ * 前后各 0.3 格的地方铁轨有多高，连成一条线就是车身。挨了打左右晃；TNT 快炸的时候鼓起来、一闪一闪
+ */
+export class CartRenderer {
+  private readonly group = new THREE.Group()
+  private readonly built = new Map<Minecart, { root: THREE.Group; body: THREE.Group; load: THREE.Group; mat: THREE.MeshBasicMaterial; mesh: THREE.Mesh | null; key: number; white: THREE.Mesh | null }>()
+  private readonly flash = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 })
+
+  constructor(
+    scene: THREE.Scene,
+    private readonly terrain: Terrain,
+    private readonly mobs: MobRenderer
+  ) {
+    scene.add(this.group)
+  }
+
+  update(list: Minecart[], t: number, lightmap: Uint8Array): void {
+    const alive = new Set(list)
+    for (const [c, b] of this.built) {
+      if (alive.has(c)) continue
+      this.group.remove(b.root)
+      b.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose())
+      b.mat.dispose()
+      this.built.delete(c)
+    }
+    for (const c of list) {
+      let b = this.built.get(c)
+      if (!b) {
+        const mat = new THREE.MeshBasicMaterial({ map: this.mobs.texture(MINECART), vertexColors: true, side: THREE.DoubleSide })
+        const root = new THREE.Group()
+        const body = new THREE.Group()
+        const model = this.mobs.buildModel(MINECART, mat).root
+        model.scale.set(-1, -1, 1)
+        const load = new THREE.Group()
+        body.add(model, load)
+        root.add(body)
+        this.group.add(root)
+        this.built.set(c, (b = { root, body, load, mat, mesh: null, key: -1, white: null }))
+      }
+      this.pose(c, b, t, lightmap)
+    }
+  }
+
+  private pose(c: Minecart, b: NonNullable<ReturnType<typeof this.built.get>>, t: number, lightmap: Uint8Array): void {
+    const lp = (a: number, d: number) => a + (d - a) * t
+    const p = { x: lp(c.prevPos.x, c.pos.x), y: lp(c.prevPos.y, c.pos.y), z: lp(c.prevPos.z, c.pos.z) }
+    const w = { block: (x: number, y: number, z: number) => this.terrain.getBlock(x, y, z) ?? 0 }
+    let yaw = c.prevYaw + ((((c.yaw - c.prevYaw + 180) % 360) + 360) % 360 - 180) * t
+    let pitch = 0
+    const on = trackPos(w, p.x, p.y, p.z)
+    if (on) {
+      const a = trackAhead(w, p.x, p.y, p.z, 0.3) ?? on
+      const d = trackAhead(w, p.x, p.y, p.z, -0.3) ?? on
+      const [dx, dy, dz] = [d.x - a.x, d.y - a.y, d.z - a.z]
+      p.x = on.x
+      p.y = (a.y + d.y) / 2
+      p.z = on.z
+      const l = Math.hypot(dx, dy, dz)
+      if (l > 0) {
+        yaw = (Math.atan2(dz, dx) * 180) / Math.PI
+        pitch = Math.atan(dy / l) * 73
+      }
+    }
+    const deg = Math.PI / 180
+    b.root.position.set(p.x, p.y + 0.375, p.z)
+    b.body.rotation.order = 'YZX'
+    const hurt = c.hurtTime - t
+    const wobble = hurt > 0 ? (Math.sin(hurt) * hurt * Math.max(c.damage - t, 0)) / 10 : 0
+    b.body.rotation.set(wobble * c.hurtDir * deg, (180 - yaw) * deg, -pitch * deg)
+
+    const l = this.terrain.lightAt(Math.floor(p.x), Math.floor(p.y + 0.5), Math.floor(p.z))
+    const [sky, block] = [l?.sky ?? 15, l?.block ?? 0]
+    b.mat.color.setRGB(...lightColor(lightmap, sky, block))
+    const [name, up] = LOAD[c.kind] ?? []
+    if (!name) return
+    let state = parseState(name)!
+    if (c.kind === 'furnace_minecart') state = withState(state, { lit: c.fuel > 0 })
+    const key = state * 256 + sky * 16 + block
+    if (b.key !== key) {
+      if (b.mesh) {
+        b.load.remove(b.mesh)
+        b.mesh.geometry.dispose()
+      }
+      b.mesh = this.terrain.blockMesh(state, sky, block)
+      b.key = key
+      b.load.add(b.mesh)
+    }
+    b.load.rotation.y = Math.PI / 2
+    b.load.scale.setScalar(0.75)
+    b.load.position.set(-0.5 * 0.75, ((up! - 8) / 16) * 0.75, 0.5 * 0.75)
+    if (c.kind !== 'tnt_minecart') return
+    const f = c.fuse >= 0 ? c.fuse - t + 1 : 99
+    const g = Math.min(Math.max(1 - f / 10, 0), 1)
+    const s = 1 + g * g * g * g * 0.3
+    b.load.scale.multiplyScalar(s)
+    if (!b.white) {
+      b.white = new THREE.Mesh(new THREE.BoxGeometry(1.01, 1.01, 1.01).translate(0.5, 0.5, 0.5), this.flash)
+      b.load.add(b.white)
+    }
+    b.white.visible = c.fuse >= 0 && Math.floor(c.fuse / 5) % 2 === 0
   }
 }
 

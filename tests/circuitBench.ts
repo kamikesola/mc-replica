@@ -46,6 +46,9 @@ export function eachState(rows: Row[], f: (s: number, want: string, label: strin
 }
 
 /** 一个小世界，按 make-circuit-fixture.py 的动作一步一步来，和 CircuitDump.circ 的先后一样 */
+/** 场景里的实体。row：不写就只比位置；矿车还比朝向、装了几个；没了是 null */
+export type Body = PushBody & { tick?(): void; row?(): number[] | null }
+
 export class Bench {
   cells = new Map<string, number>()
   outputs = new Map<string, number>()
@@ -54,10 +57,14 @@ export class Bench {
   time = 0
   /** 在世界里的哪个位置（地面在它下面一格）；红石线通知的先后和坐标有关，所以要和原版摆在一样的地方 */
   origin: [number, number, number] = [0, 0, 0]
+  /** 探测铁轨上有几辆矿车（v25） */
+  cartsOn: (x: number, y: number, z: number) => { count: number; fullness: number } = () => ({ count: 0, fullness: 0 })
   beforePiston: ((x: number, y: number, z: number, facing: Dir, extending: boolean, cells: Cell[]) => boolean) | null = null
   /** 会被活塞推的实体（v24） */
-  bodies: (PushBody & { tick?(): void })[] = []
-  makeBody: (kind: string, at: number[]) => PushBody & { tick?(): void } = () => assert.fail('没有实体')
+  bodies: Body[] = []
+  makeBody: (kind: string, at: number[], velocity: number[]) => Body = () => assert.fail('没有实体')
+  /** 骑上去、往矿车里放东西、加燃料（v25） */
+  cartAct: (kind: string, a: string[]) => void = () => assert.fail('没有矿车')
   /** 掉下来的零件 */
   dropped: string[] = []
   rs: Redstone = new Redstone({
@@ -66,6 +73,7 @@ export class Bench {
     output: (x, y, z) => this.outputs.get(`${x},${y},${z}`) ?? 0,
     setOutput: (x, y, z, p) => void this.outputs.set(`${x},${y},${z}`, p),
     beforePiston: (...a) => this.beforePiston?.(...a) ?? true,
+    carts: (x, y, z) => this.cartsOn(x, y, z),
     near: (box) => this.bodies.filter((e) => e.box().intersects(box)),
     drop: (_x, _y, _z, s) => void this.dropped.push(stateName(s)),
     fullness: (x, y, z) => {
@@ -152,9 +160,14 @@ export class Bench {
         return
       case 'ent': {
         const d = nums(a[1])
-        this.bodies.push(this.makeBody(a[0], [x + d[0], y + d[1], z + d[2]]))
+        this.bodies.push(this.makeBody(a[0], [x + d[0], y + d[1], z + d[2]], nums(a[2] ?? '0,0,0')))
         return
       }
+      case 'ride':
+      case 'load':
+      case 'fuel':
+        this.cartAct(kind, a)
+        return
       case 'kill':
         this.live = []
         return
@@ -191,7 +204,7 @@ export function replay(F: Scenes, setup?: (b: Bench) => void, only = /./): { bad
     const cells: [number, number, number][] = []
     for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) cells.push([ox + x, oy + y, oz + z])
     const want = new Map(cells.map(([x, y, z]) => [`${x - ox},${y - oy},${z - oz}`, stateName(AIR)]))
-    const where = new Map<number, number[]>()
+    const where = new Map<number, number[] | null>()
     const rows = new Map(log.split(';').filter(Boolean).map((t) => [Number(t.slice(0, t.indexOf('|'))), t.slice(t.indexOf('|') + 1)]))
     for (let t = 0; t <= scene.ticks; t++) {
       if (t > 0) {
@@ -216,7 +229,7 @@ export function replay(F: Scenes, setup?: (b: Bench) => void, only = /./): { bad
       for (const [at, kind, pos, ...rest] of acts) if (Number(at) === t) b.act(kind, nums(pos) as [number, number, number], rest)
       for (const c of rows.get(t)?.split(' ') ?? []) {
         const k = c.indexOf('=')
-        if (c[0] === '@') where.set(Number(c.slice(1, k)), nums(c.slice(k + 1)))
+        if (c[0] === '@') where.set(Number(c.slice(1, k)), c.endsWith('gone') ? null : nums(c.slice(k + 1)))
         else want.set(c.slice(0, k), stateName(S(c.slice(k + 1))))
       }
       ticks++
@@ -228,9 +241,12 @@ export function replay(F: Scenes, setup?: (b: Bench) => void, only = /./): { bad
       }
       b.bodies.forEach((e, i) => {
         const box = e.box()
-        const got = [(box.minX + box.maxX) / 2 - ox, box.minY - oy, (box.minZ + box.maxZ) / 2 - oz]
+        const more = e.row?.()
+        const got = more === null ? null : [(box.minX + box.maxX) / 2 - ox, box.minY - oy, (box.minZ + box.maxZ) / 2 - oz, ...(more ?? [])]
         const w = where.get(i)!
-        if (got.some((v, j) => Math.abs(v - w[j]) > 1e-5)) off.push(`实体 ${i} 我们 ${got}，原版 ${w}`)
+        // 朝向差一整圈不算差
+        const far = (v: number, j: number) => (j === 3 && more ? Math.abs(((((v - w![j]) % 360) + 540) % 360) - 180) > 0.01 : Math.abs(v - w![j]) > 1e-5)
+        if (!got || !w ? got !== w : got.some(far)) off.push(`实体 ${i} 我们 ${got}，原版 ${w}`)
       })
       if (off.length) {
         bad.push(`${name} 第 ${t} tick：${off.slice(0, 3).join('；')}`)

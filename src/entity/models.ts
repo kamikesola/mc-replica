@@ -14,6 +14,8 @@ export type Cube = [u: number, v: number, x: number, y: number, z: number, w: nu
 
 export interface PartDef {
   name: string
+  /** v27：接在哪个部件上（女巫的帽子、鼻子跟着头转）；pivot 是相对它的 */
+  parent?: string
   pivot: [number, number, number]
   rot?: [number, number, number]
   cubes: Cube[]
@@ -147,8 +149,57 @@ export const MODELS: Record<MobKind, ModelDef> = {
       spiderLeg('right_front_leg', -4, -1, -Q, -Q),
       spiderLeg('left_front_leg', 4, -1, Q, Q)
     ]
+  },
+  // v27：原版 SlimeModel 里面那一层：小一圈的身体、两只眼睛、嘴。外面的胶在 SLIME_OUTER
+  slime: {
+    texture: 'entity/slime/slime',
+    size: [64, 32],
+    parts: [
+      { name: 'cube', pivot: [0, 0, 0], cubes: [[0, 16, -3, 17, -3, 6, 6, 6]] },
+      { name: 'right_eye', pivot: [0, 0, 0], cubes: [[32, 0, -3.25, 18, -3.5, 2, 2, 2]] },
+      { name: 'left_eye', pivot: [0, 0, 0], cubes: [[32, 4, 1.25, 18, -3.5, 2, 2, 2]] },
+      { name: 'mouth', pivot: [0, 0, 0], cubes: [[32, 8, 0, 21, -3.5, 1, 1, 1]] }
+    ]
+  },
+  // v27：原版 WitchModel：村民的身体（头、袍子、抱在胸前的手、两条腿），大鼻子上一颗痣，四节越来越歪的帽子
+  witch: {
+    texture: 'entity/witch',
+    size: [64, 128],
+    parts: [
+      { name: 'head', pivot: [0, 0, 0], cubes: [[0, 0, -4, -10, -4, 8, 10, 8]] },
+      { name: 'brim', parent: 'head', pivot: [-5, -10.03125, -5], cubes: [[0, 64, 0, 0, 0, 10, 2, 10]] },
+      { name: 'brim2', parent: 'brim', pivot: [1.75, -4, 2], rot: [-0.05235988, 0, 0.02617994], cubes: [[0, 76, 0, 0, 0, 7, 4, 7]] },
+      { name: 'brim3', parent: 'brim2', pivot: [1.75, -4, 2], rot: [-0.10471976, 0, 0.05235988], cubes: [[0, 87, 0, 0, 0, 4, 4, 4]] },
+      { name: 'brim4', parent: 'brim3', pivot: [1.75, -2, 2], rot: [-0.20943952, 0, 0.10471976], cubes: [[0, 95, 0, 0, 0, 1, 2, 1, 0.25]] },
+      { name: 'nose', parent: 'head', pivot: [0, -2, 0], cubes: [[24, 0, -1, -1, -6, 2, 4, 2]] },
+      { name: 'mole', parent: 'nose', pivot: [0, -2, 0], cubes: [[0, 0, 0, 3, -6.75, 1, 1, 1, -0.25]] },
+      { name: 'body', pivot: [0, 0, 0], cubes: [[16, 20, -4, 0, -3, 8, 12, 6], [0, 38, -4, 0, -3, 8, 20, 6, 0.5]] },
+      { name: 'arms', pivot: [0, 3, -1], rot: [-0.75, 0, 0], cubes: [[44, 22, -8, -2, -2, 4, 8, 4], [44, 22, 4, -2, -2, 4, 8, 4, 0, true], [40, 38, -4, 2, -2, 8, 4, 4]] },
+      { name: 'right_leg', pivot: [-2, 12, 0], cubes: [[0, 22, -2, 0, -2, 4, 12, 4]] },
+      { name: 'left_leg', pivot: [2, 12, 0], cubes: [[0, 22, -2, 0, -2, 4, 12, 4, 0, true]] }
+    ]
+  },
+  // v27：原版 EndermanModel：很长的手脚；头分两层，张嘴的时候外面那层往上抬
+  enderman: {
+    texture: 'entity/enderman/enderman',
+    size: [64, 32],
+    parts: [
+      { name: 'head', pivot: [0, -13, 0], cubes: [[0, 0, -4, -8, -4, 8, 8, 8]] },
+      { name: 'jaw', parent: 'head', pivot: [0, 0, 0], cubes: [[0, 16, -4, -8, -4, 8, 8, 8, -0.5]] },
+      { name: 'body', pivot: [0, -14, 0], cubes: [[32, 16, -4, 0, -2, 8, 12, 4]] },
+      { name: 'right_arm', pivot: [-5, -12, 0], cubes: [[56, 0, -1, -2, -1, 2, 30, 2]] },
+      { name: 'left_arm', pivot: [5, -12, 0], cubes: [[56, 0, -1, -2, -1, 2, 30, 2, 0, true]] },
+      { name: 'right_leg', pivot: [-2, -5, 0], cubes: [[56, 0, -1, 0, -1, 2, 30, 2]] },
+      { name: 'left_leg', pivot: [2, -5, 0], cubes: [[56, 0, -1, 0, -1, 2, 30, 2, 0, true]] }
+    ]
   }
 }
+
+/** 史莱姆外面那层半透明的胶（v27，原版 SlimeOuterLayer） */
+export const SLIME_OUTER: ModelDef = { ...MODELS.slime, parts: [{ name: 'outer', pivot: [0, 0, 0], cubes: [[0, 0, -4, 16, -4, 8, 8, 8]] }] }
+
+/** 末影人的眼睛（v27，原版 EnderEyesLayer），和蜘蛛的一样自己发光 */
+export const ENDERMAN_EYES: ModelDef = { ...MODELS.enderman, texture: 'entity/enderman/enderman_eyes', parts: [MODELS.enderman.parts[0]] }
 
 /** 蜘蛛的眼睛（原版 SpiderEyesLayer）：同一个模型，贴 spider_eyes，不受光照影响（晚上也亮） */
 export const SPIDER_EYES: ModelDef = { ...MODELS.spider, texture: 'entity/spider_eyes' }

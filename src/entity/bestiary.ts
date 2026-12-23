@@ -1,0 +1,20 @@
+import { Mob, type MobSave } from './mob'
+import { Monster } from './monster'
+import { Enderman } from './enderman'
+import { Slime } from './slime'
+import { Witch } from './witch'
+import { isMonsterKind, type MobKind, type MonsterKind } from './types'
+
+/**
+ * 每种生物用哪个类（v27）。新加一种怪物：types.ts 的 MONSTER_KINDS 加上名字，AI 不一样的在这里登记自己的类；没登记的就是普通的 Monster。
+ */
+const CLASSES: Partial<Record<MonsterKind, typeof Monster>> = { slime: Slime, witch: Witch, enderman: Enderman }
+
+const classOf = (kind: MobKind): typeof Mob => (isMonsterKind(kind) ? ((CLASSES[kind] ?? Monster) as unknown as typeof Mob) : Mob)
+
+export function createMob(kind: MobKind, x: number, y: number, z: number, yaw = 0): Mob {
+  return new (classOf(kind))(kind, x, y, z, yaw)
+}
+
+/** 读存档、区块回来的时候 */
+export const loadMob = (s: MobSave): Mob => classOf(s.kind).load(s)

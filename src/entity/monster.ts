@@ -11,6 +11,7 @@ import { MOB_NAMES, type MonsterKind } from './types'
 
 /**
  * 怪物（v11.1）：僵尸、骷髅、苦力怕、蜘蛛。身体、受伤、走路和动物共用（mob.ts），这里是它们的 AI 和特有的东西。
+ * v27：史莱姆、女巫、末影人各有各的文件（slime.ts、witch.ts、enderman.ts），都继承这里的 Monster；哪一种用哪个类在 bestiary.ts。
  *
  * 找目标（原版 NearestAttackableTargetGoal / HurtByTargetGoal / TargetGoal）：
  *   每 2 tick 有 1/5 的概率找一次：跟踪距离以内（僵尸 35 格、别的 16 格；玩家潜行时 × 0.8）、看得见（眼睛到眼睛没有方块挡着）、
@@ -57,6 +58,14 @@ export interface HostileWorld {
   shoot(a: Arrow): void
   /** 爆炸（苦力怕） */
   explode(m: Monster, x: number, y: number, z: number, radius: number): void
+  /** v27：扔出一个东西（女巫的药水） */
+  throwItem?(t: ThrownItem): void
+  /** v27：想从 a 传送到 b（末影人）：返回 false 就不许（mod 拦下了）；两头冒紫色的星星 */
+  teleport?(m: Monster, from: Vec3, to: Vec3): boolean
+  /** v27：掉下一个方块（末影人死的时候手里拿着的，按精准采集掉） */
+  dropBlock?(state: number, at: Vec3): void
+  /** v27：女巫头上冒紫色的星星（只管画） */
+  sparkle?(m: Monster): void
 }
 
 const f32 = Math.fround
@@ -103,13 +112,13 @@ export class Monster extends Mob {
   declare readonly kind: MonsterKind
   /** 目标是玩家（我们的怪物只打玩家） */
   hasTarget = false
-  private unseen = 0
+  protected unseen = 0
   /** 多久没“做事”了（原版 noActionTime：亮的地方涨得快；离玩家 32 格外、超过 600 就可能消失） */
   noActionTime = 0
   /** 在攻击（原版 isAggressive）：僵尸手举高、骷髅拉弓的姿势 */
   aggressive = false
   // 近战
-  private attackCooldown = 0
+  protected attackCooldown = 0
   private pathRecalc = 0
   private pathedTarget: Vec3 | null = null
   private raiseArmTicks = 0
@@ -121,12 +130,12 @@ export class Monster extends Mob {
   // 骷髅
   /** 拉弓拉了多久（原版 getTicksUsingItem）；-1 = 没在拉 */
   usingBow = -1
-  private seeTime = 0
+  protected seeTime = 0
   private strafingTime = -1
   private strafeCW = false
   private strafeBack = false
   private bowAttackTime = -1
-  private bowTargetBlock: string | null = null
+  protected bowTargetBlock: string | null = null
   // 苦力怕
   swell = 0
   prevSwell = 0
@@ -139,7 +148,7 @@ export class Monster extends Mob {
   // 蜘蛛
   private leaping = false
   /** 活了多少 tick（原版 tickCount：目标的 Goal 每 2 tick 才检查一次） */
-  private ticks = 0
+  protected ticks = 0
 
   constructor(kind: MonsterKind, x: number, y: number, z: number, yaw = 0) {
     super(kind, x, y, z, yaw)
@@ -164,7 +173,7 @@ export class Monster extends Mob {
     return brightnessCurve(rawBrightness(h, Math.floor(p.x), Math.floor(p.y + this.body.body.eye), Math.floor(p.z)))
   }
 
-  private followRange(): number {
+  protected followRange(): number {
     return this.type.attributes?.follow_range ?? 16
   }
 
@@ -256,7 +265,7 @@ export class Monster extends Mob {
     if (!looked && !this.lookTarget) this.headYaw = approachDeg(this.headYaw, this.yaw, 10)
   }
 
-  private setGoal(g: string): void {
+  protected setGoal(g: string): void {
     if (this.goal === g) return
     // 换下来的目标收尾（原版各 Goal.stop）
     if (this.goal === 'bow') {
@@ -275,14 +284,14 @@ export class Monster extends Mob {
     }
   }
 
-  private sees(_world: MobWorld, h: HostileWorld, p: MobPlayer): boolean {
+  protected sees(_world: MobWorld, h: HostileWorld, p: MobPlayer): boolean {
     const b = this.body
     return h.lineOfSight({ x: b.pos.x, y: b.pos.y + b.body.eye, z: b.pos.z }, { x: p.x, y: p.eyeY, z: p.z })
   }
 
   // ---------------------------------------------------------------- 目标
 
-  private updateTarget(world: MobWorld, h: HostileWorld, p: MobPlayer | null): void {
+  protected updateTarget(world: MobWorld, h: HostileWorld, p: MobPlayer | null): void {
     const ok = !!p && p.alive && p.targetable !== false
     const range = this.followRange()
     if (this.hasTarget) {
@@ -301,11 +310,17 @@ export class Monster extends Mob {
     }
     if (!ok || this.ticks % 2 !== 0 || world.random() >= 1 / 5) return
     if (this.kind === 'spider' && this.magic(world) >= 0.5) return
+    if (!this.notices(p!)) return
     // v26：隐身的走近了才看得见（原版 TargetingConditions：最少 2 格）
     const vis = Math.max(range * visibility(p!, this.kind), 2)
     if (dist2(this.body.pos, p!) > vis * vis || !this.sees(world, h, p!)) return
     this.hasTarget = true
     this.unseen = 0
+  }
+
+  /** v27：愿不愿意主动找这个玩家（史莱姆只管高低差 4 格以内的） */
+  protected notices(_p: MobPlayer): boolean {
+    return true
   }
 
   /** v18：怪物都是 5 点经验，小僵尸 × 2.5（原版 Monster.xpReward、Zombie.getBaseExperienceReward） */
@@ -324,7 +339,7 @@ export class Monster extends Mob {
 
   // ---------------------------------------------------------------- 近战
 
-  private meleeTick(world: MobWorld, h: HostileWorld, p: MobPlayer, speed: number): void {
+  protected meleeTick(world: MobWorld, h: HostileWorld, p: MobPlayer, speed: number): void {
     const b = this.body
     const r = world.random
     this.setGoal('melee')
@@ -354,7 +369,7 @@ export class Monster extends Mob {
     }
   }
 
-  private inReach(p: MobPlayer): boolean {
+  protected inReach(p: MobPlayer): boolean {
     const b = this.body
     const w = b.body.width / 2 + REACH
     const mine = new AABB(b.pos.x - w, b.pos.y, b.pos.z - w, b.pos.x + w, b.pos.y + b.body.height, b.pos.z + w)
@@ -362,7 +377,7 @@ export class Monster extends Mob {
     return mine.intersects(new AABB(p.x - pw, p.y, p.z - pw, p.x + pw, p.y + (p.height ?? 1.8), p.z + pw))
   }
 
-  private swing(): void {
+  protected swing(): void {
     if (!this.swinging || this.swingTime >= 3 || this.swingTime < 0) {
       this.swingTime = -1
       this.swinging = true
@@ -373,7 +388,7 @@ export class Monster extends Mob {
    * 打（原版 Mob.doHurtTarget）。僵尸：自己着火、手上没东西时，有 难度系数 × 0.3 的概率把人点着 2 × 难度系数 秒
    * （难度系数是原版的“区域难度”：简单 0.75、普通 1.5、困难 2.25，世界玩久了、月圆会再高一点，这里不算）
    */
-  private doHurtTarget(world: MobWorld, h: HostileWorld): void {
+  protected doHurtTarget(world: MobWorld, h: HostileWorld): void {
     // v26：力量每级 +3，虚弱每级 −4
     const damage = Math.max(0, attributeValue(this.vitals.effectMods, 'attack_damage', this.type.attributes?.attack_damage ?? 2))
     if (!h.attackPlayer(this, damage)) return
@@ -508,9 +523,9 @@ export class Monster extends Mob {
   // ---------------------------------------------------------------- 闲着
 
   /** 没目标：闲逛（僵尸、骷髅 1.0 倍速，苦力怕、蜘蛛 0.8）；骷髅着火了先躲太阳 */
-  private idleTick(world: MobWorld, h: HostileWorld): void {
+  protected idleTick(world: MobWorld, h: HostileWorld): void {
     const b = this.body
-    if (this.goal === 'melee' || this.goal === 'bow' || this.goal === 'swell') this.setGoal('idle')
+    if (this.goal === 'melee' || this.goal === 'bow' || this.goal === 'swell' || this.goal === 'freeze') this.setGoal('idle')
     if (this.goal === 'stroll' || this.goal === 'shade') {
       if (!this.path || this.path.length === 0 || this.goalTicks > 200) this.setGoal('idle')
       return
@@ -537,12 +552,12 @@ export class Monster extends Mob {
     }
   }
 
-  private seesSky(h: HostileWorld, p: Vec3): boolean {
+  protected seesSky(h: HostileWorld, p: Vec3): boolean {
     return (h.light(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))?.sky ?? 0) >= 15
   }
 
   /** 看（原版 LookAtPlayerGoal 8 格、RandomLookAroundGoal） */
-  private lookAround(world: MobWorld, p: MobPlayer | null): void {
+  protected lookAround(world: MobWorld, p: MobPlayer | null): void {
     const b = this.body
     const r = world.random
     if (this.lookTicks > 0) {
@@ -563,7 +578,7 @@ export class Monster extends Mob {
 
 /** 怪物作为箭的“射手”（射手自己不会被刚射出的箭射中） */
 const targets = new WeakMap<Mob, ReturnType<typeof mobTarget>>()
-export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; kind: string; mob: Mob; vitals: Vitals; hurtByArrow(d: number, a: Arrow): boolean; hurtByThrown(t: ThrownItem): void } {
+export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; kind: string; mob: Mob; vitals: Vitals; hurtByArrow(d: number, a: Arrow): boolean | 'missed'; hurtByThrown(t: ThrownItem): void } {
   let t = targets.get(m)
   if (!t) {
     t = {
@@ -579,8 +594,9 @@ export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; k
       get height() {
         return m.body.body.height
       },
-      hurtByArrow(d: number, a: Arrow): boolean {
+      hurtByArrow(d: number, a: Arrow): boolean | 'missed' {
         if (m.dead) return false
+        if (m.dodges) return m.hurtBy('arrow', d, { byPlayer: a.fromPlayer }) ? 'missed' : false
         const k = a.knockbackDir
         // v19：火矢先点着（没伤到再灭掉）；冲击：往箭飞的方向再推一下（原版 AbstractArrow.doKnockback）
         const fire = m.vitals.fireTicks

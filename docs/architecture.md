@@ -198,6 +198,19 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - `items/builtinLoot.ts`：没有原版战利品表时庄稼、树叶、草掉什么
 - `worldgen/feature/tree.ts`：`setDirtAt` 走 `setLog`（泥土算进原木集合）；`updateLeaves` 按 Java HashSet 的顺序取（`JavaPosSet`），所以结果和绝对坐标有关
 
+### 史莱姆、女巫、末影人（v27）
+
+- `entity/bestiary.ts`：`createMob`、`loadMob` 按种类挑类。加一种怪物：`MONSTER_KINDS` 加名字，AI 继承 `Monster` 写一个文件并在这里登记，`models.ts` 补模型，`gen-entities.py` 的 `MONSTERS` 补名字重新导出
+- `Monster` 里 `updateTarget`、`meleeTick`、`idleTick`、`lookAround` 是给子类用的积木；子类重写 `ai`。“每 2 tick 才跑一次的目标”用 `this.ticks <= 1 || this.ticks % 2 === 0` 判断，和原版 `GoalSelector` 一样
+- `Mob` 新加的口子：`offspring`（尸体消失时留下的）、`dropsOnDeath`（战利品表以外的）、`persistent`（不会自己消失）、`dodges`（射不中，箭接着飞：`hurtByArrow` 返回 `'missed'`）、`restore`（读自己的存档字段，`MobSave.size`、`carried`）
+- `HostileWorld` 新加的可选方法：`throwItem`、`teleport`（返回 false 就不许，mod 的事件从这里走）、`dropBlock`、`sparkle`；`MobPlayer` 多了 `look`、`health`、`velocity`、`hasEffect`
+- 末影人把 `vitals.hurt` 包了一层：不是活物造成的伤害有 9/10 的概率传送。在 `livingTick` 里挨的伤先记着，走完这一 tick 再传送
+- `entity/teleport.ts` 的 `landing`：末影人和紫颂果共用
+- `Vitals.resist`：这种伤害打几折（女巫）；`Player.stepHeight`：走多高的台阶不用跳（末影人 1 格）
+- 刷怪：`NaturalWorld.slimy`（Worker 按群系给出，和怪物表一起缓存）、`seed`、`moonPhase`、`allow`
+- `Control.cooldowns`：物品冷却，物品名 → 还剩几 tick，`UI` 每帧读它画快捷栏上的白层
+- 部件可以有 `parent`，`buildModel` 按数组顺序接，父部件要写在前面
+
 ### 酿造和药水（v26）
 
 - `items/potions.json`：药水、配方、每种效果改的属性，由 `make-brew-fixture.py` 从原版导出，游戏直接用它。`items/potions.ts` 把 mod 的 `potions`、`brewing` 接在后面；`ItemStack.potion` 是种类，瓶子没写就是水（`potionStack` 会把水瓶的这一项去掉，好和老存档的叠在一起）
@@ -492,6 +505,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/machines.test.ts` | 会掉的方块、发射器、投掷器、火焰弹、漏斗和原版服务端对照（27866 个状态、505 次运行）；红石怎么触发、读原版存档、小盒子模型（v22） |
 | `tests/rails.test.ts` | 389 个铁轨和矿车场景逐 tick、每辆车的位置和下车点和原版服务端对照；打碎、TNT 矿车、存档、放铁轨放车、准星、发射器（v25） |
 | `tests/brewing.test.ts` | 281 种配方、120 座酿造台、160 串效果、57 只猪的落地、60 瓶喷溅、24 团药水云、药箭、属性，和原版服务端对照；界面、存档、合成药箭、发射器（v26） |
+| `tests/monsters27.test.ts` | 2352 个史莱姆区块、69 个史莱姆场景、24 次分裂、90 个女巫场景、120 次传送、220 个对视角度、64 个翻脸过程、42 次挨打、300 次拿放方块，随机数换成同一条“纸带”后和原版服务端对照；刷怪规则、存档、掉落（v27） |
 | `tests/pistons.test.ts` | 462 个活塞场景逐 tick、实体的位置、每个状态推不推得动和原版服务端对照；掉落、推到一半存档、世界边界、mod 拦截（v24）。重放用的小世界在 `tests/circuitBench.ts`，和电路的测试共用 |
 | `tests/circuits.test.ts` | 150 个红石电路逐 tick、每个状态的信号和支撑、阳光探测器、标靶和原版服务端对照；零件掉落、红石线的点、陷阱箱（v23） |
 | `tests/weather.test.ts` | 天气循环、降水、天黑程度、积雪结冰、火、闪电和原版服务端对照；着火和下雨、雷暴刷怪、闪电苦力怕、避雷针的红石、存档、颜色（v20） |

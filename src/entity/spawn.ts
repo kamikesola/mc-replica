@@ -154,7 +154,7 @@ function rulesOk(level: SpawnLevel, t: EntityTypeInfo, x: number, y: number, z: 
   const r = t.rule
   if (r.kind === 'tag') return inTag(below, `minecraft:${r.tag}`) && bright
   if (r.kind === 'turtle') return y < level.seaLevel + 4 && inTag(below, 'minecraft:sand') && bright
-  if (r.kind === 'unknown' || r.kind === 'monster') return false // 炽足兽：下界的，我们只在主世界放；怪物不在区块生成时放
+  if (r.kind === 'unknown' || r.kind === 'monster' || r.kind === 'slime') return false // 炽足兽：下界的，我们只在主世界放；怪物不在区块生成时放
   // 北极熊：冻洋里站在冰上，别的地方按普通动物（草方块）
   if (level.biomeInTag(level.biome(x, y, z), `minecraft:${r.biomeTag}`)) return bright && inTag(below, `minecraft:${r.tag}`)
   return inTag(below, 'minecraft:animals_spawnable_on') && bright

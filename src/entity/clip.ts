@@ -30,13 +30,14 @@ export interface ClipHit {
 export function clipBlocks(shape: ShapeFn, from: Vec3, to: Vec3): ClipHit | null {
   // 原版 VoxelShape.clip：太短的线不算
   if ((to.x - from.x) ** 2 + (to.y - from.y) ** 2 + (to.z - from.z) ** 2 < 1e-7) return null
-  // 原版 traverseBlocks：两端各往外延 1e-7（Mth.lerp(-1e-7, to, from)）
-  const ax = to.x + (from.x - to.x) * (1 + 1e-7)
-  const ay = to.y + (from.y - to.y) * (1 + 1e-7)
-  const az = to.z + (from.z - to.z) * (1 + 1e-7)
-  const bx = from.x + (to.x - from.x) * (1 + 1e-7)
-  const by = from.y + (to.y - from.y) * (1 + 1e-7)
-  const bz = from.z + (to.z - from.z) * (1 + 1e-7)
+  // 原版 traverseBlocks：两端各往外延 1e-7（Mth.lerp(-1e-7, to, from)）。写法要和原版一样：
+  // 正好斜着穿过格子的棱时，先走哪一格看的就是最后一位小数（v27 用末影人拿方块对出来的）
+  const ax = from.x + -1e-7 * (to.x - from.x)
+  const ay = from.y + -1e-7 * (to.y - from.y)
+  const az = from.z + -1e-7 * (to.z - from.z)
+  const bx = to.x + -1e-7 * (from.x - to.x)
+  const by = to.y + -1e-7 * (from.y - to.y)
+  const bz = to.z + -1e-7 * (from.z - to.z)
   let x = Math.floor(ax)
   let y = Math.floor(ay)
   let z = Math.floor(az)

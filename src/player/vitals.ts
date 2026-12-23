@@ -186,6 +186,8 @@ export class Vitals {
   undead = false
   /** v26：别的加不上的效果（蜘蛛不怕中毒） */
   immuneTo: readonly string[] = []
+  /** v27：这种伤害打几折（女巫不太怕魔法）；没有就是照扣 */
+  resist: ((type: string) => number) | null = null
   /** 摔不伤（v11：鸡） */
   fallDamageImmune = false
   /** 创造模式（原版 abilities.invulnerable）：只有掉出世界、/kill 能伤到；不饿；不摔 */
@@ -285,6 +287,7 @@ export class Vitals {
   private actuallyHurt(type: string, amount: number): void {
     amount = this.afterArmor(type, amount)
     amount = this.afterResistance(type, amount)
+    if (this.resist) amount = f32(amount * f32(this.resist(type)))
     const g = f32(Math.max(amount - this.absorption, 0))
     this.setAbsorption(f32(this.absorption - f32(amount - g)))
     if (g !== 0) {

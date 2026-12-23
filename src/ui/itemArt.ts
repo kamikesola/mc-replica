@@ -18,6 +18,8 @@ const SHAPES: Record<string, string[]> = {
   book: ['................', '................', '...kkkkkkkkk....', '..kmmmmmmmmlk...', '..kmlllllllmk...', '..kmmmmmmmmmk...', '..kmmmmmmmmmk...', '..kmmmmmmmmmk...', '..kmmmmmmmmmk...', '..kmmmmmmmmmk...', '..kdddddddddk...', '..kppppppppk....', '..kpppppppppk...', '...kkkkkkkkkk...', '................', '................'],
   ingot: ['................', '................', '................', '................', '.....kkkkkkkk...', '....kllllllmmk..', '...kllllllmmdk..', '..kllllllmmddk..', '..kkkkkkkkkddk..', '..kmmmmmmmkdk...', '..kmmmmmmmkk....', '..kkkkkkkkk.....', '................', '................', '................', '................'],
   gem: ['................', '................', '.....kkkkkk.....', '....klllmmmk....', '...kllllmmmdk...', '..klllllmmmmdk..', '..kkkkkkkkkkkk..', '..kllmmmmmmddk..', '...kllmmmmddk...', '....kllmmddk....', '.....klmmdk.....', '......kmdk......', '.......kk.......', '................', '................', '................'],
+  // v27
+  pearl: ['................', '................', '.....kkkkkk.....', '....kmmmmmmk....', '...kmllmmmmmk...', '..kmlllmmmmddk..', '..kmllmmmmmddk..', '..kmmmmmmmmddk..', '..kmmmmmmmdddk..', '..kmmmmmmddddk..', '..kmmmmddddddk..', '...kmdddddddk...', '....kddddddk....', '.....kkkkkk.....', '................', '................'],
   lump: ['................', '................', '................', '......kkkk......', '....kkllmmkk....', '...kllllmmmmk...', '..klllmmmmmddk..', '..kllmmmkmmmdk..', '..klmmmmmmmddk..', '...kmmkmmmddk...', '...kmmmmmdddk...', '....kkddddkk....', '......kkkk......', '................', '................', '................'],
   stick: ['................', '................', '.............ss.', '............sst.', '...........sst..', '..........sst...', '.........sst....', '........sst.....', '.......sst......', '......sst.......', '.....sst........', '....sst.........', '...sst..........', '..sst...........', '..tt............', '................'],
   flint_and_steel: ['................', '................', '...kkkkk........', '..klmmmmk.......', '.klmkkkmmk......', '.kmk...kmdk.....', '.kmk....kk......', '.kmk............', '.kmmk....yyy....', '..kmdk..yffgy...', '...kk..yfffggy..', '.......yffgggy..', '........yfggy...', '.........yyy....', '................', '................'],
@@ -148,6 +150,11 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   skeleton_spawn_egg: egg('#c1c1c1', '#494949'),
   creeper_spawn_egg: egg('#0da70b', '#1a1a1a'),
   spider_spawn_egg: egg('#342d27', '#a80e0e'),
+  // v27（末影人的蛋原版是黑底黑斑，这里的斑点用它眼睛的紫色，不然看不出来）
+  slime_spawn_egg: egg('#51a03e', '#7ebf6e'),
+  witch_spawn_egg: egg('#340000', '#51a03e'),
+  enderman_spawn_egg: egg('#161616', '#cc4ff0'),
+  ender_pearl: ['pearl', ['#9ff0dc', '#2f8a7c', '#14504a', '#062522']],
   bone: ['bone', ['#f4f1e2', '#d2ccb4', '#a8a288', '#5e5a48']],
   string: ['string', ['#e8e8e8', '#c8c8c8', '#a0a0a0', '#606060']],
   leather: ['hide', MATERIAL.leather],

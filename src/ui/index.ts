@@ -52,6 +52,7 @@ export default class UI {
   playButton = $<HTMLButtonElement>('play')
   status = $('loadingStatus')
   hotbar = $('hotbar')
+  private cooling = false
 
   /** 心、饥饿值、氧气（v10.4） */
   hud: Hud
@@ -863,6 +864,12 @@ export default class UI {
       const held = inv[this.control.slot]
       $('slotName').textContent = held ? stackName(held) : ''
       if (this.inventoryOpen) this.renderInventory()
+    }
+    // v27：扔完末影珍珠、吃完紫颂果要等一秒：格子上盖一层白的，慢慢降下去（原版的物品冷却）
+    const cd = this.control.cooldowns
+    if (cd.size || this.cooling) {
+      this.cooling = cd.size > 0
+      this.hotbar.querySelectorAll<HTMLElement>('.slot').forEach((el, i) => el.style.setProperty('--cd', `${((cd.get(inv[i]?.item ?? '') ?? 0) / 20) * 100}%`))
     }
     // v10.3：容器界面：方块没了 / 走远了就关掉；熔炉每帧刷新（进度条、烧出来的东西）
     if (this.inventoryOpen && this.container) {

@@ -129,7 +129,7 @@ function fakeWorld() {
     listenSignal: (b) => void falls.push(['听', b]),
     splash: (x, y, z, potion, lingering) => void weather.booms.push([x, y, z, potion, lingering] as never),
     explode: (x, y, z, power, fire) => void weather.booms.push([x, y, z, power, fire]),
-    summon: (kind, x, y, z) => /^(pig|zombie|tnt)$/.test(kind) && !!weather.mobs.push([kind, x, y, z]),
+    summon: (kind, x, y, z, opts) => /^(pig|zombie|tnt|slime|enderman)$/.test(kind) && !!weather.mobs.push([kind, x, y, z, ...(opts?.size || opts?.carrying ? [opts.size ?? opts.carrying] : [])] as never),
     rules: { doWeatherCycle: { type: 'boolean', get: () => weather.cycle, set: (v) => void (weather.cycle = !!v) }, snowAccumulationHeight: { type: 'number', get: () => weather.snow, set: (v) => void (weather.snow = Number(v)) } }
   }
   return { bridge, box, falls, state, weather, messages, drops, inventory, chunks, xp, xpDrops }
@@ -669,4 +669,38 @@ test('v26：示例脚本：治疗药水砸在豆芽旁边，豆芽长一级', ()
   host.emit('splash', { x: 0.5, y: 5.1, z: 0.5, item: { id: 'minecraft:splash_potion', count: 1, potion: 'minecraft:healing' } })
   assert.match(fullStateName(g.bridge.getBlock(1, 5, 1)!), /^garden:bean_plant/)
   assert.match(fullStateName(g.bridge.getBlock(6, 5, 1)!), /^garden:bean_sprout/)
+})
+
+test('v27：spawn、teleport 事件能拦；/summon 和 mc.world.summon 能写史莱姆多大、末影人拿着什么', () => {
+  const g = fakeWorld()
+  const host = new ScriptHost(g.bridge)
+  host.input('/summon slime 1 2 3 4')
+  host.input('/summon enderman 1 2 3 tnt')
+  assert.deepEqual(g.weather.mobs.slice(-2), [['slime', 1, 2, 3, 4], ['enderman', 1, 2, 3, S('minecraft:tnt')]])
+  assert.match(host.input('/summon slime 1 2 3 200')[0], /1 到 127/)
+  assert.match(host.input('/summon pig 1 2 3 4')[0], /后面没有别的可写/)
+  host.load([
+    scriptMod(
+      'm',
+      `mc.on('spawn', (e) => { if (e.entity === 'minecraft:enderman') e.cancel() })
+       mc.on('teleport', (e) => { if (e.to.y < 0) e.cancel(); mc.player.message(e.entity) })
+       mc.command('big', () => { mc.world.summon('slime', 1, 2, 3, { size: 8 }); mc.world.summon('enderman', 1, 2, 3, { carrying: 'melon' }); return 'ok' })`
+    )
+  ])
+  const at = { x: 1, y: 2, z: 3 }
+  assert.equal(host.emit('spawn', { entity: 'minecraft:enderman', ...at }).cancelled, true)
+  assert.equal(host.emit('spawn', { entity: 'minecraft:slime', ...at }).cancelled, false)
+  assert.equal(host.emit('teleport', { entity: 'minecraft:enderman', from: at, to: { x: 0, y: -5, z: 0 } }).cancelled, true)
+  assert.equal(host.emit('teleport', { entity: 'minecraft:player', from: at, to: at }).cancelled, false)
+  assert.deepEqual(host.input('/big'), ['ok'])
+  assert.deepEqual(g.weather.mobs.slice(-2), [['slime', 1, 2, 3, 8], ['enderman', 1, 2, 3, S('minecraft:melon')]])
+})
+
+test('v27：示例脚本：豆丛周围 8 格不刷怪', () => {
+  const g = fakeWorld()
+  const host = new ScriptHost(g.bridge)
+  host.load([garden])
+  g.bridge.setBlock(1, 5, 1, S('garden:bean_bush'))
+  const spawn = (x: number) => host.emit('spawn', { entity: 'minecraft:zombie', x, y: 5, z: 1.5 }).cancelled
+  assert.deepEqual([spawn(1.5), spawn(9.5), spawn(10.5)], [true, true, false])
 })

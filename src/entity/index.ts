@@ -16,10 +16,9 @@ import { PrimedTnt, TNT_FUSE } from './tnt'
 import { FallingBlock, type FallingBlockWorld } from './fallingBlock'
 import { dismountSpot, Minecart, type CartBody, type CartSave, type CartWorld } from './cart'
 import { shouldDespawn, spawnMonsters, type NaturalWorld } from './natural'
-import { isAnimalKind, isMonsterKind, type MobKind } from './types'
-
-/** 读存档 / 区块回来时：怪物是 Monster，动物是 Mob */
-const loadMob = (s: MobSave): Mob => (isMonsterKind(s.kind) ? Monster.load(s) : Mob.load(s))
+import { createMob, loadMob } from './bestiary'
+import { naturalSize, Slime } from './slime'
+import { isAnimalKind, type MobKind } from './types'
 
 /**
  * 所有动物（v11）：生成、每 tick、按区块存取、掉东西。
@@ -127,8 +126,9 @@ export class EntityManager {
 
   /** 新放一只（刷怪蛋、繁殖……；现在只有调试用：浏览器控制台里 game.control.entities.summon('zombie', x, y, z)） */
   summon(kind: MobKind, x: number, y: number, z: number, yaw = 0): Mob {
-    const m = isMonsterKind(kind) ? new Monster(kind, x, y, z, yaw) : new Mob(kind, x, y, z, yaw)
+    const m = createMob(kind, x, y, z, yaw)
     if (kind === 'sheep') m.color = randomSheepColor()
+    if (m instanceof Slime) m.setSize(naturalSize(Math.random))
     this.mobs.push(m)
     return m
   }
@@ -168,13 +168,17 @@ export class EntityManager {
       if (m.dead && !m.looted) {
         m.looted = true
         this.dropLoot(m)
+        m.dropsOnDeath(world)
         // v18：被玩家打死的（最后一次挨玩家打是 100 tick 内）给经验
         if (m.killedByPlayer) this.dropXp(m.pos.x, m.pos.y, m.pos.z, m.xpReward(world.random))
       }
       // 怪物离远了、和平模式：消失（v11.1）
-      if (m instanceof Monster && !m.dead && !m.removed && world.hostile && shouldDespawn(m, world.player, world.hostile.difficulty, world.random)) m.removed = true
+      if (m instanceof Monster && !m.dead && !m.removed && world.hostile && !(m.persistent && world.hostile.difficulty !== 'peaceful') && shouldDespawn(m, world.player, world.hostile.difficulty, world.random)) m.removed = true
       if (m.removed) {
-        if (m.dead) this.env.gone?.(m)
+        if (m.dead) {
+          alive.push(...m.offspring(world.random)) // v27：史莱姆分裂
+          this.env.gone?.(m)
+        }
         this.touched.add(key)
         continue
       }
@@ -437,7 +441,7 @@ export class EntityManager {
   /** 死了：按战利品表掉东西（没有战利品表时用一张最简单的表代替） */
   private async dropLoot(m: Mob): Promise<void> {
     if (m.isBaby && !(m instanceof Monster)) return // 幼崽不掉东西（原版 Animal 的 shouldDropLoot；小僵尸照样掉）
-    const ctx = { kind: m.kind, onFire: m.onFire, color: DYE[m.color], sheared: m.sheared, killedByPlayer: m.killedByPlayer, weapon: m.hitWith?.weapon, melee: m.hitWith?.melee }
+    const ctx = { kind: m.kind, onFire: m.onFire, color: DYE[m.color], sheared: m.sheared, killedByPlayer: m.killedByPlayer, weapon: m.hitWith?.weapon, melee: m.hitWith?.melee, size: m instanceof Slime ? m.size : undefined }
     let stacks: ItemStack[] | null = null
     const loot = this.env.loot
     if (loot?.has()) {
@@ -553,6 +557,14 @@ function fallbackDrops(m: Mob): ItemStack[] {
     out.push({ item: 'minecraft:string', count: n(0, 2) })
     if (m.killedByPlayer) out.push({ item: 'minecraft:spider_eye', count: n(-1, 1) })
   }
+  // v27：只有最小的史莱姆掉黏液球；女巫随机 1..3 样（木棍的机会是别的两倍），外加 4..8 个红石粉
+  if (m instanceof Slime && m.tiny) out.push({ item: 'minecraft:slime_ball', count: n(0, 2) })
+  if (m.kind === 'witch') {
+    const list = ['glowstone_dust', 'sugar', 'spider_eye', 'glass_bottle', 'gunpowder', 'stick', 'stick']
+    for (let k = 1 + Math.floor(Math.random() * 3); k > 0; k--) out.push({ item: `minecraft:${list[Math.floor(Math.random() * list.length)]}`, count: n(0, 2) })
+    out.push({ item: 'minecraft:redstone', count: n(4, 8) })
+  }
+  if (m.kind === 'enderman') out.push({ item: 'minecraft:ender_pearl', count: n(0, 1) })
   return out.filter((s) => s.count > 0)
 }
 

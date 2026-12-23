@@ -37,7 +37,7 @@ export interface BiomeData {
 
 /**
  * 原版大多数主世界群系的怪物表（BiomeDefaultFeatures.monsters(95, 5, 100, false)）：没有群系数据（公开版的 demo）时用它。
- * 我们只做了僵尸、骷髅、苦力怕、蜘蛛；别的（史莱姆、末影人、女巫、僵尸村民）抽到了就不刷，所以比原版少一点
+ * 僵尸村民还没做，抽到了就不刷
  */
 export const DEFAULT_MONSTERS: BiomeData['monsters'] = [
   { type: 'minecraft:spider', weight: 100, minCount: 4, maxCount: 4 },

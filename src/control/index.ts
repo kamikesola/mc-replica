@@ -21,6 +21,9 @@ import { DAMAGE, damageHas, EXHAUSTION, FOODS, Vitals, type Difficulty, type Foo
 import { EntityManager } from '../entity'
 import type { Mob, MobWorld } from '../entity/mob'
 import { mobTarget, Monster, type HostileWorld } from '../entity/monster'
+import { Enderman } from '../entity/enderman'
+import { makeSlime, oozeCount, Slime } from '../entity/slime'
+import { landing } from '../entity/teleport'
 import { Arrow, type ArrowTarget, type ArrowWorld } from '../entity/arrow'
 import { armorSlotOf, armorStats, hurtArmor } from '../items/armor'
 import { bowFov, bowPower } from '../items/bow'
@@ -48,7 +51,7 @@ import type { NaturalWorld } from '../entity/natural'
 import type { CreatureSpawner } from '../entity/spawn'
 import { explodedBlocks, explosionHit } from '../entity/explosion'
 import { lineOfSight } from '../entity/clip'
-import { fixedTime, serverSkyDarken } from '../sky/formulas'
+import { fixedTime, moonPhase, serverSkyDarken } from '../sky/formulas'
 import type { Sight } from '../sky'
 import { cos as mthCos } from '../terrain/worldgen/math/Mth'
 import { blockLootTable } from '../mod/content'
@@ -239,7 +242,7 @@ export default class Control {
         random: Math.random
       }),
       thrownWorld: () => this.thrownWorld(),
-      living: () => this.drenched(null),
+      living: () => this.drenched(null, true),
       gone: (m) => this.lastWord(m.vitals, m.pos, m.body.body.height, m),
       moverWorld: () => this.world,
       explodeTnt: (t) => this.explodeTnt(t),
@@ -493,7 +496,7 @@ export default class Control {
         this.shatter(t, { x: Math.floor(x), y: Math.floor(y) - 1, z: Math.floor(z), nx: 0, ny: 1, nz: 0 })
       },
       explode: (x, y, z, power, fire) => this.explode(null, x, y, z, power, { fire, damage: 'explosion' }),
-      summon: (kind, x, y, z) => {
+      summon: (kind, x, y, z, opts) => {
         // v21：点着的 TNT 也能放
         if (kind === 'tnt') {
           const t = this.entities.primeTnt(0, 0, 0)
@@ -507,12 +510,16 @@ export default class Control {
           return true
         }
         if (!isAnimalKind(kind) && !isMonsterKind(kind)) return false
-        this.entities.summon(kind, x, y, z, Math.random() * 360)
+        const m = this.entities.summon(kind, x, y, z, Math.random() * 360)
+        if (opts?.size !== undefined && m instanceof Slime) m.setSize(opts.size)
+        if (opts?.carrying !== undefined && m instanceof Enderman) m.carried = opts.carrying
         return true
       },
       rules: this.rules
     }
   }
+
+  mobGriefing = true
 
   /** 游戏规则（v20，原版 /gamerule 的几条；randomTickSpeed 在 ScriptHost 里） */
   readonly rules: Record<string, { type: 'boolean' | 'number'; get(): boolean | number; set(v: boolean | number): void }> = {
@@ -521,6 +528,8 @@ export default class Control {
     doFireTick: { type: 'boolean', get: () => this.terrain.fire.enabled, set: (v) => (this.terrain.fire.enabled = !!v) },
     // v21：打开以后 TNT 炸掉的方块也只留 1 / 4
     tntExplosionDropDecay: { type: 'boolean', get: () => this.tntDecay, set: (v) => (this.tntDecay = !!v) },
+    // v27：关了以后生物不改方块：末影人不搬、苦力怕不炸坑、羊吃草草还在
+    mobGriefing: { type: 'boolean', get: () => this.mobGriefing, set: (v) => (this.mobGriefing = !!v) },
     snowAccumulationHeight: { type: 'number', get: () => this.terrain.weather.snowLayers, set: (v) => (this.terrain.weather.snowLayers = Math.max(0, Math.min(8, Number(v)))) }
   }
 
@@ -534,7 +543,7 @@ export default class Control {
   /** 存档用 */
   get weatherSave() {
     const w = this.terrain.weather
-    return { weather: w.state.toJSON(), rules: { weatherCycle: w.cycle, fireTick: this.terrain.fire.enabled, snowLayers: w.snowLayers } }
+    return { weather: w.state.toJSON(), rules: { weatherCycle: w.cycle, fireTick: this.terrain.fire.enabled, snowLayers: w.snowLayers, mobGriefing: this.mobGriefing } }
   }
 
   /**
@@ -769,6 +778,10 @@ export default class Control {
    * 没有战利品表（没放数据包）时掉方块自己
    */
   private async dropLoot(x: number, y: number, z: number, s: number, tool?: ItemStack | null) {
+    for (const st of await this.lootOf(s, tool)) this.drops.push(popResource(x, y, z, st))
+  }
+
+  private async lootOf(s: number, tool?: ItemStack | null): Promise<ItemStack[]> {
     const name = blockLootTable(NAME_BY_BLOCK[BLOCK_OF[s]])
     let stacks: ItemStack[] | null = null
     if (hasLootTables()) {
@@ -780,7 +793,7 @@ export default class Control {
       const item = itemOfBlock(s)
       stacks = item ? [{ item, count: 1 }] : []
     }
-    for (const st of stacks) this.drops.push(popResource(x, y, z, st))
+    return stacks
   }
 
   /** 生存模式挖方块（v10，原版 MultiPlayerGameMode.continueDestroyBlock）：按住左键，每 tick 加一点进度（items/mining.ts） */
@@ -1039,7 +1052,7 @@ export default class Control {
     // v18：鸡蛋、雪球、附魔之瓶
     if (this.throwHeld()) return
     const food = edible(held)
-    if (!held || !food || this.using || this.useDelay > 0 || !this.vitals.canEat(food)) return
+    if (!held || !food || this.using || this.useDelay > 0 || this.cooldowns.has(held.item) || !this.vitals.canEat(food)) return
     this.using = { slot: this.slot, item: held.item, remaining: food.ticks, total: food.ticks }
   }
 
@@ -1049,6 +1062,8 @@ export default class Control {
    */
   private tickUsing(): void {
     if (this.useDelay > 0) this.useDelay--
+    for (const [k, n] of this.cooldowns) if (n <= 1) this.cooldowns.delete(k)
+      else this.cooldowns.set(k, n - 1)
     const u = this.using
     if (!u) {
       if (this.rightDown && this.control.isLocked && !this.vitals.dead && (!this.target || this.held?.item && (edible(this.held) || this.held.item === 'minecraft:bow' || thrownKind(this.held.item)))) this.startUsing(false)
@@ -1079,7 +1094,10 @@ export default class Control {
     const food = edible(this.held)!
     this.drink(this.held!)
     this.vitals.eat(food)
-    if (food.teleport) this.teleportRandomly(food.teleport)
+    if (food.teleport) {
+      this.teleportRandomly(food.teleport)
+      this.cooldowns.set('minecraft:chorus_fruit', 20) // v27
+    }
     // v16：mod 脚本的 eat 事件（吃完以后、手上的还没少）
     if (this.scripts?.listens('eat')) this.scripts.emit('eat', { item: { ...this.heldInfo()!, count: 1 } })
     // 生存模式：少一个；碗、玻璃瓶放回这一格（这一格还有别的就塞进背包，塞不下扔出去）
@@ -1103,23 +1121,14 @@ export default class Control {
     const maxY = minY + (this.terrain.info?.height ?? 384) - 1
     for (let i = 0; i < 16; i++) {
       const x = p.pos.x + (Math.random() - 0.5) * diameter
-      let y = Math.min(Math.max(p.pos.y + Math.floor(Math.random() * diameter) - diameter / 2, minY), maxY)
+      const y = Math.min(Math.max(p.pos.y + Math.floor(Math.random() * diameter) - diameter / 2, minY), maxY)
       const z = p.pos.z + (Math.random() - 0.5) * diameter
-      const bx = Math.floor(x)
-      const bz = Math.floor(z)
-      if (this.terrain.getBlock(bx, Math.floor(y), bz) === null) continue
-      let by = Math.floor(y)
-      while (by > minY && !collisionBoxes(this.world.block(bx, by - 1, bz)).length) by--
-      if (!collisionBoxes(this.world.block(bx, by - 1, bz)).length) continue
-      y = by
-      const b = p.body
-      const pos = { x, y, z }
-      if (collides(pos, b.width, b.height, this.world.shape)) continue
-      const box = AABB.body(pos, b.width, b.height)
-      let liquid = false
-      for (let yy = Math.floor(box.minY); yy <= Math.floor(box.maxY); yy++) if (FLUIDS[this.world.block(bx, yy, bz)].kind !== FluidKind.none) liquid = true
-      if (liquid) continue
-      this.teleport(x, y, z)
+      if (this.terrain.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)) === null) continue
+      // v27：落脚的规则和末影人用同一份（entity/teleport.ts）
+      const at = landing(this.world, { x, y, z }, p.body.width, p.body.height)
+      if (!at) continue
+      if (!this.mayTeleport('minecraft:player', p.pos, at, p.body)) return
+      this.teleport(at.x, at.y, at.z)
       this.vitals.fallDistance = 0
       return
     }
@@ -1219,7 +1228,8 @@ export default class Control {
       return
     }
     if (this.sleeping || this.vitals.dead) return
-    const monsters = this.entities.mobs.filter((m) => m instanceof Monster && !m.dead).map((m) => AABB.body(m.pos, m.body.body.width, m.body.body.height))
+    // 史莱姆不算（原版只看 Monster 类，史莱姆不是）
+    const monsters = this.entities.mobs.filter((m) => m instanceof Monster && m.kind !== 'slime' && !m.dead).map((m) => AABB.body(m.pos, m.body.body.width, m.body.body.height))
     const { problem, setSpawn } = checkSleep(this.world, b, { natural: true, isDay: this.isDay, creative: this.mode === 'creative', pos: this.player.pos, monsters })
     if (setSpawn) this.setRespawn(b.head)
     if (problem) {
@@ -1722,9 +1732,17 @@ export default class Control {
         armorPieces: this.inventory.armor.filter(Boolean).length,
         head: this.inventory.armor[3]?.item ?? null,
         width: this.player.body.width,
-        height: this.player.body.height
+        height: this.player.body.height,
+        // v27：末影人看他往哪看，女巫看他的血和效果
+        look: this.lookDirection,
+        health: this.vitals.health,
+        velocity: this.player.velocity,
+        hasEffect: (id) => this.vitals.effects.has(id)
       },
       hostile: this.hostileWorld(),
+      griefing: this.mobGriefing,
+      crowded: (box, except) =>
+        this.entities.mobs.some((m) => m !== except && !m.dead && box.intersects(AABB.body(m.pos, m.body.body.width, m.body.body.height))) || this.entities.carts.some((c) => !c.removed && box.intersects(c.box)),
       love: { mate: (m) => this.entities.findMate(m), breed: (a, b) => this.breed(a, b) },
       sparkle: (m, kind, n) => this.sparkle(m, kind, n),
       setBlock: (x, y, z, s) => this.terrain.updateBlock(x, y, z, s),
@@ -1801,7 +1819,7 @@ export default class Control {
   /** 手上是鸡蛋、雪球、附魔之瓶（v26：喷溅药水、滞留药水）就扔出去（原版 Projectile.spawnProjectileFromRotation）：从眼睛下面 0.1 格，加上玩家自己的速度 */
   private throwHeld(): boolean {
     const kind = thrownKind(this.held?.item)
-    if (!kind || this.useDelay > 0) return false
+    if (!kind || this.useDelay > 0 || this.cooldowns.has(this.held!.item)) return false
     const p = this.player
     const t = new ThrownItem(kind, p.pos.x, p.pos.y + this.eye - 0.1, p.pos.z, this.playerArrowTarget(), isPotionItem(this.held!.item) ? withCount(this.held!, 1) : null)
     // 附魔之瓶往上抬 20°：原版只改竖直分量，水平的不变，再归一化
@@ -1814,6 +1832,7 @@ export default class Control {
     if (!p.onGround) t.velocity.y += p.velocity.y
     this.entities.thrown.push(t)
     this.useDelay = 4
+    if (kind === 'ender_pearl') this.cooldowns.set('minecraft:ender_pearl', 20) // v27：一秒扔一颗
     if (this.mode === 'survival') this.inventory.take(this.slot, 1)
     return true
   }
@@ -1827,6 +1846,7 @@ export default class Control {
         const { x, y, z } = t.pos
         if (t.kind === 'small_fireball') this.fireballHit(hit)
         if (t.stack) this.shatter(t, hit)
+        if (t.kind === 'ender_pearl') this.pearlHit(t)
         if (!('target' in hit)) this.hitTarget(hit, t.pos, 8)
         if (t.kind === 'experience_bottle') this.entities.dropXp(x, y, z, bottleXp())
         if (t.kind === 'egg') for (let n = chicksFromEgg(); n > 0; n--) this.entities.summonBaby('chicken', x, y, z, 0)
@@ -1837,13 +1857,15 @@ export default class Control {
   // ---------------------------------------------------------------- 药水（v26）
 
   /** 药水砸碎、药水云碰得到的：玩家和所有活着的生物。owner：谁扔的（玩家扔的疼了会还手） */
-  private drenched(owner: ThrownItem['owner']): Drenched[] {
+  private drenched(owner: ThrownItem['owner'], cloud = false): Drenched[] {
     const p = this.player
     const byPlayer = !!owner && owner === this.playerTargetCache
+    const thrower = (owner as { mob?: Mob } | null)?.mob ?? null // v27：女巫扔的
+    const by = thrower instanceof Monster ? thrower.name : undefined
     const out: Drenched[] = this.entities.mobs
       .filter((m) => !m.dead)
-      .map((m) => ({ key: m, pos: m.pos, width: m.body.body.width, height: m.body.body.height, vitals: m.vitals, hurt: (n, from) => void m.hurtBy('indirect_magic', n, { from, byPlayer }) }))
-    if (!this.vitals.dead) out.push({ key: p, pos: p.pos, width: p.body.width, height: p.body.height, vitals: this.vitals, hurt: (n, from) => void this.hurtByMob({ name: '' }, 'indirect_magic', n, from) })
+      .map((m) => ({ key: m, pos: m.pos, width: m.body.body.width, height: m.body.body.height, vitals: m.vitals, hurt: (n, from) => void m.hurtBy('indirect_magic', m === thrower ? 0 : n, { from, byPlayer, by, potion: cloud ? undefined : 'other' }), sensitive: m.kind === 'enderman' ? (from) => void m.hurtBy('indirect_magic', 1, { from, byPlayer, by, potion: 'water' }) : undefined }))
+    if (!this.vitals.dead) out.push({ key: p, pos: p.pos, width: p.body.width, height: p.body.height, vitals: this.vitals, hurt: (n, from) => void this.hurtByMob({ name: by ?? '' }, 'indirect_magic', n, from, thrower) })
     return out
   }
 
@@ -1921,10 +1943,17 @@ export default class Control {
   /**
    * 带着效果死的，从世界里消失的那一刻（原版 MobEffect.onMobRemoved）：
    *   蓄风  炸开一阵风，只推人不伤人；盘丝  身边留下两三张蜘蛛网
-   * 寄生、渗浆要放出蠹虫、史莱姆，这两种生物还没做
+   *   渗浆（v27）  放出两只中等的史莱姆；旁边 2 格里已经有 24 只就不放了
+   * 寄生要放出蠹虫，这种生物还没做
    */
   private lastWord(v: Vitals, pos: Vec3, height: number, dead?: Mob): void {
     if (v.effects.has('wind_charged')) this.windBurst(pos.x, pos.y + height / 2, pos.z, 3 + Math.random() * 2, dead)
+    if (v.effects.has('oozing')) {
+      const w = (dead?.body.body.width ?? this.player.body.width) / 2 + 2
+      const near = new AABB(pos.x - w, pos.y - 2, pos.z - w, pos.x + w, pos.y + height + 2, pos.z + w)
+      const have = this.entities.mobs.filter((m) => m !== dead && !m.dead && m.kind === 'slime' && near.intersects(AABB.body(m.pos, m.body.body.width, m.body.body.height))).length
+      for (let i = oozeCount(have); i > 0; i--) this.entities.mobs.push(makeSlime(2, pos.x, pos.y + 0.5, pos.z, Math.random() * 360))
+    }
     if (v.effects.has('weaving')) {
       let left = 2 + Math.floor(Math.random() * 2)
       const [x, y, z] = [Math.floor(pos.x), Math.floor(pos.y - 1e-5), Math.floor(pos.z)]
@@ -2677,9 +2706,55 @@ export default class Control {
         if (this.mode === 'survival') this.vitals.ignite(ticks)
       },
       shoot: (a) => this.entities.arrows.push(a),
-      explode: (m, x, y, z, r) => this.explode(m, x, y, z, r)
+      explode: (m, x, y, z, r) => this.explode(m, x, y, z, r, { keepBlocks: !this.mobGriefing }),
+      // v27
+      throwItem: (t) => void this.entities.thrown.push(t),
+      teleport: (m, from, to) => this.mayTeleport(`minecraft:${m.kind}`, from, to, m.body.body),
+      dropBlock: (state, at) => void this.dropCarried(state, at),
+      sparkle: (m) => {
+        for (let i = 0; i < 12; i++) this.onSwirl?.(m.pos.x + (Math.random() - 0.5) * 0.5, m.pos.y + m.body.body.height + 0.3 + Math.random() * 0.3, m.pos.z + (Math.random() - 0.5) * 0.5, 0x9b30c8)
+      }
     }
   }
+
+  // ---------------------------------------------------------------- 末影人、末影珍珠（v27）
+
+  /** 传送之前问一下 mod；可以的话两头冒紫色的星星。返回能不能去 */
+  private mayTeleport(entity: string, from: Vec3, to: Vec3, body: { width: number; height: number }): boolean {
+    if (this.scripts?.listens('teleport') && this.scripts.emit('teleport', { entity, from: { ...from }, to: { ...to } }).cancelled) return false
+    for (let i = 0; i < 48; i++) {
+      const k = i / 47
+      const r = () => (Math.random() - 0.5) * body.width * 2
+      this.onSwirl?.(from.x + (to.x - from.x) * k + r(), from.y + (to.y - from.y) * k + Math.random() * body.height, from.z + (to.z - from.z) * k + r(), 0xc05cf0)
+    }
+    return true
+  }
+
+  /** 末影人死了，手里的方块掉出来：按精准采集的镐子挖下来的掉（草方块还是草方块） */
+  private async dropCarried(state: number, at: Vec3): Promise<void> {
+    const tool: ItemStack = { item: 'minecraft:diamond_axe', count: 1, ench: { 'minecraft:silk_touch': 1 } }
+    for (const st of await this.lootOf(state, tool)) this.drops.push(new ItemEntity(st, { ...at }, { x: Math.random() * 0.2 - 0.1, y: 0.2, z: Math.random() * 0.2 - 0.1 }, 10))
+  }
+
+  /** 往哪看（单位向量） */
+  private get lookDirection(): Vec3 {
+    const { x: pitch, y: yaw } = this.head.rotation
+    return { x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) }
+  }
+
+  /** 末影珍珠砸到东西（原版 ThrownEnderpearl.onHit）：人到它上一 tick 在的地方，摔 5 点 */
+  private pearlHit(t: ThrownItem): void {
+    if (t.owner !== this.playerTargetCache || !t.owner || this.vitals.dead || this.sleeping) return
+    const to = { ...t.prevPos }
+    if (!this.mayTeleport('minecraft:player', this.player.pos, to, this.player.body)) return
+    this.leaveCart()
+    this.teleport(to.x, to.y, to.z)
+    this.vitals.fallDistance = 0
+    if (this.mode === 'survival') this.vitals.hurt('ender_pearl', 5)
+  }
+
+  /** 用过以后要等多久才能再用（原版 ItemCooldowns）：物品 → 还剩几 tick */
+  readonly cooldowns = new Map<string, number>()
 
   /**
    * 玩家被怪物伤到（原版 LivingEntity.hurtServer）：伤害随难度变（vitals.ts）；这一下是“新的一击”（不是无敌时间里补的差值）
@@ -2736,11 +2811,11 @@ export default class Control {
    * decay = false（v21，TNT）：炸掉的方块全都掉东西，不按 1 / 半径 丢掉
    * fire：炸掉的每一格，1/3 的概率在“这格是空气、下面是实心方块”时点火（原版 createFire；下面是灵魂沙、灵魂土就是灵魂火）
    */
-  private explode(source: Monster | null, x: number, y: number, z: number, r: number, opts: { fire?: boolean; damage?: string; decay?: boolean; spared?(x: number, y: number, z: number): boolean } = {}): void {
+  private explode(source: Monster | null, x: number, y: number, z: number, r: number, opts: { fire?: boolean; damage?: string; decay?: boolean; keepBlocks?: boolean; spared?(x: number, y: number, z: number): boolean } = {}): void {
     const damage = opts.damage ?? 'player_explosion'
     const info = this.terrain.info
     const center = { x, y, z }
-    const blocks = explodedBlocks({ block: this.world.block, minY: info?.minY ?? -64, maxY: (info?.minY ?? -64) + (info?.height ?? 384), spared: opts.spared }, x, y, z, r, Math.random)
+    const blocks = opts.keepBlocks ? [] : explodedBlocks({ block: this.world.block, minY: info?.minY ?? -64, maxY: (info?.minY ?? -64) + (info?.height ?? 384), spared: opts.spared }, x, y, z, r, Math.random)
     const shape = this.world.shape
     // 玩家：创造模式不受伤；在飞的创造模式玩家也不会被推
     const p = this.player
@@ -2886,6 +2961,10 @@ export default class Control {
       minY: info.minY,
       state: (x, y, z) => terrain.getBlock(x, y, z) ?? BlockType.air,
       surface: (x, z) => terrain.topNonAirY(x, z),
+      slimy: (x, y, z) => this.spawnersAt(x, y, z)?.slimy ?? false,
+      seed: BigInt(info.seed),
+      moonPhase: moonPhase(terrain.dayTime),
+      allow: (m) => !this.scripts?.listens('spawn') || !this.scripts.emit('spawn', { entity: `minecraft:${m.kind}`, x: m.pos.x, y: m.pos.y, z: m.pos.z }).cancelled,
       monsters: (x, y, z) => this.monsterSpawners(x, y, z),
       chunks: () => {
         const out: [number, number][] = []
@@ -2900,8 +2979,11 @@ export default class Control {
   }
 
   /** 每个区块里每个 4×4×4 小格会刷哪些怪物（Worker 算，第一次问的时候还没有，返回 null） */
-  private spawners = new Map<string, { lists: CreatureSpawner[][]; cells: Uint8Array } | null>()
+  private spawners = new Map<string, { lists: CreatureSpawner[][]; cells: Uint8Array; slimy: boolean[] } | null>()
   private monsterSpawners(x: number, y: number, z: number): CreatureSpawner[] | null {
+    return this.spawnersAt(x, y, z)?.list ?? null
+  }
+  private spawnersAt(x: number, y: number, z: number): { list: CreatureSpawner[]; slimy: boolean } | null {
     const cx = Math.floor(x / 16)
     const cz = Math.floor(z / 16)
     const key = `${cx},${cz}`
@@ -2915,7 +2997,7 @@ export default class Control {
     if (!v) return null
     const qy = (y - (this.terrain.info?.minY ?? -64)) >> 2
     const i = v.cells[(qy * 4 + ((z & 15) >> 2)) * 4 + ((x & 15) >> 2)]
-    return v.lists[i] ?? null
+    return v.lists[i] ? { list: v.lists[i], slimy: v.slimy[i] } : null
   }
 
   /** 换世界时清掉缓存的刷怪表 */

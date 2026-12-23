@@ -167,6 +167,7 @@ const handlers: { [M in Method]: Handler<M> } = {
     const qh = settings.height >> 2
     const cells = new Uint8Array(qh * 16)
     const lists: CreatureSpawner[][] = []
+    const slimy: boolean[] = [] // v27：标签 allows_surface_slime_spawns
     const index = new Map<string, number>()
     for (let qy = 0; qy < qh; qy++)
       for (let qz = 0; qz < 4; qz++)
@@ -177,10 +178,11 @@ const handlers: { [M in Method]: Handler<M> } = {
             i = lists.length
             index.set(id, i)
             lists.push(wg.biome(id).monsters)
+            slimy.push(/^minecraft:(mangrove_)?swamp$/.test(id))
           }
           cells[(qy * 4 + qz) * 4 + qx] = i
         }
-    return [{ lists, cells }, [cells.buffer]]
+    return [{ lists, cells, slimy }, [cells.buffer]]
   },
 
   f3(wg, p) {

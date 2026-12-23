@@ -196,6 +196,8 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `brew` | 酿造台酿好了一次（v26） | `x y z` `bottles`（三个瓶子，每个是 `item` 或 `null`） | 不能 |
 | `splash` | 喷溅药水、滞留药水砸碎了，还没起作用（v26） | `x y z`（碎在哪） `item`（`item.potion` 是哪种） | 能：没有效果，也没有药水云 |
 | `useCart` | 右键矿车，坐上去、打开箱子、加煤之前（v25） | `cart`（`type` `x` `y` `z`） `item` | 能：什么都不做 |
+| `spawn` | 要自己刷出一只怪物了（v27；刷怪蛋、`/summon`、存档里的不算） | `entity`（`'minecraft:slime'`……） `x y z` | 能：不刷 |
+| `teleport` | 要传送了：末影人躲东西、追人，紫颂果，末影珍珠（v27；`/tp` 不算） | `entity`（玩家是 `'minecraft:player'`） `from` `to`（各有 `x y z`） | 能：留在原地 |
 | `lightning` | 要落雷了（v20） | `x y z`（落在哪） | 能：不落 |
 
 `block` 是 `{ id: 'minecraft:oak_stairs', props: { facing: 'east', … }, state: 'minecraft:oak_stairs[facing=east,…]' }`，
@@ -220,8 +222,8 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
 也可以 `ctx.reply(文字)` 回好几行。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
 你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`（药水写成 `potion[potion_contents=swiftness]`）、`/effect give <效果> [秒数或 infinite] [等级]`、`/effect clear [效果]`（v26）、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、
-`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|lightning_bolt> [x y z]`、
-`/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`、`tntExplosionDropDecay`）。
+`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|lightning_bolt> [x y z] [史莱姆多大|末影人拿着的方块]`、
+`/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`、`tntExplosionDropDecay`、`mobGriefing`（v27：关了以后生物不改方块））。
 
 ### 世界和玩家
 
@@ -236,7 +238,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.world.weather`、`mc.world.setWeather(天气, tick 数?)` | 现在的天气，能写：`'clear'` `'rain'` `'thunder'`；时长不给就按原版的范围随机（v20） |
 | `mc.world.isRainingAt(x, y, z)` | 这一格淋不淋得到雨：在下雨、头顶没东西、不是下雪的地方（v20） |
 | `mc.world.strikeLightning(x, y, z, { visualOnly }?)` | 劈一道闪电；`visualOnly: true` 只有样子，不伤人不点火（v20） |
-| `mc.world.summon(生物, x, y, z)` | 放一只生物：`pig` `cow` `sheep` `chicken` `zombie` `skeleton` `creeper` `spider`（v20），`tnt` 是点着的 TNT（v21），`minecart` `chest_minecart` `hopper_minecart` `furnace_minecart` `tnt_minecart` 是矿车（v25） |
+| `mc.world.summon(生物, x, y, z, { size, carrying }?)` | 放一只生物：`pig` `cow` `sheep` `chicken` `zombie` `skeleton` `creeper` `spider`（v20），`slime` `witch` `enderman`（v27；`size` 是史莱姆多大，1..127；`carrying` 是末影人拿着的方块），`tnt` 是点着的 TNT（v21），`minecart` `chest_minecart` `hopper_minecart` `furnace_minecart` `tnt_minecart` 是矿车（v25） |
 | `mc.world.explode(x, y, z, 威力?, { fire }?)` | 炸一下，威力默认 4（TNT），最大 32；`fire: true` 炸完点火（v21） |
 | `mc.world.fall(x, y, z)` | 让这一格往下掉，什么方块都行（箱子里的东西会没）；是空的、是水、没加载返回 `false`（v22） |
 | `mc.world.getItems(x, y, z)` | 箱子、熔炉、漏斗……里的东西：一格一个 `item` 或 `null`；大箱子是 54 格；不是容器返回 `null`（v22） |

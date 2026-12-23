@@ -5,6 +5,7 @@ import type { ItemStack } from '../items/items'
 import { livingTick, type LivingWorld } from '../player/living'
 import { loadEffects, saveEffects, Vitals, type EffectsSave } from '../player/vitals'
 import type { MoveInput } from '../control/movement'
+import type { AABB, Vec3 } from '../control/physics'
 import { BLOCK_OF, FLUID_KIND, FluidKind, NAME_BY_BLOCK } from '../terrain/blocks'
 import { findPath, standable, type PathNode } from './path'
 import { ENTITY_TYPES, isAnimalKind, type AnimalKind, type MobKind } from './types'
@@ -57,6 +58,9 @@ export interface MobSave {
   /** v26：身上的药水效果、金心 */
   effects?: EffectsSave
   absorption?: number
+  /** v27：史莱姆多大（1、2、4）；末影人手里的方块 */
+  size?: number
+  carried?: string
 }
 
 /** 羊毛的 16 种颜色（原版 DyeColor 的顺序） */
@@ -98,6 +102,11 @@ export interface MobPlayer {
   head?: string | null
   width?: number
   height?: number
+  /** v27：往哪看（单位向量）、还剩多少血、身上有什么效果、怎么动（末影人看他是不是盯着自己，女巫看该扔哪瓶药） */
+  look?: Vec3
+  health?: number
+  velocity?: Vec3
+  hasEffect?(id: string): boolean
 }
 
 const HEADS: Record<string, string> = { 'minecraft:zombie_head': 'zombie', 'minecraft:skeleton_skull': 'skeleton', 'minecraft:creeper_head': 'creeper' }
@@ -135,6 +144,18 @@ export interface MobWorld extends LivingWorld {
   sparkle?(m: Mob, kind: 'heart' | 'happy', n: number): void
   /** v11.1：怪物要的（光照、时间、难度、打玩家、射箭、爆炸），见 monster.ts。只有动物的测试里可以没有 */
   hostile?: import('./monster').HostileWorld
+  /** v27：游戏规则 mobGriefing 关了：生物不改方块（羊吃草、末影人搬方块、苦力怕炸坑） */
+  griefing?: boolean
+  /** v27：这个范围里除了 except 还有别的生物、矿车吗（末影人放方块之前看） */
+  crowded?(box: AABB, except: Mob): boolean
+}
+
+export interface HurtBy {
+  from?: { x: number; z: number }
+  byPlayer?: boolean
+  by?: string
+  /** v27：药水瓶砸的（末影人躲得开；水瓶躲不开）：里面是水还是别的 */
+  potion?: 'water' | 'other'
 }
 
 type Goal = 'panic' | 'breed' | 'tempt' | 'parent' | 'eat' | 'stroll' | null
@@ -475,8 +496,9 @@ export class Mob {
     const x = Math.floor(p.x)
     const y = Math.floor(p.y)
     const z = Math.floor(p.z)
-    if (NAME_BY_BLOCK[BLOCK_OF[world.block(x, y, z)]] === 'minecraft:short_grass') world.setBlock(x, y, z, 0)
-    else if (NAME_BY_BLOCK[BLOCK_OF[world.block(x, y - 1, z)]] === 'minecraft:grass_block') world.setBlock(x, y - 1, z, world.grass.dirt)
+    const set = world.griefing === false ? () => {} : world.setBlock // 不让改方块的时候，毛照样长
+    if (NAME_BY_BLOCK[BLOCK_OF[world.block(x, y, z)]] === 'minecraft:short_grass') set(x, y, z, 0)
+    else if (NAME_BY_BLOCK[BLOCK_OF[world.block(x, y - 1, z)]] === 'minecraft:grass_block') set(x, y - 1, z, world.grass.dirt)
     else return
     this.sheared = false
     if (this.isBaby) this.ageUp(60, false)
@@ -622,7 +644,7 @@ export class Mob {
    * 受伤（v11.1 通用：玩家打、箭射、爆炸……）。from：击退从哪个方向来（原版用攻击者的位置；箭是箭飞的反方向）；
    * 没有 from 就不击退（爆炸的伤害类型不带击退，爆炸自己推）。byPlayer：算“被玩家打的”（动物恐慌、怪物还手、掉稀有物品）
    */
-  hurtBy(type: string, amount: number, opts: { from?: { x: number; z: number }; byPlayer?: boolean; by?: string } = {}): boolean {
+  hurtBy(type: string, amount: number, opts: HurtBy = {}): boolean {
     if (!this.vitals.hurt(type, amount, opts.by)) return false
     // 无敌时间里补的差值（不是新的一击）不击退（原版 hurtServer 的 flag1）
     const fresh = this.vitals.hurtTime === 10
@@ -646,6 +668,24 @@ export class Mob {
     if (!byMob) return
     this.goal = null
     this.path = null
+  }
+
+  /** v27：死的那一刻，战利品表以外还掉什么（末影人手里的方块） */
+  dropsOnDeath(_world: MobWorld): void {}
+
+  /** v27：不会自己消失（原版 requiresCustomPersistence：手里拿着方块的末影人） */
+  get persistent(): boolean {
+    return false
+  }
+
+  /** v27：射不中、砸不中（末影人） */
+  get dodges(): boolean {
+    return false
+  }
+
+  /** v27：尸体消失的时候留下的（史莱姆分裂成几只小的） */
+  offspring(_random: () => number): Mob[] {
+    return []
   }
 
   /** 被玩家杀死的吗（原版 lastHurtByPlayerTime > 0：最后一次被玩家打是 100 tick 以内） */
@@ -690,11 +730,15 @@ export class Mob {
     return out
   }
 
+  /** v27：读存档时，某一种怪物自己的东西（多大、手里拿着什么） */
+  protected restore(_s: MobSave): void {}
+
   static load<T extends typeof Mob>(this: T, s: MobSave): InstanceType<T> {
     const m = new this(s.kind, s.x, s.y, s.z, s.yaw) as InstanceType<T>
     m.body.velocity = { x: s.vx ?? 0, y: s.vy ?? 0, z: s.vz ?? 0 }
     loadEffects(m.vitals.effects, s.effects)
     if (s.absorption) m.vitals.absorption = s.absorption
+    m.restore(s)
     m.vitals.health = s.health
     if (s.fire) m.vitals.fireTicks = s.fire
     if (s.air !== undefined) m.vitals.air = s.air

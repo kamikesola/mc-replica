@@ -2,8 +2,10 @@ import { AABB } from '../control/physics'
 import { COLLISION, NAME_BY_STATE } from '../terrain/blocks'
 import type { Difficulty } from '../player/vitals'
 import type { Mob } from './mob'
-import { darkEnoughToSpawn, Monster, monsterWalkValue, type HostileWorld } from './monster'
+import { darkEnoughToSpawn, monsterWalkValue, rawBrightness, type HostileWorld, type Monster } from './monster'
 import { anyLiquid, noCollision, positionOk, validSpawnOn, type CreatureSpawner } from './spawn'
+import { createMob } from './bestiary'
+import { MOON_BRIGHTNESS, naturalSize, Slime, slimeChunk, specialMultiplier } from './slime'
 import { ENTITY_TYPES, isMonsterKind, type MonsterKind } from './types'
 
 /**
@@ -20,7 +22,10 @@ import { ENTITY_TYPES, isMonsterKind, type MonsterKind } from './types'
  *       脚下能站、脚和头是空的（isSpawnPositionOk）；够暗（darkEnoughToSpawn）；脚下方块能刷怪（isValidSpawn）；
  *       碰撞箱里没有方块；走路价值 ≥ 0（越暗越好）；碰撞箱里没有液体、没有别的生物
  *       → 生成，朝向随机；这个点一共刷够 4 只就停
- *   没做的怪物（史莱姆、末影人、女巫……）抽到了这一群就不刷。
+ *   没做的怪物（僵尸村民、流浪者、沼骸……）抽到了这一群就不刷。
+ *   史莱姆（v27，原版 Slime.checkSlimeSpawnRules）不看亮度这一套，两个地方会刷：
+ *     沼泽、红树林沼泽：y 51..69，一半的概率，再过“月亮有多圆”这一关（新月一只都没有），亮度 ≤ 随机(0..7)
+ *     史莱姆区块（种子算出来的，十个里有一个）：y < 40，十分之一的概率，多亮都行
  *   僵尸：一群里要么全是小僵尸（5%）要么全是大的（原版 ZombieGroupData）。
  *
  * 消失（原版 Mob.checkDespawn，每只每 tick）：
@@ -42,6 +47,12 @@ export interface NaturalWorld {
   surface(x: number, z: number): number | null
   /** 一格的群系的怪物表；还不知道（Worker 还没算好）返回 null */
   monsters(x: number, y: number, z: number): CreatureSpawner[] | null
+  /** v27：沼泽这样地面上也刷史莱姆的群系（标签 allows_surface_slime_spawns）；世界种子（算史莱姆区块）；月相 0..7 */
+  slimy?(x: number, y: number, z: number): boolean
+  seed?: bigint
+  moonPhase?: number
+  /** v27：要刷一只了，返回 false 就不刷（mod） */
+  allow?(m: Monster): boolean
   /** 能刷怪的区块（加载并点亮了） */
   chunks(): [number, number][]
   player: { x: number; y: number; z: number } | null
@@ -116,7 +127,7 @@ function spawnInChunk(w: NaturalWorld, cx: number, cz: number, out: Monster[]): 
       }
       if (!type || d2 > 16384) continue
       if (!validPosition(w, type, x, y, z)) continue
-      const m = new Monster(type, x + 0.5, y, z + 0.5, Math.fround(w.random() * 360))
+      const m = createMob(type, x + 0.5, y, z + 0.5, Math.fround(w.random() * 360)) as Monster
       m.headYaw = m.prevHeadYaw = m.yaw
       if (!obstructionFree(w, m)) continue
       if (type === 'zombie') {
@@ -126,6 +137,8 @@ function spawnInChunk(w: NaturalWorld, cx: number, cz: number, out: Monster[]): 
           m.syncBody()
         }
       }
+      if (m instanceof Slime) m.setSize(naturalSize(w.random, specialMultiplier(w.hostile)))
+      if (w.allow?.(m) === false) continue
       out.push(m)
       w.mobs.push(m)
       if (++spawned >= 4) return
@@ -147,11 +160,19 @@ function validPosition(w: NaturalWorld, type: MonsterKind, x: number, y: number,
   const t = ENTITY_TYPES[type]
   const level = { state: w.state }
   if (!positionOk(level, t, type, x, y, z)) return false
-  if (!darkEnoughToSpawn(w.hostile, x, y, z, nextInt(w.random))) return false
+  const slime = t.rule.kind === 'slime'
+  if (slime ? !slimeOk(w, x, y, z) : !darkEnoughToSpawn(w.hostile, x, y, z, nextInt(w.random))) return false
   if (!validSpawnOn(w.state(x, y - 1, z), type)) return false
   const box = spawnBox(type, x + 0.5, y, z + 0.5)
   if (!noCollision(level, box)) return false
-  return monsterWalkValue(w.hostile, x, y, z) >= 0
+  return slime || monsterWalkValue(w.hostile, x, y, z) >= 0
+}
+
+/** 原版 Slime.checkSlimeSpawnRules */
+export function slimeOk(w: Pick<NaturalWorld, 'slimy' | 'seed' | 'moonPhase' | 'random' | 'hostile'>, x: number, y: number, z: number): boolean {
+  const r = w.random
+  if (w.slimy?.(x, y, z) && y > 50 && y < 70 && r() < 0.5 && r() < MOON_BRIGHTNESS[w.moonPhase ?? 0] && rawBrightness(w.hostile, x, y, z) <= Math.floor(r() * 8)) return true
+  return Math.floor(r() * 10) === 0 && w.seed !== undefined && y < 40 && slimeChunk(w.seed, x >> 4, z >> 4)
 }
 
 function spawnBox(type: MonsterKind, x: number, y: number, z: number): AABB {

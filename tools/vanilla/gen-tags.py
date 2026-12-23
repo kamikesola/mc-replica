@@ -13,7 +13,7 @@ mushroom_grow_block replaceable_by_mushrooms terracotta supports_vegetation mine
 sand stone_bricks wool wool_carpets nether_carver_replaceables nylium wart_blocks soul_fire_base_blocks infiniburn_overworld fire
 fences wooden_fences walls fence_gates stairs slabs doors wooden_doors trapdoors wooden_trapdoors beds shulker_boxes
 animals_spawnable_on armadillo_spawnable_on goats_spawnable_on mooshrooms_spawnable_on parrots_spawnable_on
-polar_bears_spawnable_on_alternate rabbits_spawnable_on foxes_spawnable_on wolves_spawnable_on prevent_mob_spawning_inside rails climbable invalid_spawn_inside fire'''.split()  # v9：放方块；v11：动物生成；v13：梯子、起床站哪
+polar_bears_spawnable_on_alternate rabbits_spawnable_on foxes_spawnable_on wolves_spawnable_on prevent_mob_spawning_inside rails climbable invalid_spawn_inside fire enderman_holdable'''.split()  # v9：放方块；v11：动物生成；v13：梯子、起床站哪；v27：末影人拿得走的
 cache = {}
 def expand(tag):
     if tag in cache: return cache[tag]

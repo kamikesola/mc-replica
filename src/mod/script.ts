@@ -17,11 +17,13 @@
  *   mc.on('brew', ...)                               酿造台酿好了：e.bottles 是三个瓶子（v26）
  *   mc.on('splash', ...)                             喷溅药水、滞留药水砸碎：e.item.potion 是哪种，cancel 就什么都没有（v26）
  *   mc.on('useCart', ...)                            右键矿车，坐上去、打开箱子之前：cancel 就不做（v25）
+ *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）
+ *   mc.on('teleport', ...)                           末影人、紫颂果、末影珍珠要传送了：e.entity、e.from、e.to，cancel 就不去（v27）
  *   mc.on('lightning', ...)                          要落雷了：e.x / y / z，cancel 就不落（v20）
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.onSignal('mymod:lamp', (e) => ...)            这种方块收到的红石信号变了：e.power 是 0..15（v23）
  *   mc.command('grow', (args, ctx) => '回复', { usage, description })
- *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ splashPotion（v26）
+ *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'；v27 能写史莱姆多大、末影人拿着什么）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ splashPotion（v26）
  *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / effects / addEffect / removeEffect / clearEffects（v26）/ heal / consumeHeld / teleport / message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
@@ -124,7 +126,7 @@ export interface GameBridge {
   /** 劈一道闪电；被 mod 拦下来返回 false。visualOnly：只有样子，不伤人不点火 */
   strikeLightning(x: number, y: number, z: number, visualOnly: boolean): boolean
   /** 放一只生物；没有这种返回 false */
-  summon(kind: string, x: number, y: number, z: number): boolean
+  summon(kind: string, x: number, y: number, z: number, opts?: { size?: number; carrying?: number }): boolean
   /** v26：在这里砸碎一瓶药水 */
   splash(x: number, y: number, z: number, potion: string, lingering: boolean): void
   /** v21：炸一下；fire：炸完点火 */
@@ -183,6 +185,9 @@ export interface ScriptEvents {
   weather: { weather: WeatherKind }
   brew: { x: number; y: number; z: number; bottles: (ItemInfo | null)[] }
   splash: Cancellable & { x: number; y: number; z: number; item: ItemInfo }
+  /** v27：自然刷出来的怪物（刷怪蛋、/summon 不算） */
+  spawn: Cancellable & { entity: string; x: number; y: number; z: number }
+  teleport: Cancellable & { entity: string; from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number } }
   useCart: Cancellable & { cart: { type: string; x: number; y: number; z: number }; item: ItemInfo | null }
   lightning: Cancellable & { x: number; y: number; z: number }
   dispense: Cancellable & { x: number; y: number; z: number; face: Face; block: BlockInfo; item: ItemInfo; consume: number }
@@ -205,7 +210,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash']
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'spawn', 'teleport']
 
 // ---------------------------------------------------------------- 工具
 
@@ -281,6 +286,13 @@ function potionId(name: string): string {
   const id = withNs(String(name))
   if (!POTIONS.has(id)) throw new Error(`没有这种药水：${id}`)
   return id
+}
+
+/** 史莱姆多大：1..127，自然的是 1、2、4 */
+function slimeSize(v: unknown): number {
+  const n = Math.floor(num(v, '大小'))
+  if (n < 1 || n > 127) throw new Error(`史莱姆的大小是 1 到 127：${n}`)
+  return n
 }
 
 /** 效果的 id：speed、minecraft:speed 都行 */
@@ -618,14 +630,16 @@ export class ScriptHost {
       'summon',
       (args) => {
         const kind = (args[0] ?? '').replace('minecraft:', '')
-        if (!kind || (args.length !== 1 && args.length !== 4)) throw new Error('用法：/summon <生物|矿车|tnt|lightning_bolt> [x y z]')
+        if (!kind || ![1, 4, 5].includes(args.length)) throw new Error('用法：/summon <生物|矿车|tnt|lightning_bolt> [x y z] [史莱姆多大|末影人拿着的方块]')
         const p = g.player()
-        const [x, y, z] = args.length === 4 ? coords(args.slice(1), p) : [p.x, p.y, p.z]
+        const more = args.length < 5 ? {} : kind === 'slime' ? { size: slimeSize(args[4]) } : kind === 'enderman' ? { carrying: stateFrom(args[4]) } : null
+        if (!more) throw new Error(`${kind} 后面没有别的可写`)
+        const [x, y, z] = args.length >= 4 ? coords(args.slice(1, 4), p) : [p.x, p.y, p.z]
         if (kind === 'lightning_bolt') return g.strikeLightning(x, y, z, false) ? '劈了一道闪电' : '闪电被拦住了'
-        if (!g.summon(kind, x, y, z)) throw new Error(`没有这种生物：${args[0]}`)
+        if (!g.summon(kind, x, y, z, more)) throw new Error(`没有这种生物：${args[0]}`)
         return kind === 'tnt' ? '放了一个点着的 TNT' : `放了一只 ${kind}`
       },
-      { usage: '<生物|tnt|lightning_bolt> [x y z]', description: '放生物、点着的 TNT，劈闪电' }
+      { usage: '<生物|tnt|lightning_bolt> [x y z] [史莱姆多大|末影人拿着的方块]', description: '放生物、点着的 TNT，劈闪电' }
     )
   }
 
@@ -761,8 +775,9 @@ export class ScriptHost {
       strikeLightning(x: number, y: number, z: number, opts: { visualOnly?: boolean } = {}): boolean {
         return g.strikeLightning(num(x, 'x'), num(y, 'y'), num(z, 'z'), !!opts.visualOnly)
       },
-      summon(kind: string, x: number, y: number, z: number) {
-        if (!g.summon(String(kind).replace('minecraft:', ''), num(x, 'x'), num(y, 'y'), num(z, 'z'))) throw new Error(`没有这种生物：${kind}`)
+      summon(kind: string, x: number, y: number, z: number, opts: { size?: number; carrying?: string } = {}) {
+        const more = { size: opts.size === undefined ? undefined : slimeSize(opts.size), carrying: opts.carrying === undefined ? undefined : stateFrom(opts.carrying) }
+        if (!g.summon(String(kind).replace('minecraft:', ''), num(x, 'x'), num(y, 'y'), num(z, 'z'), more)) throw new Error(`没有这种生物：${kind}`)
       },
       explode(x: number, y: number, z: number, power = 4, opts: { fire?: boolean } = {}) {
         const r = num(power, '威力')

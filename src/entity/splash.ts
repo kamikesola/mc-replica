@@ -27,6 +27,8 @@ export interface Drenched {
   vitals: Vitals
   /** 魔法伤害扣血（生物要往后退、玩家看是不是创造模式） */
   hurt(amount: number, from: Vec3): void
+  /** v27：怕水的（末影人）：水瓶砸到了掉 1 点 */
+  sensitive?(from: Vec3): void
 }
 
 /** 一样一样加上去；scale：瞬间的打几折 */
@@ -62,9 +64,12 @@ export function splash(at: Vec3, effects: readonly EffectSpec[], living: Iterabl
   }
 }
 
-/** 水瓶砸碎了：旁边着火的灭掉 */
+/** 水瓶砸碎了：旁边着火的灭掉，怕水的疼一下（v27） */
 export function splashWater(at: Vec3, living: Iterable<Drenched>): void {
-  for (const { e } of around(at, living)) e.vitals.clearFire()
+  for (const { e } of around(at, living)) {
+    e.sensitive?.(at)
+    e.vitals.clearFire()
+  }
 }
 
 /** 药箭射中了（原版 Arrow.doPostHurtEffects）：时长 1/8；瞬间的下一 tick 起作用 */

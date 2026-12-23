@@ -2,6 +2,31 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v27 · 史莱姆、女巫、末影人
+
+文章：[docs/articles/v27-更多怪物.md](docs/articles/v27-更多怪物.md) · 日志：[docs/notes/v27-notes.md](docs/notes/v27-notes.md)
+
+**新增**
+
+- 史莱姆（`src/entity/slime.ts`）：1、2、4 三种大小，靠跳走路，碰到就掉血，死了分裂；沼泽（看月相）和史莱姆区块里刷
+- 女巫（`src/entity/witch.ts`）：按距离和血量挑药水扔，自己会喝药，魔法伤害只受 15%
+- 末影人（`src/entity/enderman.ts`）：对视、传送、躲箭、怕水、搬方块；方块跟着存档，死了会掉出来
+- 末影珍珠：扔到哪人到哪，摔 5 点；珍珠和紫颂果有 1 秒冷却，快捷栏上看得见
+- 渗浆药水起作用了：死的时候放出两只史莱姆
+- 游戏规则 `mobGriefing`；`/summon slime ~ ~ ~ 4`、`/summon enderman ~ ~ ~ tnt`
+- 和原版服务端对照：换掉生物的随机数源，史莱姆的每一跳、女巫扔的每一瓶、末影人的每次传送都能一步步比
+- mod：`spawn`、`teleport` 事件，`mc.world.summon` 的 `size`、`carrying`
+
+**修正**
+
+- 视线、箭正好斜着穿过两格的棱时，先碰到哪一格和原版不一样
+- 药水砸到玩家时，死亡信息和难度倍率认得是谁扔的
+
+**已知问题**
+
+- 蠹虫、末影螨、女巫小屋、烈焰人还没做，寄生药水仍然没有作用
+- 飞着的末影珍珠不存档
+
 ## v26 · 酿造和药水
 
 文章：[docs/articles/v26-酿造和药水.md](docs/articles/v26-酿造和药水.md) · 日志：[docs/notes/v26-notes.md](docs/notes/v26-notes.md)

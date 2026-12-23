@@ -12,6 +12,8 @@ export interface LootEntity {
   onFire: boolean
   color?: string
   sheared?: boolean
+  /** v27：史莱姆多大 */
+  size?: number
   /** v11.1：是被玩家打死的吗（原版 killed_by_player：最后一次被玩家打在 100 tick 以内）；不写当作是 */
   killedByPlayer?: boolean
   /** v19：玩家手上拿的（抢夺看它）；melee：是用它亲手打死的（火焰附加的剑打死的猪掉熟肉） */
@@ -319,6 +321,7 @@ export class LootTables {
           if (String(ts.type) !== `minecraft:${e.kind}`) return false
           if (ts.color !== undefined && ts.color !== e.color) return false
           if (ts.sheared !== undefined && ts.sheared !== e.sheared) return false
+          if (ts.size !== undefined && ts.size !== e.size) return false // v27：只有最小的史莱姆掉黏液球
         }
         return !p.equipment && !p.effects
       }

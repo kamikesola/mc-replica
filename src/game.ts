@@ -101,6 +101,7 @@ async function start() {
       terrain.weather.cycle = meta!.rules.weatherCycle
       terrain.weather.snowLayers = meta!.rules.snowLayers
       terrain.fire.enabled = meta!.rules.fireTick
+      control.mobGriefing = meta!.rules.mobGriefing ?? true // v27
     }
     // v11：动物
     control.entities.load(opened.entities, opened.strays, opened.carts)

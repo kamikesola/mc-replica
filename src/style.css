@@ -292,6 +292,15 @@ canvas {
   display: grid;
   place-items: center;
 }
+/* v27：物品冷却（末影珍珠、紫颂果） */
+#hotbar .slot::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: var(--cd, 0);
+  background: rgba(255, 255, 255, 0.45);
+  pointer-events: none;
+}
 #hotbar .slot.on {
   border-color: #fff;
 }

@@ -214,7 +214,10 @@ test('刷怪：晚上空地上会刷僵尸、骷髅、苦力怕、蜘蛛，都�
   }
   const night = run({ darken: 11 })
   assert.ok(night.length >= 20, `晚上刷了 ${night.length} 只`)
-  assert.deepEqual(new Set(night.map((m) => m.kind)), new Set(['zombie', 'skeleton', 'creeper', 'spider']))
+  const kinds = new Set(night.map((m) => m.kind))
+  for (const k of ['zombie', 'skeleton', 'creeper', 'spider'] as const) assert.ok(kinds.has(k), k)
+  // v27：偶尔有末影人、女巫；史莱姆要沼泽或者史莱姆区块（这里没给种子），不该有
+  assert.ok(!kinds.has('slime'))
   for (const m of night) {
     const d = Math.hypot(m.pos.x - 0.5, m.pos.y, m.pos.z - 0.5)
     assert.ok(d > 24 && d <= 128, `${m.kind} 离玩家 ${d}`)

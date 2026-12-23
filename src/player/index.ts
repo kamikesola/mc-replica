@@ -111,6 +111,8 @@ export default class Player {
   climbing = false
   /** 坐在矿车上（v25）：自己走不动，位置由车定（control/index.ts） */
   riding = false
+  /** 走上多高的台阶不用跳（原版 step_height 属性；v27：末影人是 1） */
+  stepHeight: number = PHYSICS.STEP_HEIGHT
   /** 固定的碰撞箱大小（测试里拿玩家的物理模拟原版的猪：宽 0.9 高 0.9 眼高 0.765） */
   fixedBody: { width: number; height: number; eye: number } | null = null
 

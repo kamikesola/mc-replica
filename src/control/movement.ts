@@ -293,9 +293,9 @@ function move(p: Player, input: MoveInput, world: MoveWorld): void {
     p.velocity = { x: 0, y: 0, z: 0 }
   }
   // 潜行防掉落：按着 Shift、没在飞、在地上
-  if (input.sneak && !p.flying && p.onGround) m = backOffFromEdge(bb, m, world.shape, P.STEP_HEIGHT)
+  if (input.sneak && !p.flying && p.onGround) m = backOffFromEdge(bb, m, world.shape, p.stepHeight)
 
-  const r = collide(bb, m, world.shape, P.STEP_HEIGHT, p.onGround)
+  const r = collide(bb, m, world.shape, p.stepHeight, p.onGround)
   p.pos.x += r.x
   p.pos.y += r.y
   p.pos.z += r.z
@@ -437,10 +437,10 @@ export function fluidFlow(world: Pick<MoveWorld, 'block'>, x: number, y: number,
  *   - 脚底泡在里面的深度取最大值
  *   - 把每格的水流方向加起来取平均，乘一个很小的系数（水 0.014，岩浆 0.0023）加到速度上 → 被水冲着走
  */
-export function updateFluids(p: Player, world: MoveWorld): void {
+export function updateFluids(p: Player, world: MoveWorld, push = true): void {
   const b = p.body
   const bb = AABB.body(p.pos, b.width, b.height).deflate(0.001)
-  const pushed = !p.flying
+  const pushed = push && !p.flying
   for (const [kind, scale] of [
     [FluidKind.water, 0.014],
     [FluidKind.lava, 0.0023333333333333335]

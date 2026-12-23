@@ -47,6 +47,13 @@ mc.on('breakBlock', (e) => {
   mc.world.setBlock(e.x, e.y, e.z, SPROUT)
 })
 
+// 豆丛周围 8 格（上下 2 格）不刷怪：不用插火把（v27）
+mc.on('spawn', (e) => {
+  const [x, y, z] = [e.x, e.y, e.z].map(Math.floor)
+  for (let a = x - 8; a <= x + 8; a++)
+    for (let b = y - 2; b <= y + 2; b++) for (let c = z - 8; c <= z + 8; c++) if (mc.world.getBlock(a, b, c)?.id === BUSH) return e.cancel()
+})
+
 // 治疗药水（喷溅的、滞留的都行）砸在豆芽旁边：周围 2 格的豆芽、豆苗长一级（v26）
 mc.on('splash', (e) => {
   if (!/^minecraft:(strong_)?healing$/.test(e.item.potion)) return

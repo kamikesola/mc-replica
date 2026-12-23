@@ -81,7 +81,7 @@ export interface Requests {
    * 一个区块里每个 4×4×4 小格的群系会刷哪些怪物（v11.1，晚上刷怪用）：lists 是去重后的刷怪表，
    * cells[(qy × 4 + qz) × 4 + qx] 是 lists 的下标（qy 从世界最低处数）
    */
-  monsterSpawners: [{ cx: number; cz: number }, { lists: CreatureSpawner[][]; cells: Uint8Array }]
+  monsterSpawners: [{ cx: number; cz: number }, { lists: CreatureSpawner[][]; cells: Uint8Array; slimy: boolean[] }]
   /**
    * 一个区块每一列地面是什么群系、什么气候（v20，下雨还是下雪）：heights 是每一列的地面高度（lz × 16 + lx），
    * cells 同样的下标，值是 list 的下标

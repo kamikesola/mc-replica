@@ -30,8 +30,8 @@ export interface ArrowTarget {
   height: number
   /** v19：是什么（力量附魔看射中的是谁） */
   kind?: string
-  /** 被射中：返回有没有受伤 */
-  hurtByArrow(damage: number, arrow: Arrow): boolean
+  /** 被射中：返回有没有受伤；v27：'missed' 是躲开了（末影人），箭接着飞 */
+  hurtByArrow(damage: number, arrow: Arrow): boolean | 'missed'
   /** v26：药箭射中了，效果加到它身上（矿车没有） */
   vitals?: Vitals
 }
@@ -218,7 +218,9 @@ export class Arrow {
     const base = this.weapon ? enchantDamage(this.weapon, this.baseDamage, this.context(t.kind)) : this.baseDamage
     let damage = Math.ceil(Math.min(Math.max(Math.fround(Math.hypot(v.x, v.y, v.z)) * base, 0), 2147483647))
     if (this.crit) damage += Math.floor(Math.random() * (Math.floor(damage / 2) + 2))
-    if (t.hurtByArrow(damage, this)) {
+    const hurt = t.hurtByArrow(damage, this)
+    if (hurt === 'missed') return
+    if (hurt) {
       if (this.tip && t.vitals) tipHit(t.vitals, this.tip)
       this.removed = true
       return

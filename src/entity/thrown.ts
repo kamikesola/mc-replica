@@ -14,9 +14,10 @@ import { boxContains, clipBlocks, type ClipHit, segmentBox } from './clip'
  * 对照在 tests/fixtures/machines22.json 的 ball。
  *
  * v26：喷溅药水、滞留药水：砸碎以后的事在 entity/splash.ts。
+ * v27：末影珍珠：和雪球一样飞，砸到哪人就到哪（control/index.ts 的 pearlHit）。
  */
 
-export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball' | 'splash_potion' | 'lingering_potion'
+export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball' | 'splash_potion' | 'lingering_potion' | 'ender_pearl'
 
 /** 扔的力度、往上抬多少度、重力（原版 EggItem / SnowballItem / ExperienceBottleItem 和各自的 getDefaultGravity） */
 export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: number; size?: number }> = {
@@ -25,7 +26,8 @@ export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: 
   experience_bottle: { speed: 0.7, lift: 20, gravity: 0.07 },
   small_fireball: { speed: 1, lift: 0, gravity: 0, size: 0.3125 },
   splash_potion: { speed: 0.5, lift: 20, gravity: 0.05 },
-  lingering_potion: { speed: 0.5, lift: 20, gravity: 0.05 }
+  lingering_potion: { speed: 0.5, lift: 20, gravity: 0.05 },
+  ender_pearl: { speed: 1.5, lift: 0, gravity: 0.03 }
 }
 
 export const thrownKind = (item: string | undefined): ThrownKind | null => {

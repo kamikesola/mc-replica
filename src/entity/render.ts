@@ -14,7 +14,10 @@ import type { ThrownItem } from './thrown'
 import type { Mob } from './mob'
 import { Monster } from './monster'
 import { trackAhead, trackPos, type CartKind, type Minecart } from './cart'
-import { CREEPER_ARMOR, cubeFaces, MINECART, MODELS, SHEEP_FUR, SPIDER_EYES, woolColor, type ModelDef } from './models'
+import { CREEPER_ARMOR, cubeFaces, ENDERMAN_EYES, MINECART, MODELS, SHEEP_FUR, SLIME_OUTER, SPIDER_EYES, woolColor, type ModelDef } from './models'
+import { Enderman } from './enderman'
+import { Slime } from './slime'
+import { Witch } from './witch'
 import { paintTexture } from './textures'
 
 /**
@@ -32,6 +35,9 @@ import { paintTexture } from './textures'
  *   骷髅（HumanoidModel）：走路时手前后摆；在攻击时两手平举拉弓（BOW_AND_ARROW），右手拿着弓
  *   苦力怕（CreeperRenderer）：膨胀时变胖、变矮一点、一闪一闪地发白（scale 和 getWhiteOverlayProgress）
  *   蜘蛛（SpiderModel）：8 条腿按相位两两交替；眼睛单独一层，不受光照（晚上也是亮红的）
+ *   史莱姆（SlimeRenderer，v27）：外面一层半透明的胶；整个放大 size 倍，跳起来拉长、落地压扁
+ *   女巫（WitchModel）：腿摆得慢一半，鼻子一直在抖；喝药的时候鼻子翘起来，瓶子举在嘴边
+ *   末影人（EndermanModel）：手脚摆的幅度小；盯上人的时候头往上抬、嘴张开、浑身发抖；手里抱着方块
  * 亮度：生物所在那一格的天空光、方块光查光照贴图（和地上的物品一样）。
  */
 
@@ -46,6 +52,9 @@ interface Built {
   /** 闪白 / 发红（原版 OverlayTexture）：rgb + 混合比例 */
   overlay: THREE.Vector4
   flip: THREE.Group
+  /** v27：女巫嘴边的药瓶；末影人抱着的方块 */
+  held?: THREE.Object3D
+  carried?: { key: number; mesh: THREE.Mesh | null; at: THREE.Group }
 }
 
 /** 带“覆盖色”的材质：在光照之后混一点颜色（受伤的红、苦力怕的白） */
@@ -125,7 +134,7 @@ export class MobRenderer {
       if (p.rot) pivot.rotation.set(p.rot[0], p.rot[1], p.rot[2])
       pivot.userData.rest = [p.pivot[0] / 16, p.pivot[1] / 16, p.pivot[2] / 16, ...(p.rot ?? [0, 0, 0])]
       pivot.add(new THREE.Mesh(geo, material))
-      root.add(pivot)
+      ;(p.parent ? parts.get(p.parent)! : root).add(pivot)
       parts.set(p.name, pivot)
     }
     return { root, parts }
@@ -158,11 +167,25 @@ export class MobRenderer {
       body.parts.get('head')!.add(...e.parts.get('head')!.children)
       b_materials.push(eyes)
     }
+    // v27：末影人的眼睛也是自己发光
+    if (m.kind === 'enderman') {
+      const eyes = new THREE.MeshBasicMaterial({ map: this.texture(ENDERMAN_EYES), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
+      body.parts.get('head')!.add(...this.buildModel(ENDERMAN_EYES, eyes).parts.get('head')!.children)
+      b_materials.push(eyes)
+    }
+    // v27：史莱姆外面那层胶：和里面的一起受光照、一起发红
+    const layers = [mat]
+    if (m.kind === 'slime') {
+      const gel = overlayMaterial(this.texture(SLIME_OUTER), overlay)
+      gel.transparent = true
+      flip.add(this.buildModel(SLIME_OUTER, gel).root)
+      layers.push(gel)
+    }
     // 骷髅右手拿着弓（原版 ItemInHandLayer）：一张弓的图片，竖着放在手里
     if (m.kind === 'skeleton') body.parts.get('right_arm')!.add(this.bow())
     outer.add(flip)
     this.group.add(outer)
-    return { root: outer, parts: body.parts, fur, materials: [mat], extra: b_materials, furMaterial, overlay, flip }
+    return { root: outer, parts: body.parts, fur, materials: layers, extra: b_materials, furMaterial, overlay, flip }
   }
 
   private bow(): THREE.Object3D {
@@ -234,6 +257,11 @@ export class MobRenderer {
       b.root.rotateZ((f * (m.kind === 'spider' ? 180 : 90) * Math.PI) / 180)
     }
     b.root.scale.setScalar(m.scale)
+    if (m instanceof Slime) {
+      // 原版 SlimeRenderer.scale
+      const k = 1 / (lerp(m.prevSquish, m.squish) / (m.size * 0.5 + 1) + 1)
+      b.root.scale.set(k * m.size, m.size / k, k * m.size).multiplyScalar(0.999)
+    }
     const mon = m instanceof Monster ? m : null
     // v20：闪电苦力怕：外面再套一层，叠加混合、不受光照，贴图斜着滚（原版 EnergySwirlLayer：每 tick 0.01）
     if (m.powered && !b.fur) {
@@ -293,6 +321,12 @@ export class MobRenderer {
         this.humanoid(parts, mon!, swing, pos, speed, age, t)
       } else if (m.kind === 'spider') {
         this.spider(parts, pos, speed)
+      } else if (m instanceof Witch) {
+        this.witch(b, m, swing, age)
+      } else if (m instanceof Enderman) {
+        this.enderman(b, m, swing, pos, speed, age)
+      } else if (m.kind === 'slime') {
+        // 没有手脚
       } else {
         parts.get('right_hind_leg')!.rotation.x = swing(0)
         parts.get('left_hind_leg')!.rotation.x = swing(Math.PI)
@@ -364,6 +398,85 @@ export class MobRenderer {
       ra.rotation.x = ra.rotation.x * 0.5 - Math.PI / 10
       bobArms(ra, la, age)
     }
+  }
+
+  /** 女巫（v27，原版 WitchModel.setupAnim） */
+  private witch(b: Built, m: Witch, swing: (phase: number) => number, age: number): void {
+    b.parts.get('right_leg')!.rotation.x = swing(0) * 0.5
+    b.parts.get('left_leg')!.rotation.x = swing(Math.PI) * 0.5
+    const nose = b.parts.get('nose')!
+    const f = 0.01 * (m.id % 10)
+    nose.rotation.x = (Math.sin(age * f) * 4.5 * Math.PI) / 180
+    nose.rotation.z = (Math.cos(age * f) * 2.5 * Math.PI) / 180
+    if (m.drinking) {
+      nose.position.set(0, 1 / 16, -1.5 / 16)
+      nose.rotation.x = -0.9
+      if (!b.held) {
+        const mat = new THREE.MeshBasicMaterial({ map: stackTexture(this.textures, m.drinking, this.terrain), transparent: true, alphaTest: 0.1, side: THREE.DoubleSide })
+        b.held = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), mat)
+        b.held.userData.bow = true // 和弓一样，材质是自己的，删的时候一起 dispose
+        b.held.position.set(0, -1 / 16, -8 / 16)
+        b.held.rotation.set(Math.PI - 0.5, 0, 0)
+        b.parts.get('head')!.add(b.held)
+      }
+      const mat = (b.held as THREE.Mesh).material as THREE.MeshBasicMaterial
+      mat.map = stackTexture(this.textures, m.drinking, this.terrain)
+      mat.color.copy(b.materials[0].color)
+    }
+    if (b.held) b.held.visible = !!m.drinking
+  }
+
+  /** 末影人（v27，原版 EndermanModel.setupAnim、CarriedBlockLayer、EndermanRenderer.getRenderOffset） */
+  private enderman(b: Built, m: Enderman, swing: (phase: number) => number, pos: number, speed: number, age: number): void {
+    const get = (n: string) => b.parts.get(n)!
+    const small = (v: number) => Math.min(Math.max(v * 0.5, -0.4), 0.4)
+    const [ra, la] = [get('right_arm'), get('left_arm')]
+    ra.rotation.x = Math.cos(pos * 0.6662 + Math.PI) * speed
+    la.rotation.x = Math.cos(pos * 0.6662) * speed
+    bobArms(ra, la, age)
+    ra.rotation.x = small(ra.rotation.x)
+    la.rotation.x = small(la.rotation.x)
+    get('right_leg').rotation.x = small(swing(0))
+    get('left_leg').rotation.x = small(swing(Math.PI))
+    if (m.carried !== null) {
+      ra.rotation.set(-0.5, 0, 0.05)
+      la.rotation.set(-0.5, 0, -0.05)
+    }
+    if (m.hasTarget) {
+      get('head').position.y -= 5 / 16
+      get('jaw').position.y += 5 / 16
+      b.root.position.x += (Math.random() - Math.random()) * 0.03
+      b.root.position.z += (Math.random() - Math.random()) * 0.03
+    }
+    this.carriedBlock(b, m)
+  }
+
+  private carriedBlock(b: Built, m: Enderman): void {
+    const p = m.pos
+    const l = this.terrain.lightAt(Math.floor(p.x), Math.floor(p.y + 1), Math.floor(p.z))
+    const [sky, block] = [l?.sky ?? 15, l?.block ?? 0]
+    const key = m.carried === null ? -1 : m.carried * 256 + sky * 16 + block
+    if (!b.carried) {
+      if (key < 0) return
+      const deg = Math.PI / 180
+      const at = new THREE.Group()
+      const mat = new THREE.Matrix4().makeTranslation(0, 0.6875, -0.75)
+      mat.multiply(new THREE.Matrix4().makeRotationX(20 * deg)).multiply(new THREE.Matrix4().makeRotationY(45 * deg))
+      mat.multiply(new THREE.Matrix4().makeTranslation(0.25, 0.1875, 0.25)).multiply(new THREE.Matrix4().makeScale(-0.5, -0.5, 0.5)).multiply(new THREE.Matrix4().makeRotationY(90 * deg))
+      at.matrixAutoUpdate = false
+      at.matrix.copy(mat)
+      b.flip.add(at)
+      b.carried = { key: -1, mesh: null, at }
+    }
+    const c = b.carried
+    if (c.key === key) return
+    if (c.mesh) {
+      c.at.remove(c.mesh)
+      c.mesh.geometry.dispose()
+      c.mesh = null
+    }
+    c.key = key
+    if (m.carried !== null) c.at.add((c.mesh = this.terrain.blockMesh(m.carried, sky, block)))
   }
 
   /** 蜘蛛的 8 条腿（原版 SpiderModel.setupAnim：在初始角度上加） */
@@ -622,6 +735,28 @@ function paintOrbs(): HTMLCanvasElement {
   return c
 }
 
+/** v26：药水瓶的图：和物品栏里一样，水的颜色按里面是什么 */
+function stackTexture(cache: Map<string, THREE.Texture>, st: ItemStack, terrain: Terrain): THREE.Texture {
+  const key = iconKey(st)
+  let t = cache.get(key)
+  if (!t) {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 64 })
+    const tex = (t = pixelTexture(canvas))
+    cache.set(key, tex)
+    void stackIcon(st, terrain.pack).then((url) => {
+      const img = new Image()
+      img.onload = () => {
+        const g = canvas.getContext('2d')!
+        g.imageSmoothingEnabled = false
+        g.drawImage(img, 0, 0, 64, 64)
+        tex.needsUpdate = true
+      }
+      img.src = url
+    })
+  }
+  return t
+}
+
 /** 扔出去的鸡蛋、雪球、附魔之瓶（原版 ThrownItemRenderer）：朝着镜头的物品图标 */
 export class ThrownRenderer {
   private readonly group = new THREE.Group()
@@ -637,7 +772,7 @@ export class ThrownRenderer {
 
   private texture(o: ThrownItem): THREE.Texture {
     const item = o.item
-    if (o.stack) return this.potion(o.stack)
+    if (o.stack) return stackTexture(this.textures, o.stack, this.terrain)
     let t = this.textures.get(item)
     if (!t) {
       const canvas = paintThrown(item)
@@ -650,28 +785,6 @@ export class ThrownRenderer {
         g.clearRect(0, 0, 16, 16)
         g.drawImage(img, 0, 0, 16, 16)
         tex.needsUpdate = true
-      })
-    }
-    return t
-  }
-
-  /** v26：药水瓶：和物品栏里一样，水的颜色按里面是什么 */
-  private potion(st: ItemStack): THREE.Texture {
-    const key = iconKey(st)
-    let t = this.textures.get(key)
-    if (!t) {
-      const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 64 })
-      const tex = (t = pixelTexture(canvas))
-      this.textures.set(key, tex)
-      void stackIcon(st, this.terrain.pack).then((url) => {
-        const img = new Image()
-        img.onload = () => {
-          const g = canvas.getContext('2d')!
-          g.imageSmoothingEnabled = false
-          g.drawImage(img, 0, 0, 64, 64)
-          tex.needsUpdate = true
-        }
-        img.src = url
       })
     }
     return t
@@ -706,7 +819,7 @@ export class ThrownRenderer {
 function paintThrown(item: string): HTMLCanvasElement {
   const c = Object.assign(document.createElement('canvas'), { width: 16, height: 16 })
   const g = c.getContext('2d')!
-  const [fill, edge, rx, ry] = item === 'minecraft:egg' ? ['#e6d5a0', '#b59a63', 4.5, 6] : item === 'minecraft:snowball' ? ['#ffffff', '#b9cfe0', 5.5, 5.5] : item === 'minecraft:fire_charge' ? ['#f7a13a', '#8c2f12', 5, 5] : ['#c8e05a', '#8fa8a8', 5, 5]
+  const [fill, edge, rx, ry] = item === 'minecraft:egg' ? ['#e6d5a0', '#b59a63', 4.5, 6] : item === 'minecraft:snowball' ? ['#ffffff', '#b9cfe0', 5.5, 5.5] : item === 'minecraft:fire_charge' ? ['#f7a13a', '#8c2f12', 5, 5] : item === 'minecraft:ender_pearl' ? ['#2f8a7c', '#0c3a35', 5.5, 5.5] : ['#c8e05a', '#8fa8a8', 5, 5]
   const cy = item === 'minecraft:experience_bottle' ? 9.5 : 7.5
   for (let y = 0; y < 16; y++)
     for (let x = 0; x < 16; x++) {

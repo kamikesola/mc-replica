@@ -271,6 +271,17 @@ python3 tools/vanilla/make-piston-fixture.py server-extract/META-INF/versions/1.
 和上面用同一个探针（`CircuitDump`），公共的部分在 `circuits.py`。写出 `tests/fixtures/pistons24.json` 和 `src/terrain/push.json`（哪些方块推不动、推就碎、只能推）。
 动作多了 `ent`（放一头牛或者点着的 TNT，每 tick 记位置）。想多试一些随机的机器，改脚本里的种子和 `range(120)` 就行。
 
+## 史莱姆、女巫、末影人（v27）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/WeatherDump.java tools/vanilla/FishDump.java tools/vanilla/MachineDump.java tools/vanilla/CircuitDump.java tools/vanilla/BrewDump.java tools/vanilla/MonsterDump.java
+python3 tools/vanilla/make-monster-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+半分钟左右。写出 `tests/fixtures/monsters27.json`。
+生物的随机数换成一条固定的“纸带”（`MonsterDump.Tape`）：一串 0..1 的数循环着用，`nextInt(n)` 是 `floor(数 × n)`。测试里用同一条。
+想多试一些场景，改脚本里 `random.Random(20261223)` 的种子。
+
 ## 酿造和药水（v26）
 
 ```bash

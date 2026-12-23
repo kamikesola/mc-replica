@@ -19,7 +19,11 @@ const COLORS: Record<string, { base: RGB; parts?: Record<string, RGB> }> = {
   'entity/creeper/creeper': { base: [94, 170, 74] },
   'entity/spider/spider': { base: [56, 46, 40], parts: { body1: [48, 40, 34] } },
   'entity/spider_eyes': { base: [0, 0, 0] },
-  'entity/minecart': { base: [112, 112, 118] }
+  'entity/minecart': { base: [112, 112, 118] },
+  // v27：女巫（紫褐色的袍子、黑帽子）、末影人（黑的，眼睛在另一张上）；史莱姆自己画，见 paintSlime
+  'entity/witch': { base: [168, 136, 112], parts: { brim: [34, 30, 40], brim2: [40, 34, 48], brim3: [36, 30, 44], brim4: [60, 44, 74], mole: [70, 90, 40], body: [70, 46, 84], arms: [82, 54, 98], leg: [58, 40, 46] } },
+  'entity/enderman/enderman': { base: [20, 19, 22] },
+  'entity/enderman/enderman_eyes': { base: [0, 0, 0] }
 }
 
 /** 确定的杂色：同一个像素每次画出来一样 */
@@ -62,6 +66,17 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
         const mottled = def.texture === 'entity/creeper/creeper' ? 0.75 + noise(x >> 1, y >> 1) * 0.4 : 0.9 + noise(x, y) * 0.15
         set(x, y, spot ? spots : c, mottled)
       }
+  }
+  if (def.texture === 'entity/slime/slime') {
+    paintSlime(img)
+    g.putImageData(img, 0, 0)
+    return canvas as HTMLCanvasElement
+  }
+  // v27：末影人的眼睛
+  if (def.texture === 'entity/enderman/enderman_eyes') {
+    endermanEyes(def.parts[0].cubes[0], set)
+    g.putImageData(img, 0, 0)
+    return canvas as HTMLCanvasElement
   }
   // 蜘蛛的眼睛：只画眼睛，别的地方透明
   if (def.texture === 'entity/spider_eyes') {
@@ -145,6 +160,18 @@ function face(c: Cube, texture: string, set: (x: number, y: number, c: RGB, k?: 
     spiderEyes(c, set)
     return
   }
+  if (texture === 'entity/enderman/enderman') {
+    endermanEyes(c, set)
+    return
+  }
+  if (texture === 'entity/witch') {
+    // 眉毛、眼睛（眼白 + 紫色的眼珠）；嘴被鼻子挡住了大半
+    px([[1, 4], [2, 4], [5, 4], [6, 4]], [60, 44, 40])
+    px([[1, 5], [6, 5]], [240, 240, 240])
+    px([[2, 5], [5, 5]], [110, 40, 130])
+    px([[2, 8], [3, 8], [4, 8], [5, 8]], [110, 70, 60])
+    return
+  }
   eye(0, Math.floor(h / 2) - 1)
   eye(w - 2, Math.floor(h / 2) - 1)
   if (texture === 'entity/cow/cow') for (let x = 2; x < w - 2; x++) for (let y = h - 3; y < h; y++) set(fx + x, fy + y, [200, 170, 150])
@@ -158,4 +185,30 @@ function spiderEyes(c: Cube, set: (x: number, y: number, c: RGB, k?: number) => 
   const fy = v + d
   const red: RGB = [200, 20, 20]
   for (const [x, y] of [[1, 3], [2, 3], [5, 3], [6, 3], [1, 2], [6, 2], [2, 1], [5, 1], [3, 2], [4, 2]]) set(fx + x, fy + y, red)
+}
+
+/** 末影人的眼睛（v27）：两条紫色的，中间亮、两头暗 */
+function endermanEyes(c: Cube, set: (x: number, y: number, c: RGB, k?: number) => void): void {
+  const [u, v, , , , , , d] = c
+  for (const x0 of [0, 5]) for (let i = 0; i < 3; i++) set(u + d + x0 + i, v + d + 4, i === 1 ? [238, 160, 255] : [204, 60, 245])
+}
+
+/** 史莱姆（v27）：外面一圈半透明的胶（贴图左上那块），里面深一点的身体、眼睛、嘴 */
+function paintSlime(img: ImageData): void {
+  const w = img.width
+  const fill = (x0: number, y0: number, x1: number, y1: number, c: RGB, alpha: number) => {
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        const k = 0.9 + noise(x, y) * 0.18
+        img.data.set([Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k), alpha], (y * w + x) * 4)
+      }
+  }
+  fill(0, 0, 32, 16, [122, 200, 104], 150)
+  // 胶的边亮一点，看得出是个方块
+  for (const [a, b] of [[8, 0], [16, 0], [0, 8], [8, 8], [16, 8], [24, 8]])
+    for (let i = 0; i < 8; i++)
+      for (const [x, y] of [[a + i, b], [a + i, b + 7], [a, b + i], [a + 7, b + i]]) img.data.set([150, 222, 130, 190], (y * w + x) * 4)
+  fill(0, 16, 24, 28, [84, 156, 70], 255)
+  fill(32, 0, 40, 8, [34, 62, 30], 255)
+  fill(32, 8, 36, 10, [34, 62, 30], 255)
 }

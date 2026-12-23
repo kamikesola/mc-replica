@@ -2,7 +2,7 @@
   "id": "rubies",
   "name": "红宝石",
   "version": "1.0.0",
-  "description": "示例 mod：红宝石矿石（主世界地下生成）、红宝石块、会发光的红宝石灯、红宝石，以及合成和烧炼配方。",
+  "description": "示例 mod：红宝石矿石（主世界地下生成）、红宝石块、会发光的红宝石灯、红宝石，合成和烧炼配方，还能用它酿勇气药水。",
   "blocks": [
     {
       "id": "rubies:ruby_ore",
@@ -47,6 +47,30 @@
       "id": "rubies:ruby",
       "name": "红宝石"
     }
+  ],
+  "potions": [
+    {
+      "id": "rubies:courage",
+      "name": "勇气药水",
+      "color": "#e0304a",
+      "effects": [
+        { "id": "strength", "duration": 1800 },
+        { "id": "resistance", "duration": 1800 }
+      ]
+    },
+    {
+      "id": "rubies:strong_courage",
+      "name": "勇气药水 II",
+      "color": "#ff2038",
+      "effects": [
+        { "id": "strength", "amplifier": 1, "duration": 900 },
+        { "id": "resistance", "amplifier": 1, "duration": 900 }
+      ]
+    }
+  ],
+  "brewing": [
+    { "potion": "minecraft:awkward", "ingredient": "rubies:ruby", "result": "rubies:courage" },
+    { "potion": "rubies:courage", "ingredient": "minecraft:glowstone_dust", "result": "rubies:strong_courage" }
   ],
   "textures": {
     "rubies:ruby_ore": {

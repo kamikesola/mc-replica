@@ -3,7 +3,7 @@ import { TEXTURE_LAYER, type TextureName } from '../textures/painters'
 
 /**
  * 用几个小盒子拼出来的方块（v22，没有资源包时）：漏斗、铁砧，还有火把、拉杆、按钮、红石线、中继器。
- * 以前火把、拉杆画成两片大叉，红石电路根本看不懂。尺寸照原版的模型，斜着的（墙上的火把、拉杆的杆）用几截错开的小方块代替。
+ * v26 起还有酿造台。以前火把、拉杆画成两片大叉，红石电路根本看不懂。尺寸照原版的模型，斜着的（墙上的火把、拉杆的杆）用几截错开的小方块代替。
  */
 export interface Box {
   /** 像素坐标 [x0, y0, z0, x1, y1, z1]，一格 16 */
@@ -57,6 +57,16 @@ function make(s: number): Box[] {
   const p = (k: string) => String(propOf(s, k))
   const facing = p('facing')
   if (name === 'hopper') return hopper(facing)
+  if (name === 'brewing_stand') {
+    // v26：中间一根烈焰棒，三个石头底座，上面放着瓶子（原版 brewing_stand*.json）
+    const spots: [number, number][] = [[11, 7], [3, 2], [3, 12]]
+    const out = [at([7, 0, 7, 9, 14, 9], 'yellow_concrete'), at([9, 0, 5, 15, 2, 11], 'cobblestone'), at([1, 0, 1, 7, 2, 7], 'cobblestone'), at([1, 0, 9, 7, 2, 15], 'cobblestone')]
+    spots.forEach(([x, z], i) => {
+      if (p(`has_bottle_${i}`) !== 'true') return
+      out.push(at([x - 0.5, 2, z - 0.5, x + 2.5, 5.5, z + 2.5], 'light_blue_concrete'), at([x + 0.3, 5.5, z + 0.3, x + 1.7, 8, z + 1.7], 'ice'))
+    })
+    return out
+  }
   if (name.endsWith('anvil')) {
     const b = [at([2, 0, 2, 14, 4, 14], 'anvil'), at([4, 4, 3, 12, 5, 13], 'anvil'), at([6, 5, 4, 10, 10, 12], 'anvil', SIDE4), at([3, 10, 0, 13, 16, 16], 'anvil', [0, 1, 2, 4, 5]), at([3, 10, 0, 13, 16, 16], `${name}_top` as TextureName, [3])]
     return turn(b, facing)

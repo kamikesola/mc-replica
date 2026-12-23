@@ -14,13 +14,15 @@
  *   mc.on('fish', ...)                               钓上来了：e.items 能改（换成别的、清空），cancel 就什么都没有（v21）
  *   mc.on('dispense', ...)                           发射器、投掷器要喷了：cancel 就不喷，e.consume 写用掉几个（v22）
  *   mc.on('piston', ...)                             活塞要推、要拉方块了：e.blocks 是一起动的那些，cancel 就不动（v24）
+ *   mc.on('brew', ...)                               酿造台酿好了：e.bottles 是三个瓶子（v26）
+ *   mc.on('splash', ...)                             喷溅药水、滞留药水砸碎：e.item.potion 是哪种，cancel 就什么都没有（v26）
  *   mc.on('useCart', ...)                            右键矿车，坐上去、打开箱子之前：cancel 就不做（v25）
  *   mc.on('lightning', ...)                          要落雷了：e.x / y / z，cancel 就不落（v20）
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.onSignal('mymod:lamp', (e) => ...)            这种方块收到的红石信号变了：e.power 是 0..15（v23）
  *   mc.command('grow', (args, ctx) => '回复', { usage, description })
- *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）
- *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / heal / consumeHeld / teleport / message ...
+ *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ splashPotion（v26）
+ *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / effects / addEffect / removeEffect / clearEffects（v26）/ heal / consumeHeld / teleport / message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
  * 这里不防恶意脚本，只防写错：事件里抛错不会让游戏停下，在聊天栏报一次、记在 mod 列表里，别的照常。
@@ -32,6 +34,8 @@ import type Chunk from '../terrain/chunk/Chunk'
 import { BLOCK_BY_NAME, BLOCK_OF, fullStateName, NAME_BY_BLOCK, parseState, STATE_COUNT } from '../terrain/blocks'
 import { compatible, ENCHANTED_BOOK, enchantName, ENCHANTMENTS, enchantsOf, setEnchants } from '../items/enchant'
 import { isItem, maxStack, type ItemStack } from '../items/items'
+import { isPotionItem, POTIONS, potionStack } from '../items/potions'
+import { effectName, effectTime, isEffect, isInstant } from '../player/effects'
 import type { ContainerView } from '../items/hopper'
 import { RandomTicker } from '../terrain/randomTick'
 import type { WeatherKind } from '../weather/cycle'
@@ -61,6 +65,18 @@ export interface PlayerHandle {
   /** v19：换掉手上的东西（附魔以后） */
   setHeld(stack: ItemStack | null): void
   teleport(x: number, y: number, z: number): void
+  /** v26：身上的药水效果；加（id 不带命名空间，瞬间的马上起作用），返回有没有变；去掉（null 是全部） */
+  effects(): EffectHandle[]
+  addEffect(id: string, amplifier: number, ticks: number): boolean
+  removeEffect(id: string | null): boolean
+}
+
+export interface EffectHandle {
+  id: string
+  /** 0 是 I 级 */
+  amplifier: number
+  /** 还剩多少 tick，-1 是永远 */
+  duration: number
 }
 
 /** 一辆矿车（v25）：读到的都是现在的；车没了以后 removed 是 true，再推也没用 */
@@ -109,6 +125,8 @@ export interface GameBridge {
   strikeLightning(x: number, y: number, z: number, visualOnly: boolean): boolean
   /** 放一只生物；没有这种返回 false */
   summon(kind: string, x: number, y: number, z: number): boolean
+  /** v26：在这里砸碎一瓶药水 */
+  splash(x: number, y: number, z: number, potion: string, lingering: boolean): void
   /** v21：炸一下；fire：炸完点火 */
   explode(x: number, y: number, z: number, power: number, fire: boolean): void
   /** v22：让这一格的方块往下掉；是空的、流体、没加载返回 false */
@@ -142,6 +160,8 @@ export interface ItemInfo {
   /** v19：附魔（id → 等级）、铁砧改的名字，没有就没有这两项 */
   enchantments?: Record<string, number>
   name?: string
+  /** v26：药水、药箭是哪种（"minecraft:swiftness"；水瓶是 "minecraft:water"） */
+  potion?: string
 }
 
 interface Cancellable {
@@ -161,6 +181,8 @@ export interface ScriptEvents {
   tick: { tick: number }
   chat: Cancellable & { text: string }
   weather: { weather: WeatherKind }
+  brew: { x: number; y: number; z: number; bottles: (ItemInfo | null)[] }
+  splash: Cancellable & { x: number; y: number; z: number; item: ItemInfo }
   useCart: Cancellable & { cart: { type: string; x: number; y: number; z: number }; item: ItemInfo | null }
   lightning: Cancellable & { x: number; y: number; z: number }
   dispense: Cancellable & { x: number; y: number; z: number; face: Face; block: BlockInfo; item: ItemInfo; consume: number }
@@ -183,7 +205,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart']
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash']
 
 // ---------------------------------------------------------------- 工具
 
@@ -204,6 +226,7 @@ export function itemInfo(st: ItemStack | null): ItemInfo | null {
   const out: ItemInfo = { id: st.item, count: st.count }
   if (st.ench) out.enchantments = { ...st.ench }
   if (st.name) out.name = st.name
+  if (isPotionItem(st.item)) out.potion = st.potion ?? (st.item === 'minecraft:tipped_arrow' ? undefined : 'minecraft:water')
   return out
 }
 
@@ -240,13 +263,40 @@ function stateFrom(block: string, props?: Record<string, string | number | boole
   return s
 }
 
+/**
+ * 物品的写法 → 一个（v26）。药水照原版的写法带上种类：
+ *   potion[potion_contents=swiftness]、potion[potion_contents="minecraft:swiftness"]、potion[potion_contents={potion:"swiftness"}]
+ */
+export function parseItem(text: string): ItemStack {
+  const m = /^([^[\]]+)(?:\[(.*)\])?$/.exec(String(text))
+  const id = withNs(m?.[1] ?? String(text))
+  if (!isItem(id)) throw new Error(`没有这个物品：${id}`)
+  if (m?.[2] === undefined) return { item: id, count: 1 }
+  const p = /^(?:minecraft:)?potion_contents=(?:\{potion:)?["']?([a-z0-9_.:/-]+)["']?\}?$/.exec(m[2])
+  if (!p || !isPotionItem(id)) throw new Error(`看不懂 [${m[2]}]：现在只认药水、药箭的 [potion_contents=swiftness]`)
+  return potionStack(id, potionId(p[1]))
+}
+
+function potionId(name: string): string {
+  const id = withNs(String(name))
+  if (!POTIONS.has(id)) throw new Error(`没有这种药水：${id}`)
+  return id
+}
+
+/** 效果的 id：speed、minecraft:speed 都行 */
+function effectId(name: unknown): string {
+  const id = String(name).replace(/^minecraft:/, '')
+  if (!isEffect(id)) throw new Error(`没有这种效果：${String(name)}`)
+  return id
+}
+
 /** 物品名 + 个数 → 一组（不超过一组的上限） */
 function stackFrom(item: string, count: unknown): ItemStack {
-  const id = withNs(String(item))
-  if (!isItem(id)) throw new Error(`没有这个物品：${id}`)
+  const st = parseItem(item)
+  const id = st.item
   const n = Math.floor(num(count, '数量'))
   if (n < 1 || n > maxStack(id)) throw new Error(`${id} 一格能放 1 到 ${maxStack(id)} 个：${n}`)
-  return { item: id, count: n }
+  return { ...st, count: n }
 }
 
 const num = (v: unknown, what: string): number => {
@@ -447,13 +497,12 @@ export class ScriptHost {
       null,
       'give',
       (args) => {
-        if (!args[0]) throw new Error('用法：/give <物品> [数量]')
-        const item = withNs(args[0])
-        if (!isItem(item)) throw new Error(`没有这个物品：${item}`)
+        if (!args[0]) throw new Error('用法：/give <物品> [数量]，药水写成 /give potion[potion_contents=swiftness]')
+        const st = parseItem(args[0])
         const count = args[1] === undefined ? 1 : Math.floor(num(args[1], '数量'))
         if (count < 1) throw new Error('数量要大于 0')
-        giveMany(g, item, count)
-        return `给了 ${count} 个 ${item}`
+        giveMany(g, st, count)
+        return `给了 ${count} 个 ${st.item}${st.potion ? `（${st.potion}）` : ''}`
       },
       { usage: '<物品> [数量]', description: '给自己物品' }
     )
@@ -478,6 +527,28 @@ export class ScriptHost {
         return `附上了 ${enchantHeld(g.player(), args[0], args[1] === undefined ? 1 : Math.floor(num(args[1], '等级')))}`
       },
       { usage: '<附魔> [等级]', description: '给手上的东西附魔' }
+    )
+    // v26：原版 /effect give <玩家> <效果> [秒数|infinite] [等级]、/effect clear <玩家> [效果]，省掉玩家（写了 @s 也行）
+    this.addCommand(
+      null,
+      'effect',
+      (all) => {
+        const args = all.filter((a) => !/^@[sp]$/.test(a))
+        const p = g.player()
+        if (args[0] === 'clear') {
+          if (!p.removeEffect(args[1] === undefined ? null : effectId(args[1]))) throw new Error('身上没有这个效果')
+          return args[1] === undefined ? '清掉了所有效果' : `清掉了${effectName(effectId(args[1]), 0)}`
+        }
+        if (args[0] !== 'give' || !args[1]) throw new Error('用法：/effect give <效果> [秒数|infinite] [等级，0 是 I 级]，/effect clear [效果]')
+        const id = effectId(args[1])
+        const ticks = args[2] === 'infinite' ? -1 : args[2] === undefined ? 600 : Math.floor(num(args[2], '秒数')) * 20
+        const amp = args[3] === undefined ? 0 : Math.floor(num(args[3], '等级'))
+        if (ticks !== -1 && (ticks < 20 || ticks > 2e7)) throw new Error('秒数要在 1 到 1000000 之间')
+        if (amp < 0 || amp > 255) throw new Error('等级要在 0 到 255 之间')
+        if (!p.addEffect(id, amp, ticks)) throw new Error('没加上：身上已经有更强的了')
+        return isInstant(id) ? `用了${effectName(id, amp)}` : `加上了${effectName(id, amp)}（${effectTime(ticks)}）`
+      },
+      { usage: 'give <效果> [秒数|infinite] [等级] | clear [效果]', description: '加、去掉药水效果' }
     )
     // v18：原版 /experience add <玩家> <数量> [points|levels]，这里只有自己一个人，省掉玩家
     this.addCommand(
@@ -608,9 +679,24 @@ export class ScriptHost {
         return itemInfo(g.player().held)
       },
       give(item: string, count = 1) {
-        const id = withNs(item)
-        if (!isItem(id)) throw new Error(`没有这个物品：${id}`)
-        giveMany(g, id, Math.floor(num(count, '数量')))
+        giveMany(g, parseItem(item), Math.floor(num(count, '数量')))
+      },
+      // v26：药水效果
+      get effects(): EffectHandle[] {
+        return g.player().effects()
+      },
+      addEffect(id: string, ticks = 600, amplifier = 0): boolean {
+        const t = Math.floor(num(ticks, '时长'))
+        const a = Math.floor(num(amplifier, '等级'))
+        if (t !== -1 && t < 1) throw new Error(`时长要大于 0（tick），-1 是永远：${t}`)
+        if (a < 0 || a > 255) throw new Error(`等级要在 0 到 255 之间：${a}`)
+        return g.player().addEffect(effectId(id), a, t)
+      },
+      removeEffect(id: string): boolean {
+        return g.player().removeEffect(effectId(id))
+      },
+      clearEffects() {
+        g.player().removeEffect(null)
       },
       heal(n: number) {
         const p = g.player()
@@ -641,12 +727,11 @@ export class ScriptHost {
         return g.setBlock(Math.floor(x), Math.floor(y), Math.floor(z), stateFrom(block, props))
       },
       dropItem(x: number, y: number, z: number, item: string, count = 1) {
-        const id = withNs(item)
-        if (!isItem(id)) throw new Error(`没有这个物品：${id}`)
+        const st = parseItem(item)
         let left = Math.floor(num(count, '数量'))
         while (left > 0) {
-          const n = Math.min(left, maxStack(id))
-          g.dropItem(Math.floor(x), Math.floor(y), Math.floor(z), { item: id, count: n })
+          const n = Math.min(left, maxStack(st.item))
+          g.dropItem(Math.floor(x), Math.floor(y), Math.floor(z), { ...st, count: n })
           left -= n
         }
       },
@@ -683,6 +768,10 @@ export class ScriptHost {
         const r = num(power, '威力')
         if (r <= 0 || r > 32) throw new Error(`威力要在 0 到 32 之间：${r}`)
         g.explode(num(x, 'x'), num(y, 'y'), num(z, 'z'), r, !!opts.fire)
+      },
+      // v26
+      splashPotion(x: number, y: number, z: number, potion: string, opts: { lingering?: boolean } = {}) {
+        g.splash(num(x, 'x'), num(y, 'y'), num(z, 'z'), potionId(potion), !!opts.lingering)
       },
       // v22：往下掉、容器
       fall(x: number, y: number, z: number): boolean {
@@ -779,10 +868,10 @@ function coords(args: string[], p: { x: number; y: number; z: number }): [number
 }
 
 /** 给很多个：按最大堆叠数分成几组 */
-function giveMany(g: GameBridge, item: string, count: number): void {
+function giveMany(g: GameBridge, st: ItemStack, count: number): void {
   while (count > 0) {
-    const n = Math.min(count, maxStack(item))
-    g.give({ item, count: n })
+    const n = Math.min(count, maxStack(st.item))
+    g.give({ ...st, count: n })
     count -= n
   }
 }

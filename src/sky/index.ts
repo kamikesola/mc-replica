@@ -20,6 +20,13 @@ import {
   type WeatherLevels
 } from './formulas'
 
+/** 眼睛怎么样（v26）：夜视有多亮（0..1）；失明、黑暗：最远看得见几格、多严重（0..1）、雾从几成的地方开始 */
+export interface Sight {
+  nightVision: number
+  blind: { distance: number; factor: number; start: number } | null
+}
+const CLEAR_SIGHT: Sight = { nightVision: 0, blind: null }
+
 /**
  * 天空（v6）：天空的颜色、日出日落、太阳、月亮、星星，以及每帧更新光照贴图和雾。
  * 对应原版 LevelRenderer.renderSky / SkyRenderer（1.21.4）。
@@ -159,18 +166,24 @@ export default class Sky {
    * @param camera    主相机（取朝向）
    * @param chunks    视距（区块）
    * @param w         雨、雷的程度，闪电（v20）
+   * @param sight     夜视、失明（v26）
    */
-  update(dayTime: number, camera: THREE.PerspectiveCamera, chunks: number, minY: number, w: WeatherLevels = CLEAR): { color: Rgb; start: number; end: number; lightmap: Uint8Array } {
+  update(dayTime: number, camera: THREE.PerspectiveCamera, chunks: number, minY: number, w: WeatherLevels = CLEAR, sight: Sight = CLEAR_SIGHT): { color: Rgb; start: number; end: number; lightmap: Uint8Array } {
     const t = timeOfDay(dayTime)
     const R = chunks * 16
     // 光照贴图
     this.flicker = nextFlicker(this.flicker)
-    lightmap({ dim: this.dim, t, flicker: this.flicker, gamma: this.gamma, weather: w }, this.lm)
+    lightmap({ dim: this.dim, t, flicker: this.flicker, gamma: this.gamma, weather: w, nightVision: sight.nightVision }, this.lm)
     // 天空色、雾色
     const look = new THREE.Vector3()
     camera.getWorldDirection(look)
     const sky = this.dim === 'overworld' ? skyColor(this.biomeSky, t, w) : ([0, 0, 0] as Rgb)
     this.fog = fogColor(this.dim, this.biomeFog, sky, t, [look.x, look.y, look.z], chunks, camera.position.y, minY, w)
+    // v26：夜视：雾按比例提到最亮（原版 FogRenderer）
+    if (sight.nightVision > 0) {
+      const max = Math.max(...this.fog)
+      if (max > 0) this.fog = this.fog.map((c) => c * (1 - sight.nightVision) + (c / max) * sight.nightVision) as Rgb
+    }
 
     const u = this.dome.material.uniforms
     u.skyColor.value.setRGB(...sky)
@@ -225,6 +238,14 @@ export default class Sky {
     this.stars.material.opacity = stars
 
     const f = terrainFog(this.dim, R)
+    // v26：失明、黑暗：雾变黑、只看得见几格（原版 BlindnessFogFunction：开头和最后 1 秒慢慢变）
+    if (sight.blind) {
+      const { distance, factor, start } = sight.blind
+      const far = f.end + (distance - f.end) * factor
+      const k = (1 - factor) * (1 - factor)
+      this.fog = this.fog.map((c) => c * k) as Rgb
+      return { color: this.fog, start: far * start, end: far, lightmap: this.lm }
+    }
     return { color: this.fog, start: f.start, end: f.end, lightmap: this.lm }
   }
 

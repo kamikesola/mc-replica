@@ -1,5 +1,6 @@
 import { damageAfterArmor } from '../items/armor'
 import { damageImmune, damageProtection, type Equipment } from '../items/enchant'
+import { effectAttributes, passTick, updateEffect, type EffectInstance } from './effects'
 import DATA from './vitals.json'
 
 /**
@@ -10,7 +11,8 @@ import DATA from './vitals.json'
  *   LivingEntity.hurtServer  受伤：无敌时间、抗性提升、伤害吸收
  *   LivingEntity.baseTick    窒息、溺水（氧气）、受伤动画和无敌时间倒数、药水效果
  *   Entity.baseTick          着火、岩浆、掉出世界
- *   MobEffect 的几个子类     生命恢复、中毒、凋零、饥饿、饱和、伤害吸收
+ *   MobEffect 的几个子类     生命恢复、中毒、凋零、饥饿、饱和、伤害吸收、瞬间治疗 / 伤害（v26）
+ *                            效果怎么叠、属性加成在 effects.ts
  *
  * 数都在 vitals.json 里，由 tools/vanilla/gen-vitals.py 从原版的字节码和数据里导出。
  * 原版的生命值、饱和度、消耗度都是 float：这里每次算完都用 Math.fround 截成 float，和原版逐位一样。
@@ -64,12 +66,6 @@ export interface FoodInfo {
   remainder?: string
 }
 export const FOODS = DATA.foods as unknown as Record<string, FoodInfo>
-
-/** 一个药水效果的实例（原版 MobEffectInstance）。amplifier 0 = I 级 */
-export interface EffectInstance {
-  amplifier: number
-  duration: number
-}
 
 // ---------------------------------------------------------------- 饥饿
 
@@ -142,7 +138,8 @@ export class FoodData {
  */
 export class Vitals {
   health = 20
-  maxHealth = 20
+  /** 没有效果时的生命上限（v26：生命提升每级 +4） */
+  baseHealth = 20
   /** 伤害吸收（金心），由伤害吸收效果给 */
   absorption = 0
   food = new FoodData()
@@ -185,6 +182,10 @@ export class Vitals {
   burningTime = 1
 
   isPlayer = true
+  /** v26：亡灵（僵尸、骷髅）：治疗和伤害反过来，中毒、生命恢复没用（原版 inverted_healing_and_harm、ignores_poison_and_regen） */
+  undead = false
+  /** v26：别的加不上的效果（蜘蛛不怕中毒） */
+  immuneTo: readonly string[] = []
   /** 摔不伤（v11：鸡） */
   fallDamageImmune = false
   /** 创造模式（原版 abilities.invulnerable）：只有掉出世界、/kill 能伤到；不饿；不摔 */
@@ -196,6 +197,14 @@ export class Vitals {
   onHurt: ((type: string, amount: number) => void) | null = null
   /** v13：受伤之前（过了免疫、和平模式 0 伤害、抗火这几关以后，原版在这里 stopSleeping）。Control 用它把玩家叫醒 */
   beforeHurt: (() => void) | null = null
+
+  get maxHealth(): number {
+    const e = this.effects.get('health_boost')
+    return e ? this.baseHealth + 4 * (e.amplifier + 1) : this.baseHealth
+  }
+  set maxHealth(n: number) {
+    this.baseHealth = n
+  }
 
   get isHurt(): boolean {
     return this.health > 0 && this.health < this.maxHealth
@@ -315,12 +324,13 @@ export class Vitals {
 
   /**
    * 摔落伤害（原版 LivingEntity.causeFallDamage / calculateFallDamage）：
-   * 伤害 = ceil((摔落距离 - 3) × 方块的系数)，3 是原版的 safe_fall_distance 属性。
+   * 伤害 = ceil((摔落距离 - 3) × 方块的系数)，3 是原版的 safe_fall_distance 属性（v26：跳跃提升每级 +1）。
    * 创造模式（能飞的玩家）不摔。
    */
   causeFallDamage(distance: number, multiplier: number, type = 'fall'): void {
     if ((this.isPlayer && this.creative) || this.fallDamageImmune) return
-    const i = Math.ceil(f32(f32(distance - 3) * multiplier))
+    const safe = 3 + (this.effects.get('jump_boost')?.amplifier ?? -1) + 1
+    const i = Math.ceil(f32(f32(distance - safe) * multiplier))
     if (i > 0) this.hurt(type, i)
   }
 
@@ -339,20 +349,49 @@ export class Vitals {
 
   // ---------------------------------------------------------------- 药水效果
 
-  /** 加一个效果（原版 addEffect + MobEffectInstance.update：等级高的覆盖等级低的，同等级取时间长的） */
-  addEffect(id: string, amplifier: number, duration: number): void {
-    const old = this.effects.get(id)
-    if (!old) this.effects.set(id, { amplifier, duration })
-    else if (amplifier > old.amplifier) Object.assign(old, { amplifier, duration })
-    else if (amplifier === old.amplifier && duration > old.duration) old.duration = duration
-    else return
-    // 伤害吸收：开始时给 4 × 等级 的金心（原版 AbsorptionMobEffect.onEffectStarted）
-    if (id === 'absorption') this.setAbsorption(Math.max(this.absorption, 4 * (amplifier + 1)))
+  /** v26：这种效果加得上吗（原版 canBeAffected） */
+  canHave(id: string): boolean {
+    return !(this.undead && (id === 'poison' || id === 'regeneration')) && !this.immuneTo.includes(id)
   }
 
-  removeEffect(id: string): void {
-    if (!this.effects.delete(id)) return
-    if (id === 'absorption') this.setAbsorption(this.absorption) // 上限变回 0，金心没了
+  /**
+   * 加一个效果（原版 addEffect；和已有的怎么叠见 effects.ts 的 updateEffect）。返回起作用的变了没有。
+   * 伤害吸收：每喝一次都把金心补满（原版 AbsorptionMobEffect.onEffectStarted），哪怕没有换成新的
+   */
+  addEffect(id: string, amplifier: number, duration: number): boolean {
+    if (!this.canHave(id)) return false
+    const old = this.effects.get(id)
+    const changed = old ? updateEffect(old, { amplifier, duration }) : !!this.effects.set(id, { amplifier, duration })
+    if (id === 'absorption') this.setAbsorption(Math.max(this.absorption, 4 * (amplifier + 1)))
+    this.clampToMax()
+    return changed
+  }
+
+  removeEffect(id: string): boolean {
+    if (!this.effects.delete(id)) return false
+    this.clampToMax()
+    return true
+  }
+
+  /** 生命提升、伤害吸收没了或者变弱了：多出来的心没了（原版 onAttributeUpdated） */
+  private clampToMax(): void {
+    if (this.health > this.maxHealth) this.health = this.maxHealth
+    if (this.absorption > this.maxAbsorption) this.setAbsorption(this.absorption)
+  }
+
+  /** v26：身上的效果给的属性加成 */
+  get effectMods(): [string, number, string][] {
+    return this.effects.size ? effectAttributes(this.effects) : NO_MODS
+  }
+
+  /**
+   * v26：瞬间治疗、瞬间伤害（原版 HealOrHarmMobEffect.applyInstantenousEffect）：治疗 4、8、16……，伤害 6、12、24……，亡灵反过来。
+   * scale：喷溅药水离得远就弱一些，滞留药水是一半。hurt：谁来扣血（生物那边还要管击退、算谁打的）
+   */
+  applyInstant(id: string, amplifier: number, scale = 1, hurt: (amount: number) => void = (n) => void this.hurt('magic', n)): void {
+    const heals = (id === 'instant_health') !== this.undead
+    if (heals) this.heal(Math.trunc(scale * Math.max(4 << amplifier, 0) + 0.5))
+    else hurt(Math.trunc(scale * (6 << amplifier) + 0.5))
   }
 
   clearEffects(): void {
@@ -361,15 +400,18 @@ export class Vitals {
 
   /**
    * 每 tick 走一遍效果（原版 tickEffects → MobEffectInstance.tickServer）：
-   * 先看这一 tick 要不要起作用（用的是减之前的剩余时间），起作用返回 false 的效果直接去掉；再把剩余时间减 1，减到 0 去掉
+   * 先看这一 tick 要不要起作用（用的是减之前的剩余时间，永远的看活了多少 tick），起作用返回 false 的效果直接去掉；
+   * 再把剩余时间减 1，减到 0 去掉（v26：或者换成后面藏着的）
    */
   tickEffects(): void {
     for (const [id, e] of [...this.effects]) {
-      if (shouldApply(id, e.duration, e.amplifier) && !this.applyEffect(id, e.amplifier)) {
+      if (shouldApply(id, e.duration === -1 ? this.tickCount : e.duration, e.amplifier) && !this.applyEffect(id, e.amplifier)) {
         this.removeEffect(id)
         continue
       }
-      if (--e.duration <= 0) this.removeEffect(id)
+      const { alive, swapped } = passTick(e)
+      if (!alive) this.removeEffect(id)
+      else if (swapped) this.clampToMax()
     }
   }
 
@@ -389,6 +431,11 @@ export class Vitals {
         return true
       case 'saturation':
         if (this.isPlayer) this.food.eatModifier(amp + 1, 1)
+        return true
+      case 'instant_health':
+      case 'instant_damage':
+        // 药箭射中、/effect 给的：下一 tick 起作用
+        this.applyInstant(id, amp)
         return true
       case 'absorption':
         // 金心被打光了，效果也就结束了
@@ -424,14 +471,13 @@ export class Vitals {
       air: this.air,
       fire: this.fireTicks,
       fallDistance: this.fallDistance,
-      effects: Object.fromEntries([...this.effects].map(([k, e]) => [k, [e.amplifier, e.duration]]))
+      effects: saveEffects(this.effects)
     }
   }
 
   load(s: Partial<VitalsSave>): void {
     // 先加效果再设金心：金心的上限看伤害吸收效果
-    this.effects.clear()
-    for (const [k, [a, d]] of Object.entries(s.effects ?? {})) if (EFFECTS[k]) this.effects.set(k, { amplifier: a, duration: d })
+    loadEffects(this.effects, s.effects)
     this.health = f32(s.health ?? 20)
     this.setAbsorption(s.absorption ?? 0)
     this.food.foodLevel = s.food ?? 20
@@ -473,9 +519,24 @@ export interface VitalsSave {
   air: number
   fire: number
   fallDistance: number
-  /** 效果 → [等级, 剩余 tick] */
-  effects: Record<string, [number, number]>
+  effects: EffectsSave
 }
+
+/** 效果 → [等级, 剩余 tick]；v26：后面藏着的接着写 [等级, 剩余, 等级, 剩余……] */
+export type EffectsSave = Record<string, number[]>
+
+export function saveEffects(effects: ReadonlyMap<string, EffectInstance>): EffectsSave {
+  const flat = (e: EffectInstance): number[] => [e.amplifier, e.duration, ...(e.hidden ? flat(e.hidden) : [])]
+  return Object.fromEntries([...effects].map(([k, e]) => [k, flat(e)]))
+}
+
+export function loadEffects(into: Map<string, EffectInstance>, s: EffectsSave | undefined): void {
+  into.clear()
+  const read = (a: number[]): EffectInstance => ({ amplifier: a[0], duration: a[1], ...(a.length > 3 ? { hidden: read(a.slice(2)) } : {}) })
+  for (const [k, a] of Object.entries(s ?? {})) if (EFFECTS[k] && a.length >= 2) into.set(k, read(a))
+}
+
+const NO_MODS: [string, number, string][] = []
 
 /** 这一 tick 效果起不起作用（原版 MobEffect.shouldApplyEffectTickThisTick） */
 export function shouldApply(id: string, duration: number, amplifier: number): boolean {
@@ -484,5 +545,5 @@ export function shouldApply(id: string, duration: number, amplifier: number): bo
     const k = n >> amplifier
     return k > 0 ? duration % k === 0 : true
   }
-  return id === 'hunger' || id === 'saturation' || id === 'absorption'
+  return id === 'hunger' || id === 'saturation' || id === 'absorption' || id === 'instant_health' || id === 'instant_damage'
 }

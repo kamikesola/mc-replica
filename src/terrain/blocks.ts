@@ -554,7 +554,7 @@ for (const d of modBlocks()) {
 
 const CROP_TEXTURE = /^minecraft:(wheat|carrots|potatoes|beetroots|nether_wart|(?:attached_)?(?:melon|pumpkin)_stem)$/
 /** v22：用小盒子拼出来的方块（mesh/boxes.ts） */
-const BOXES = /^minecraft:(hopper|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block)$/
+const BOXES = /^minecraft:(hopper|brewing_stand|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block)$/
 // v13：没有资源包时床和梯子的画法（原版的床是方块实体，没有方块模型；梯子原来画成了十字）
 BLOCKS.forEach((info, b) => {
   const name = NAME_BY_BLOCK[b] ?? ''

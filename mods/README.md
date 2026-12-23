@@ -73,6 +73,21 @@ mod 只能注册自己命名空间下的方块和物品（`rubies:ruby_ore`）�
 
 `{ "id", "name", "maxStack"（默认 64）, "texture"（默认和 id 同名的纹理） }`。方块物品不用写，方块自动带一个。
 
+### 药水和酿造（v26）
+
+```json
+"potions": [
+  { "id": "rubies:courage", "name": "勇气药水", "color": "#e0304a",
+    "effects": [{ "id": "strength", "duration": 1800 }, { "id": "resistance", "amplifier": 1, "duration": 1800 }] }
+],
+"brewing": [{ "potion": "minecraft:awkward", "ingredient": "rubies:ruby", "result": "rubies:courage" }]
+```
+
+- `effects`：效果只能用原版的 39 种。`amplifier` 0 是 I 级（默认），`duration` 是 tick（默认 600，-1 是永远）
+- `color` 不写就按效果的颜色混
+- 一种药水自动有喝的、喷溅的、滞留的、药箭四种样子；火药、龙息照常能换瓶子
+- 拿到手：`/give potion[potion_contents="rubies:courage"]`
+
 ### 纹理
 
 16 行、每行 16 个字符的像素画，字符在 `palette` 里查颜色（`#rrggbb`，或者 `#rrggbb00` 表示透明）。
@@ -178,11 +193,13 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `fish` | 钓上来了，还没飞过来（v21） | `x y z`（浮标在哪） `items`（能改：换成别的、清空） `rod` `openWater` | 能：什么都没有，鱼竿照样掉耐久 |
 | `dispense` | 发射器、投掷器要喷了，已经挑好了是哪个东西（v22） | `x y z` `face`（朝哪） `block` `item` `consume` | 能：不喷。想自己做别的反应就 cancel，`e.consume = 1` 用掉一个 |
 | `piston` | 活塞要推、粘性活塞要拉方块了（v24） | `x y z`（活塞） `face`（朝哪） `extending`（推还是收） `blocks`（一起动的方块，每个有 `x y z id props`） | 能：不推；收的时候 cancel 是空着手收回来 |
+| `brew` | 酿造台酿好了一次（v26） | `x y z` `bottles`（三个瓶子，每个是 `item` 或 `null`） | 不能 |
+| `splash` | 喷溅药水、滞留药水砸碎了，还没起作用（v26） | `x y z`（碎在哪） `item`（`item.potion` 是哪种） | 能：没有效果，也没有药水云 |
 | `useCart` | 右键矿车，坐上去、打开箱子、加煤之前（v25） | `cart`（`type` `x` `y` `z`） `item` | 能：什么都不做 |
 | `lightning` | 要落雷了（v20） | `x y z`（落在哪） | 能：不落 |
 
 `block` 是 `{ id: 'minecraft:oak_stairs', props: { facing: 'east', … }, state: 'minecraft:oak_stairs[facing=east,…]' }`，
-`item` 是 `{ id, count }`（快照，改它没用；要改背包用 `mc.player` 的方法）。几个 mod 听同一个事件时按 mod id 的顺序调，
+`item` 是 `{ id, count }`，药水和药箭还有 `potion`（v26）（快照，改它没用；要改背包用 `mc.player` 的方法）。几个 mod 听同一个事件时按 mod id 的顺序调，
 前面的 cancel 了后面的照样会被调，能从 `e.cancelled` 看到。
 
 ### 随机刻：`mc.onRandomTick(方块, (e) => …)`
@@ -202,7 +219,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
 也可以 `ctx.reply(文字)` 回好几行。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
-你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、
+你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`（药水写成 `potion[potion_contents=swiftness]`）、`/effect give <效果> [秒数或 infinite] [等级]`、`/effect clear [效果]`（v26）、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、
 `/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|lightning_bolt> [x y z]`、
 `/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`、`tntExplosionDropDecay`）。
 
@@ -227,6 +244,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.world.insertItem(x, y, z, 物品, 数量?)` | 往容器里塞，返回塞不下几个（v22） |
 | `mc.world.getSignal(x, y, z)` | 这一格从周围收到多强的红石信号，0..15（v23） |
 | `mc.world.getCarts(x, y, z, 半径?)` | 附近的矿车，近的在前，半径默认 1（v25）。每辆有 `type`、`x y z`、`vx vy vz`（格 / tick）、`rider`（谁坐着，空的是 `null`）、`removed`，能 `setVelocity(x, y, z)`、`eject()` 把人请下来 |
+| `mc.world.splashPotion(x, y, z, 药水, { lingering }?)` | 在这里砸碎一瓶喷溅药水；`lingering: true` 留下药水云（v26） |
 | `mc.player.x / y / z` | 脚的位置 |
 | `mc.player.health / maxHealth / food` | 生命值（20 = 10 颗心）、饥饿值 |
 | `mc.player.mode / sneaking / heldItem` | `'creative'` 或 `'survival'`、按着 Shift 没有、手上的东西 |
@@ -235,6 +253,9 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.player.level`、`mc.player.totalXp` | 经验等级、一共得过多少点（v18） |
 | `mc.player.enchantHeld(附魔, 等级?)` | 给手上的东西附魔，附不上就抛错（v19）；`mc.player.heldItem` 和事件里的 `item` 有 `enchantments`、`name` |
 | `mc.player.giveXp(点数)`、`mc.player.giveLevels(级数)` | 直接加经验 / 等级，负数是扣（v18） |
+| `mc.player.effects` | 身上的药水效果：`[{ id, amplifier, duration }]`，`duration` 是 tick，-1 是永远（v26） |
+| `mc.player.addEffect(效果, tick 数?, 等级?)` | 加一个效果，默认 600 tick、0 级（I 级）；身上有更强的返回 `false`（v26） |
+| `mc.player.removeEffect(效果)`、`mc.player.clearEffects()` | 去掉一个、全部去掉（v26） |
 | `mc.player.consumeHeld(n?)` | 生存模式下手上的东西少 n 个（创造模式不少，和原版一样） |
 | `mc.player.teleport(x, y, z)` | 传送 |
 | `mc.player.message(文字) / actionBar(文字)` | 聊天栏、快捷栏上方的提示 |
@@ -242,7 +263,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.message(文字)`、`mc.log(…)` | 聊天栏、浏览器控制台（F12） |
 | `mc.mod` | `{ id, name, version }` |
 
-方块、物品的名字不写命名空间就是 `minecraft:`。传错东西（不认识的方块、不是数字的坐标）会抛错。
+方块、物品的名字不写命名空间就是 `minecraft:`。能写物品的地方都能写 `potion[potion_contents=swiftness]`（v26）。传错东西（不认识的方块、不是数字的坐标）会抛错。
 
 ### 出错了
 

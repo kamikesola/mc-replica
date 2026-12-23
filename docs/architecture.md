@@ -198,6 +198,17 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - `items/builtinLoot.ts`：没有原版战利品表时庄稼、树叶、草掉什么
 - `worldgen/feature/tree.ts`：`setDirtAt` 走 `setLog`（泥土算进原木集合）；`updateLeaves` 按 Java HashSet 的顺序取（`JavaPosSet`），所以结果和绝对坐标有关
 
+### 酿造和药水（v26）
+
+- `items/potions.json`：药水、配方、每种效果改的属性，由 `make-brew-fixture.py` 从原版导出，游戏直接用它。`items/potions.ts` 把 mod 的 `potions`、`brewing` 接在后面；`ItemStack.potion` 是种类，瓶子没写就是水（`potionStack` 会把水瓶的这一项去掉，好和老存档的叠在一起）
+- `player/effects.ts`：只有规则。`updateEffect` 对应原版 `MobEffectInstance.update`，`hidden` 是藏在后面的那一串；`effectAttributes` 给出 `[属性, 多少, 怎么加]`，和 `enchantAttributes` 同一个格式，都交给 `attributeValue` 算
+- `Vitals`：`maxHealth` 是算出来的（`baseHealth` + 生命提升）；`undead`、`immuneTo` 决定哪些效果加不上；`applyInstant` 是瞬间治疗、伤害。存档里一个效果是 `[等级, 剩余, 等级, 剩余……]`，后面的是藏着的
+- `living.ts` 的 `feelEffects` 每 tick 把效果写到 `Player` 上（`speedFactor`、`jumpBoost`、`levitation`、`slowFalling`），`movement.ts` 只认这几个字段，不知道有药水
+- 酿造台是 `kind: 'brewing'` 的方块实体，`brewTick` 对应原版 `serverTick`；`Terrain.tickBlockEntities` 把 `has_bottle_*` 写回方块状态，酿好了走 `hooks.brewed`
+- `entity/splash.ts`：`splash`、`EffectCloud`、`tipHit` 只认 `Drenched`（位置、大小、`Vitals`、怎么扣血），玩家和生物由 `Control.drenched` 包成一样的。`EntityManager.gone` 是死了的生物从世界里拿走的那一刻，蓄风、盘丝在这时候起作用
+- 画面：`Control.sight` 告诉 `Sky` 夜视多亮、失明多近；反胃在 `Control.render` 里直接改投影矩阵；`entity/swirls.ts` 用一个 `THREE.Points` 画所有小漩涡
+- 图标按 `iconKey`（物品 + 颜色）缓存，`stackIcon` 能画两层
+
 ### 铁轨和矿车（v25）
 
 - `terrain/rails.ts`：规则，不碰红石队列。`Rail` 对应原版 `RailState`（连着哪两头、看四周定形状、让邻居连过来），`railPower` 是动力铁轨顺着传的那一段。读写世界走 `RailWorld {get, set}`
@@ -480,6 +491,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/fishing.test.ts` | 点着的 TNT、掉落物、浮标逐 tick 和原版服务端对照；每个状态的倒和舀、开阔水面、甩竿、收线、8500 次钓鱼的战利品；炼药锅、掉落物合并（v21） |
 | `tests/machines.test.ts` | 会掉的方块、发射器、投掷器、火焰弹、漏斗和原版服务端对照（27866 个状态、505 次运行）；红石怎么触发、读原版存档、小盒子模型（v22） |
 | `tests/rails.test.ts` | 389 个铁轨和矿车场景逐 tick、每辆车的位置和下车点和原版服务端对照；打碎、TNT 矿车、存档、放铁轨放车、准星、发射器（v25） |
+| `tests/brewing.test.ts` | 281 种配方、120 座酿造台、160 串效果、57 只猪的落地、60 瓶喷溅、24 团药水云、药箭、属性，和原版服务端对照；界面、存档、合成药箭、发射器（v26） |
 | `tests/pistons.test.ts` | 462 个活塞场景逐 tick、实体的位置、每个状态推不推得动和原版服务端对照；掉落、推到一半存档、世界边界、mod 拦截（v24）。重放用的小世界在 `tests/circuitBench.ts`，和电路的测试共用 |
 | `tests/circuits.test.ts` | 150 个红石电路逐 tick、每个状态的信号和支撑、阳光探测器、标靶和原版服务端对照；零件掉落、红石线的点、陷阱箱（v23） |
 | `tests/weather.test.ts` | 天气循环、降水、天黑程度、积雪结冰、火、闪电和原版服务端对照；着火和下雨、雷暴刷怪、闪电苦力怕、避雷针的红石、存档、颜色（v20） |

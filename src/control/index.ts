@@ -12,12 +12,12 @@ import { blockOfItem, isItem, itemOfBlock, maxStack, type ItemStack } from '../i
 import { builtinLoot } from '../items/builtinLoot'
 import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
 import { facingOf, fitsHead, isMovingState, movingShape, PISTON_HEAD, type PushBody } from '../terrain/piston'
-import { chestPartnerDir, DIR_NAMES, DIR_VEC, type Dir, dirOf, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
+import { chestPartnerDir, DIR_NAMES, DIR_VEC, type Dir, dirOf, inTag, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
 import { bestNeighborSignal, isConductor, targetPower, toggleWire, TOUCHABLE, useRedstone } from '../terrain/redstone'
 import { isContainer, takeFurnaceXp, type FurnaceEntity } from '../items/containers'
 import { fluidAt, type MoveInput } from './movement'
 import { livingTick, type LivingWorld } from '../player/living'
-import { DAMAGE, damageHas, EXHAUSTION, FOODS, Vitals, type Difficulty } from '../player/vitals'
+import { DAMAGE, damageHas, EXHAUSTION, FOODS, Vitals, type Difficulty, type FoodInfo } from '../player/vitals'
 import { EntityManager } from '../entity'
 import type { Mob, MobWorld } from '../entity/mob'
 import { mobTarget, Monster, type HostileWorld } from '../entity/monster'
@@ -35,17 +35,21 @@ import { castHook, FishingHook, mathRandom, pullHooked, reelVelocity, type HookF
 import { cartOnRail, CART_SIZE, dismountSpot, isCartKind, Minecart, type CartBody, type CartKind, type CartWorld } from '../entity/cart'
 import { isRail, isSlope, shapeOf } from '../terrain/rails'
 import { FALLING_SIZE, FallingBlock, type FallingBlockWorld } from '../entity/fallingBlock'
-import { dispense, facingDir, type DispenseWorld } from '../items/dispenser'
+import { dispense, facingDir, toMud, type DispenseWorld } from '../items/dispenser'
 import { containerAt, addItem } from '../items/hopper'
 import { chainFuse, TNT_POWER, TNT_SIZE, type PrimedTnt } from '../entity/tnt'
 import { bucketLiquid, holdsWater, isSource, pour, scoop, useCauldron } from '../items/bucket'
 import { bottleXp, chicksFromEgg, hitFace, THROWN, ThrownItem, thrownKind, type ThrownHit, type ThrownWorld } from '../entity/thrown'
+import { EffectCloud, splash, splashWater, type Drenched } from '../entity/splash'
+import { digFactor, isInstant, mixColor } from '../player/effects'
+import { GLASS_BOTTLE, isPotionItem, potionColor, potionEffects, potionOf, potionStack, TIPPED_ARROW, WATER } from '../items/potions'
 import { ammoUse, attributeValue, enchantAttributes, enchantBlockXp, enchantDamage, enchantKnockback, fishingLuck, fishingSpeed, hasEnchantEffect, postAttack, projectileFire, xpRepair, type EnchantContext, type Equipment, type PostAttack, type Slot } from '../items/enchant'
 import type { NaturalWorld } from '../entity/natural'
 import type { CreatureSpawner } from '../entity/spawn'
 import { explodedBlocks, explosionHit } from '../entity/explosion'
 import { lineOfSight } from '../entity/clip'
 import { fixedTime, serverSkyDarken } from '../sky/formulas'
+import type { Sight } from '../sky'
 import { cos as mthCos } from '../terrain/worldgen/math/Mth'
 import { blockLootTable } from '../mod/content'
 import { RANDOM_TICKING } from '../terrain/growth'
@@ -235,6 +239,8 @@ export default class Control {
         random: Math.random
       }),
       thrownWorld: () => this.thrownWorld(),
+      living: () => this.drenched(null),
+      gone: (m) => this.lastWord(m.vitals, m.pos, m.body.body.height, m),
       moverWorld: () => this.world,
       explodeTnt: (t) => this.explodeTnt(t),
       fallingWorld: () => this.fallingWorld(),
@@ -303,6 +309,14 @@ export default class Control {
       cartViews: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
         const box = new AABB(x0, y0, z0, x1, y1, z1)
         return this.entities.carts.filter((c) => !c.removed && c.items.length && c.box.intersects(box)).map((c) => c.view(() => {}))
+      },
+      // v26：酿好了；龙息剩的空瓶掉出来
+      brewed: (x: number, y: number, z: number, left: ItemStack | null) => {
+        if (left) this.drops.push(...dropContents(x, y, z, left))
+        if (this.scripts?.listens('brew')) {
+          const be = terrain.blockEntities.get(x, y, z)
+          this.scripts.emit('brew', { x, y, z, bottles: be ? be.items.slice(0, 3).map(itemInfo) : [] })
+        }
       },
       beforePiston: (x: number, y: number, z: number, facing: Dir, extending: boolean, cells: [number, number, number][]) =>
         !this.scripts?.listens('piston') || !this.scripts.emit('piston', { x, y, z, face: DIR_NAMES[facing], extending, blocks: cells.map(([x, y, z]) => ({ x, y, z, ...blockInfo(terrain.getBlock(x, y, z)!) })) }).cancelled,
@@ -415,7 +429,20 @@ export default class Control {
       consumeHeld: (n: number) => {
         if (this.mode === 'survival' && n > 0) this.inventory.take(this.slot, n)
       },
-      teleport: (x: number, y: number, z: number) => this.teleport(x, y, z)
+      teleport: (x: number, y: number, z: number) => this.teleport(x, y, z),
+      // v26
+      effects: () => [...this.vitals.effects].map(([id, e]) => ({ id: `minecraft:${id}`, amplifier: e.amplifier, duration: e.duration })),
+      addEffect: (id: string, amplifier: number, ticks: number) => {
+        if (isInstant(id)) this.vitals.applyInstant(id, amplifier)
+        else return this.vitals.addEffect(id, amplifier, ticks)
+        return true
+      },
+      removeEffect: (id: string | null) => {
+        if (id !== null) return this.vitals.removeEffect(id)
+        const any = this.vitals.effects.size > 0
+        this.vitals.clearEffects()
+        return any
+      }
     }
     return {
       getBlock: (x, y, z) => this.terrain.getBlock(x, y, z),
@@ -428,7 +455,7 @@ export default class Control {
       dropXp: (x, y, z, n) => this.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, n),
       give: (st) => {
         const left = this.inventory.addStack({ ...st })
-        if (left > 0) this.throwStack({ item: st.item, count: left })
+        if (left > 0) this.throwStack({ ...st, count: left })
       },
       message: (text, where) => this.onMessage?.(text, where),
       player: () => player,
@@ -460,6 +487,10 @@ export default class Control {
       insert: (x, y, z, st) => {
         const c = containerAt(this.terrain.hopperWorld, x, y, z)
         return c ? (addItem(null, c, st, null)?.count ?? 0) : st.count
+      },
+      splash: (x, y, z, potion, lingering) => {
+        const t = new ThrownItem(lingering ? 'lingering_potion' : 'splash_potion', x, y, z, null, potionStack(lingering ? 'minecraft:lingering_potion' : 'minecraft:splash_potion', potion))
+        this.shatter(t, { x: Math.floor(x), y: Math.floor(y) - 1, z: Math.floor(z), nx: 0, ny: 1, nz: 0 })
       },
       explode: (x, y, z, power, fire) => this.explode(null, x, y, z, power, { fire, damage: 'explosion' }),
       summon: (kind, x, y, z) => {
@@ -652,7 +683,7 @@ export default class Control {
       left: axis('KeyA', 'KeyD'),
       jump: k.has('Space'),
       sneak: k.has('ShiftLeft') || k.has('ShiftRight'),
-      sprint: k.has('KeyR') || (!this.sleeping && this.sprintByDoubleTap),
+      sprint: (k.has('KeyR') || (!this.sleeping && this.sprintByDoubleTap)) && !this.vitals.effects.has('blindness'), // v26：看不见跑不起来
       yaw: this.yaw,
       usingItem: this.using !== null,
       canSprint: this.mode === 'creative' || this.vitals.food.foodLevel > 6
@@ -770,7 +801,7 @@ export default class Control {
     // v10.1：手上的工具决定挖得多快、能不能掉东西（items/tools.ts）
     const tool = this.held?.item
     const noDrops = NEEDS_TOOL[s] === 1 && !isCorrectTool(tool, s)
-    this.mining!.progress += destroyProgress(HARDNESS[s], noDrops, this.player.onGround, this.player.underWater, miningSpeed(tool, s), attributeValue(this.enchantMods, 'mining_efficiency', 0), attributeValue(this.enchantMods, 'submerged_mining_speed', 0.2))
+    this.mining!.progress += destroyProgress(HARDNESS[s], noDrops, this.player.onGround, this.player.underWater, miningSpeed(tool, s), attributeValue(this.enchantMods, 'mining_efficiency', 0), attributeValue(this.enchantMods, 'submerged_mining_speed', 0.2)) * digFactor(this.vitals.effects)
     if (this.mining!.progress >= 1) {
       this.breakBlock()
       this.mining = null
@@ -862,6 +893,8 @@ export default class Control {
     }
     // v20：打火石、火焰弹
     if (this.useIgniter(t)) return true
+    // v26：水瓶浇在泥土上（底面不行，原版 PotionItem.useOn）
+    if (this.wetMud(t)) return true
     // v22：刷怪蛋：放在点到的那一面外面
     if (this.held?.item.endsWith('_spawn_egg') && this.useSpawnEgg(this.held.item, t.x + t.nx, t.y + t.ny, t.z + t.nz)) {
       if (this.mode === 'survival') this.inventory.take(this.slot, 1)
@@ -991,7 +1024,7 @@ export default class Control {
   private startUsing(fresh = true): void {
     const held = this.held
     // v21：桶、鱼竿（按住不放不会一直倒来倒去、一直甩）
-    if (fresh && (this.useBucket() || this.useRod())) return
+    if (fresh && (this.useBucket() || this.useRod() || this.fillBottle())) return
     // v12：拿着盔甲右键 → 穿上（和身上那件交换）
     if (held && armorSlotOf(held.item) >= 0 && this.useDelay <= 0) {
       if (this.inventory.equipFromHand(this.slot)) this.useDelay = 4
@@ -1005,8 +1038,8 @@ export default class Control {
     }
     // v18：鸡蛋、雪球、附魔之瓶
     if (this.throwHeld()) return
-    const food = held && FOODS[held.item]
-    if (!food || this.using || this.useDelay > 0 || !this.vitals.canEat(food)) return
+    const food = edible(held)
+    if (!held || !food || this.using || this.useDelay > 0 || !this.vitals.canEat(food)) return
     this.using = { slot: this.slot, item: held.item, remaining: food.ticks, total: food.ticks }
   }
 
@@ -1018,7 +1051,7 @@ export default class Control {
     if (this.useDelay > 0) this.useDelay--
     const u = this.using
     if (!u) {
-      if (this.rightDown && this.control.isLocked && !this.vitals.dead && (!this.target || this.held?.item && (FOODS[this.held.item] || this.held.item === 'minecraft:bow' || thrownKind(this.held.item)))) this.startUsing(false)
+      if (this.rightDown && this.control.isLocked && !this.vitals.dead && (!this.target || this.held?.item && (edible(this.held) || this.held.item === 'minecraft:bow' || thrownKind(this.held.item)))) this.startUsing(false)
       return
     }
     // v12：弓：按着就一直拉（拉满 20 tick 以后不再变）；松开右键射出去（原版 releaseUsing）；换了格子就放下不射
@@ -1043,11 +1076,12 @@ export default class Control {
     if (--u.remaining > 0) return
     this.using = null
     this.useDelay = 4
-    const food = FOODS[u.item]
+    const food = edible(this.held)!
+    this.drink(this.held!)
     this.vitals.eat(food)
     if (food.teleport) this.teleportRandomly(food.teleport)
     // v16：mod 脚本的 eat 事件（吃完以后、手上的还没少）
-    if (this.scripts?.listens('eat')) this.scripts.emit('eat', { item: { id: u.item, count: 1 } })
+    if (this.scripts?.listens('eat')) this.scripts.emit('eat', { item: { ...this.heldInfo()!, count: 1 } })
     // 生存模式：少一个；碗、玻璃瓶放回这一格（这一格还有别的就塞进背包，塞不下扔出去）
     if (this.mode === 'survival') {
       this.inventory.take(u.slot, 1)
@@ -1128,6 +1162,7 @@ export default class Control {
    * 先瞬移过去等区块加载好，trySpawn 再看床还在不在、旁边能不能站；否则回世界出生点附近
    */
   respawn(): void {
+    this.lastWord(this.vitals, this.player.pos, this.player.body.height)
     this.vitals.respawn()
     this.xp.reset()
     this.deathHandled = false
@@ -1407,6 +1442,7 @@ export default class Control {
     this.updateArmor()
     this.tickHook()
     for (const t of this.entities.tnts) this.onPuff?.(t.pos.x, t.pos.y + 1, t.pos.z, 'smoke')
+    this.tickSwirls()
     this.pickUpArrows()
     this.pickUpXp()
     this.tickDrops()
@@ -1420,9 +1456,30 @@ export default class Control {
     fov *= (p.speedAttribute / PHYSICS.WALK_SPEED + 1) / 2
     // v12：拉弓时视野变窄（原版 getFieldOfViewModifier：1 - min(拉的 tick / 20, 1)² × 0.15）
     if (this.using?.kind === 'bow') fov *= bowFov(this.using.ticks!)
+    const sick = v.effects.get('nausea')
+    this.prevSpin = this.spin
+    this.spin = Math.min(1, Math.max(0, this.spin + (sick && (sick.duration === -1 || sick.duration > 60) ? 0.0066666667 : -0.05)))
     this.prevFovMod = this.fovMod
     this.fovMod += (fov - this.fovMod) * 0.5
   }
+
+  /** 眼睛怎么样（v26，sky 用）：夜视快没了会一闪一闪（原版 getNightVisionScale）；失明、黑暗 */
+  get sight(): Sight {
+    const fx = this.vitals.effects
+    if (!fx.size) return NO_SIGHT
+    const nv = fx.get('night_vision')
+    const left = nv ? (nv.duration === -1 ? Infinity : nv.duration - this.partialTick) : 0
+    const nightVision = !nv ? (fx.has('conduit_power') && this.player.underWater ? 1 : 0) : left > 200 ? 1 : 0.7 + Math.sin(left * Math.PI * 0.2) * 0.3
+    const b = fx.get('blindness') ?? fx.get('darkness')
+    if (!b) return { nightVision, blind: null }
+    const near = fx.has('blindness')
+    return { nightVision, blind: { distance: near ? 5 : 15, factor: b.duration === -1 ? 1 : Math.min(1, b.duration / 20), start: near ? 0.25 : 0.75 } }
+  }
+
+  /** 反胃：画面扭来扭去（v26，原版 spinningEffectIntensity：慢慢变强，快结束时很快变弱） */
+  private spin = 0
+  private prevSpin = 0
+  private spun = false
 
   /** 把插值后的位置、朝向、摇晃、视野放到相机上。t = 0..1，表示在两个 tick 之间的位置 */
   private render(t: number) {
@@ -1463,9 +1520,22 @@ export default class Control {
     // 视野：疾跑时变宽；眼睛在水下时变窄（原版 ×6/7）
     let fov = BASE_FOV * lerp(this.prevFovMod, this.fovMod)
     if (p.underWater) fov *= 6 / 7
-    if (Math.abs(this.camera.fov - fov) > 1e-3) {
+    const spin = lerp(this.prevSpin, this.spin)
+    if (Math.abs(this.camera.fov - fov) > 1e-3 || spin > 0 || this.spun) {
       this.camera.fov = fov
       this.camera.updateProjectionMatrix()
+      this.spun = spin > 0
+      if (spin > 0) {
+        // 原版 GameRenderer.renderLevel：绕斜着的轴转过去、横着压扁一点、再转回来
+        const g = 5 / (spin * spin + 5) - spin * 0.04
+        const axis = new THREE.Vector3(0, Math.SQRT1_2, Math.SQRT1_2)
+        const a = ((this.vitals.tickCount + t) * 7 * Math.PI) / 180
+        this.camera.projectionMatrix
+          .multiply(new THREE.Matrix4().makeRotationAxis(axis, a))
+          .multiply(new THREE.Matrix4().makeScale(1 / (g * g), 1, 1))
+          .multiply(new THREE.Matrix4().makeRotationAxis(axis, -a))
+        this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert()
+      }
     }
   }
 
@@ -1509,7 +1579,15 @@ export default class Control {
 
   /** 攻击冷却的进度 0..1（原版 getAttackStrengthScale(0.5)；HUD 准星下面的小条用） */
   get attackStrength(): number {
-    return attackStrength(this.attackTicker, weaponStats(this.held?.item).speed)
+    return attackStrength(this.attackTicker, this.weapon.speed)
+  }
+
+  /** 手上的东西的攻击力和攻击速度；v26：加上力量、虚弱、急迫、挖掘疲劳 */
+  private get weapon(): { damage: number; speed: number } {
+    const w = weaponStats(this.held?.item)
+    const mods = this.vitals.effectMods
+    if (!mods.length) return w
+    return { damage: Math.max(0, Math.fround(attributeValue(mods, 'attack_damage', w.damage))), speed: Math.max(0, attributeValue(mods, 'attack_speed', w.speed)) }
   }
 
   /**
@@ -1518,7 +1596,7 @@ export default class Control {
    */
   private attack(m: Mob): void {
     const p = this.player
-    const w = weaponStats(this.held?.item)
+    const w = this.weapon
     const h = attackStrength(this.attackTicker, w.speed)
     const ctx = (victim: string): EnchantContext => ({ damage: 'player_attack', direct: true, victim, attacker: 'player', directAttacker: 'player' })
     const a = attackDamage(w.damage, h, {
@@ -1640,6 +1718,9 @@ export default class Control {
         // v11.1：怪物只打生存模式的玩家；潜行时发现距离 × 0.8
         targetable: this.mode === 'survival' && !this.vitals.dead,
         sneaking: this.player.pose === 'crouching',
+        invisible: this.vitals.effects.has('invisibility'),
+        armorPieces: this.inventory.armor.filter(Boolean).length,
+        head: this.inventory.armor[3]?.item ?? null,
         width: this.player.body.width,
         height: this.player.body.height
       },
@@ -1717,12 +1798,12 @@ export default class Control {
     for (let i = 0; i < n; i++) this.onSparkle?.(m.pos.x + r(), m.pos.y + Math.random() * height + 0.5, m.pos.z + r(), kind)
   }
 
-  /** 手上是鸡蛋、雪球、附魔之瓶就扔出去（原版 Projectile.spawnProjectileFromRotation）：从眼睛下面 0.1 格，加上玩家自己的速度 */
+  /** 手上是鸡蛋、雪球、附魔之瓶（v26：喷溅药水、滞留药水）就扔出去（原版 Projectile.spawnProjectileFromRotation）：从眼睛下面 0.1 格，加上玩家自己的速度 */
   private throwHeld(): boolean {
     const kind = thrownKind(this.held?.item)
     if (!kind || this.useDelay > 0) return false
     const p = this.player
-    const t = new ThrownItem(kind, p.pos.x, p.pos.y + this.eye - 0.1, p.pos.z, this.playerArrowTarget())
+    const t = new ThrownItem(kind, p.pos.x, p.pos.y + this.eye - 0.1, p.pos.z, this.playerArrowTarget(), isPotionItem(this.held!.item) ? withCount(this.held!, 1) : null)
     // 附魔之瓶往上抬 20°：原版只改竖直分量，水平的不变，再归一化
     const { x: pitch, y: yaw } = this.head.rotation
     const h = Math.cos(pitch)
@@ -1745,11 +1826,161 @@ export default class Control {
       onHit: (t, hit) => {
         const { x, y, z } = t.pos
         if (t.kind === 'small_fireball') this.fireballHit(hit)
+        if (t.stack) this.shatter(t, hit)
         if (!('target' in hit)) this.hitTarget(hit, t.pos, 8)
         if (t.kind === 'experience_bottle') this.entities.dropXp(x, y, z, bottleXp())
         if (t.kind === 'egg') for (let n = chicksFromEgg(); n > 0; n--) this.entities.summonBaby('chicken', x, y, z, 0)
       }
     }
+  }
+
+  // ---------------------------------------------------------------- 药水（v26）
+
+  /** 药水砸碎、药水云碰得到的：玩家和所有活着的生物。owner：谁扔的（玩家扔的疼了会还手） */
+  private drenched(owner: ThrownItem['owner']): Drenched[] {
+    const p = this.player
+    const byPlayer = !!owner && owner === this.playerTargetCache
+    const out: Drenched[] = this.entities.mobs
+      .filter((m) => !m.dead)
+      .map((m) => ({ key: m, pos: m.pos, width: m.body.body.width, height: m.body.body.height, vitals: m.vitals, hurt: (n, from) => void m.hurtBy('indirect_magic', n, { from, byPlayer }) }))
+    if (!this.vitals.dead) out.push({ key: p, pos: p.pos, width: p.body.width, height: p.body.height, vitals: this.vitals, hurt: (n, from) => void this.hurtByMob({ name: '' }, 'indirect_magic', n, from) })
+    return out
+  }
+
+  /** 冒一点药水的颜色（game.ts 画） */
+  onSwirl: ((x: number, y: number, z: number, color: number, burst?: boolean) => void) | null = null
+
+  /** 药水瓶砸碎了（原版 ThrownPotion.onHit） */
+  private shatter(t: ThrownItem, hit: ThrownHit): void {
+    const at = { ...t.pos }
+    const effects = potionEffects(t.stack)
+    const color = potionColor(t.stack)
+    if (this.scripts?.listens('splash') && this.scripts.emit('splash', { ...at, item: itemInfo(t.stack)! }).cancelled) return
+    for (let i = 0; i < 40; i++) this.onSwirl?.(at.x, at.y, at.z, color, true)
+    const living = this.drenched(t.owner)
+    if (potionOf(t.stack) === WATER) {
+      splashWater(at, living)
+      if (!('target' in hit)) this.dowse(hit)
+      return
+    }
+    if (!effects.length) return
+    if (t.kind === 'lingering_potion') this.entities.clouds.push(new EffectCloud(at, effects, color))
+    else {
+      const who = 'target' in hit ? (hit.target as { mob?: Mob }).mob ?? (hit.target === this.playerTargetCache ? this.player : null) : null
+      splash(at, effects, living, who)
+    }
+  }
+
+  /** 水瓶砸在方块上：浇灭那一面外面的火、砸中的这一格，和四周（原版 ThrownPotion.onHitBlock → dowseFire） */
+  private dowse(h: { x: number; y: number; z: number; nx: number; ny: number; nz: number }): void {
+    const [x, y, z] = [h.x + h.nx, h.y + h.ny, h.z + h.nz]
+    for (const [a, b, c] of [[x, y, z], [h.x, h.y, h.z], [x, y, z - 1], [x, y, z + 1], [x - 1, y, z], [x + 1, y, z]]) {
+      const s = this.terrain.getBlock(a, b, c)
+      if (s === null) continue
+      if (isFire(s)) this.setAndUpdate(a, b, c, BlockType.air)
+      else if (propOf(s, 'lit') === 'true' && /(campfire|candle|candle_cake)$/.test(NAME_BY_STATE[s])) this.setAndUpdate(a, b, c, withState(s, { lit: false }))
+    }
+  }
+
+  /** 喝下去：效果加到自己身上（瞬间的马上起作用） */
+  private drink(st: ItemStack): void {
+    if (st.item !== 'minecraft:potion') return
+    for (const [id, amp, ticks] of potionEffects(st)) {
+      if (isInstant(id)) this.vitals.applyInstant(id, amp)
+      else this.vitals.addEffect(id, amp, ticks)
+    }
+  }
+
+  /** 空瓶对着水：装一瓶水（原版 BottleItem.use）；水不会少 */
+  private fillBottle(): boolean {
+    if (this.held?.item !== GLASS_BOTTLE || this.useDelay > 0) return false
+    const p = this.eyePosition
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.head.quaternion)
+    const t = raycast(p.x, p.y, p.z, dir.x, dir.y, dir.z, this.reach, (x, y, z) => {
+      const b = this.terrain.getBlock(x, y, z)
+      return b !== null && b !== BlockType.air && (!isPureFluid(b) || isSource(b))
+    })
+    if (!t || FLUIDS[this.world.block(t.x, t.y, t.z)].kind !== FluidKind.water) return false
+    this.swapHeld('minecraft:potion')
+    this.useDelay = 4
+    return true
+  }
+
+  /** 水瓶浇在泥土上变成泥巴 */
+  private wetMud(t: RayHit): boolean {
+    if (this.held?.item !== 'minecraft:potion' || potionOf(this.held) !== WATER || t.ny < 0) return false
+    const s = this.terrain.getBlock(t.x, t.y, t.z)
+    if (s === null || !toMud(s)) return false
+    this.setAndUpdate(t.x, t.y, t.z, parseState('minecraft:mud')!)
+    for (let i = 0; i < 5; i++) this.onPuff?.(t.x + Math.random(), t.y + 1, t.z + Math.random(), 'splash')
+    this.swapHeld(GLASS_BOTTLE)
+    this.useDelay = 4
+    return true
+  }
+
+  /**
+   * 带着效果死的，从世界里消失的那一刻（原版 MobEffect.onMobRemoved）：
+   *   蓄风  炸开一阵风，只推人不伤人；盘丝  身边留下两三张蜘蛛网
+   * 寄生、渗浆要放出蠹虫、史莱姆，这两种生物还没做
+   */
+  private lastWord(v: Vitals, pos: Vec3, height: number, dead?: Mob): void {
+    if (v.effects.has('wind_charged')) this.windBurst(pos.x, pos.y + height / 2, pos.z, 3 + Math.random() * 2, dead)
+    if (v.effects.has('weaving')) {
+      let left = 2 + Math.floor(Math.random() * 2)
+      const [x, y, z] = [Math.floor(pos.x), Math.floor(pos.y - 1e-5), Math.floor(pos.z)]
+      const web = parseState('minecraft:cobweb')!
+      const r = () => Math.floor(Math.random() * 3) - 1
+      for (let i = 0; i < 15 && left > 0; i++) {
+        const [a, b, c] = [x + r(), y + r(), z + r()]
+        const s = this.terrain.getBlock(a, b, c)
+        const below = this.terrain.getBlock(a, b - 1, c)
+        if (s === null || below === null || !inTag('replaceable', s) || !SOLID[below]) continue
+        this.setAndUpdate(a, b, c, web)
+        left--
+      }
+    }
+  }
+
+  /** 一阵风：周围的东西往外推，方块和血都不掉（原版 AbstractWindCharge 的爆炸，击退 × 1.22） */
+  private windBurst(x: number, y: number, z: number, r: number, source?: Mob): void {
+    const center = { x, y, z }
+    const push = (v: Vec3, pos: Vec3, eyeY: number, w: number, h: number) => {
+      const hit = explosionHit(this.world.shape, center, r, pos, eyeY, w, h)
+      if (!hit) return
+      v.x += hit.push.x * 1.22
+      v.y += hit.push.y * 1.22
+      v.z += hit.push.z * 1.22
+    }
+    const p = this.player
+    if (!this.vitals.dead && !(this.mode === 'creative' && p.flying)) push(p.velocity, p.pos, p.pos.y + this.eye, p.body.width, p.body.height)
+    for (const m of this.entities.mobs) if (m !== source && !m.dead) push(m.body.velocity, m.pos, m.pos.y + m.body.body.eye, m.body.body.width, m.body.body.height)
+    for (const d of this.drops) push(d.vel, d.pos, d.pos.y + 0.2125, 0.25, 0.25)
+    for (let i = 0; i < 24; i++) this.onPuff?.(x + (Math.random() - 0.5) * r, y + (Math.random() - 0.5) * r * 0.6, z + (Math.random() - 0.5) * r, 'smoke')
+  }
+
+  /** 每 tick：身上有效果的冒一点颜色（隐身的少冒一些），药水云里满是颜色 */
+  private tickSwirls(): void {
+    const draw = this.onSwirl
+    if (!draw) return
+    const glow = (v: Vitals, pos: Vec3, w: number, h: number) => {
+      if (!v.effects.size || v.dead || Math.floor(Math.random() * (v.effects.has('invisibility') ? 15 : 4)) !== 0) return
+      const list = [...v.effects.keys()]
+      const color = mixColor([[list[Math.floor(Math.random() * list.length)], 0]])
+      if (color !== null) draw(pos.x + (Math.random() - 0.5) * w, pos.y + Math.random() * h, pos.z + (Math.random() - 0.5) * w, color)
+    }
+    // 自己的只冒在腰以下：第一人称，贴着眼睛的会糊住整个屏幕
+    glow(this.vitals, this.player.pos, this.player.body.width, this.player.body.height * 0.5)
+    for (const m of this.entities.mobs) glow(m.vitals, m.pos, m.body.body.width, m.body.body.height)
+    for (const c of this.entities.clouds) {
+      const r = c.waiting ? 0.2 : c.radius
+      // 原版每 tick 画 π r² 个
+      for (let n = c.waiting ? 2 : Math.ceil(Math.PI * r * r); n > 0; n--) {
+        const a = Math.random() * Math.PI * 2
+        const d = Math.sqrt(Math.random()) * r
+        draw(c.pos.x + Math.cos(a) * d, c.pos.y, c.pos.z + Math.sin(a) * d, c.color)
+      }
+    }
+    for (const a of this.entities.arrows) if (a.tip && (!a.inGround || a.life % 5 === 0)) draw(a.pos.x, a.pos.y, a.pos.z, potionColor(a.tip))
   }
 
   // ---------------------------------------------------------------- 桶（v21）
@@ -1773,6 +2004,7 @@ export default class Control {
   private useCauldronAt(x: number, y: number, z: number, s: number): boolean {
     const held = this.held
     if (!held) return false
+    if (isPotionItem(held.item) && potionOf(held) !== WATER) return false // v26：别的药水倒不进去
     const above = this.terrain.getBlock(x, y + 1, z)
     const r = useCauldron(s, held.item, above !== null && FLUIDS[above].kind === FluidKind.water)
     if (!r) return false
@@ -1982,7 +2214,7 @@ export default class Control {
 
   /** 左键打矿车（原版 Player.attack → VehicleEntity.hurtServer）：空手几下就碎，冷却好了打得重一些 */
   private attackCart(c: Minecart): void {
-    const w = weaponStats(this.held?.item)
+    const w = this.weapon
     const h = attackStrength(this.attackTicker, w.speed)
     let damage = w.damage * (0.2 + h * h * 0.8)
     if (this.scripts?.listens('attack')) {
@@ -2079,15 +2311,16 @@ export default class Control {
       container: (x, y, z) => containerAt(t.hopperWorld, x, y, z),
       boneMeal: (x, y, z, s) => t.growth.boneMeal(x, y, z, s),
       washed: (x, y, z, s) => void this.dropLoot(x, y, z, s),
-      shoot: (kind, _item, p, d, power, uncertainty) => {
+      shoot: (kind, st, p, d, power, uncertainty) => {
         if (kind === 'arrow') {
           const a = new Arrow(p.x, p.y, p.z, null)
           a.pickup = 'allowed'
+          if (st.item === TIPPED_ARROW) a.tip = st
           a.shoot(d.x, d.y, d.z, power, uncertainty, Math.random)
           this.entities.arrows.push(a)
           return
         }
-        const o = new ThrownItem(kind, p.x, p.y, p.z, null)
+        const o = new ThrownItem(kind, p.x, p.y, p.z, null, isPotionItem(st.item) ? st : null)
         o.shoot(d.x, d.y, d.z, power, uncertainty, Math.random)
         this.entities.thrown.push(o)
       },
@@ -2304,9 +2537,8 @@ export default class Control {
 
   /** 背包里第一组箭（原版 Player.getProjectile：先看手上，再从第 0 格往后找） */
   private arrowSlot(): number {
-    const held = this.inventory.slots[this.slot]
-    if (held?.item === 'minecraft:arrow') return this.slot
-    return this.inventory.slots.findIndex((s) => s?.item === 'minecraft:arrow')
+    if (isArrow(this.inventory.slots[this.slot]?.item)) return this.slot
+    return this.inventory.slots.findIndex((s) => isArrow(s?.item))
   }
 
   /**
@@ -2319,11 +2551,12 @@ export default class Control {
     if (power < 0.1) return
     const survival = this.mode === 'survival'
     let used = 0
+    const i = this.arrowSlot()
+    const ammo = i < 0 ? null : withCount(this.inventory.slots[i]!, 1)
     if (survival) {
-      const i = this.arrowSlot()
-      if (i < 0) return
-      // v19：无限：背包里有一支就行，射不完；射出去的也捡不回来
-      used = ammoUse(this.held, 'minecraft:arrow')
+      if (!ammo) return
+      // v19：无限：背包里有一支就行，射不完；射出去的也捡不回来（v26：药箭不算）
+      used = ammoUse(this.held, ammo.item)
       if (used > 0) this.inventory.take(i, used)
     }
     const p = this.player
@@ -2335,6 +2568,7 @@ export default class Control {
     if (!p.onGround) a.velocity.y += p.velocity.y
     a.crit = power === 1
     a.fromPlayer = true
+    if (ammo?.item === TIPPED_ARROW) a.tip = ammo
     a.pickup = used > 0 ? 'allowed' : 'creative'
     a.weapon = this.held && { ...this.held }
     a.burning = projectileFire(this.held) > 0
@@ -2352,6 +2586,7 @@ export default class Control {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const self = this
     return (this.playerTargetCache ??= {
+      vitals: this.vitals,
       get pos() {
         return self.player.pos
       },
@@ -2384,7 +2619,7 @@ export default class Control {
         if (this.mode === 'creative') a.removed = true
         continue
       }
-      if (this.mode === 'creative' || this.inventory.add('minecraft:arrow', 1) === 0) a.removed = true
+      if (this.mode === 'creative' || this.inventory.addStack(a.tip ?? { item: 'minecraft:arrow', count: 1 }) === 0) a.removed = true
     }
   }
 
@@ -2716,6 +2951,7 @@ const DEATH_MESSAGES: Record<string, string> = {
   sweetBerryBush: '被甜浆果丛戳死了',
   starve: '饿死了',
   magic: '被魔法杀死了',
+  indirectMagic: '被魔法杀死了',
   wither: '凋零了',
   lightningBolt: '被闪电击中',
   anvil: '被坠落的铁砧压扁了',
@@ -2750,6 +2986,15 @@ function deathMessage(type: string | null, by: string | null, climbed: string | 
 
 /** 准星认的形状有多高：铁轨很矮，上面的矿车才点得到（原版 BaseRailBlock.getShape）；别的方块还是按整格算 */
 const outline = (s: number): number => (!isRail(s) ? 1 : isSlope(shapeOf(s)) ? 0.5 : 0.125)
+
+/** 能吃能喝的（v26：药水喝 32 tick，剩个空瓶，什么时候都能喝） */
+const POTION_DRINK: FoodInfo = { nutrition: 0, saturation: 0, ticks: 32, canAlwaysEat: true, drink: true, remainder: GLASS_BOTTLE }
+const edible = (st: ItemStack | null): FoodInfo | undefined => (!st ? undefined : st.item === 'minecraft:potion' ? POTION_DRINK : FOODS[st.item])
+
+const NO_SIGHT: Sight = { nightVision: 0, blind: null }
+
+/** 弓能用的箭 */
+const isArrow = (item: string | undefined): boolean => item === 'minecraft:arrow' || item === TIPPED_ARROW
 
 /** 羊吃草：草方块变成泥土 */
 const GRASS = { tall: BlockType.short_grass, dirt: BlockType.dirt }

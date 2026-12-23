@@ -10,6 +10,7 @@ import { Arrow, type ArrowWorld } from './arrow'
 import { awardXp, ExperienceOrb, type OrbWorld } from './orb'
 import { mixWool } from './breed'
 import type { ThrownItem, ThrownWorld } from './thrown'
+import type { Drenched, EffectCloud } from './splash'
 import type { MoverWorld } from './move'
 import { PrimedTnt, TNT_FUSE } from './tnt'
 import { FallingBlock, type FallingBlockWorld } from './fallingBlock'
@@ -38,6 +39,8 @@ export class EntityManager {
   tnts: PrimedTnt[] = []
   /** 正在往下掉的方块（v22；存档之前会先落地，见 settle） */
   falling: FallingBlock[] = []
+  /** 药水云（v26，也不存档） */
+  clouds: EffectCloud[] = []
   /** 矿车（v25），和动物一样跟着区块存 */
   carts: Minecart[] = []
   private storedCarts = new Map<string, CartSave[]>()
@@ -65,6 +68,9 @@ export class EntityManager {
       /** v18：经验球、投掷物看到的世界 */
       orbWorld?(): Omit<OrbWorld, 'orbs'>
       thrownWorld?(): ThrownWorld
+      /** v26：会沾上药水的（玩家、生物）；死了的生物要从世界里拿走了（倒地动画放完） */
+      living?(): Drenched[]
+      gone?(m: Mob): void
       /** v21：TNT 看到的世界；炸了 */
       moverWorld?(): MoverWorld
       explodeTnt?(t: PrimedTnt): void
@@ -85,6 +91,7 @@ export class EntityManager {
     this.thrown = []
     this.tnts = []
     this.falling = []
+    this.clouds = []
     this.carts = []
     this.storedCarts = new Map(carts)
     this.stored = new Map([...saved, ...(strays ?? [])])
@@ -167,6 +174,7 @@ export class EntityManager {
       // 怪物离远了、和平模式：消失（v11.1）
       if (m instanceof Monster && !m.dead && !m.removed && world.hostile && shouldDespawn(m, world.player, world.hostile.difficulty, world.random)) m.removed = true
       if (m.removed) {
+        if (m.dead) this.env.gone?.(m)
         this.touched.add(key)
         continue
       }
@@ -188,6 +196,12 @@ export class EntityManager {
       const tw = this.env.thrownWorld()
       for (const t of this.thrown) t.tick(tw)
       this.thrown = this.thrown.filter((t) => !t.removed)
+    }
+    // v26：药水云
+    if (this.clouds.length && this.env.living) {
+      const living = this.env.living()
+      for (const c of this.clouds) if (this.env.ready(Math.floor(c.pos.x / 16), Math.floor(c.pos.z / 16))) c.tick(living)
+      this.clouds = this.clouds.filter((c) => !c.removed)
     }
     // v21：点着的 TNT（炸的时候会点着别的，加在后面，下一 tick 才动）
     if (this.tnts.length && this.env.moverWorld) {

@@ -1,6 +1,13 @@
 import { clickSlot, sameItem, withCount, type Inventory } from './inventory'
 import { maxStack, type ItemStack } from './items'
+import { potionOf, potionStack, TIPPED_ARROW } from './potions'
 import { CRAFT_REMAINDER, recipeBook, type RecipeBook } from './recipes'
+
+/** 药箭（v26，原版 TippedArrowRecipe）：中间一瓶滞留药水，围一圈 8 支箭 → 8 支药箭 */
+function tippedArrows(grid: readonly (ItemStack | null)[]): ItemStack | null {
+  if (grid.length !== 9 || grid[4]?.item !== 'minecraft:lingering_potion' || !grid.every((st, i) => i === 4 || st?.item === 'minecraft:arrow')) return null
+  return potionStack(TIPPED_ARROW, potionOf(grid[4])!, 8)
+}
 
 /**
  * 合成格子（v10.1，原版 CraftingMenu / InventoryMenu 的合成部分 + ResultSlot）：
@@ -24,7 +31,7 @@ export class CraftingGrid {
 
   /** 现在能做出什么（结果格里显示的东西） */
   result(): ItemStack | null {
-    return this.book.find(this.slots, this.width)?.result ?? null
+    return tippedArrows(this.slots) ?? this.book.find(this.slots, this.width)?.result ?? null
   }
 
   /** 点格子里的一格，见 inventory.clickSlot */

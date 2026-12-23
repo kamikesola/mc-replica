@@ -137,10 +137,21 @@ export default class Player {
   /** 水里走多快（原版 water_movement_efficiency 属性，0..1；v19：深海探索者每级 +1/3） */
   waterEfficiency = 0
 
+  /** v26：迅捷、缓慢乘在移动速度上（player/living.ts 每 tick 按效果设） */
+  speedFactor = 1
+  /** v26：跳跃提升：起跳多快一点（每级 0.1） */
+  jumpBoost = 0
+  /** v26：飘浮：往上飘多快（0.05 × 级数）；没有是 null */
+  levitation: number | null = null
+  /** v26：缓降：往下掉时重力最多 0.01 */
+  slowFalling = false
+  /** v26：海豚的恩惠：水里几乎没有阻力 */
+  dolphinsGrace = false
+
   /** 当前移动速度属性：疾跑时 0.13 */
   get speedAttribute() {
     if (this.mobSpeed !== null) return this.mobSpeed
-    return PHYSICS.WALK_SPEED * (this.sprinting ? PHYSICS.SPRINT_MULTIPLIER : 1)
+    return PHYSICS.WALK_SPEED * (this.sprinting ? PHYSICS.SPRINT_MULTIPLIER : 1) * this.speedFactor
   }
 
   /**

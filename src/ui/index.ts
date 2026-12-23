@@ -5,7 +5,7 @@ import type { ScriptHost } from '../mod/script'
 import type Core from '../core'
 import type Terrain from '../terrain'
 import type Sky from '../sky'
-import { itemIcon } from './icons'
+import { iconKey, itemIcon, stackIcon } from './icons'
 import { itemName, stackName, type ItemStack } from '../items/items'
 import { CraftingGrid } from '../items/crafting'
 import { countBookshelves, enchantName, ENCHANTMENTS, isEnchanted, sortedEnchants } from '../items/enchant'
@@ -13,7 +13,9 @@ import { wornAnvil } from '../items/anvil'
 import { StationMenu, type StationKind } from '../items/station'
 import { LegacyRandomSource } from '../terrain/worldgen/random/LegacyRandomSource'
 import type { Minecart } from '../entity/cart'
-import { ContainerMenu, furnaceInputChanged, type BlockEntity, type FurnaceEntity } from '../items/containers'
+import { BREW_FUEL, BREW_TICKS, ContainerMenu, furnaceInputChanged, type BlockEntity, type BrewingEntity, type FurnaceEntity } from '../items/containers'
+import { brew, isPotionItem, potionLines } from '../items/potions'
+import { EFFECTS } from '../player/vitals'
 import { BLOCK_OF, NAME_BY_BLOCK, parseState, propOf, withState } from '../terrain/blocks'
 import { chestPartnerDir, DIR_VEC } from '../terrain/placement'
 import { maxDamage } from '../items/tools'
@@ -233,6 +235,10 @@ export default class UI {
     const esc = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
     const out = [`<div class="${isEnchanted(st) ? 'rare' : ''} ${st.name ? 'named' : ''}">${esc(stackName(st))}</div>`]
     for (const [id, l] of sortedEnchants(st)) out.push(`<div class="${ENCHANTMENTS.get(id)?.curse ? 'curse' : 'ench'}">${esc(enchantName(id, l))}</div>`)
+    // v26：药水里有什么效果
+    const fx = potionLines(st)
+    for (const l of fx) out.push(`<div class="fx ${EFFECTS[l.id]?.kind === 'bad' ? 'bad' : ''}">${esc(l.text)}</div>`)
+    if (isPotionItem(st.item) && !fx.length) out.push('<div class="dim">没有效果</div>')
     const max = maxDamage(st.item)
     if (max && st.damage) out.push(`<div>耐久度 ${max - st.damage} / ${max}</div>`)
     return out.join('')
@@ -263,10 +269,11 @@ export default class UI {
         img.dataset.item = ''
         continue
       }
-      if (img.dataset.item === st.item) continue
-      img.dataset.item = st.item
-      itemIcon(st.item, this.terrain.pack).then((url) => {
-        if (img.dataset.item !== st.item) return
+      const key = iconKey(st)
+      if (img.dataset.item === key) continue
+      img.dataset.item = key
+      stackIcon(st, this.terrain.pack).then((url) => {
+        if (img.dataset.item !== key) return
         img.src = url
         el.style.setProperty('--icon', `url("${url}")`)
       })
@@ -466,8 +473,8 @@ export default class UI {
     this.containerParts = parts as BlockEntity[]
     this.containerAt = at
     t.setOpened(at)
-    const furnace = parts[0]!.kind === 'furnace'
-    this.container = new ContainerMenu(furnace ? 'furnace' : 'chest', this.containerParts, this.control.inventory.slots, (before) => furnaceInputChanged(parts[0] as FurnaceEntity, before), () => {
+    const kind = parts[0]!.kind
+    this.container = new ContainerMenu(kind === 'furnace' || kind === 'brewing' ? kind : 'chest', this.containerParts, this.control.inventory.slots, (before) => furnaceInputChanged(parts[0] as FurnaceEntity, before), () => {
       // v18：拿走烧好的东西：经验掉在玩家脚下
       const p = this.control.player.pos
       this.control.dropFurnaceXp(parts[0] as FurnaceEntity, p.x, p.y, p.z)
@@ -481,7 +488,8 @@ export default class UI {
       'minecraft:smoker': '烟熏炉',
       'minecraft:dispenser': '发射器',
       'minecraft:dropper': '投掷器',
-      'minecraft:hopper': '漏斗'
+      'minecraft:hopper': '漏斗',
+      'minecraft:brewing_stand': '酿造台'
     }
     // 木桶打开时盖子是开着的（原版 BarrelBlock 的 open 状态）
     if (name === 'minecraft:barrel') t.updateBlock(x, y, z, withState(s, { open: true }))
@@ -550,6 +558,7 @@ export default class UI {
     $('armorGrid').classList.toggle('hidden', width === 3 || !!menu)
     $('containerGrid').classList.toggle('hidden', menu?.kind !== 'chest')
     $('furnaceArea').classList.toggle('hidden', menu?.kind !== 'furnace')
+    $('brewingArea').classList.toggle('hidden', menu?.kind !== 'brewing')
     $('enchantArea').classList.toggle('hidden', menu?.kind !== 'enchanting_table')
     $('combineArea').classList.toggle('hidden', menu?.kind !== 'anvil' && menu?.kind !== 'grindstone')
     $('anvilName').classList.toggle('hidden', menu?.kind !== 'anvil')
@@ -593,8 +602,16 @@ export default class UI {
     const menu = this.container
     if (menu) {
       const items = menu.slots.slice(0, menu.size).map((s) => s.items[s.index])
-      this.fillSlots(document.querySelectorAll({ chest: '#containerGrid .slot', furnace: '#furnaceArea .slot', enchanting_table: '#enchantArea .slot', anvil: '#combineArea .slot', grindstone: '#combineArea .slot' }[menu.kind]), items)
+      // 按格子的编号排（酿造台的燃料画在最左边，却是第 4 格）
+      const els = [...document.querySelectorAll<HTMLElement>({ chest: '#containerGrid .slot', furnace: '#furnaceArea .slot', brewing: '#brewingArea .slot', enchanting_table: '#enchantArea .slot', anvil: '#combineArea .slot', grindstone: '#combineArea .slot' }[menu.kind])].sort((a, b) => Number(a.dataset.m) - Number(b.dataset.m))
+      this.fillSlots(els, items)
       if (menu instanceof StationMenu) this.renderStation(menu)
+      if (menu.kind === 'brewing') {
+        const b = this.containerParts[0] as BrewingEntity
+        $('brewFuel').style.width = `${Math.round((b.fuel / BREW_FUEL) * 100)}%`
+        $('brewProgress').style.height = b.brewTime > 0 ? `${Math.round((1 - b.brewTime / BREW_TICKS) * 100)}%` : '0'
+        $('brewHint').textContent = brewHint(b)
+      }
       if (menu.kind === 'furnace') {
         // 原版 AbstractFurnaceMenu.getLitProgress / getBurnProgress
         const f = this.containerParts[0] as FurnaceEntity
@@ -838,7 +855,7 @@ export default class UI {
 
     // v10：物品栏（背包的前 9 格）有变化时重画
     const inv = this.control.inventory.slots
-    const key = [...inv, ...this.control.inventory.armor].map((st) => (st ? `${st.item}*${st.count}*${st.damage ?? 0}*${st.name ?? ''}*${Object.entries(st.ench ?? {})}` : '')).join() + `|${this.control.cursor?.item}*${this.control.cursor?.count}|${this.control.slot}`
+    const key = [...inv, ...this.control.inventory.armor].map((st) => (st ? `${st.item}*${st.count}*${st.damage ?? 0}*${st.name ?? ''}*${st.potion ?? ''}*${Object.entries(st.ench ?? {})}` : '')).join() + `|${this.control.cursor?.item}*${this.control.cursor?.count}|${this.control.slot}`
     if (key !== this.lastHotbar) {
       this.lastHotbar = key
       this.fillSlots(this.hotbar.querySelectorAll('.slot'), inv.slice(0, 9))
@@ -882,6 +899,15 @@ export default class UI {
     this.f3.update(this.fps)
     this.noiseMap.update()
   }
+}
+
+/** 酿造台界面右边的提示（v26）：会酿出什么、还差什么。原版没有，配方得自己记 */
+function brewHint(b: BrewingEntity): string {
+  const ing = b.items[3]?.item
+  const out = ing ? [0, 1, 2].map((i) => brew(b.items[i], ing)).filter((st): st is ItemStack => !!st) : []
+  if (!out.length) return ing && b.items.slice(0, 3).some(Boolean) ? '这些瓶子和这个材料酿不出东西' : ''
+  if (!b.brewTime && !b.fuel) return '还差烈焰粉（一个能酿 20 次）'
+  return `会变成 ${[...new Set(out.map(stackName))].join('、')}${b.brewTime ? `，还要 ${Math.ceil(b.brewTime / 20)} 秒` : ''}`
 }
 
 /** 装带脚本的 mod 前的提示（v16） */

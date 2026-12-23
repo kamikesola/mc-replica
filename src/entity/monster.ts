@@ -1,10 +1,10 @@
 import type { MoveInput } from '../control/movement'
 import { AABB, type Vec3 } from '../control/physics'
-import type { Difficulty } from '../player/vitals'
+import type { Difficulty, Vitals } from '../player/vitals'
 import { Arrow } from './arrow'
 import type { ThrownItem } from './thrown'
-import { enchantKnockback } from '../items/enchant'
-import { approachDeg, Mob, type MobPlayer, type MobWorld } from './mob'
+import { attributeValue, enchantKnockback } from '../items/enchant'
+import { approachDeg, Mob, visibility, type MobPlayer, type MobWorld } from './mob'
 import { standable } from './path'
 import { inRain } from '../player/living'
 import { MOB_NAMES, type MonsterKind } from './types'
@@ -301,7 +301,8 @@ export class Monster extends Mob {
     }
     if (!ok || this.ticks % 2 !== 0 || world.random() >= 1 / 5) return
     if (this.kind === 'spider' && this.magic(world) >= 0.5) return
-    const vis = range * (p!.sneaking ? 0.8 : 1)
+    // v26：隐身的走近了才看得见（原版 TargetingConditions：最少 2 格）
+    const vis = Math.max(range * visibility(p!, this.kind), 2)
     if (dist2(this.body.pos, p!) > vis * vis || !this.sees(world, h, p!)) return
     this.hasTarget = true
     this.unseen = 0
@@ -373,7 +374,8 @@ export class Monster extends Mob {
    * （难度系数是原版的“区域难度”：简单 0.75、普通 1.5、困难 2.25，世界玩久了、月圆会再高一点，这里不算）
    */
   private doHurtTarget(world: MobWorld, h: HostileWorld): void {
-    const damage = this.type.attributes?.attack_damage ?? 2
+    // v26：力量每级 +3，虚弱每级 −4
+    const damage = Math.max(0, attributeValue(this.vitals.effectMods, 'attack_damage', this.type.attributes?.attack_damage ?? 2))
     if (!h.attackPlayer(this, damage)) return
     if (this.kind === 'zombie' && this.vitals.onFire) {
       const f = { peaceful: 0, easy: 0.75, normal: 1.5, hard: 2.25 }[h.difficulty]
@@ -561,12 +563,13 @@ export class Monster extends Mob {
 
 /** 怪物作为箭的“射手”（射手自己不会被刚射出的箭射中） */
 const targets = new WeakMap<Mob, ReturnType<typeof mobTarget>>()
-export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; kind: string; mob: Mob; hurtByArrow(d: number, a: Arrow): boolean; hurtByThrown(t: ThrownItem): void } {
+export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; kind: string; mob: Mob; vitals: Vitals; hurtByArrow(d: number, a: Arrow): boolean; hurtByThrown(t: ThrownItem): void } {
   let t = targets.get(m)
   if (!t) {
     t = {
       kind: m.kind,
       mob: m,
+      vitals: m.vitals,
       get pos() {
         return m.pos
       },

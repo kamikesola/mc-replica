@@ -1,10 +1,11 @@
 import type Control from '../control'
+import { effectName, effectTime } from '../player/effects'
 import { EFFECTS } from '../player/vitals'
 
 /**
  * 物品栏上面的心、饥饿值、氧气泡（v10.4，对应原版 Gui.renderPlayerHealth）。
  *
- * 画在一张 182 × 36 像素的 canvas 上（和原版物品栏一样宽），CSS 放大成像素风。图标是自己画的 9 × 9 像素图，
+ * 画在一张 182 × 76 像素的 canvas 上（和原版物品栏一样宽），CSS 放大成像素风。图标是自己画的 9 × 9 像素图，
  * 不用资源包（公开版 demo 没有资源包）。规则按原版：
  *   心        10 颗，每颗 2 点；伤害吸收的金心接在后面，满 10 颗换一行往上
  *             中毒变绿、凋零变黑；刚受伤闪白边；生命值 ≤ 4 时每颗心随机抖一下；生命恢复时一颗颗往上跳
@@ -15,9 +16,9 @@ import { EFFECTS } from '../player/vitals'
  */
 
 const W = 182
-/** 心、饥饿值的部分有多高；下面 6 像素是经验条（v18） */
-const H = 30
-const FULL_H = 36
+/** 心、饥饿值的部分有多高；下面 6 像素是经验条（v18）。v26：生命提升、伤害吸收叠起来能有好几排，留 7 排 */
+const H = 70
+const FULL_H = 76
 
 // 9 × 9 的像素图：. 透明，o 描边，其余字母按调色板上色
 const HEART = [
@@ -160,7 +161,7 @@ export default class Hud {
     const regen = v.effects.has('regeneration')
     const showAir = p.eyeInWater || v.air < v.maxAir
     // 只有会变的东西变了才重画（抖动、跳动每 tick 都变，这时候每 tick 画一次）
-    const key = [c.xp.level, c.xp.progress, v.armor, Math.ceil(v.health), Math.ceil(v.absorption), v.food.foodLevel, v.air, showAir, [...v.effects.keys()].join(), v.invulnerableTime > 10 ? Math.floor(v.invulnerableTime / 3) % 2 : -1, low || regen || v.food.saturation <= 0 ? t : 0].join('|')
+    const key = [c.xp.level, c.xp.progress, v.armor, Math.ceil(v.health), Math.ceil(v.absorption), v.maxHealth, v.food.foodLevel, v.air, showAir, [...v.effects.keys()].join(), v.invulnerableTime > 10 ? Math.floor(v.invulnerableTime / 3) % 2 : -1, low || regen || v.food.saturation <= 0 ? t : 0].join('|')
     if (key === this.last) return
     this.last = key
     const g = this.g
@@ -253,29 +254,8 @@ export function effectList(control: Control): string {
   const out: string[] = []
   for (const [id, e] of control.vitals.effects) {
     const info = EFFECTS[id]
-    const s = Math.ceil(e.duration / 20)
-    const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-    out.push(`<div class="effect ${info?.kind ?? ''}"><i style="background:${info?.color ?? '#888'}"></i>${EFFECT_NAMES[id] ?? id}${e.amplifier ? ' ' + ['', 'II', 'III', 'IV', 'V'][e.amplifier] : ''}<span>${time}</span></div>`)
+    const time = effectTime(e.duration)
+    out.push(`<div class="effect ${info?.kind ?? ''}"><i style="background:${info?.color ?? '#888'}"></i>${effectName(id, e.amplifier)}<span>${time}</span></div>`)
   }
   return out.join('')
-}
-
-const EFFECT_NAMES: Record<string, string> = {
-  regeneration: '生命恢复',
-  absorption: '伤害吸收',
-  poison: '中毒',
-  wither: '凋零',
-  hunger: '饥饿',
-  saturation: '饱和',
-  nausea: '反胃',
-  resistance: '抗性提升',
-  fire_resistance: '抗火',
-  weakness: '虚弱',
-  slowness: '缓慢',
-  water_breathing: '水下呼吸',
-  night_vision: '夜视',
-  blindness: '失明',
-  speed: '迅捷',
-  levitation: '飘浮',
-  instant_health: '瞬间治疗'
 }

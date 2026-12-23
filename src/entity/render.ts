@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import type Terrain from '../terrain'
 import { facingOf, headState, isPistonBase, movingOffset, PISTON_HEAD, STICKY_PISTON } from '../terrain/piston'
 import { BLOCK_OF, parseState, withState } from '../terrain/blocks'
-import { itemIcon } from '../ui/icons'
+import { iconKey, itemIcon, stackIcon } from '../ui/icons'
+import type { ItemStack } from '../items/items'
 import type { Arrow } from './arrow'
 import { orbIcon, type ExperienceOrb } from './orb'
 import type { FishingHook, HookFx } from './fishing'
@@ -224,6 +225,7 @@ export class MobRenderer {
     const y = lerp(p.prevPos.y, p.pos.y)
     const z = lerp(p.prevPos.z, p.pos.z)
     b.root.position.set(x, y, z)
+    b.root.visible = !m.vitals.effects.has('invisibility') // v26：隐身的只看得见冒出来的颜色
     const yaw = lerpDeg(m.prevYaw, m.yaw)
     b.root.rotation.set(0, 0, 0)
     b.root.rotateY(((180 - yaw) * Math.PI) / 180)
@@ -633,7 +635,9 @@ export class ThrownRenderer {
     scene.add(this.group)
   }
 
-  private texture(item: string): THREE.Texture {
+  private texture(o: ThrownItem): THREE.Texture {
+    const item = o.item
+    if (o.stack) return this.potion(o.stack)
     let t = this.textures.get(item)
     if (!t) {
       const canvas = paintThrown(item)
@@ -651,6 +655,28 @@ export class ThrownRenderer {
     return t
   }
 
+  /** v26：药水瓶：和物品栏里一样，水的颜色按里面是什么 */
+  private potion(st: ItemStack): THREE.Texture {
+    const key = iconKey(st)
+    let t = this.textures.get(key)
+    if (!t) {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 64 })
+      const tex = (t = pixelTexture(canvas))
+      this.textures.set(key, tex)
+      void stackIcon(st, this.terrain.pack).then((url) => {
+        const img = new Image()
+        img.onload = () => {
+          const g = canvas.getContext('2d')!
+          g.imageSmoothingEnabled = false
+          g.drawImage(img, 0, 0, 64, 64)
+          tex.needsUpdate = true
+        }
+        img.src = url
+      })
+    }
+    return t
+  }
+
   update(list: ThrownItem[], t: number, lightmap: Uint8Array): void {
     const alive = new Set(list)
     for (const [o, sp] of this.sprites) {
@@ -662,7 +688,7 @@ export class ThrownRenderer {
     for (const o of list) {
       let sp = this.sprites.get(o)
       if (!sp) {
-        sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.texture(o.item), transparent: true, alphaTest: 0.1 }))
+        sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.texture(o), transparent: true, alphaTest: 0.1 }))
         // 火焰弹画得大一点（原版 0.75）
         sp.scale.setScalar(o.kind === 'small_fireball' ? 0.75 : 0.5)
         this.sprites.set(o, sp)

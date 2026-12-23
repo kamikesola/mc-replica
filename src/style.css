@@ -528,6 +528,81 @@ canvas {
   width: 0;
   background: #fff;
 }
+/* v26：酿造台 */
+#inventory .brewing {
+  display: flex;
+  align-items: flex-start;
+  gap: 26px;
+  margin: 0 0 12px 24px;
+}
+#inventory .brewing .fcol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+#inventory .brewing .slot span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 12px;
+  pointer-events: none;
+}
+#inventory .brewing .slot img[src] ~ span {
+  display: none;
+}
+#inventory .brewing .fuel {
+  width: 40px;
+  height: 8px;
+  background: #373737;
+  border: 1px solid;
+  border-color: #373737 #fff #fff #373737;
+}
+#inventory .brewing .fuel i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(#ffd24a, #ff7a1a);
+}
+#inventory .brewing .drip {
+  position: relative;
+  width: 18px;
+  height: 34px;
+  background: #8b8b8b;
+  clip-path: polygon(30% 0, 70% 0, 70% 65%, 100% 65%, 50% 100%, 0 65%, 30% 65%);
+}
+#inventory .brewing .drip i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 0;
+  background: #fff;
+}
+#inventory .brewing .bottles {
+  display: flex;
+  gap: 14px;
+}
+#inventory .brewing .bottles .slot:nth-child(2) {
+  margin-top: 12px;
+}
+#brewHint {
+  width: 150px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+#tooltip .fx {
+  color: #8f8fff;
+}
+#tooltip .fx.bad {
+  color: #ff6b6b;
+}
+#tooltip .dim {
+  color: #a8a8a8;
+}
 /* v19：附魔台、铁砧、砂轮 */
 #inventory .station {
   margin-bottom: 12px;
@@ -695,8 +770,9 @@ canvas {
 #vitalsHud {
   display: block;
   width: 436px;
-  height: 86px;
-  margin: 0 auto 4px;
+  height: 182px;
+  /* 平时只用得到下面 36 像素，上面的叠在提示文字后面 */
+  margin: -96px auto 4px;
   image-rendering: pixelated;
 }
 #useBar {

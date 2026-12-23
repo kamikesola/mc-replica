@@ -27,6 +27,16 @@ const SHAPES: Record<string, string[]> = {
   rod: ['.............ss.', '............ssw.', '...........sst.w', '..........sst..w', '.........sst...w', '........sst....w', '.......sst.....w', '......sst......w', '.....sst......w.', '....sst......w..', '...sst......w...', '..gst......kk...', '.ggg.......kk...', '.gg.............', '................', '................'],
   fish: ['................', '................', '...........kkkk.', '.........kkmmmk.', '.kk....kkllmmdk.', '.kmk..kllllmkdk.', '.kmmkkllllmmmdk.', '..kmmlllllmmddk.', '..kmmmllmmmmdk..', '.kmmkkmmmmmdk...', '.kmk..kddddk....', '.kk....kkkk.....', '................', '................', '................', '................'],
   puffer: ['................', '.....k..k..k....', '...k.kkkkkk..k..', '....kllllmmk....', '..kkllllmmmmkk..', '...klkllmmkmk...', '.k.kllllmmmmk.k.', '..kkmmwwwwmmkk..', '...kmwwwwwwmk...', '..k.kwwwwwwk.k..', '.....kkwwkk.....', '....k..kk..k....', '................', '................', '................', '................'],
+  // v26：喷溅、滞留的瓶子（肚子更圆；滞留的口上冒着气），酿造要用的东西
+  splash_bottle: ['................', '.....kk.........', '....ksssk.......', '....kttkk.......', '.....klmk.......', '.....klmkkk.....', '....kllccmmk....', '...klcceccccmk..', '...kleeccccccdk.', '..klceccccccchk.', '..klcccccccchhk.', '..kmccccccchhdk.', '...kmcccchhhdk..', '....kmmhhhddk...', '.....kkkkkkk....', '................'],
+  lingering_bottle: ['.....w...w......', '....w.w.w.......', '......kkkk......', '......kttk......', '.......kk.......', '......klmk......', '.....klccmk.....', '....kleccccmk...', '...klceccccchk..', '...klcccccccck..', '...klccccccchk..', '...kmccccccchk..', '....kmcccchhk...', '.....kmmhhdk....', '......kkkkk.....', '................'],
+  tipped: ['................', '............hhh.', '...........heeh.', '..........heech.', '.........sshhh..', '........sst.....', '.......sst......', '......sst.......', '.....sst........', '....sst.........', '..wwst..........', '.wwwtw..........', '.ww.ww..........', '..www...........', '................', '................'],
+  rod_piece: ['................', '.............kk.', '............klmk', '...........klmk.', '..........klmk..', '.........klmk...', '........klmk....', '.......klmk.....', '......klmk......', '.....klmk.......', '....klmk........', '...klmk.........', '..klmk..........', '.klmk...........', '.kkk............', '................'],
+  wart: ['................', '................', '......kkk.......', '.....klllkk.....', '....kllmmmmk....', '..kkklmmmmdk....', '.kllmkmmmddkkk..', '.klmmmkkkkkllmk.', '.kmmmdkllmklmmk.', '..kddkklmmmkmdk.', '...kkk.kmmdkkk..', '........kkk.....', '................', '................', '................', '................'],
+  eye: ['................', '................', '................', '....kkkkkkk.....', '..kkllllllmkk...', '.kllwwwwwwmmmk..', '.klwwkkkkwwmmk..', 'klwwkrrrrkwwmdk.', 'klwwkrkkrkwwmdk.', 'klwwkrrrrkwwmdk.', '.kmwwkkkkwwmdk..', '.kmmwwwwwwmddk..', '..kkmmmmmddkk...', '....kkkkkkk.....', '................', '................'],
+  tear: ['................', '.......kk.......', '.......klk......', '......kllk......', '......klmk......', '.....klllmk.....', '.....kllmmk.....', '....klllmmmk....', '....kllwmmmk....', '...kllwwmmmdk...', '...kllwmmmmdk...', '...klllmmmmdk...', '...kmlmmmmddk...', '....kmmmmddk....', '.....kkkkkk.....', '................'],
+  melon: ['................', '................', '...kk...........', '..kmdk..........', '..kmrdkk........', '..kmrrrdk.......', '..kmrrkrdkk.....', '...kmrrrrrdk....', '...kmrrrkrrdk...', '....kmrrrrrrdk..', '....kmmrrrrrrdk.', '.....kkmmmrrrrk.', '.......kkkmmmmk.', '..........kkkk..', '................', '................'],
+  foot: ['................', '..........kkk...', '.........klllk..', '........kllmmk..', '........klmmdk..', '.......kllmdk...', '.......klmmk....', '......kllmdk....', '.....kllmmk.....', '....kllmmdk.....', '..kkllmmdk......', '.kllllmmk.......', '.klmlmmdk.......', '.kwkwkddk.......', '..kkkkkk........', '................'],
   bottle: ['................', '......kkkk......', '......kssk......', '......kttk......', '.......kk.......', '......klmk......', '......klmk......', '.....kl..mk.....', '....klccccmk....', '...klccccccmk...', '...klccccccmk...', '...klccccccmk...', '...kmccccccdk...', '....kmccccdk....', '.....kkkkkk.....', '................'],
   bone: ['................', '...........kk...', '..........kllk..', '..........kllkk.', '..........kllllk', '.........kllllk.', '........kllmkk..', '.......kllmk....', '......kllmk.....', '.....kllmk......', '..kkkllmk.......', '.kllllmk........', 'kllllmk.........', '.kkllk..........', '..kllk..........', '...kk...........'],
   string: ['................', '................', '..........ll....', '........ll..l...', '.......l....l...', '......l....l....', '.....l...ll.....', '....l..ll.......', '...l.ll....l....', '...ll....ll.....', '.......ll..l....', '.....ll...l.....', '...ll...ll......', '..l..lll........', '...ll...........', '................'],
@@ -34,6 +44,8 @@ const SHAPES: Record<string, string[]> = {
   tag: ['................', '..........kk....', '.........kllk...', '........kl..lk..', '.......kll..mk..', '......kllllmmk..', '.....klllmmmdk..', '....klllmmmdk...', '...klllmmmdk....', '..klllmmmdk.....', '.klllmmmdk......', '.kmmmmmdk.......', '..kmmmdk........', '...kddk.........', '....kk..........', '................'],
   saddle: ['................', '................', '................', '...kk......kkk..', '..kllkkkkkkllmk.', '..kllllmmmmmmdk.', '..klmmmmmmmmddk.', '...kmmmmmmmddk..', '...kmmmkkkkkk...', '...kmmdk.k......', '....kmdk.k......', '....kddk.k......', '.....kk.fff.....', '........f.f.....', '........fff.....', '................'],
   shell: ['................', '................', '.....kkkkk......', '...kkllmmmkk....', '..kllwwwmmmdk...', '..klwwllwwmmdk..', '.kllwllllwmmdk..', '.kmwwlkklwmmdk..', '.kmwwllklwwmdk..', '.kmmwwwwwwmmdkk.', '..kmmmwwmmmddmk.', '..kkmmmmmmddmmk.', '....kkkkkkkkkk..', '................', '................', '................'],
+  carrot: ['................', '...........w.w..', '..........www...', '.......kk.wwww..', '......klmkkww...', '.....kllmmmk....', '.....klmmmmk....', '....kllmmmdk....', '....klmmmdk.....', '...kllmmdk......', '...klmmdk.......', '..kllmdk........', '..klmdk.........', '.kmmdk..........', '.kkkk...........', '................'],
+  stand: ['................', '.......yy.......', '.......yy.......', '.......yg.......', '.......yg.......', '..k....yg....k..', '..kk...yg...kk..', '...kkkkygkkkk...', '..klk..yg..klk..', '..kmk..yg..kmk..', '..kkk..yg..kkk..', '.......yg.......', '...kkkkkkkkkk...', '..kllmmkkllmmk..', '..kmmddkkmmddk..', '...kkkkkkkkkk...'],
   // v25：矿车；c 是装的东西，e 是它的边，h 是中间那一小块
   cart: ['................', '................', '................', '................', '................', 'kk............kk', 'klkkkkkkkkkkkklk', 'klllllllllllllmk', 'kmmmmmmmmmmmmmdk', '.kmmmmmmmmmmmdk.', '.kmmmmmmmmmmmdk.', '..kddddddddddk..', '...kkkkkkkkkk...', '...kdk....kdk...', '....k......k....', '................'],
   loaded_cart: ['................', '...eeeeeeeeee...', '...ecccccccce...', '...eccchhccce...', '...ecccccccce...', 'kk.ecccccccce.kk', 'klkkkkkkkkkkkklk', 'klllllllllllllmk', 'kmmmmmmmmmmmmmdk', '.kmmmmmmmmmmmdk.', '.kmmmmmmmmmmmdk.', '..kddddddddddk..', '...kkkkkkkkkk...', '...kdk....kdk...', '....k......k....', '................'],
@@ -97,6 +109,27 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   pufferfish: ['puffer', ['#ffe37a', '#eab52a', '#b8841a', '#5c420c']],
   glass_bottle: ['bottle', ['#ffffff', '#cfe4ea', '#a4c2cc', '#5c7680'], { c: '#00000000' }],
   potion: ['bottle', ['#ffffff', '#cfe4ea', '#a4c2cc', '#5c7680'], { c: '#3f63e0' }],
+  // v26
+  splash_potion: ['splash_bottle', ['#ffffff', '#cfe4ea', '#a4c2cc', '#5c7680'], { w: '#dfeef2' }],
+  lingering_potion: ['lingering_bottle', ['#ffffff', '#cfe4ea', '#a4c2cc', '#5c7680'], { w: '#dfeef2' }],
+  tipped_arrow: ['tipped', MATERIAL.stone],
+  dragon_breath: ['bottle', ['#ffffff', '#cfe4ea', '#a4c2cc', '#5c7680'], { c: '#d060d8' }],
+  brewing_stand: ['stand', ['#9a9a9a', '#727272', '#505050', '#262626'], { y: '#f0b02e', g: '#b86a0c' }],
+  blaze_rod: ['rod_piece', ['#ffe06a', '#f0a81e', '#b86a0c', '#6a3204']],
+  breeze_rod: ['rod_piece', ['#e6f4ff', '#a9c4e8', '#7a92c4', '#434f7c']],
+  blaze_powder: ['lump', ['#ffe37a', '#f6a51e', '#c8620c', '#7a3006']],
+  sugar: ['lump', ['#ffffff', '#f0f0f4', '#d4d4de', '#8c8c9a']],
+  glowstone_dust: ['lump', ['#fff2a0', '#eac04a', '#b98420', '#6a460c']],
+  nether_wart: ['wart', ['#e0483c', '#a81e1e', '#741414', '#3a0808']],
+  spider_eye: ['eye', ['#d8606a', '#a83444', '#741c2c', '#380a14'], { w: '#f0a0a8', r: '#5a0c1a' }],
+  fermented_spider_eye: ['eye', ['#c08a6a', '#94583c', '#663420', '#2e140a'], { w: '#d8b088', r: '#4a1c10' }],
+  ghast_tear: ['tear', ['#ffffff', '#d8e8ec', '#a8c0c8', '#5e747c'], { w: '#ffffff' }],
+  magma_cream: ['lump', ['#ffc04a', '#d8782a', '#7a9a2c', '#3c3410']],
+  glistering_melon_slice: ['melon', ['#ffe37a', '#f0c030', '#c89018', '#5a4a10'], { r: '#e8503c' }],
+  golden_carrot: ['carrot', ['#fff08a', '#eab838', '#b8801c', '#5f3c08'], { w: '#4aa02c' }],
+  rabbit_foot: ['foot', ['#ecc890', '#c89a5c', '#94683a', '#4c3018'], { w: '#f4e4c8' }],
+  phantom_membrane: ['hide', ['#e0dcc8', '#b0ae98', '#7e8072', '#42463e']],
+  slime_ball: ['lump', ['#b8f0a0', '#78c860', '#4c9040', '#234c20']],
   // v22
   minecart: ['cart', MATERIAL.iron],
   chest_minecart: ['loaded_cart', MATERIAL.iron, { c: '#a8743a', e: '#4a2f14', h: '#d8d8d8' }],
@@ -127,8 +160,8 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   rotten_flesh: ['lump', ['#c07a50', '#98502e', '#5f6a34', '#3a2012']]
 }
 
-/** 画得出来就返回图片地址，画不出来返回 null */
-export function itemArt(short: string): string | null {
+/** 画得出来就返回图片地址，画不出来返回 null。liquid：药水、药箭头的颜色（v26） */
+export function itemArt(short: string, liquid?: number): string | null {
   let shape: string | undefined
   let colors: [string, string, string, string] | undefined
   let extra: Record<string, string> | undefined
@@ -139,6 +172,11 @@ export function itemArt(short: string): string | null {
   }
   if (!shape || !colors) return null
   const palette: Record<string, string> = { ...COMMON, l: colors[0], m: colors[1], d: colors[2], k: colors[3], ...extra }
+  if (liquid !== undefined) {
+    const rgb = [16, 8, 0].map((n) => (liquid >> n) & 255)
+    const css = (k: number) => `rgb(${rgb.map((v) => Math.min(255, Math.round(v * k))).join()})`
+    Object.assign(palette, { c: css(1), e: css(1.35), h: css(0.62) })
+  }
   const c = document.createElement('canvas')
   c.width = c.height = 16
   const g = c.getContext('2d')!

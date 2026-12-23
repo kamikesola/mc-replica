@@ -1,6 +1,6 @@
 import { BLOCK_OF, NAME_BY_BLOCK, propOf } from '../terrain/blocks'
 import { chestPartnerDir, DIR_NAMES, DIR_VEC, Dir, opposite } from '../terrain/placement'
-import { isFuel, furnaceInputChanged, type BlockEntity, type FurnaceEntity, type HopperEntity } from './containers'
+import { brewingAccepts, isFuel, furnaceInputChanged, type BlockEntity, type FurnaceEntity, type HopperEntity } from './containers'
 import type { ItemEntity } from './entities'
 import { sameItem, withCount } from './inventory'
 import { maxStack, type ItemStack } from './items'
@@ -85,6 +85,7 @@ export function view(parts: BlockEntity[], changed: () => void): ContainerView {
   const flat = parts.flatMap((p) => p.items.map((_, i) => [p.items, i] as const))
   const all = range(flat.length)
   const furnace = parts[0].kind === 'furnace' ? (parts[0] as FurnaceEntity) : null
+  const brewing = parts[0].kind === 'brewing'
   return {
     size: flat.length,
     get: (i) => flat[i][0][flat[i][1]],
@@ -93,10 +94,10 @@ export function view(parts: BlockEntity[], changed: () => void): ContainerView {
       flat[i][0][flat[i][1]] = st
       if (furnace && i === 0) furnaceInputChanged(furnace, before)
     },
-    // 熔炉：上面放原料，旁边放燃料，下面拿产物（和用完的桶）
-    slots: (d) => (furnace && d !== null ? (d === Dir.up ? [0] : d === Dir.down ? [2, 1] : [1]) : all),
-    canPlace: (i, st) => !furnace || (i === 0 ? true : i === 2 ? false : isFuel(furnace.cooking, st.item) || (st.item === 'minecraft:bucket' && furnace.items[1]?.item !== 'minecraft:bucket')),
-    canTake: (i, st, d) => !(furnace && d === Dir.down && i === 1) || /^minecraft:(water_)?bucket$/.test(st.item),
+    // 熔炉：上面放原料，旁边放燃料，下面拿产物（和用完的桶）。v26：酿造台上面放材料，旁边放瓶子和烈焰粉，下面拿瓶子（和龙息剩的空瓶）
+    slots: (d) => (brewing && d !== null ? (d === Dir.up ? [3] : d === Dir.down ? [0, 1, 2, 3] : [0, 1, 2, 4]) : furnace && d !== null ? (d === Dir.up ? [0] : d === Dir.down ? [2, 1] : [1]) : all),
+    canPlace: (i, st) => brewing ? brewingAccepts(i, st.item) && (i > 2 || !flat[i][0][flat[i][1]]) : !furnace || (i === 0 ? true : i === 2 ? false : isFuel(furnace.cooking, st.item) || (st.item === 'minecraft:bucket' && furnace.items[1]?.item !== 'minecraft:bucket')),
+    canTake: (i, st, d) => brewing ? i !== 3 || st.item === 'minecraft:glass_bottle' : !(furnace && d === Dir.down && i === 1) || /^minecraft:(water_)?bucket$/.test(st.item),
     hopper: parts[0].kind === 'hopper' ? (parts[0] as HopperEntity) : null,
     changed
   }

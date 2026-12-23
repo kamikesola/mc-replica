@@ -3,6 +3,8 @@ import { FLUID_KIND, FluidKind } from '../terrain/blocks'
 import { boxContains, clipBlocks, segmentBox } from './clip'
 import { enchantDamage, type EnchantContext } from '../items/enchant'
 import type { ItemStack } from '../items/items'
+import type { Vitals } from '../player/vitals'
+import { tipHit } from './splash'
 import { ARROW_SIZE } from './types'
 
 /**
@@ -30,6 +32,8 @@ export interface ArrowTarget {
   kind?: string
   /** 被射中：返回有没有受伤 */
   hurtByArrow(damage: number, arrow: Arrow): boolean
+  /** v26：药箭射中了，效果加到它身上（矿车没有） */
+  vitals?: Vitals
 }
 
 export interface ArrowWorld {
@@ -72,6 +76,8 @@ export class Arrow {
   weapon: ItemStack | null = null
   /** 箭在着火（v19：火矢）：射中的也着火 5 秒 */
   burning = false
+  /** v26：药箭（捡回来还是它；插在地里半分钟药就没了） */
+  tip: ItemStack | null = null
 
   constructor(
     x: number,
@@ -124,6 +130,7 @@ export class Arrow {
         this.life = 0
       } else {
         if (++this.life >= 1200) this.removed = true
+        if (this.life >= 600) this.tip = null
         return
       }
     }
@@ -212,6 +219,7 @@ export class Arrow {
     let damage = Math.ceil(Math.min(Math.max(Math.fround(Math.hypot(v.x, v.y, v.z)) * base, 0), 2147483647))
     if (this.crit) damage += Math.floor(Math.random() * (Math.floor(damage / 2) + 2))
     if (t.hurtByArrow(damage, this)) {
+      if (this.tip && t.vitals) tipHit(t.vitals, this.tip)
       this.removed = true
       return
     }

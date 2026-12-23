@@ -171,7 +171,8 @@ function climbOut(p: Player, y0: number, world: MoveWorld): void {
 function jumpFromGround(p: Player, yaw: number, world: MoveWorld): void {
   p.jumped = true
   // v24：蜂蜜块上跳不高
-  p.velocity.y = P.JUMP_POWER * jumpFactor(blockAt(p, world), world.block(...onPos(p, world, BELOW)))
+  // v26：跳跃提升每级 +0.1
+  p.velocity.y = P.JUMP_POWER * jumpFactor(blockAt(p, world), world.block(...onPos(p, world, BELOW))) + p.jumpBoost
   if (p.sprinting) {
     p.velocity.x += -Math.sin(yaw) * P.SPRINT_JUMP_BOOST
     p.velocity.z += -Math.cos(yaw) * P.SPRINT_JUMP_BOOST
@@ -195,12 +196,16 @@ function moveRelative(p: Player, speed: number, left: number, forward: number, y
   p.velocity.z += -cos * f + sin * l
 }
 
+/** 现在的重力（原版 getEffectiveGravity）：v26：缓降时往下掉只有 0.01 */
+const gravityOf = (p: Player): number => (p.slowFalling && p.velocity.y <= 0 ? 0.01 : P.GRAVITY)
+
 function travel(p: Player, left: number, forward: number, input: MoveInput, world: MoveWorld): void {
   const v = p.velocity
 
   if (p.inWater && !p.flying) {
     // ---- 水里（LivingEntity.travel 的水分支）
     const y0 = p.pos.y
+    const gravity = gravityOf(p)
     let drag: number = p.sprinting ? P.WATER_SPRINT_DRAG : P.WATER_DRAG
     let speed: number = P.WATER_SPEED
     // v19：深海探索者（原版 travelInFluid）：越高越接近在地上走；没踩着底只有一半的作用
@@ -209,12 +214,13 @@ function travel(p: Player, left: number, forward: number, input: MoveInput, worl
       drag += (0.54600006 - drag) * eff
       speed += (p.speedAttribute - speed) * eff
     }
+    if (p.dolphinsGrace) drag = 0.96
     moveRelative(p, speed, left, forward, input.yaw)
     move(p, input, world)
     v.x *= drag
     v.y *= 0.8
     v.z *= drag
-    v.y -= P.GRAVITY / 16 // 水里的重力只有 1/16，慢慢下沉
+    v.y -= gravity / 16 // 水里的重力只有 1/16，慢慢下沉
     // 游向一格高的岸边：抬高 0.6 格后前面是空的，就往上蹿（0.3 格/tick）
     climbOut(p, y0, world)
     return
@@ -223,19 +229,20 @@ function travel(p: Player, left: number, forward: number, input: MoveInput, worl
   if (p.inLava && !p.flying) {
     // ---- 岩浆里（LivingEntity.travel 的岩浆分支）：阻力很大，重力 1/4
     const y0 = p.pos.y
+    const gravity = gravityOf(p)
     moveRelative(p, P.WATER_SPEED, left, forward, input.yaw)
     move(p, input, world)
     if (p.lavaHeight <= P.WATER_JUMP_THRESHOLD) {
       v.x *= 0.5
       v.y *= 0.8
       v.z *= 0.5
-      v.y -= P.GRAVITY / 16
+      v.y -= gravity / 16
     } else {
       v.x *= 0.5
       v.y *= 0.5
       v.z *= 0.5
     }
-    v.y -= P.GRAVITY / 4
+    v.y -= gravity / 4
     climbOut(p, y0, world)
     return
   }
@@ -263,12 +270,14 @@ function travel(p: Player, left: number, forward: number, input: MoveInput, worl
     if (v.y < 0 && input.sneak && before !== 'scaffolding') v.y = 0
   }
   move(p, input, world)
+  const gravity = gravityOf(p)
   // 移动以后再看一次在不在梯子上（原版又调了一次 onClimbable）
   const after = p.climbing || climbableAt(world, p.pos) !== null
   if (after && !p.flying && (p.horizontalCollision || input.jump)) v.y = 0.2
   v.x *= drag
   v.z *= drag
-  v.y = (v.y - P.GRAVITY) * f32(P.VERTICAL_DRAG)
+  // v26：飘浮：没有重力，慢慢变成往上飘的速度
+  v.y = (p.levitation !== null ? v.y + (p.levitation - v.y) * 0.2 : v.y - gravity) * f32(P.VERTICAL_DRAG)
   if (p.flying) v.y = yBefore * P.FLY_VERTICAL_DRAG // 飞行没有重力，竖直速度每 tick ×0.6
 }
 

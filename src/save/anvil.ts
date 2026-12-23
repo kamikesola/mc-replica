@@ -146,7 +146,9 @@ export async function readLevelDat(bytes: Uint8Array): Promise<LevelInfo> {
     const abilities = p.abilities as NbtCompound | undefined
     // v10.4：生命值、饥饿、氧气、着火、效果（原版 LivingEntity / Player / FoodData 的存档字段）
     const effects: VitalsSave['effects'] = {}
-    for (const e of (p.active_effects as NbtCompound[] | undefined) ?? []) effects[String(e.id).replace('minecraft:', '')] = [num(e.amplifier), num(e.duration)]
+    // v26：后面藏着的效果（hidden_effect）
+    const effectChain = (e: NbtCompound): number[] => [num(e.amplifier), num(e.duration), ...(e.hidden_effect ? effectChain(e.hidden_effect as NbtCompound) : [])]
+    for (const e of (p.active_effects as NbtCompound[] | undefined) ?? []) effects[String(e.id).replace('minecraft:', '')] = effectChain(e)
     const vitals: VitalsSave = {
       health: num(p.Health ?? 20),
       absorption: num(p.AbsorptionAmount),

@@ -1,7 +1,8 @@
 import { itemArt } from './itemArt'
 import { BLOCKS, NAME_BY_BLOCK, propOf, withState, type BlockType } from '../terrain/blocks'
 import { boxesOf } from '../terrain/mesh/boxes'
-import { blockOfItem } from '../items/items'
+import { blockOfItem, type ItemStack } from '../items/items'
+import { isPotionItem, potionColor } from '../items/potions'
 import { resourceName } from '../terrain/models/bakery'
 import type { LoadedPack } from '../terrain/models/pack'
 import { paintAll, TEX, TEXTURE_LAYER, TINT_BY_LAYER, type TextureName } from '../terrain/textures/painters'
@@ -131,13 +132,25 @@ export function blockIcon(type: BlockType): string {
  */
 const itemCache = new Map<string, Promise<string>>()
 
-export function itemIcon(item: string, pack: LoadedPack | null): Promise<string> {
-  let r = itemCache.get(item)
-  if (!r) itemCache.set(item, (r = makeItemIcon(item, pack).catch(() => letterIcon(item))))
+/** 一样的图标用一样的 key：药水、药箭按颜色分（v26） */
+export const iconKey = (st: ItemStack): string => (isPotionItem(st.item) ? `${st.item}#${potionColor(st)}` : st.item)
+
+/** 一组东西的图标（v26）：药水按里面的颜色画 */
+export function stackIcon(st: ItemStack, pack: LoadedPack | null): Promise<string> {
+  if (!isPotionItem(st.item)) return itemIcon(st.item, pack)
+  const key = iconKey(st)
+  let r = itemCache.get(key)
+  if (!r) itemCache.set(key, (r = makeItemIcon(st.item, pack, potionColor(st)).catch(() => letterIcon(st.item))))
   return r
 }
 
-async function makeItemIcon(item: string, pack: LoadedPack | null): Promise<string> {
+export function itemIcon(item: string, pack: LoadedPack | null): Promise<string> {
+  let r = itemCache.get(item)
+  if (!r) itemCache.set(item, (r = makeItemIcon(item, pack, potionColor({ item, count: 1 })).catch(() => letterIcon(item))))
+  return r
+}
+
+async function makeItemIcon(item: string, pack: LoadedPack | null, potion: number): Promise<string> {
   const [ns, short] = splitId(item)
   // v14：mod 的物品（不是方块的）：用 mod.json 里的像素画画一个平面图标
   const modItem = ns === 'minecraft' ? undefined : modItems().find((i) => i.id === item)
@@ -146,7 +159,8 @@ async function makeItemIcon(item: string, pack: LoadedPack | null): Promise<stri
     const def = (await pack.json(`items/${short}`)) as Record<string, unknown> | undefined
     const ref = def && findModel(def)
     if (ref) {
-      const tint = tintColor((ref.tints ?? []) as Record<string, unknown>[])
+      const tints = [0, 1].map((i) => tintColor((ref.tints as Record<string, unknown>[] | undefined)?.[i], potion))
+      const tint = tints[0]
       const model = resourceName(ref.model)
       const resolved = await resolve(pack, model)
       if (model.startsWith('block/') && resolved.elements) {
@@ -163,12 +177,15 @@ async function makeItemIcon(item: string, pack: LoadedPack | null): Promise<stri
       const layer0 = resolved.textures.layer0
       if (layer0) {
         const img = await pack.image(textureOf(resolved.textures, layer0))
-        if (img) return flatIcon(img, tint)
+        // v26：两层的（药水：染了色的水 + 瓶子；药箭：箭头 + 箭杆）叠在一起
+        const layer1 = resolved.textures.layer1
+        const over = layer1 ? await pack.image(textureOf(resolved.textures, layer1)) : null
+        if (img) return flatIcon([[img, tint], ...(over ? [[over, tints[1]] as [ImageBitmap, number]] : [])])
       }
     }
   }
   // v19：工具、盔甲、书这些自己画（放得下去的物品，比如红石，也先看这里）
-  const art = ns === 'minecraft' ? itemArt(short) : null
+  const art = ns === 'minecraft' ? itemArt(short, isPotionItem(item) ? potion : undefined) : null
   if (art) return art
   const b = blockOfItem(item)
   if (b !== undefined && BLOCKS[b]?.textures) return blockIcon(b)
@@ -187,13 +204,13 @@ function findModel(o: unknown): { model: string; tints?: unknown[] } | null {
   return null
 }
 
-/** 物品图标的染色（只用第一层的） */
-function tintColor(tints: Record<string, unknown>[]): number {
-  const t = tints[0]
+/** 物品图标某一层的染色 */
+function tintColor(t: Record<string, unknown> | undefined, potion: number): number {
   if (!t) return 0
   const type = String(t.type).replace('minecraft:', '')
   if (type === 'grass') return 0x91bd59
   if (type === 'foliage') return 0x48b518
+  if (type === 'potion') return potion
   if (type === 'constant') return Number(t.value) & 0xffffff
   return 0
 }
@@ -260,12 +277,12 @@ function cubeIcon(top: { img: ImageBitmap; tint: number } | null, left: typeof t
   return c.toDataURL()
 }
 
-function flatIcon(img: ImageBitmap, tint: number): string {
+function flatIcon(layers: [ImageBitmap, number][]): string {
   const c = document.createElement('canvas')
   c.width = c.height = 64
   const g = c.getContext('2d')!
   g.imageSmoothingEnabled = false
-  g.drawImage(frame(img, tint), 0, 0, 64, 64)
+  for (const [img, tint] of layers) g.drawImage(frame(img, tint), 0, 0, 64, 64)
   return c.toDataURL()
 }
 

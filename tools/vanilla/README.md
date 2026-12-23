@@ -271,6 +271,16 @@ python3 tools/vanilla/make-piston-fixture.py server-extract/META-INF/versions/1.
 和上面用同一个探针（`CircuitDump`），公共的部分在 `circuits.py`。写出 `tests/fixtures/pistons24.json` 和 `src/terrain/push.json`（哪些方块推不动、推就碎、只能推）。
 动作多了 `ent`（放一头牛或者点着的 TNT，每 tick 记位置）。想多试一些随机的机器，改脚本里的种子和 `range(120)` 就行。
 
+## 酿造和药水（v26）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/WeatherDump.java tools/vanilla/FishDump.java tools/vanilla/MachineDump.java tools/vanilla/CircuitDump.java tools/vanilla/BrewDump.java
+python3 tools/vanilla/make-brew-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+半分钟左右。写出 `src/items/potions.json`（游戏自己用的：药水、配方、效果的颜色和属性）和 `tests/fixtures/brewing26.json`（给测试的）。
+效果的先后原版按 HashMap 排，每次启动可能不一样：两种效果赶在同一 tick 的场景，重跑出来会有个别不同。
+
 ## 铁轨和矿车（v25）
 
 ```bash

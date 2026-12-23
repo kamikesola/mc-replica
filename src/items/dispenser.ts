@@ -11,6 +11,7 @@ import { damageOnAttack } from './tools'
 import { addItem, type ContainerView } from './hopper'
 import { sameItem, withCount } from './inventory'
 import { maxStack, type ItemStack } from './items'
+import { potionOf, WATER } from './potions'
 
 /**
  * 发射器和投掷器（v22，原版 DispenserBlock / DropperBlock 和 DispenseItemBehavior，1.21.4）。
@@ -22,7 +23,8 @@ import { maxStack, type ItemStack } from './items'
  *
  * 吐东西的速度、箭的散布、每种桶对着 18 种方块会怎样，都和原版服务端对照过（tests/fixtures/machines22.json 的 disp）。
  * v25：矿车放到前面（或者前面下方）的铁轨上
- * 还没做的：药水、烟花、船、给蜂巢装蜜、造铁傀儡——这些现在都吐在地上。
+ * v26：喷溅药水、滞留药水、药箭射出去；水瓶把前面的泥土变成泥巴
+ * 还没做的：烟花、船、给蜂巢装蜜、造铁傀儡——这些现在都吐在地上。
  */
 
 export interface DispenseRandom {
@@ -30,7 +32,7 @@ export interface DispenseRandom {
   nextDouble(): number
 }
 
-export type Shot = 'arrow' | 'snowball' | 'egg' | 'experience_bottle' | 'small_fireball'
+export type Shot = 'arrow' | 'snowball' | 'egg' | 'experience_bottle' | 'small_fireball' | 'splash_potion' | 'lingering_potion'
 
 export interface DispenseWorld {
   get(x: number, y: number, z: number): number | null
@@ -41,7 +43,7 @@ export interface DispenseWorld {
   /** 往地上放一个物品 */
   item(e: ItemEntity): void
   /** 射出去：从 pos 往 dir，力度、散布 */
-  shoot(kind: Shot, item: string, pos: Vec3, dir: Vec3, power: number, uncertainty: number): void
+  shoot(kind: Shot, st: ItemStack, pos: Vec3, dir: Vec3, power: number, uncertainty: number): void
   prime(x: number, y: number, z: number): void
   boneMeal(x: number, y: number, z: number, s: number): boolean
   /** 剪前面那一格里的羊 */
@@ -103,6 +105,9 @@ function giveBack(w: DispenseWorld, be: BlockEntity, slot: number, st: ItemStack
 
 const SHOTS: Record<string, { kind: Shot; power: number; uncertainty: number }> = {
   'minecraft:arrow': { kind: 'arrow', power: 1.1, uncertainty: 6 },
+  'minecraft:tipped_arrow': { kind: 'arrow', power: 1.1, uncertainty: 6 },
+  'minecraft:splash_potion': { kind: 'splash_potion', power: Math.fround(1.375), uncertainty: 3 },
+  'minecraft:lingering_potion': { kind: 'lingering_potion', power: Math.fround(1.375), uncertainty: 3 },
   'minecraft:snowball': { kind: 'snowball', power: 1.1, uncertainty: 6 },
   'minecraft:egg': { kind: 'egg', power: 1.1, uncertainty: 6 },
   'minecraft:experience_bottle': { kind: 'experience_bottle', power: Math.fround(1.375), uncertainty: 3 },
@@ -147,7 +152,7 @@ export function dispense(w: DispenseWorld, be: BlockEntity, x: number, y: number
     const far = shot.kind === 'small_fireball' ? 1 : 0.7
     const up = shot.kind === 'small_fireball' ? 0 : 0.1
     use()
-    w.shoot(shot.kind, st.item, { x: x + 0.5 + dx * far, y: y + 0.5 + dy * far + up, z: z + 0.5 + dz * far }, { x: dx, y: dy, z: dz }, shot.power, shot.uncertainty)
+    w.shoot(shot.kind, one, { x: x + 0.5 + dx * far, y: y + 0.5 + dy * far + up, z: z + 0.5 + dz * far }, { x: dx, y: dy, z: dz }, shot.power, shot.uncertainty)
     return one
   }
   if (name === 'tnt') {
@@ -187,6 +192,13 @@ export function dispense(w: DispenseWorld, be: BlockEntity, x: number, y: number
     if (!/^minecraft:(water|bubble_column|kelp|kelp_plant|seagrass|tall_seagrass)$/.test(NAME_BY_STATE[front]) && propOf(front, 'waterlogged') !== 'true') return spitOut()
     use()
     giveBack(w, be, slot, { item: 'minecraft:potion', count: 1 }, x, y, z, d)
+    return one
+  }
+  if (st.item === 'minecraft:potion' && potionOf(st) === WATER && toMud(front)) {
+    // v26：原版 PotionItem 的发射器行为
+    w.set(fx, fy, fz, parseState('minecraft:mud')!)
+    use()
+    giveBack(w, be, slot, { item: 'minecraft:glass_bottle', count: 1 }, x, y, z, d)
     return one
   }
   const wear = () => {
@@ -234,6 +246,9 @@ export function dispense(w: DispenseWorld, be: BlockEntity, x: number, y: number
   }
   return spitOut()
 }
+
+/** 泼上水会变成泥巴的（v26，原版 #convertable_to_mud） */
+export const toMud = (s: number): boolean => /^minecraft:(dirt|coarse_dirt|rooted_dirt)$/.test(NAME_BY_STATE[s])
 
 /** 发射器朝哪 */
 export const facingDir = (s: number): Dir => (DIR_NAMES as readonly string[]).indexOf(String(propOf(s, 'facing'))) as Dir

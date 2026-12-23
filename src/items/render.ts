@@ -1,7 +1,8 @@
 import * as THREE from 'three'
-import { itemIcon } from '../ui/icons'
+import { iconKey, stackIcon } from '../ui/icons'
 import type Terrain from '../terrain'
 import type { ItemEntity } from './entities'
+import type { ItemStack } from './items'
 
 /**
  * 画地上的物品（v10）：每个物品一个始终朝着镜头的小图片（three.js 的 Sprite），图片就是物品栏里的图标。
@@ -21,10 +22,11 @@ export class ItemRenderer {
     scene.add(this.group)
   }
 
-  private texture(item: string): Promise<THREE.Texture> {
-    let t = this.textures.get(item)
+  private texture(st: ItemStack): Promise<THREE.Texture> {
+    const key = iconKey(st)
+    let t = this.textures.get(key)
     if (!t) {
-      t = itemIcon(item, this.terrain.pack).then(
+      t = stackIcon(st, this.terrain.pack).then(
         (url) =>
           new Promise<THREE.Texture>((resolve) => {
             const img = new Image()
@@ -39,7 +41,7 @@ export class ItemRenderer {
             img.src = url
           })
       )
-      this.textures.set(item, t)
+      this.textures.set(key, t)
     }
     return t
   }
@@ -61,7 +63,7 @@ export class ItemRenderer {
         sp.scale.setScalar(0.35)
         this.sprites.set(e, sp)
         this.group.add(sp)
-        this.texture(e.stack.item).then((tex) => {
+        this.texture(e.stack).then((tex) => {
           mat.map = tex
           mat.needsUpdate = true
         })

@@ -1,8 +1,9 @@
 import Player from '../player'
 import type { Minecart } from './cart'
+import { attributeValue } from '../items/enchant'
 import type { ItemStack } from '../items/items'
 import { livingTick, type LivingWorld } from '../player/living'
-import { Vitals } from '../player/vitals'
+import { loadEffects, saveEffects, Vitals, type EffectsSave } from '../player/vitals'
 import type { MoveInput } from '../control/movement'
 import { BLOCK_OF, FLUID_KIND, FluidKind, NAME_BY_BLOCK } from '../terrain/blocks'
 import { findPath, standable, type PathNode } from './path'
@@ -53,6 +54,9 @@ export interface MobSave {
   eggTime?: number
   /** v20：苦力怕被雷劈过 */
   powered?: boolean
+  /** v26：身上的药水效果、金心 */
+  effects?: EffectsSave
+  absorption?: number
 }
 
 /** 羊毛的 16 种颜色（原版 DyeColor 的顺序） */
@@ -88,8 +92,25 @@ export interface MobPlayer {
   targetable?: boolean
   /** 潜行：怪物发现他的距离 × 0.8（原版 getVisibilityPercent） */
   sneaking?: boolean
+  /** v26：隐身；穿着几件盔甲（0..4）：隐身了盔甲还是看得见；头上戴着什么 */
+  invisible?: boolean
+  armorPieces?: number
+  head?: string | null
   width?: number
   height?: number
+}
+
+const HEADS: Record<string, string> = { 'minecraft:zombie_head': 'zombie', 'minecraft:skeleton_skull': 'skeleton', 'minecraft:creeper_head': 'creeper' }
+
+/**
+ * 多远能发现他，打几折（原版 LivingEntity.getVisibilityPercent）：潜行 × 0.8；
+ * 隐身 × 0.7 × 穿了几件盔甲 / 4（一件不穿也按 0.1 算）；戴着同类的头 × 0.5
+ */
+export function visibility(p: Pick<MobPlayer, 'sneaking' | 'invisible' | 'armorPieces' | 'head'>, seer?: string): number {
+  let k = p.sneaking ? 0.8 : 1
+  if (p.invisible) k *= 0.7 * Math.max(Math.fround((p.armorPieces ?? 0) / 4), Math.fround(0.1))
+  if (p.head && HEADS[p.head] === seer) k *= 0.5
+  return k
 }
 
 /** 动物能看到的世界：方块、玩家在哪、他手上拿着什么 */
@@ -195,6 +216,9 @@ export class Mob {
     // 鸡摔不伤（原版 Chicken.causeFallDamage 直接返回 false）
     this.vitals.fallDamageImmune = kind === 'chicken'
     this.vitals.fireTicks = -1
+    // v26：治疗药水打亡灵会疼；蜘蛛不怕中毒
+    this.vitals.undead = kind === 'zombie' || kind === 'skeleton'
+    if (kind === 'spider') this.vitals.immuneTo = ['poison']
     this.vitals.maxHealth = t.attributes!.max_health
     this.vitals.health = t.health ?? this.vitals.maxHealth
     this.yaw = this.prevYaw = this.headYaw = this.prevHeadYaw = yaw
@@ -226,9 +250,8 @@ export class Mob {
 
   /** movement_speed 属性（小僵尸更快，见 monster.ts） */
   get movementSpeed(): number {
-    // v19：缓慢（节肢杀手）每级 −15%
-    const slow = this.vitals.effects.get('slowness')
-    return this.type.attributes!.movement_speed * (slow ? Math.max(0, 1 - 0.15 * (slow.amplifier + 1)) : 1)
+    // v19：缓慢（节肢杀手）每级 −15%；v26：迅捷每级 +20%
+    return Math.max(0, attributeValue(this.vitals.effectMods, 'movement_speed', this.type.attributes!.movement_speed))
   }
 
   get dead(): boolean {
@@ -662,12 +685,16 @@ export class Mob {
     if (this.kind === 'sheep') Object.assign(out, { color: this.color, sheared: this.sheared })
     if (this.kind === 'chicken') out.eggTime = this.eggTime
     if (this.powered) out.powered = true
+    if (this.vitals.effects.size) out.effects = saveEffects(this.vitals.effects)
+    if (this.vitals.absorption > 0) out.absorption = this.vitals.absorption
     return out
   }
 
   static load<T extends typeof Mob>(this: T, s: MobSave): InstanceType<T> {
     const m = new this(s.kind, s.x, s.y, s.z, s.yaw) as InstanceType<T>
     m.body.velocity = { x: s.vx ?? 0, y: s.vy ?? 0, z: s.vz ?? 0 }
+    loadEffects(m.vitals.effects, s.effects)
+    if (s.absorption) m.vitals.absorption = s.absorption
     m.vitals.health = s.health
     if (s.fire) m.vitals.fireTicks = s.fire
     if (s.air !== undefined) m.vitals.air = s.air

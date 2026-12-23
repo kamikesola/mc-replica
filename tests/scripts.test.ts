@@ -19,6 +19,7 @@ const { default: Chunk } = await import('../src/terrain/chunk/Chunk')
 const { RandomTicker } = await import('../src/terrain/randomTick')
 const { ScriptHost, blockInfo } = await import('../src/mod/script')
 const { Experience } = await import('../src/player/xp')
+const { Vitals } = await import('../src/player/vitals')
 type Bridge = import('../src/mod/script').GameBridge
 type ItemStack = import('../src/items/items').ItemStack
 
@@ -49,6 +50,7 @@ function fakeWorld() {
   const xpDrops: [number, number, number, number][] = []
   const state = { x: 0.5, y: 5, z: 0.5, health: 10, mode: 'survival' as 'survival' | 'creative', sneaking: false, held: null as ItemStack | null, time: 0, consumed: 0 }
   const weather = { kind: 'clear' as 'clear' | 'rain' | 'thunder', ticks: undefined as number | undefined, booms: [] as [number, number, number, number, boolean][], bolts: [] as [number, number, number, boolean][], mobs: [] as [string, number, number, number][], cycle: true, snow: 1 }
+  const fx = new Vitals() // v26：药水效果
   const player = {
     get x() {
       return state.x
@@ -84,6 +86,9 @@ function fakeWorld() {
       return xp.total
     },
     giveXp: (n: number) => xp.add(n),
+    effects: () => [...fx.effects].map(([id, e]) => ({ id: `minecraft:${id}`, amplifier: e.amplifier, duration: e.duration })),
+    addEffect: (id: string, a: number, t: number) => fx.addEffect(id, a, t),
+    removeEffect: (id: string | null) => (id === null ? fx.effects.size > 0 && (fx.clearEffects(), true) : fx.removeEffect(id)),
     giveLevels: (n: number) => xp.addLevels(n),
     setHeld: (st: ItemStack | null) => void (state.held = st),
     teleport: (x: number, y: number, z: number) => Object.assign(state, { x, y, z })
@@ -122,6 +127,7 @@ function fakeWorld() {
     signalAt: (x) => x,
     carts: (x, y, z, r) => (r >= 1 ? [{ type: 'minecraft:minecart', x, y, z, vx: 0, vy: 0, vz: 0, rider: null, removed: false, setVelocity: (a, b, c) => void falls.push(['推', a, b, c]), eject: () => {} }] : []),
     listenSignal: (b) => void falls.push(['听', b]),
+    splash: (x, y, z, potion, lingering) => void weather.booms.push([x, y, z, potion, lingering] as never),
     explode: (x, y, z, power, fire) => void weather.booms.push([x, y, z, power, fire]),
     summon: (kind, x, y, z) => /^(pig|zombie|tnt)$/.test(kind) && !!weather.mobs.push([kind, x, y, z]),
     rules: { doWeatherCycle: { type: 'boolean', get: () => weather.cycle, set: (v) => void (weather.cycle = !!v) }, snowAccumulationHeight: { type: 'number', get: () => weather.snow, set: (v) => void (weather.snow = Number(v)) } }
@@ -442,7 +448,7 @@ test('内置命令：/give、/tp（~ 相对坐标）、/time、/gamerule randomT
     { item: 'minecraft:diamond', count: 6 }
   ])
   assert.deepEqual(host.input('/give minecraft:nope'), ['没有这个物品：minecraft:nope'])
-  assert.deepEqual(host.input('/give'), ['用法：/give <物品> [数量]'])
+  assert.deepEqual(host.input('/give'), ['用法：/give <物品> [数量]，药水写成 /give potion[potion_contents=swiftness]'])
   host.input('/tp ~ ~10 -3.5')
   assert.deepEqual([state.x, state.y, state.z], [0.5, 15, -3.5])
   host.input('/tp ~-0.5 ~ ~')
@@ -607,4 +613,60 @@ test('v19：/enchant、mc.player.enchantHeld、事件里能看到附魔', () => 
   host.load([scriptMod('x', "mc.on('eat', () => { mc.player.enchantHeld('looting', 2); mc.player.message(JSON.stringify(mc.player.heldItem.enchantments)) })")])
   host.emit('eat', { item: { id: 'minecraft:apple', count: 1 } })
   assert.deepEqual(g.messages.at(-1), ['chat', '{"minecraft:sharpness":5,"minecraft:looting":2}'])
+})
+
+test('v26：/effect、/give 药水、mc.player 的药水效果、splash 和 brew 事件', () => {
+  const g = fakeWorld()
+  const host = new ScriptHost(g.bridge)
+  assert.deepEqual(host.input('/effect give speed 30 1'), ['加上了迅捷 II（0:30）'])
+  assert.deepEqual(host.input('/effect give @s minecraft:night_vision infinite'), ['加上了夜视（∞）'])
+  assert.match(host.input('/effect give speed 10')[0], /已经有更强的/)
+  assert.match(host.input('/effect give fly')[0], /没有这种效果/)
+  assert.match(host.input('/effect give speed 0')[0], /1 到 1000000/)
+  assert.deepEqual(host.input('/effect clear speed'), ['清掉了迅捷'])
+  assert.match(host.input('/effect clear speed')[0], /没有这个效果/)
+  assert.deepEqual(host.input('/effect clear'), ['清掉了所有效果'])
+
+  host.input('/give potion[potion_contents=strong_healing]')
+  host.input('/give splash_potion[potion_contents="minecraft:poison"] 2')
+  host.input('/give minecraft:tipped_arrow[potion_contents={potion:"slowness"}] 65')
+  host.input('/give potion')
+  assert.deepEqual(g.inventory, [
+    { item: 'minecraft:potion', count: 1, potion: 'minecraft:strong_healing' },
+    { item: 'minecraft:splash_potion', count: 1, potion: 'minecraft:poison' },
+    { item: 'minecraft:splash_potion', count: 1, potion: 'minecraft:poison' },
+    { item: 'minecraft:tipped_arrow', count: 64, potion: 'minecraft:slowness' },
+    { item: 'minecraft:tipped_arrow', count: 1, potion: 'minecraft:slowness' },
+    { item: 'minecraft:potion', count: 1 }
+  ])
+  assert.match(host.input('/give potion[potion_contents=abc]')[0], /没有这种药水/)
+  assert.match(host.input('/give stone[potion_contents=swiftness]')[0], /看不懂/)
+
+  host.load([
+    scriptMod(
+      'x',
+      `mc.on('splash', (e) => { if (e.item.potion === 'minecraft:harming') e.cancel(); else mc.player.addEffect('speed', 200, 2) })
+       mc.on('brew', (e) => { mc.player.message(e.bottles.map((b) => b?.potion).join()); mc.player.removeEffect('speed'); mc.world.splashPotion(1, 2, 3, 'poison', { lingering: true }) })
+       mc.on('eat', () => { mc.player.message(JSON.stringify(mc.player.effects)); mc.player.clearEffects(); mc.player.addEffect('nope') })`
+    )
+  ])
+  const at = { x: 0, y: 5, z: 0 }
+  assert.equal(host.emit('splash', { ...at, item: { id: 'minecraft:splash_potion', count: 1, potion: 'minecraft:harming' } }).cancelled, true)
+  assert.equal(host.emit('splash', { ...at, item: { id: 'minecraft:splash_potion', count: 1, potion: 'minecraft:water' } }).cancelled, false)
+  host.emit('eat', { item: { id: 'minecraft:apple', count: 1 } })
+  assert.deepEqual(g.messages.slice(-2), [['chat', '[{"id":"minecraft:speed","amplifier":2,"duration":200}]'], ['chat', '[x] 脚本出错（eat）：没有这种效果：nope']])
+  host.emit('brew', { ...at, bottles: [{ id: 'minecraft:potion', count: 1, potion: 'minecraft:awkward' }, null, null] })
+  assert.deepEqual(g.messages.at(-1), ['chat', 'minecraft:awkward,,'])
+  assert.deepEqual(g.weather.booms.at(-1), [1, 2, 3, 'minecraft:poison', true])
+})
+
+test('v26：示例脚本：治疗药水砸在豆芽旁边，豆芽长一级', () => {
+  const g = fakeWorld()
+  const host = new ScriptHost(g.bridge)
+  host.load([garden])
+  g.bridge.setBlock(1, 5, 1, S('garden:bean_sprout'))
+  g.bridge.setBlock(6, 5, 1, S('garden:bean_sprout'))
+  host.emit('splash', { x: 0.5, y: 5.1, z: 0.5, item: { id: 'minecraft:splash_potion', count: 1, potion: 'minecraft:healing' } })
+  assert.match(fullStateName(g.bridge.getBlock(1, 5, 1)!), /^garden:bean_plant/)
+  assert.match(fullStateName(g.bridge.getBlock(6, 5, 1)!), /^garden:bean_sprout/)
 })

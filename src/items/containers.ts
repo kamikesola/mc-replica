@@ -1,6 +1,7 @@
 import type { Moving } from '../terrain/piston'
 import { maxStack, type ItemStack } from './items'
 import { sameItem, withCount } from './inventory'
+import { brew, GLASS_BOTTLE, isBottle, isIngredient } from './potions'
 import { cookingRecipe, fuelTicks, type CookingKind } from './smelting'
 
 /**
@@ -12,6 +13,7 @@ import { cookingRecipe, fuelTicks, type CookingKind } from './smelting'
  *   - moveItemStackTo           原版 AbstractContainerMenu.moveItemStackTo（Shift + 点）
  *   - ContainerMenu             箱子 / 木桶 / 熔炉界面的格子规则和 Shift + 点
  *   - furnaceTick               原版 AbstractFurnaceBlockEntity.serverTick
+ *   - brewTick                  原版 BrewingStandBlockEntity.serverTick（v26）
  * 方块实体放在哪、什么时候 tick、怎么存，见 terrain/blockEntities.ts。
  */
 
@@ -56,8 +58,20 @@ export interface ComparatorEntity {
   output: number
 }
 
+/**
+ * 酿造台（v26）：0..2 三个瓶子、3 材料、4 烈焰粉（原版 BrewingStandBlockEntity）。
+ * brewTime：还要酿多少 tick（400 → 0）；fuel：烈焰粉还能酿几次（一个 20 次）；ingredient：正在酿的是什么，换掉就停
+ */
+export interface BrewingEntity {
+  kind: 'brewing'
+  items: (ItemStack | null)[]
+  brewTime: number
+  fuel: number
+  ingredient: string | null
+}
+
 /** 正在被活塞推着走的方块（v24），见 terrain/piston.ts */
-export type BlockEntity = ChestEntity | FurnaceEntity | HopperEntity | ComparatorEntity | Moving
+export type BlockEntity = ChestEntity | FurnaceEntity | HopperEntity | ComparatorEntity | BrewingEntity | Moving
 
 /** 哪些方块有方块实体（按方块名，不带 minecraft:） */
 const FURNACE_KIND: Record<string, CookingKind> = { furnace: 'smelting', blast_furnace: 'blasting', smoker: 'smoking' }
@@ -66,7 +80,7 @@ const CHESTS = new Set(['chest', 'trapped_chest', 'barrel'])
 const DISPENSERS = new Set(['dispenser', 'dropper'])
 
 /** 能右键打开、能装东西的 */
-export const isContainer = (blockName: string) => CHESTS.has(strip(blockName)) || DISPENSERS.has(strip(blockName)) || strip(blockName) === 'hopper' || strip(blockName) in FURNACE_KIND
+export const isContainer = (blockName: string) => CHESTS.has(strip(blockName)) || DISPENSERS.has(strip(blockName)) || strip(blockName) === 'hopper' || strip(blockName) === 'brewing_stand' || strip(blockName) in FURNACE_KIND
 const strip = (n: string) => n.replace(/^minecraft:/, '')
 
 /** 新放下的方块的方块实体（空的） */
@@ -76,6 +90,7 @@ export function createBlockEntity(blockName: string): BlockEntity | null {
   if (DISPENSERS.has(n)) return { kind: 'chest', items: new Array(9).fill(null) }
   if (n === 'hopper') return { kind: 'hopper', items: new Array(5).fill(null), cooldown: -1 }
   if (n === 'comparator') return { kind: 'comparator', items: [], output: 0 }
+  if (n === 'brewing_stand') return { kind: 'brewing', items: new Array(5).fill(null), brewTime: 0, fuel: 0, ingredient: null }
   const cooking = FURNACE_KIND[n]
   if (cooking) return { kind: 'furnace', cooking, items: [null, null, null], litTimeRemaining: 0, litTotalTime: 0, cookingTimeSpent: 0, cookingTotalTime: 0 }
   return null
@@ -201,6 +216,59 @@ export function furnaceInputChanged(be: FurnaceEntity, before: ItemStack | null)
   }
 }
 
+// ---------------------------------------------------------------- 酿造台（v26）
+
+/** 酿一次要多少 tick、一个烈焰粉能酿几次 */
+export const BREW_TICKS = 400
+export const BREW_FUEL = 20
+const BLAZE_POWDER = 'minecraft:blaze_powder'
+const DRAGON_BREATH = 'minecraft:dragon_breath'
+
+/** 三个瓶子的格子里能放什么；材料、燃料的格子（原版 canPlaceItem） */
+export function brewingAccepts(i: number, item: string): boolean {
+  if (i === 3) return isIngredient(item)
+  if (i === 4) return item === BLAZE_POWDER
+  return isBottle(item) || item === GLASS_BOTTLE
+}
+
+/**
+ * 酿造台的一个 tick（原版 BrewingStandBlockEntity.serverTick，逐行对应）。
+ * bottles：三个瓶子的格子里有没有东西（方块状态 has_bottle_0..2，看得见瓶子）；done：刚酿好；
+ * left：材料用剩下的（龙息的玻璃瓶），掉在地上。最后一瓶龙息用完什么都不剩：原版先把它减到 0 个，再问“空气”用完剩什么
+ */
+export function brewTick(be: BrewingEntity): { changed: boolean; done: boolean; left: ItemStack | null; bottles: [boolean, boolean, boolean] } {
+  let changed = false
+  let done = false
+  let left: ItemStack | null = null
+  const use = (i: number) => {
+    const st = be.items[i]!
+    be.items[i] = st.count > 1 ? withCount(st, st.count - 1) : null
+  }
+  if (be.fuel <= 0 && be.items[4]?.item === BLAZE_POWDER) {
+    be.fuel = BREW_FUEL
+    use(4)
+    changed = true
+  }
+  const ing = be.items[3]?.item
+  const can = !!ing && [0, 1, 2].some((i) => brew(be.items[i], ing))
+  if (be.brewTime > 0) {
+    be.brewTime--
+    changed = true
+    if (be.brewTime === 0 && can) {
+      for (let i = 0; i < 3; i++) be.items[i] = brew(be.items[i], ing!) ?? be.items[i]
+      use(3)
+      if (ing === DRAGON_BREATH && be.items[3]) left = { item: GLASS_BOTTLE, count: 1 }
+      done = true
+    } else if (!can || be.ingredient !== ing) be.brewTime = 0
+  } else if (can && be.fuel > 0) {
+    be.fuel--
+    be.brewTime = BREW_TICKS
+    be.ingredient = ing!
+    changed = true
+  }
+  return { changed, done, left, bottles: [!!be.items[0], !!be.items[1], !!be.items[2]] }
+}
+
 // ---------------------------------------------------------------- 界面：格子规则
 
 /** 界面里的一格：属于哪个数组的第几个，能放什么、最多放几个 */
@@ -311,7 +379,7 @@ export class ContainerMenu {
    * parts：容器的各个部分（大箱子是两个箱子，上半是“右”的那个，原版 ChestBlock.combine 的 FIRST）
    */
   constructor(
-    readonly kind: 'chest' | 'furnace',
+    readonly kind: 'chest' | 'furnace' | 'brewing',
     parts: BlockEntity[],
     inventory: (ItemStack | null)[],
     private readonly onFurnaceInput?: (before: ItemStack | null) => void,
@@ -328,6 +396,9 @@ export class ContainerMenu {
         // 原版 FurnaceResultSlot：只能拿
         { items: f.items, index: 2, mayPlace: () => false, maxStack: vanillaMax }
       )
+    } else if (kind === 'brewing') {
+      // 原版 BrewingStandMenu：瓶子一格只放一个
+      for (let i = 0; i < 5; i++) this.slots.push({ items: parts[0].items, index: i, mayPlace: (st) => brewingAccepts(i, st.item), maxStack: i < 3 ? () => 1 : vanillaMax })
     } else for (const p of parts) for (let i = 0; i < p.items.length; i++) this.slots.push({ items: p.items, index: i, mayPlace: anything, maxStack: vanillaMax })
     this.size = this.slots.length
     for (let i = 9; i < 36; i++) this.slots.push({ items: inventory, index: i, mayPlace: anything, maxStack: vanillaMax })
@@ -374,10 +445,10 @@ export class ContainerMenu {
       const it = s.items[s.index]
       if (!it) break
       const stack = { ...it }
-      const moved = this.kind === 'chest' ? this.quickChest(m, stack) : this.quickFurnace(m, stack)
+      const moved = this.kind === 'chest' ? this.quickChest(m, stack) : this.kind === 'brewing' ? this.quickBrewing(m, stack) : this.quickFurnace(m, stack)
       if (!moved) break
       s.items[s.index] = stack.count > 0 ? withCount(it, stack.count) : null
-      if (stack.count <= 0) break
+      if (stack.count <= 0 || this.kind === 'brewing') break
     }
     if (this.kind === 'furnace') this.onFurnaceInput?.(before)
     if (m === 2) this.checkTaken(result)
@@ -386,6 +457,16 @@ export class ContainerMenu {
   private quickChest(m: number, stack: ItemStack): boolean {
     const n = this.slots.length
     return m < this.size ? moveItemStackTo(stack, this.slots, this.size, n, true) : moveItemStackTo(stack, this.slots, 0, this.size, false)
+  }
+
+  /** 原版 BrewingStandMenu.quickMoveStack：烈焰粉先当燃料，满了才当材料；材料、瓶子的格子满了就不动 */
+  private quickBrewing(m: number, stack: ItemStack): boolean {
+    const [inv0, hotbar0, end] = [5, 32, 41]
+    if (m < 5) return moveItemStackTo(stack, this.slots, inv0, end, true)
+    if (brewingAccepts(4, stack.item) && moveItemStackTo(stack, this.slots, 4, 5, false)) return true
+    if (brewingAccepts(3, stack.item)) return moveItemStackTo(stack, this.slots, 3, 4, false)
+    if (brewingAccepts(0, stack.item)) return moveItemStackTo(stack, this.slots, 0, 3, false)
+    return m < hotbar0 ? moveItemStackTo(stack, this.slots, hotbar0, end, false) : moveItemStackTo(stack, this.slots, inv0, hotbar0, false)
   }
 
   private quickFurnace(m: number, stack: ItemStack): boolean {

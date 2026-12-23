@@ -33,7 +33,7 @@ def runs_of(rows):
     return [[n, ';'.join(f'{w}*{k}' for w, k in l)] for n, l in byname.items()]
 
 
-def run():
+def run(main='CircuitDump', depth=0):
     """跑完所有 commands，返回 {种类: [[列…]…]}"""
     jar, libs, classes = sys.argv[1:4]
     tmp = tempfile.mkdtemp()
@@ -49,7 +49,7 @@ def run():
             if e.filename == 'META-INF/MANIFEST.MF': d = d.split(b'\r\n\r\n')[0] + b'\r\n\r\n'
             b.writestr(e.filename, d)
     cp = ':'.join([classes, bare] + [os.path.join(d, f) for d, _, fs in os.walk(libs) for f in fs if f.endswith('.jar')])
-    proc = subprocess.Popen(['java', '-Xmx2G', '--add-opens', 'java.base/java.lang=ALL-UNNAMED', '-Dfile.encoding=UTF-8', '-cp', cp, 'CircuitDump', 'cmds.txt', 'out.txt'], cwd=tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    proc = subprocess.Popen(['java', '-Xmx2G', '--add-opens', 'java.base/java.lang=ALL-UNNAMED', '-Dfile.encoding=UTF-8', '-cp', cp, main, 'cmds.txt', 'out.txt'], cwd=tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     q = queue.Queue()
     def pump():
         for l in proc.stdout:
@@ -80,7 +80,7 @@ def run():
     cmd('time set 6000', 'time')
     # 时间我们自己走
     cmd('tick freeze', 'frozen|freez')
-    nz = (len(scenes) // 14 + 2) * 24
+    nz = max((len(scenes) // 14 + 2) * 24, depth)
     for z0 in range(-48, nz + 16, 128):
         cmd(f'forceload add -16 {z0} 224 {z0 + 127}', 'orce|arked')
         cmd(f'forceload add 225 {z0} 360 {z0 + 127}', 'orce|arked')

@@ -47,6 +47,18 @@ mc.on('breakBlock', (e) => {
   mc.world.setBlock(e.x, e.y, e.z, SPROUT)
 })
 
+// 治疗药水（喷溅的、滞留的都行）砸在豆芽旁边：周围 2 格的豆芽、豆苗长一级（v26）
+mc.on('splash', (e) => {
+  if (!/^minecraft:(strong_)?healing$/.test(e.item.potion)) return
+  const [x, y, z] = [e.x, e.y, e.z].map(Math.floor)
+  for (let a = x - 2; a <= x + 2; a++)
+    for (let b = y - 1; b <= y + 1; b++)
+      for (let c = z - 2; c <= z + 2; c++) {
+        const next = NEXT[mc.world.getBlock(a, b, c)?.id]
+        if (next) mc.world.setBlock(a, b, c, next)
+      }
+})
+
 // ---------------------------------------------------------------- 物品事件
 
 // 魔杖对着空气右键：回 2 颗心，冷却 2 秒

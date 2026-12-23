@@ -262,3 +262,30 @@ test('mod 方块和活塞（v24）：push 说推不推得动，sticky 带着旁�
   const r = resolvePush({ get: (x, y, z) => cells.get(`${x},${y},${z}`) ?? 0 }, [0, 5, 0], 5, true)!
   assert.deepEqual(r.push.map(String).sort(), ['1,5,0', '1,6,0'])
 })
+
+test('mod 药水和酿造配方（v26）：酿得出来、叫得出名字、写错了报得清楚', async () => {
+  const { brew, isIngredient, POTIONS, potionColor, potionEffects, potionStack } = await import('../src/items/potions')
+  const { stackName } = await import('../src/items/items')
+  const awkward = potionStack('minecraft:potion', 'awkward')
+  assert.equal(isIngredient('rubies:ruby'), true)
+  const courage = brew(awkward, 'rubies:ruby')!
+  assert.deepEqual(courage, { item: 'minecraft:potion', count: 1, potion: 'rubies:courage' })
+  assert.deepEqual(potionEffects(courage), [['strength', 0, 1800], ['resistance', 0, 1800]])
+  assert.equal(potionColor(courage), 0xe0304a)
+  // 三种瓶子、火药、龙息都管用
+  const thrown = brew(courage, 'minecraft:gunpowder')!
+  assert.deepEqual([courage, thrown, brew(thrown, 'minecraft:dragon_breath')!, potionStack('minecraft:tipped_arrow', 'rubies:courage')].map(stackName), ['勇气药水', '喷溅型勇气药水', '滞留型勇气药水', '勇气药水之箭'])
+  assert.equal(brew(thrown, 'minecraft:glowstone_dust')!.potion, 'rubies:strong_courage')
+  assert.equal(brew(potionStack('minecraft:potion', 'water'), 'rubies:ruby'), null)
+  assert.equal(POTIONS.size, 48)
+  const { validateMod } = await import('../src/mod/content')
+  const potion = (extra: object) => ({ id: 'foo', name: 'foo', version: '1', potions: [{ id: 'foo:p', effects: [{ id: 'speed' }], ...extra }] })
+  validateMod(potion({ color: '#00ff00' }))
+  validateMod(potion({ effects: [] }))
+  assert.throws(() => validateMod(potion({ id: 'minecraft:p' })), /自己命名空间/)
+  assert.throws(() => validateMod(potion({ color: 'red' })), /#rrggbb/)
+  assert.throws(() => validateMod(potion({ effects: [{ id: 'speed', duration: 0 }] })), /duration/)
+  assert.throws(() => validateMod(potion({ effects: [{ id: 'speed', amplifier: 300 }] })), /amplifier/)
+  assert.throws(() => validateMod(potion({ effects: undefined })), /effects/)
+  assert.throws(() => validateMod({ id: 'foo', name: 'foo', version: '1', brewing: [{ potion: 'awkward', ingredient: 'stone' }] } as never), /potion、ingredient、result/)
+})

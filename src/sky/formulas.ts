@@ -214,6 +214,8 @@ export interface LightmapInput {
   gamma: number
   /** 天气（v20）：下雨暗一些；闪电闪的那两 tick 天空光拉满 */
   weather?: WeatherLevels
+  /** v26：夜视（0..1）：把每种颜色按比例提到最亮 */
+  nightVision?: number
 }
 
 /**
@@ -243,6 +245,10 @@ export function lightmap(p: LightmapInput, out = new Uint8Array(16 * 16 * 3)): U
       } else {
         c = c.map((v, i) => lerp(0.04, v + skyCol[i] * sk, 0.75)) as Rgb
         c = c.map((v) => clamp(v, 0, 1)) as Rgb
+      }
+      if (p.nightVision) {
+        const max = Math.max(...c)
+        if (max < 1) c = c.map((v) => lerp(p.nightVision!, v, v / max)) as Rgb
       }
       // 亮度设置：往 1 - (1 - x)^4 靠
       c = c.map((v) => lerp(p.gamma, v, 1 - Math.pow(1 - v, 4))) as Rgb

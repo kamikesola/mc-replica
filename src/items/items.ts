@@ -1,6 +1,7 @@
 import { BLOCK_BY_NAME, BLOCK_OF, NAME_BY_BLOCK } from '../terrain/blocks'
 import ITEM_LIST from './itemList.json'
 import { modItems, modName, splitId } from '../mod/content'
+import { potionName } from './potions'
 
 /**
  * 物品（v10）。原版的物品和方块是两套东西：
@@ -22,6 +23,8 @@ export interface ItemStack {
   name?: string
   /** v19：在铁砧上加工过几次的代价（原版 repair_cost：每次 × 2 + 1） */
   repairCost?: number
+  /** v26：瓶子里、药箭上是哪种药水（"minecraft:swiftness"）；瓶子没写就是水 */
+  potion?: string
 }
 
 /** 原版全部物品 → 最大堆叠数（tools/vanilla/gen-items.py，来自数据报告） */
@@ -91,8 +94,8 @@ export function itemOfBlock(s: number): string | undefined {
   return isItem(id) ? id : undefined
 }
 
-/** 一组东西显示的名字（v19：铁砧改过名字的用改的） */
-export const stackName = (st: ItemStack): string => st.name ?? itemName(st.item)
+/** 一组东西显示的名字（v19：铁砧改过名字的用改的；v26：药水看里面是什么） */
+export const stackName = (st: ItemStack): string => st.name ?? potionName(st) ?? itemName(st.item)
 
 /** 显示用的名字：原版的英文名（"oak_planks" → "Oak Planks"），没有翻译文件 */
 export function itemName(item: string): string {

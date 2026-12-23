@@ -29,6 +29,9 @@ export interface ModManifest {
   items?: ModItemDef[]
   /** 纹理 id → 像素画。方块、物品的纹理写这里的 id，或者游戏自带的程序纹理名（stone、deepslate_top……） */
   textures?: Record<string, ModTextureDef>
+  /** v26：药水和酿造配方 */
+  potions?: ModPotionDef[]
+  brewing?: ModBrewDef[]
   /** v16：脚本文件（相对 mod 文件夹，比如 main.js）。能完全控制游戏，见 mods/README.md */
   script?: string
 }
@@ -81,6 +84,24 @@ export interface ModItemDef {
   maxStack?: number
   /** 图标用哪张纹理（默认和物品 id 同名） */
   texture?: string
+}
+
+/** 一种药水（v26）：能装在瓶子、喷溅瓶、滞留瓶里，也能做成药箭 */
+export interface ModPotionDef {
+  /** 带命名空间：rubies:courage */
+  id: string
+  name?: string
+  /** 效果用原版的 39 种：id（speed、minecraft:speed 都行）、等级（0 是 I 级，默认 0）、时长（tick，默认 600） */
+  effects: { id: string; amplifier?: number; duration?: number }[]
+  /** 颜色 #rrggbb；默认按效果的颜色混 */
+  color?: string
+}
+
+/** 一条酿造配方（v26）：瓶子里是 potion，上面放 ingredient，酿出来是 result。三种瓶子都管用 */
+export interface ModBrewDef {
+  potion: string
+  ingredient: string
+  result: string
 }
 
 /**
@@ -136,7 +157,7 @@ const NAMESPACED = /^[a-z0-9_.-]+:[a-z0-9_./-]+$/
 export function validateMod(m: ModManifest): void {
   if (!ID.test(m.id ?? '')) throw new Error(`mod 的 id 只能用小写字母、数字、下划线：${m.id}`)
   if (m.id === 'minecraft') throw new Error('mod 的 id 不能是 minecraft')
-  for (const d of [...(m.blocks ?? []), ...(m.items ?? [])]) {
+  for (const d of [...(m.blocks ?? []), ...(m.items ?? []), ...(m.potions ?? [])]) {
     if (!NAMESPACED.test(d.id)) throw new Error(`${m.id}：id 要带命名空间（${m.id}:名字）：${d.id}`)
     if (!d.id.startsWith(`${m.id}:`)) throw new Error(`${m.id}：只能注册自己命名空间下的东西：${d.id}`)
   }
@@ -153,6 +174,16 @@ export function validateMod(m: ModManifest): void {
     const [lo, hi] = typeof x === 'number' ? [x, x] : x
     if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo < 0 || hi < lo) throw new Error(`${m.id}：${b.id} 的 experience 要是整数，或者 [最少, 最多]`)
   }
+  for (const p of m.potions ?? []) {
+    if (!Array.isArray(p.effects)) throw new Error(`${m.id}：${p.id} 要写 effects（可以是空的 []）`)
+    for (const e of p.effects) {
+      if (typeof e.id !== 'string') throw new Error(`${m.id}：${p.id} 的每个效果要写 id`)
+      if (e.amplifier !== undefined && !(Number.isInteger(e.amplifier) && e.amplifier >= 0 && e.amplifier <= 255)) throw new Error(`${m.id}：${p.id} 的 amplifier 要是 0 到 255 的整数`)
+      if (e.duration !== undefined && !(Number.isInteger(e.duration) && (e.duration > 0 || e.duration === -1))) throw new Error(`${m.id}：${p.id} 的 duration 要是大于 0 的整数（tick），-1 是永远`)
+    }
+    if (p.color !== undefined && !/^#[0-9a-fA-F]{6}$/.test(p.color)) throw new Error(`${m.id}：${p.id} 的 color 要写成 #rrggbb`)
+  }
+  for (const b of m.brewing ?? []) for (const k of ['potion', 'ingredient', 'result'] as const) if (typeof b[k] !== 'string') throw new Error(`${m.id}：酿造配方要写 potion、ingredient、result`)
   if (m.script !== undefined && !/^(?!\/)(?!.*\.\.)[\w./-]+\.js$/.test(m.script)) throw new Error(`${m.id}：script 要是 mod 文件夹里的一个 .js 文件（比如 main.js）：${m.script}`)
   for (const [id, t] of Object.entries(m.textures ?? {})) {
     if (t.rgba !== undefined) {
@@ -279,6 +310,11 @@ export function modItems(): ModItem[] {
     for (const d of m.manifest.items ?? []) out.push({ id: d.id, name: d.name ?? d.id, maxStack: d.maxStack ?? 64, texture: d.texture ?? d.id })
   return out
 }
+
+// ---------------------------------------------------------------- 药水（v26）
+
+export const modPotions = (): ModPotionDef[] => mods().flatMap((m) => m.manifest.potions ?? [])
+export const modBrewing = (): ModBrewDef[] => mods().flatMap((m) => m.manifest.brewing ?? [])
 
 // ---------------------------------------------------------------- 纹理
 

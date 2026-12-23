@@ -28,7 +28,8 @@ import WorkerPool from './worker/pool'
 import { ChunkGenerator } from './generator'
 import { fixedTime, sunAngle, timeOfDay } from '../sky/formulas'
 import { BlockEntities } from './blockEntities'
-import { furnaceTick, isContainer, type BlockEntity } from '../items/containers'
+import { brewTick, furnaceTick, isContainer, type BlockEntity } from '../items/containers'
+import type { ItemStack } from '../items/items'
 import { containerAt, hopperTick, type HopperWorld } from '../items/hopper'
 import { maxStack } from '../items/items'
 import { Falling, type FallingWorld } from './falling'
@@ -253,6 +254,8 @@ export default class Terrain {
     /** v25：探测铁轨上的矿车；这个盒子里能装东西的矿车（漏斗、投掷器） */
     carts: null as ((x: number, y: number, z: number) => { count: number; fullness: number }) | null,
     cartViews: null as HopperWorld['carts'] | null,
+    /** v26：酿造台酿好了一次；left 是掉出来的空瓶（龙息） */
+    brewed: null as ((x: number, y: number, z: number, left: ItemStack | null) => void) | null,
     beforePiston: null as ((x: number, y: number, z: number, facing: Dir, extending: boolean, cells: Cell[]) => boolean) | null
   }
 
@@ -546,7 +549,7 @@ export default class Terrain {
 
   /**
    * 熔炉每 tick 烧一点（v10.3，原版 AbstractFurnaceBlockEntity.serverTick）。只算加载了的区块（原版也只 tick 加载的区块）；
-   * 点着 / 灭了时改方块状态 lit（发光、贴图跟着变）
+   * 点着 / 灭了时改方块状态 lit（发光、贴图跟着变）。v26：酿造台也在这里
    */
   private tickBlockEntities(): void {
     this.movings.length = 0
@@ -562,6 +565,14 @@ export default class Terrain {
       }
       if (be.kind === 'hopper') {
         hopperTick(this.hopperWorld, x, y, z, s, be)
+        continue
+      }
+      if (be.kind === 'brewing') {
+        const r = brewTick(be)
+        const show = Object.fromEntries(r.bottles.map((b, i) => [`has_bottle_${i}`, String(b)]))
+        if (Object.entries(show).some(([k, v]) => propOf(s, k) !== v)) this.setBlock(x, y, z, withState(s, show))
+        if (r.done) this.hooks.brewed?.(x, y, z, r.left)
+        if (r.changed) this.blockEntityChanged(x, y, z)
         continue
       }
       const r = furnaceTick(be)

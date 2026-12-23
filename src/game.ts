@@ -27,6 +27,7 @@ import { CrackOverlay, ItemRenderer } from './items/render'
 import { ArrowRenderer, CartRenderer, ExplosionFx, FallingRenderer, HookRenderer, MobRenderer, OrbRenderer, PistonRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
 import { WorldSave } from './save/WorldSave'
 import { fullStateName, parseState } from './terrain/blocks'
+import { SwirlFx } from './entity/swirls'
 import { modCatalog, mods } from './mod/content'
 import { ScriptHost } from './mod/script'
 
@@ -173,6 +174,10 @@ const hook = new HookRenderer(core.scene, terrain)
 const puffs = new PuffFx(core.scene)
 control.onPuff = (x, y, z, kind) => puffs.add(x, y, z, kind)
 
+// v26：药水的颜色
+const swirls = new SwirlFx(core.scene)
+control.onSwirl = (x, y, z, color, burst) => swirls.add(x, y, z, color, burst)
+
 // v20：雨雪、闪电、云
 const rain = new RainRenderer(core.scene, terrain)
 const lightning = new LightningRenderer(core.scene)
@@ -192,7 +197,7 @@ const clock = new THREE.Clock()
   // 天空、光照贴图、雾（v6）
   refreshBiomeColors(performance.now())
   const levels = terrain.weather.levels(control.partialTick)
-  const f = sky.update(terrain.renderTime(control.partialTick), camera, terrain.distance, terrain.info?.minY ?? -64, levels)
+  const f = sky.update(terrain.renderTime(control.partialTick), camera, terrain.distance, terrain.info?.minY ?? -64, levels, control.sight)
   // v10：地上的物品、挖方块的裂纹
   items.update(control.drops, control.partialTick, f.lightmap)
   mobs.update(control.entities.mobs, control.partialTick, f.lightmap)
@@ -208,6 +213,7 @@ const clock = new THREE.Clock()
   pistons.update(control.partialTick)
   hook.update(control.hook, control.partialTick, camera, f.lightmap)
   puffs.update(dt * 20)
+  swirls.update(dt * 20)
   crack.update(control.mining)
   core.setAirFog(f.color, f.start, f.end)
   // v20：天气。眼睛在水里也看得到水面外的雨；雾用现在这一刻的（水里是蓝的）
@@ -215,10 +221,10 @@ const clock = new THREE.Clock()
   const partial = control.partialTick
   rain.update({ camera, tick: terrain.gameTick, partial, rain: levels.rain, lightmap: f.lightmap, fog })
   lightning.update(terrain.weather.bolts)
-  clouds.update(camera.position, terrain.gameTick + partial, cloudColor(timeOfDay(terrain.renderTime(partial)), levels), Math.max(256, terrain.distance * 16), sky.dim === 'overworld' && core.medium === 'air')
+  clouds.update(camera.position, terrain.gameTick + partial, cloudColor(timeOfDay(terrain.renderTime(partial)), levels), Math.max(256, terrain.distance * 16), sky.dim === 'overworld' && core.medium === 'air' && !control.sight.blind)
   terrain.materials.setLightmap(f.lightmap, sky.dim === 'nether')
 
-  sky.render(renderer, camera, core.fogColor, core.medium === 'air')
+  sky.render(renderer, camera, core.fogColor, core.medium === 'air' && !control.sight.blind)
   renderer.clearDepth()
   renderer.render(scene, camera)
 })()

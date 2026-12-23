@@ -1,5 +1,6 @@
 import { createBlockEntity, type BlockEntity, type FurnaceEntity } from '../items/containers'
 import type { ItemStack } from '../items/items'
+import { isPotionItem, potionStack } from '../items/potions'
 import type { NbtCompound } from '../save/nbt'
 import { BlockType, parseState } from './blocks'
 import { createMoving } from './piston'
@@ -116,13 +117,18 @@ export function itemFromNbt(n: NbtCompound): ItemStack | null {
     }
     if (!out.name) delete out.name
   }
+  // v26：药水的种类（{ potion: "minecraft:swiftness" }，也可以直接写名字；更早的在 tag.Potion）
+  const pc = comps?.['minecraft:potion_contents'] ?? (n.tag as NbtCompound | undefined)?.Potion
+  const potion = typeof pc === 'string' ? pc : (pc as NbtCompound | undefined)?.potion
+  if (typeof potion === 'string' && isPotionItem(item)) Object.assign(out, potionStack(item, potion, count))
   const cost = Number(comps?.['minecraft:repair_cost'] ?? 0)
   if (cost > 0) out.repairCost = cost
   return out
 }
 
 /**
- * 原版区块里的一个方块实体（block_entities 列表的一项）→ [x, y, z, 我们的方块实体]；不认识的（告示牌、酿造台……）返回 null。
+ * 原版区块里的一个方块实体（block_entities 列表的一项）→ [x, y, z, 我们的方块实体]；不认识的（告示牌……）返回 null。
+ * 酿造台（v26）：Items（0..2 瓶子、3 材料、4 烈焰粉）、BrewTime、Fuel。
  * 箱子、陷阱箱、木桶：Items 列表，每项有 Slot（0..26）。
  * 熔炉：Items（0 原料、1 燃料、2 产物）和四个计时；1.21.4 的名字是 lit_time_remaining / lit_total_time /
  * cooking_time_spent / cooking_total_time，更早的是 BurnTime / CookTime / CookTimeTotal（没有 lit_total_time）。
@@ -151,6 +157,11 @@ export function blockEntityFromNbt(n: NbtCompound): [number, number, number, Blo
     if (st && slot >= 0 && slot < be.items.length) be.items[slot] = st
   }
   if (be.kind === 'hopper') be.cooldown = Number(n.TransferCooldown ?? -1)
+  if (be.kind === 'brewing') {
+    be.brewTime = Number(n.BrewTime ?? 0)
+    be.fuel = Number(n.Fuel ?? 0)
+    be.ingredient = be.items[3]?.item ?? null
+  }
   if (be.kind === 'comparator') be.output = Number(n.OutputSignal ?? 0)
   if (be.kind === 'furnace') {
     const f = be as FurnaceEntity

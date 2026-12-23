@@ -1,4 +1,5 @@
 import { AABB, type ShapeFn, type Vec3 } from '../control/physics'
+import type { ItemStack } from '../items/items'
 import { boxContains, clipBlocks, type ClipHit, segmentBox } from './clip'
 
 /**
@@ -11,16 +12,20 @@ import { boxContains, clipBlocks, type ClipHit, segmentBox } from './clip'
  *
  * v22：发射器喷的火焰弹也是它（原版 SmallFireball）：没有重力，反而每 tick 沿着飞的方向加速 0.1，所以越飞越快，最后停在 1.9 左右。
  * 对照在 tests/fixtures/machines22.json 的 ball。
+ *
+ * v26：喷溅药水、滞留药水：砸碎以后的事在 entity/splash.ts。
  */
 
-export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball'
+export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball' | 'splash_potion' | 'lingering_potion'
 
 /** 扔的力度、往上抬多少度、重力（原版 EggItem / SnowballItem / ExperienceBottleItem 和各自的 getDefaultGravity） */
 export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: number; size?: number }> = {
   egg: { speed: 1.5, lift: 0, gravity: 0.03 },
   snowball: { speed: 1.5, lift: 0, gravity: 0.03 },
   experience_bottle: { speed: 0.7, lift: 20, gravity: 0.07 },
-  small_fireball: { speed: 1, lift: 0, gravity: 0, size: 0.3125 }
+  small_fireball: { speed: 1, lift: 0, gravity: 0, size: 0.3125 },
+  splash_potion: { speed: 0.5, lift: 20, gravity: 0.05 },
+  lingering_potion: { speed: 0.5, lift: 20, gravity: 0.05 }
 }
 
 export const thrownKind = (item: string | undefined): ThrownKind | null => {
@@ -64,7 +69,9 @@ export class ThrownItem {
     x: number,
     y: number,
     z: number,
-    readonly owner: ThrownTarget | null
+    readonly owner: ThrownTarget | null,
+    /** v26：扔的是哪瓶药水 */
+    readonly stack: ItemStack | null = null
   ) {
     this.pos = { x, y, z }
     this.prevPos = { x, y, z }
@@ -110,7 +117,7 @@ export class ThrownItem {
       if (!grown.intersects(AABB.body(o.pos, o.width, o.height))) this.leftOwner = true
     }
     if (hit || block) {
-      hit?.target.hurtByThrown?.(this)
+      if (!this.stack) hit?.target.hurtByThrown?.(this) // v26：药水瓶砸不疼人，看里面是什么
       w.onHit(this, hit ? { target: hit.target } : { x: block!.bx, y: block!.by, z: block!.bz, ...hitFace(w.shape, block!, v) })
       this.removed = true
     }

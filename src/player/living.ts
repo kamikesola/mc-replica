@@ -3,6 +3,7 @@ import { AABB } from '../control/physics'
 import { honeySlide } from '../control/ground'
 import { beginTick, climbableAt, moveTick, onPosLegacy, updateFluids, type MoveInput, type MoveWorld } from '../control/movement'
 import { BLOCK_OF, COLLISION, NAME_BY_BLOCK, propOf } from '../terrain/blocks'
+import { attributeValue } from '../items/enchant'
 import { EXHAUSTION, type Vitals } from './vitals'
 
 /**
@@ -20,7 +21,7 @@ import { EXHAUSTION, type Vitals } from './vitals'
  *        眼睛在水里：氧气每 tick -1，到 -20 时变回 0 并掉 2 点；出水后每 tick +4
  *        在水里、淋着雨（v20）：灭火
  *        受伤动画、无敌时间各减 1
- *        药水效果
+ *        药水效果；v26：迅捷、跳跃提升、缓降、飘浮改怎么动
  *   4. 移动（movement.moveTick）
  *        落地：摔落伤害（看脚下的方块），然后清零；还在空中：往下走了多少就加多少
  *        踩着的方块：岩浆块烫脚（潜行不烫）
@@ -98,6 +99,17 @@ function fallOn(v: Vitals, s: number, distance: number, sneaking: boolean): void
   v.causeFallDamage(distance, 1)
 }
 
+/** 效果怎么影响移动（v26）：写到 Player 上，movement.ts 用。生物的速度在 mob.ts 里算，不看 speedFactor */
+export function feelEffects(p: Player, v: Vitals): void {
+  const fx = v.effects
+  const level = (id: string) => (fx.get(id)?.amplifier ?? -1) + 1
+  p.speedFactor = fx.size ? Math.max(0, attributeValue(v.effectMods, 'movement_speed', 1)) : 1
+  p.jumpBoost = Math.fround(0.1) * level('jump_boost')
+  p.levitation = fx.has('levitation') ? 0.05 * level('levitation') : null
+  p.slowFalling = fx.has('slow_falling')
+  p.dolphinsGrace = fx.has('dolphins_grace')
+}
+
 export function livingTick(p: Player, v: Vitals, input: MoveInput, world: LivingWorld, info: TickInfo = {}): void {
   v.tickCount++
   // ---- 1. 水、岩浆
@@ -139,6 +151,7 @@ export function livingTick(p: Player, v: Vitals, input: MoveInput, world: Living
   if (v.hurtTime > 0) v.hurtTime--
   if (v.invulnerableTime > 0) v.invulnerableTime--
   v.tickEffects()
+  feelEffects(p, v)
 
   // ---- 5a. 玩家：和平模式每秒回 1 点血、每半秒加 1 点饥饿值（原版 Player.aiStep，在移动之前）
   if (v.isPlayer && v.difficulty === 'peaceful' && v.naturalRegeneration) {
@@ -155,6 +168,9 @@ export function livingTick(p: Player, v: Vitals, input: MoveInput, world: Living
     v.fallDistance = 0
     if (climb !== 'wall') v.lastClimbable = climb
   }
+
+  // v26：缓降、飘浮着不算摔（原版 aiStep 里 resetFallDistance）
+  if (p.slowFalling || p.levitation !== null) v.fallDistance = 0
 
   // ---- 4. 移动
   // 死了就不能动了（还是会往下掉）

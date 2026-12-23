@@ -2,6 +2,32 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v26 · 酿造和药水
+
+文章：[docs/articles/v26-酿造和药水.md](docs/articles/v26-酿造和药水.md) · 日志：[docs/notes/v26-notes.md](docs/notes/v26-notes.md)
+
+**新增**
+
+- 酿造台：20 秒酿一次，烈焰粉当燃料；漏斗能进料、出货，比较器读得出来
+- 46 种药水和全部 281 种酿造配方；喷溅药水、滞留药水和药水云、药箭（滞留药水 + 8 支箭）
+- 效果会叠、会藏起来（`src/player/effects.ts`），改移动、攻击、挖掘、生命上限、重力；生物也有效果，会存档；亡灵的治疗和伤害反过来
+- 夜视、失明、反胃的画面，身上冒的小漩涡，隐身的生物看不见
+- 空瓶装水、水瓶灭火、泥土变泥巴；发射器能发射药水和药箭
+- 命令 `/effect give`、`/effect clear`；`/give potion[potion_contents=swiftness]`
+- 和原版服务端对照：酿造台、效果、落地、喷溅、药水云逐 tick 相同
+- mod：`mod.json` 的 `potions` 和 `brewing`，`brew`、`splash` 事件，`mc.player.addEffect`、`mc.world.splashPotion`
+
+**修正**
+
+- 伤害吸收每次都补满金心；等级低、时间长的效果不再丢掉
+- 怪物发现玩家的距离最少 2 格；戴着同类的头，距离减半
+
+**已知问题**
+
+- 烈焰人和下界要塞还没做，生存模式里烈焰棒只能用命令拿
+- 渗浆、寄生喝了没有作用（要史莱姆和蠹虫）
+- 药水云不存档
+
 ## v25 · 铁轨和矿车
 
 文章：[docs/articles/v25-铁轨和矿车.md](docs/articles/v25-铁轨和矿车.md) · 日志：[docs/notes/v25-notes.md](docs/notes/v25-notes.md)

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>mc-replica v27</title>
+    <script type="module" crossorigin src="./assets/index-CwEU84Fa.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/storage-C-PB74Uo.js">
+  </head>
+  <body>
+    <!-- 游戏画面（canvas）由 Core 插入到 body 里；下面是 UI，由 src/ui 控制 -->
+
+    <!-- 菜单：没锁定鼠标时显示 -->
+    <div id="menu">
+      <div class="panel">
+        <h1>mc-replica <span class="ver">v27</span></h1>
+        <p class="sub">用 TypeScript 复刻 Minecraft Java 版 1.21.4 · 地形来自原版密度函数</p>
+        <p id="worldInfo" class="info"></p>
+
+        <button id="play" class="primary" disabled>开始游戏</button>
+        <p id="loadingStatus" class="hint">正在读取数据包…</p>
+
+        <label class="mode">游戏模式
+          <select id="modeSelect">
+            <option value="creative">创造（瞬间挖掉、方块用不完、能飞）</option>
+            <option value="survival">生存（挖要时间、掉东西、放方块要用背包里的、会受伤会饿）</option>
+          </select>
+        </label>
+        <label class="mode">难度
+          <select id="difficultySelect">
+            <option value="peaceful">和平（不饿，自动回血）</option>
+            <option value="easy">简单（饿到 5 颗心为止）</option>
+            <option value="normal">普通（饿到半颗心为止）</option>
+            <option value="hard">困难（会饿死）</option>
+          </select>
+        </label>
+
+        <details id="savesBox">
+          <summary>存档</summary>
+          <p id="saveStatus" class="hint"></p>
+          <div id="worldList"></div>
+          <label>新世界的名字 <input id="newWorldName" placeholder="新的世界" spellcheck="false" /></label>
+          <button id="newWorld" class="wide">新建世界（种子、noise_settings 用下面“世界设置”里的）</button>
+          <label class="file">导入原版存档：选择存档文件夹（里面有 level.dat 和 region）<input type="file" id="importWorld" webkitdirectory multiple /></label>
+        </details>
+
+        <!-- v14：加载了哪些 mod；创造模式下点物品拿一组 -->
+        <details id="modsBox">
+          <summary id="modsSummary">Mod</summary>
+          <!-- v15：装、删、开关以后要重新加载页面才生效（方块表、物品表在启动时建好） -->
+          <div id="modReload" class="hidden"><span>mod 有改动，重新加载页面后生效。</span> <button id="modReloadBtn">重新加载</button></div>
+          <div id="modList"></div>
+          <label class="file">添加 mod 或数据包（.zip）<input type="file" id="modZip" accept=".zip,.jar" multiple /></label>
+          <label class="file">添加 mod 文件夹（里面有 mod.json 或 pack.mcmeta）<input type="file" id="modDir" webkitdirectory multiple /></label>
+          <p id="modStatus" class="hint"></p>
+          <p class="hint">写法见仓库里的 mods/README.md。装的 mod 存在这个浏览器里。带脚本的 mod 能完全控制游戏，只装信任的。地址栏 <code>?mods=</code> 一个都不加载（mod 出问题、游戏卡住时用）。游戏里按 T 聊天、按 / 输命令（/help 看有哪些）。</p>
+        </details>
+
+        <details>
+          <summary>世界设置</summary>
+          <label>种子 <input id="seedInput" spellcheck="false" /></label>
+          <label>noise_settings <select id="settingsSelect"></select></label>
+          <button id="regenerate">用新设置重新生成</button>
+          <label>视距（区块）
+            <select id="distance">
+              <option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="bobbing" checked /> 视角摇晃</label>
+          <label>时间（刻，0 = 早上 6 点）<input type="range" id="timeInput" min="0" max="23999" step="100" value="0" /></label>
+          <label class="check"><input type="checkbox" id="daylightCycle" checked /> 昼夜循环</label>
+          <label>天气
+            <select id="weatherSelect"><option value="clear">晴天</option><option value="rain">下雨（冷的地方下雪）</option><option value="thunder">雷暴</option></select>
+          </label>
+          <label class="check"><input type="checkbox" id="weatherCycle" checked /> 天气会自己变</label>
+          <label class="check"><input type="checkbox" id="cloudsOn" checked /> 云</label>
+          <label>亮度
+            <select id="gamma"><option value="0">昏暗</option><option value="0.5" selected>默认</option><option value="1">明亮</option></select>
+          </label>
+        </details>
+
+        <div class="keys">
+          <span><b>WASD</b> 移动</span><span><b>空格</b> 跳 / 上升</span><span><b>Shift</b> 潜行 / 下降 / 下矿车</span>
+          <span><b>双击 W / R</b> 疾跑</span><span><b>双击空格 / F</b> 飞行</span><span><b>左键</b> 挖 / 打生物</span>
+          <span><b>右键</b> 放 / 开门 / 扳拉杆 / 睡觉 / 按住吃东西、喝药水 / 扔药水 / 按住拉弓 / 穿盔甲 / 剪羊毛 / 挤牛奶 / 坐矿车</span><span><b>对着梯子按 W</b> 往上爬</span><span><b>Shift + 右键</b> 只放</span><span><b>中键</b> 选方块</span><span><b>E</b> 背包</span><span><b>Q</b> 扔</span><span><b>1–9 / 滚轮</b> 选方块</span><span><b>F3</b> 调试</span>
+          <span><b>M</b> 噪声图（N 换字段，+/- 缩放）</span><span><b>G</b> 贪婪网格开关</span>
+          <span><b>K</b> 线框</span><span><b>Esc</b> 菜单</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="crosshair">+</div>
+    <!-- v10.4：心、饥饿、氧气（画在 canvas 上，ui/hud.ts）；吃东西的进度 -->
+    <div id="hotbarWrap"><div id="actionBar"></div><div id="slotName"></div><canvas id="vitalsHud" width="182" height="76"></canvas><div id="hotbar"></div></div>
+    <div id="useBar" class="hidden"><i></i></div>
+    <!-- v11：攻击冷却（准星下面的小条，原版 attack indicator） -->
+    <div id="attackBar" class="hidden"><i></i></div>
+    <!-- v10.4：身上着火时屏幕下面的火光；右上角的药水效果；死亡界面 -->
+    <div id="fireOverlay" class="hidden"></div>
+    <div id="effects"></div>
+    <!-- v13：左下角的系统消息（已设置重生点）；睡觉时屏幕变暗、“离开床”按钮；v16 起也显示命令的回复 -->
+    <div id="chat"></div>
+    <!-- v16：聊天栏输入（T 打开，/ 打开命令） -->
+    <input id="chatInput" class="hidden" maxlength="256" spellcheck="false" autocomplete="off" placeholder="说点什么，或者输入 /help 看命令" />
+    <div id="sleepOverlay"></div>
+    <div id="sleepScreen" class="hidden"><button id="leaveBed">离开床</button></div>
+    <div id="deathScreen" class="hidden">
+      <h1>你死了！</h1>
+      <p id="deathMessage"></p>
+      <p>分数：<b id="deathScore">0</b></p>
+      <button id="respawn" class="primary">重生</button>
+    </div>
+    <!-- v10：背包（E） -->
+    <div id="inventory" class="hidden">
+      <div class="panel">
+        <h3 id="invTitle">背包</h3>
+        <!-- v10.1：合成格子（背包 2×2，工作台 3×3）和结果格 -->
+        <div class="craft">
+          <!-- v12：身上穿的（头、胸、腿、脚），只在背包里显示 -->
+          <div id="armorGrid" class="armorcol">
+            <div class="slot" data-a="3"><img alt="" /><b></b><span>头</span></div>
+            <div class="slot" data-a="2"><img alt="" /><b></b><span>胸</span></div>
+            <div class="slot" data-a="1"><img alt="" /><b></b><span>腿</span></div>
+            <div class="slot" data-a="0"><img alt="" /><b></b><span>脚</span></div>
+          </div>
+          <div id="craftGrid" class="grid"></div>
+          <span class="arrow">➜</span>
+          <div id="craftResult" class="slot result" data-r=""><img alt="" /><b></b></div>
+        </div>
+        <!-- v10.3：箱子 / 木桶（27 格，大箱子 54 格）、熔炉（原料、燃料、产物） -->
+        <div id="containerGrid" class="grid hidden"></div>
+        <div id="furnaceArea" class="furnace hidden">
+          <div class="fcol">
+            <div class="slot" data-m="0"><img alt="" /><b></b></div>
+            <div class="flame" title="燃料"><i id="furnaceFlame"></i></div>
+            <div class="slot" data-m="1"><img alt="" /><b></b></div>
+          </div>
+          <div class="progress" title="进度"><i id="furnaceArrow"></i></div>
+          <div class="slot result" data-m="2"><img alt="" /><b></b></div>
+        </div>
+        <!-- v26：酿造台：左边烈焰粉，上面材料，下面三个瓶子 -->
+        <div id="brewingArea" class="brewing hidden">
+          <div class="fcol">
+            <div class="slot" data-m="4" title="烈焰粉"><img alt="" /><b></b><span>燃料</span></div>
+            <div class="fuel" title="还能酿几次"><i id="brewFuel"></i></div>
+          </div>
+          <div class="fcol">
+            <div class="slot" data-m="3" title="材料"><img alt="" /><b></b><span>材料</span></div>
+            <div class="drip" title="进度"><i id="brewProgress"></i></div>
+            <div class="bottles">
+              <div class="slot" data-m="0"><img alt="" /><b></b></div>
+              <div class="slot" data-m="1"><img alt="" /><b></b></div>
+              <div class="slot" data-m="2"><img alt="" /><b></b></div>
+            </div>
+          </div>
+          <div id="brewHint" class="hint"></div>
+        </div>
+        <!-- v19：附魔台、铁砧、砂轮 -->
+        <div id="enchantArea" class="station hidden">
+          <div class="fcol">
+            <div class="slot" data-m="0" title="要附魔的东西"><img alt="" /><b></b></div>
+            <div class="slot" data-m="1"><img alt="" /><b></b><span>青金石</span></div>
+          </div>
+          <div id="enchantOptions"></div>
+        </div>
+        <div id="combineArea" class="station hidden">
+          <input id="anvilName" maxlength="50" spellcheck="false" autocomplete="off" placeholder="名字" />
+          <div class="row">
+            <div class="slot" data-m="0"><img alt="" /><b></b></div>
+            <span class="arrow">＋</span>
+            <div class="slot" data-m="1"><img alt="" /><b></b></div>
+            <span class="arrow">➜</span>
+            <div class="slot result" data-m="2"><img alt="" /><b></b></div>
+          </div>
+          <p id="anvilCost"></p>
+        </div>
+        <div id="invMain" class="grid"></div>
+        <div id="invBar" class="grid bar"></div>
+        <p class="hint">左键拿起 / 放下 / 交换，右键拿一半 / 放一个，Shift + 左键快速移动（点结果格一次做完）· E 关闭</p>
+      </div>
+      <div id="invCursor" class="slot"><img alt="" /><b></b></div>
+      <div id="tooltip" class="hidden"></div>
+    </div>
+    <pre id="f3" class="hidden"></pre>
+
+    <!-- 噪声图面板（M 键） -->
+    <div id="noiseMap" class="hidden">
+      <div class="row">
+        <select class="field"></select>
+        <select class="scale">
+          <option value="1">1 格/像素</option>
+          <option value="2" selected>2 格/像素</option>
+          <option value="4">4 格/像素</option>
+          <option value="8">8 格/像素</option>
+        </select>
+      </div>
+      <canvas></canvas>
+      <div class="legend"></div>
+    </div>
+
+  </body>
+</html>

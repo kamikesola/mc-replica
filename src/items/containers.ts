@@ -1,3 +1,4 @@
+import type { Moving } from '../terrain/piston'
 import { maxStack, type ItemStack } from './items'
 import { sameItem, withCount } from './inventory'
 import { cookingRecipe, fuelTicks, type CookingKind } from './smelting'
@@ -55,7 +56,8 @@ export interface ComparatorEntity {
   output: number
 }
 
-export type BlockEntity = ChestEntity | FurnaceEntity | HopperEntity | ComparatorEntity
+/** 正在被活塞推着走的方块（v24），见 terrain/piston.ts */
+export type BlockEntity = ChestEntity | FurnaceEntity | HopperEntity | ComparatorEntity | Moving
 
 /** 哪些方块有方块实体（按方块名，不带 minecraft:） */
 const FURNACE_KIND: Record<string, CookingKind> = { furnace: 'smelting', blast_furnace: 'blasting', smoker: 'smoking' }

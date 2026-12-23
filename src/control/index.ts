@@ -11,7 +11,8 @@ import { canBreakInCreative, damageOnAttack, damageTool, isCorrectTool, miningSp
 import { blockOfItem, isItem, itemOfBlock, maxStack, type ItemStack } from '../items/items'
 import { builtinLoot } from '../items/builtinLoot'
 import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
-import { chestPartnerDir, DIR_NAMES, DIR_VEC, dirOf, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
+import { facingOf, fitsHead, isMovingState, movingShape, PISTON_HEAD, type PushBody } from '../terrain/piston'
+import { chestPartnerDir, DIR_NAMES, DIR_VEC, type Dir, dirOf, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
 import { bestNeighborSignal, isConductor, targetPower, toggleWire, TOUCHABLE, useRedstone } from '../terrain/redstone'
 import { isContainer, takeFurnaceXp, type FurnaceEntity } from '../items/containers'
 import { fluidAt, type MoveInput } from './movement'
@@ -68,6 +69,7 @@ import {
   type Facing
 } from '../player/bed'
 import { attackDamage, attackStrength, weaponStats } from '../entity/combat'
+import { pushBody, type Mover, type MoverSize } from '../entity/move'
 import { AABB, collides, EMPTY, FULL_CUBE, type Vec3 } from './physics'
 import { raycast, type RayHit } from './raycast'
 import { collisionBoxes } from './shapes'
@@ -233,10 +235,16 @@ export default class Control {
     this.world = {
       // 没加载的区块当作实心，防止掉进还没生成的地方
       // v8.1：每个状态用原版的碰撞箱（台阶、栅栏、雪层、灵魂沙……），见 collisionBoxes
-      shape: (x, y, z) => {
-        const b = terrain.getBlock(x, y, z)
-        return b === null ? FULL_CUBE : collisionBoxes(b)
-      },
+      // v24：活塞推着走的方块按它走到哪算，见 terrain/piston.ts
+      shape: Object.assign(
+        (x: number, y: number, z: number) => {
+          const b = terrain.getBlock(x, y, z)
+          if (b === null) return FULL_CUBE
+          const m = isMovingState(b) ? terrain.movingAt(x, y, z) : null
+          return m ? movingShape(m) : collisionBoxes(b)
+        },
+        { reach: () => (terrain.movingCount ? 1 : 0) }
+      ),
       block: (x, y, z) => terrain.getBlock(x, y, z) ?? BlockType.bedrock,
       onLand: (x, y, z, distance, size) => this.trample(x, y, z, distance, size),
       rainingAt: (x, y, z) => terrain.weather.rainingAt(x, y, z),
@@ -275,6 +283,10 @@ export default class Control {
         return n
       },
       signal: (x: number, y: number, z: number, s: number, power: number) => this.scripts?.signal(x, y, z, s, power),
+      // v24：活塞推实体；mod 能拦下来
+      near: (region: AABB) => this.pushables(region),
+      beforePiston: (x: number, y: number, z: number, facing: Dir, extending: boolean, cells: [number, number, number][]) =>
+        !this.scripts?.listens('piston') || !this.scripts.emit('piston', { x, y, z, face: DIR_NAMES[facing], extending, blocks: cells.map(([x, y, z]) => ({ x, y, z, ...blockInfo(terrain.getBlock(x, y, z)!) })) }).cancelled,
       beforeStrike: (x: number, y: number, z: number) => !this.scripts?.listens('lightning') || !this.scripts.emit('lightning', { x, y, z }).cancelled
     })
     terrain.weather.onChange = (weather) => this.scripts?.listens('weather') && this.scripts.emit('weather', { weather })
@@ -634,6 +646,12 @@ export default class Control {
     const be = this.terrain.blockEntities.remove(t.x, t.y, t.z)
     if (be) for (const st of be.items) if (st) this.drops.push(...dropContents(t.x, t.y, t.z, st))
     if (be?.kind === 'furnace') this.dropFurnaceXp(be, t.x + 0.5, t.y + 0.5, t.z + 0.5)
+    // v24：创造模式挖活塞头，底座一起没了，不掉东西（原版 PistonHeadBlock.playerWillDestroy）
+    if (this.mode === 'creative' && BLOCK_OF[type] === PISTON_HEAD) {
+      const [dx, dy, dz] = DIR_VEC[facingOf(type)]
+      const base = this.terrain.getBlock(t.x - dx, t.y - dy, t.z - dz)
+      if (base !== null && fitsHead(base, type)) this.setAndUpdate(t.x - dx, t.y - dy, t.z - dz, BlockType.air)
+    }
     // 含水的方块挖掉以后留下水（原版：方块没了，流体状态还在）
     this.setAndUpdate(t.x, t.y, t.z, FLUIDS[type].kind === FluidKind.water && FLUIDS[type].source && BLOCK_OF[type] !== BlockType.water ? BlockType.water : BlockType.air)
     if (this.mode !== 'survival') return
@@ -1865,6 +1883,24 @@ export default class Control {
     for (const o of e.thrown) if (!o.removed) yield { kind: 'other', box: AABB.body(o.pos, 0.25, 0.25) }
     for (const o of e.tnts) if (!o.removed) yield { kind: 'other', box: AABB.body(o.pos, TNT_SIZE.width, TNT_SIZE.height) }
     for (const o of e.falling) if (!o.removed) yield { kind: 'other', box: AABB.body(o.pos, FALLING_SIZE.width, FALLING_SIZE.height) }
+  }
+
+  /** region 里能被活塞推的（v24）：和 bodies 一样，外加怎么推 */
+  private pushables(region: AABB): PushBody[] {
+    const out: PushBody[] = []
+    const add = (key: object, e: Mover, size: MoverSize, step = 0) => {
+      if (AABB.body(e.pos, size.width, size.height).intersects(region)) out.push(pushBody(key, e, size, this.world, step))
+    }
+    const p = this.player
+    if (!this.vitals.dead && !this.sleeping) add(p, p, p.body, 0.6)
+    const e = this.entities
+    for (const m of e.mobs) if (!m.dead) add(m, m.body, m.body.body, 0.6)
+    for (const d of this.drops) if (!d.removed) add(d, d, { width: ItemEntity.SIZE, height: ItemEntity.SIZE })
+    for (const o of e.orbs) if (!o.removed) add(o, o, { width: 0.5, height: 0.5 })
+    for (const o of e.tnts) if (!o.removed) add(o, o, TNT_SIZE)
+    for (const o of e.falling) if (!o.removed) add(o, o, FALLING_SIZE)
+    for (const a of e.arrows) if (!a.removed) add(a, { pos: a.pos, velocity: a.velocity, onGround: false }, { width: 0.5, height: 0.5 })
+    return out
   }
 
   /** 踩着的压力板、插着箭的按钮（v23，原版 Entity.applyEffectsFromBlocks → entityInside） */

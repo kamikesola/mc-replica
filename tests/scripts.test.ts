@@ -422,6 +422,15 @@ test('沙子、发射器、容器的接口（v22）：dispense 事件能拦、�
   assert.match(w.messages.at(-1)![1], /只有 2 格/)
 })
 
+test('piston 事件（v24）：知道哪几个方块要一起动，能拦', () => {
+  const w = fakeWorld()
+  const host = new ScriptHost(w.bridge)
+  host.load([scriptMod('pistons', `mc.on('piston', (e) => { if (e.blocks.some((b) => b.id === 'minecraft:gold_block')) e.cancel() })`)])
+  const push = (id: string) => host.emit('piston', { x: 0, y: 5, z: 0, face: 'east', extending: true, blocks: [{ x: 1, y: 5, z: 0, id, props: {}, state: id }] }).cancelled
+  assert.equal(host.listens('piston'), true)
+  assert.deepEqual([push('minecraft:gold_block'), push('minecraft:stone')], [true, false])
+})
+
 test('内置命令：/give、/tp（~ 相对坐标）、/time、/gamerule randomTickSpeed；不认识的命令、聊天', () => {
   const { bridge, state, inventory } = fakeWorld()
   const host = new ScriptHost(bridge)

@@ -64,6 +64,8 @@ mod 只能注册自己命名空间下的方块和物品（`rubies:ruby_ore`）�
 | `falling` | 像沙子一样，脚下空了就往下掉（只有 `cube`，v22） | false |
 | `redstone` | 往四面发多少红石信号：0..15，或者 `properties` 里的一个属性名（拿它的值当强度，`true` 是 15）（v23） | 不发 |
 | `comparator` | 比较器从它读到多少，写法同上（v23） | 读不了 |
+| `push` | 活塞推它会怎样：`normal` 推得动也拉得回来，`never` 推不动，`destroy` 推碎、掉东西，`push_only` 能推不能拉（v24） | 挖不动的 `never`，`cross` 的 `destroy`，其他 `normal` |
+| `sticky` | 像粘液块（`slime`）或蜂蜜块（`honey`）那样，被活塞推拉时把贴着的方块一起带走；两种之间不粘（v24） | 不粘 |
 | `properties` / `default` | 方块状态的属性：`{ "lit": ["false", "true"] }` | 没有 |
 | `item` | 自动注册同名的方块物品；`false` 不注册，`{ "maxStack": 16 }` 改堆叠数 | true |
 
@@ -175,6 +177,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `weather` | 天气变了（v20） | `weather`：`'clear'` `'rain'` `'thunder'` | 不能 |
 | `fish` | 钓上来了，还没飞过来（v21） | `x y z`（浮标在哪） `items`（能改：换成别的、清空） `rod` `openWater` | 能：什么都没有，鱼竿照样掉耐久 |
 | `dispense` | 发射器、投掷器要喷了，已经挑好了是哪个东西（v22） | `x y z` `face`（朝哪） `block` `item` `consume` | 能：不喷。想自己做别的反应就 cancel，`e.consume = 1` 用掉一个 |
+| `piston` | 活塞要推、粘性活塞要拉方块了（v24） | `x y z`（活塞） `face`（朝哪） `extending`（推还是收） `blocks`（一起动的方块，每个有 `x y z id props`） | 能：不推；收的时候 cancel 是空着手收回来 |
 | `lightning` | 要落雷了（v20） | `x y z`（落在哪） | 能：不落 |
 
 `block` 是 `{ id: 'minecraft:oak_stairs', props: { facing: 'east', … }, state: 'minecraft:oak_stairs[facing=east,…]' }`，

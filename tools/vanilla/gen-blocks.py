@@ -35,7 +35,7 @@ for n in names:
     if not props:
         continue
     default = next(s for s in b['states'] if s.get('default'))
-    defs[n] = {'props': [[k, v] for k, v in props.items()], 'default': default['properties']}
+    defs[n] = {'props': [[k, v] for k, v in sorted(props.items())], 'default': default['properties']}
 write_json_lines(os.path.join(root, 'src/terrain/stateDefs.json'), defs)
 
 # 每个状态在本方块里的下标（原版顺序）：属性按名字排序后的字符串 → 下标

@@ -1,6 +1,7 @@
 import Player, { PHYSICS as P, POSES } from '../player'
 import { BLOCK_OF, FLUIDS, FluidKind, NAME_BY_BLOCK, propOf, SOLID } from '../terrain/blocks'
 import { inTag } from '../terrain/worldgen/feature/tags'
+import { frictionOf, jumpFactor, speedFactor } from './ground'
 import { AABB, backOffFromEdge, collide, collides, noCollision, type ShapeFn, type Vec3 } from './physics'
 
 /**
@@ -139,7 +140,7 @@ export function moveTick(p: Player, input: MoveInput, world: MoveWorld): void {
       if (!p.inLava || (p.onGround && k <= l)) {
         // 在陆地上，或者在很浅的水 / 岩浆里站着：正常起跳
         if ((p.onGround || (inWater && k <= l)) && p.noJumpDelay === 0) {
-          jumpFromGround(p, input.yaw)
+          jumpFromGround(p, input.yaw, world)
           p.noJumpDelay = P.JUMP_DELAY
         }
       } else v.y += P.WATER_JUMP // 在岩浆里往上游
@@ -167,9 +168,10 @@ function climbOut(p: Player, y0: number, world: MoveWorld): void {
 }
 
 /** 起跳：竖直速度设为 0.42；疾跑时再朝面向的方向推 0.2（所以疾跑跳特别远） */
-function jumpFromGround(p: Player, yaw: number): void {
+function jumpFromGround(p: Player, yaw: number, world: MoveWorld): void {
   p.jumped = true
-  p.velocity.y = P.JUMP_POWER
+  // v24：蜂蜜块上跳不高
+  p.velocity.y = P.JUMP_POWER * jumpFactor(blockAt(p, world), world.block(...onPos(p, world, BELOW)))
   if (p.sprinting) {
     p.velocity.x += -Math.sin(yaw) * P.SPRINT_JUMP_BOOST
     p.velocity.z += -Math.cos(yaw) * P.SPRINT_JUMP_BOOST
@@ -240,7 +242,7 @@ function travel(p: Player, left: number, forward: number, input: MoveInput, worl
 
   // ---- 地上 / 空中 / 飞行（LivingEntity.travel 的普通分支 + Player.travel 的飞行处理）
   const yBefore = v.y
-  const friction = f32(P.BLOCK_FRICTION)
+  const friction = p.onGround ? frictionOf(world.block(...onPos(p, world, BELOW))) : f32(P.BLOCK_FRICTION)
   const drag = p.onGround ? f32(friction * f32(P.AIR_FRICTION)) : f32(P.AIR_FRICTION)
   // 地上的加速度 = 速度属性 × 0.216 / 滑度³。普通方块滑度 0.6，0.6³ = 0.216，正好是 1 倍；冰上加速度很小
   const speed = p.onGround
@@ -313,6 +315,12 @@ function move(p: Player, input: MoveInput, world: MoveWorld): void {
     else if (p.velocity.y < 0) p.velocity.y = -p.velocity.y * Math.fround(bounce) // 原版 0.66F 是 float
   }
   p.walkDist += Math.hypot(r.x, r.z) * 0.6
+  // v24：灵魂沙、蜂蜜块上走得慢（飞着不算）
+  if (!p.flying) {
+    const k = speedFactor(blockAt(p, world), world.block(...onPos(p, world, BELOW)))
+    p.velocity.x *= k
+    p.velocity.z *= k
+  }
 }
 
 /**
@@ -322,7 +330,13 @@ function move(p: Player, input: MoveInput, world: MoveWorld): void {
  * 然后 y 换成 floor(脚底 - 0.2)（站在栅栏、墙上时不换，因为它们高 1.5 格）。
  * 不在地上、或者找不到支撑方块，就是 floor(脚底 - 0.2) 那一格。
  */
-export function onPosLegacy(p: Player, world: MoveWorld): [number, number, number] {
+export const onPosLegacy = (p: Player, world: MoveWorld): [number, number, number] => onPos(p, world, 0.2)
+
+const BELOW = f32(0.500001)
+const blockAt = (p: Player, world: MoveWorld) => world.block(Math.floor(p.pos.x), Math.floor(p.pos.y), Math.floor(p.pos.z))
+
+/** 原版 Entity.getOnPos(below)：上面说的 0.2 换成 below；0.500001 是“影响怎么走”的那一格（滑不滑、快慢、跳多高） */
+function onPos(p: Player, world: MoveWorld, below: number): [number, number, number] {
   const b = p.body
   const box = AABB.body(p.pos, b.width, b.height)
   const feet = new AABB(box.minX, box.minY - 1e-6, box.minZ, box.maxX, box.minY, box.maxZ)
@@ -340,10 +354,10 @@ export function onPosLegacy(p: Player, world: MoveWorld): [number, number, numbe
             best = [x, y, z]
           }
         }
-  const y = Math.floor(p.pos.y - 0.2)
+  const y = Math.floor(p.pos.y - below)
   if (!best) return [Math.floor(p.pos.x), y, Math.floor(p.pos.z)]
   const name = NAME_BY_BLOCK[BLOCK_OF[world.block(...best)]]
-  if (/(_fence|_wall|_fence_gate)$/.test(name)) return best
+  if (below <= 0.5 && /(_fence|_wall|_fence_gate)$/.test(name)) return best
   return [best[0], y, best[2]]
 }
 

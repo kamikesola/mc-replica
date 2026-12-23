@@ -45,7 +45,10 @@ class World {
     this.update(x, y, z, useRedstone(this.get(x, y, z))!)
   }
   ticks(n: number) {
-    for (let i = 0; i < n; i++) this.rs.tick()
+    for (let i = 0; i < n; i++) {
+      this.rs.tick()
+      for (const [k, m] of [...this.rs.movings]) this.rs.tickMoving(...(k.split(',').map(Number) as [number, number, number]), m)
+    }
   }
 }
 
@@ -145,7 +148,7 @@ test('强充能：拉杆贴着的方块对旁边的红石线是 15；红石线�
   assert.equal(v.prop(3, 0, 1, 'power'), '0')
 })
 
-test('活塞：通电推出去（前面一排方块挪一格），断电缩回；粘性活塞把方块拉回来', () => {
+test('活塞：通电推出去（前面一排方块挪一格，v24 起要 2 tick），断电缩回；粘性活塞把方块拉回来', () => {
   const w = new World()
   w.place('piston', [0, -1, 0], Dir.up, YAW.west) // 玩家朝西看 → 活塞脸朝东
   assert.match(w.name(0, 0, 0), /facing=east/)
@@ -154,11 +157,17 @@ test('活塞：通电推出去（前面一排方块挪一格），断电缩回�
   w.set(3, 0, 0, BlockType.short_grass) // 会被推碎
   w.place('lever', [0, 0, 0], Dir.west)
   w.use(-1, 0, 0)
+  assert.match(w.name(0, 0, 0), /extended=false/) // 排着队，下一 tick 才动
+  w.ticks(1)
   assert.match(w.name(0, 0, 0), /extended=true/)
+  assert.match(w.name(1, 0, 0), /moving_piston/)
+  assert.equal(w.rs.movings.size, 3)
+  w.ticks(2)
   assert.match(w.name(1, 0, 0), /piston_head/)
   assert.equal(w.get(2, 0, 0), BlockType.dirt)
   assert.equal(w.get(3, 0, 0), BlockType.cobblestone)
   w.use(-1, 0, 0)
+  w.ticks(3)
   assert.match(w.name(0, 0, 0), /extended=false/)
   assert.equal(w.get(1, 0, 0), BlockType.air)
   assert.equal(w.get(2, 0, 0), BlockType.dirt)
@@ -168,8 +177,10 @@ test('活塞：通电推出去（前面一排方块挪一格），断电缩回�
   v.set(1, 0, 0, BlockType.dirt)
   v.place('lever', [0, 0, 0], Dir.west)
   v.use(-1, 0, 0)
+  v.ticks(3)
   assert.equal(v.get(2, 0, 0), BlockType.dirt)
   v.use(-1, 0, 0)
+  v.ticks(3)
   assert.equal(v.get(1, 0, 0), BlockType.dirt)
   // 推不动黑曜石
   const u = new World()
@@ -177,6 +188,7 @@ test('活塞：通电推出去（前面一排方块挪一格），断电缩回�
   u.set(1, 0, 0, BlockType.obsidian)
   u.place('lever', [0, 0, 0], Dir.west)
   u.use(-1, 0, 0)
+  u.ticks(3)
   assert.match(u.name(0, 0, 0), /extended=false/)
 })
 

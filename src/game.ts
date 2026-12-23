@@ -24,7 +24,7 @@ import { cloudColor, timeOfDay } from './sky/formulas'
 import { LightningRenderer, RainRenderer } from './weather/render'
 import { IdbStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
-import { ArrowRenderer, ExplosionFx, FallingRenderer, HookRenderer, MobRenderer, OrbRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
+import { ArrowRenderer, ExplosionFx, FallingRenderer, HookRenderer, MobRenderer, OrbRenderer, PistonRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
 import { WorldSave } from './save/WorldSave'
 import { fullStateName, parseState } from './terrain/blocks'
 import { modCatalog, mods } from './mod/content'
@@ -165,6 +165,8 @@ control.onSweep = (x, y, z) => sweeps.add(x, y, z)
 const tnts = new TntRenderer(core.scene, terrain)
 // v22：往下掉的沙子
 const falling = new FallingRenderer(core.scene, terrain)
+// v24：活塞推着走的方块
+const pistons = new PistonRenderer(core.scene, terrain)
 const hook = new HookRenderer(core.scene, terrain)
 const puffs = new PuffFx(core.scene)
 control.onPuff = (x, y, z, kind) => puffs.add(x, y, z, kind)
@@ -200,6 +202,7 @@ const clock = new THREE.Clock()
   sweeps.update(dt * 20)
   tnts.update(control.entities.tnts, control.partialTick, f.lightmap)
   falling.update(control.entities.falling, control.partialTick)
+  pistons.update(control.partialTick)
   hook.update(control.hook, control.partialTick, camera, f.lightmap)
   puffs.update(dt * 20)
   crack.update(control.mining)

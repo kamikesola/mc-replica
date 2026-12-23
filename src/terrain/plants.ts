@@ -28,7 +28,7 @@ const PLANTS =
   /^(short_grass|fern|tall_grass|large_fern|dead_bush|dandelion|torchflower|poppy|blue_orchid|allium|azure_bluet|.+_tulip|oxeye_daisy|cornflower|wither_rose|lily_of_the_valley|(open|closed)_eyeblossom|sunflower|lilac|rose_bush|peony|pitcher_plant|pink_petals|.+_sapling|mangrove_propagule|azalea|flowering_azalea|sweet_berry_bush|brown_mushroom|red_mushroom|(crimson|warped)_(fungus|roots)|nether_sprouts|nether_wart|cocoa|sugar_cane|cactus|bamboo|bamboo_sapling|lily_pad|snow)$/
 
 /** 要靠着东西的零件（v23） */
-const ATTACHED = /^((soul_|redstone_)?(wall_)?torch|redstone_wire|repeater|comparator|.+_pressure_plate|((powered|detector|activator)_)?rail|lever|.+_button)$/
+const ATTACHED = /^((soul_|redstone_)?(wall_)?torch|redstone_wire|repeater|comparator|.+_pressure_plate|((powered|detector|activator)_)?rail|ladder|lever|.+_button)$/
 
 /**
  * 顶面托不托得住小东西（v23，从原版导出，support.json）：1 正中间托得住（火把：栅栏、墙顶上也行），2 四边托得住（中继器、压力板、铁轨）。
@@ -91,7 +91,7 @@ function attached(n: string, s: number, under: number, at: (x: number, y: number
     const above = at(x, y + 1, z)
     return above === null || (STURDY[above] & 1) === 1
   }
-  if (face === 'wall' || n.includes('wall_torch')) {
+  if (face === 'wall' || n.includes('wall_torch') || n === 'ladder') {
     // 朝北的贴在南边的方块的北面上（STURDY 的位：下 上 北 南 西 东）
     const facing = propOf(s, 'facing')!
     const [dx, dz] = SIDE[facing]

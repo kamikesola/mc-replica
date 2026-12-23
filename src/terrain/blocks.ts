@@ -467,6 +467,11 @@ const perVanillaState = <T>(v: T | T[], i: number): T => (Array.isArray(v) ? v[i
 const PROC_TEXTURES: [RegExp, TextureName, TextureName?][] = [
   [/^enchanting_table$/, 'enchanting_table_top', 'enchanting_table_side'],
   [/^redstone_block$/, 'redstone_on'],
+  // v24
+  [/^sticky_piston$/, 'piston_front_sticky', 'machine_side'],
+  [/^piston(_head)?$/, 'piston_front', 'machine_side'],
+  [/^slime_block$/, 'slime_block'],
+  [/^honey_block$/, 'honey_block'],
   // v23
   [/^observer$/, 'observer_top', 'observer_side'],
   [/^target$/, 'target_top', 'target_side'],
@@ -548,7 +553,7 @@ for (const d of modBlocks()) {
 
 const CROP_TEXTURE = /^minecraft:(wheat|carrots|potatoes|beetroots|nether_wart|(?:attached_)?(?:melon|pumpkin)_stem)$/
 /** v22：用小盒子拼出来的方块（mesh/boxes.ts） */
-const BOXES = /^minecraft:(hopper|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate)$/
+const BOXES = /^minecraft:(hopper|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block)$/
 // v13：没有资源包时床和梯子的画法（原版的床是方块实体，没有方块模型；梯子原来画成了十字）
 BLOCKS.forEach((info, b) => {
   const name = NAME_BY_BLOCK[b] ?? ''
@@ -571,6 +576,8 @@ BLOCKS.forEach((info, b) => {
   if (name === 'minecraft:hopper') Object.assign(info, { textures: { top: 'hopper_inside', side: 'hopper_outside', bottom: 'hopper_outside' } })
   if (/^minecraft:(chipped_|damaged_)?anvil$/.test(name)) Object.assign(info, { textures: { top: `${name.slice(10)}_top`, side: 'anvil', bottom: 'anvil' } })
   if (BOXES.test(name)) info.shape = 'boxes'
+  // v24：正在被活塞推着走的方块，样子由 PistonRenderer 画
+  if (name === 'minecraft:moving_piston') info.shape = 'none'
   if (name === 'minecraft:ladder') Object.assign(info, { shape: 'ladder', textures: { top: 'ladder', side: 'ladder', bottom: 'ladder' } })
 })
 
@@ -719,6 +726,8 @@ export const HOTBAR: BlockType[] = [
 
 /** 实心表：SOLID[b] = 1 表示实心。网格生成时每个方块都要查好几次，用数组比查对象快 */
 export const SOLID: Uint8Array = perState(Uint8Array.from({ length: BLOCK_COUNT }, (_, b) => (BLOCKS[b]?.solid ? 1 : 0)))
+// v24：伸出去的活塞只剩大半截，不挡光、不挡旁边方块的面
+for (let s = 0; s < STATE_COUNT; s++) if (/^minecraft:(sticky_)?piston$/.test(NAME_BY_STATE[s]) && propOf(s, 'extended') === 'true') SOLID[s] = 0
 
 export const isSolid = (b: number) => SOLID[b] === 1
 

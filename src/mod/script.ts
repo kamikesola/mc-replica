@@ -13,6 +13,7 @@
  *   mc.on('weather', ...)                            天气变了：e.weather 是 'clear' | 'rain' | 'thunder'（v20）
  *   mc.on('fish', ...)                               钓上来了：e.items 能改（换成别的、清空），cancel 就什么都没有（v21）
  *   mc.on('dispense', ...)                           发射器、投掷器要喷了：cancel 就不喷，e.consume 写用掉几个（v22）
+ *   mc.on('piston', ...)                             活塞要推、要拉方块了：e.blocks 是一起动的那些，cancel 就不动（v24）
  *   mc.on('lightning', ...)                          要落雷了：e.x / y / z，cancel 就不落（v20）
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.onSignal('mymod:lamp', (e) => ...)            这种方块收到的红石信号变了：e.power 是 0..15（v23）
@@ -141,6 +142,7 @@ export interface ScriptEvents {
   weather: { weather: WeatherKind }
   lightning: Cancellable & { x: number; y: number; z: number }
   dispense: Cancellable & { x: number; y: number; z: number; face: Face; block: BlockInfo; item: ItemInfo; consume: number }
+  piston: Cancellable & { x: number; y: number; z: number; face: Face; extending: boolean; blocks: (BlockInfo & { x: number; y: number; z: number })[] }
   fish: Cancellable & { x: number; y: number; z: number; items: ItemInfo[]; rod: ItemInfo; openWater: boolean }
 }
 export type EventName = keyof ScriptEvents
@@ -159,7 +161,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense']
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston']
 
 // ---------------------------------------------------------------- 工具
 

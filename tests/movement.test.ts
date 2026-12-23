@@ -6,7 +6,10 @@ import { test } from 'node:test'
 import { tickPlayer, type MoveInput, type MoveWorld } from '../src/control/movement'
 import { AABB, collide, EMPTY, FULL_CUBE, type ShapeFn } from '../src/control/physics'
 import Player from '../src/player'
-import { BlockType } from '../src/terrain/blocks'
+import { collisionBoxes } from '../src/control/shapes'
+import { livingTick, type LivingWorld } from '../src/player/living'
+import { Vitals } from '../src/player/vitals'
+import { BlockType, parseState } from '../src/terrain/blocks'
 
 /** 用一个函数描述世界：solid(x,y,z) 为真就是完整方块；water 同理 */
 function world(solid: (x: number, y: number, z: number) => boolean, water: (x: number, y: number, z: number) => boolean = () => false): MoveWorld {
@@ -162,4 +165,49 @@ test('水：水底走 1.96 格/秒；水面按住跳会上下浮动；能游上�
   p.pos.z = 0.5
   for (let i = 0; i < 200; i++) tickPlayer(p, input({ forward: 1, jump: true }), w)
   assert.ok(p.pos.z < -4 && p.pos.y >= 63 && !p.inWater, `pos ${JSON.stringify(p.pos)}`)
+})
+
+test('脚下的方块（v24）：冰上滑出去很远，灵魂沙 2.508 格/秒，蜂蜜块走得慢、跳不高，贴着它的侧面慢慢滑', () => {
+  const S = (n: string) => parseState(`minecraft:${n}`)!
+  const floor = (s: number): MoveWorld => ({
+    shape: (_x, y) => (y < 64 ? FULL_CUBE : EMPTY),
+    block: (_x, y) => (y < 64 ? s : BlockType.air)
+  })
+  const sand = speed(spawn(), input({ forward: 1 }), floor(S('soul_sand')))
+  assert.ok(Math.abs(sand - 2.508) < 0.002, `灵魂沙 ${sand}`)
+  // 松手以后滑多远：石头不到半格，冰上好几格
+  const glide = (s: number) => {
+    const p = spawn()
+    const w = floor(s)
+    for (let i = 0; i < 100; i++) tickPlayer(p, input({ forward: 1 }), w)
+    const z = p.pos.z
+    for (let i = 0; i < 200; i++) tickPlayer(p, input(), w)
+    return z - p.pos.z
+  }
+  assert.ok(glide(BlockType.stone) < 0.5, `${glide(BlockType.stone)}`)
+  assert.ok(glide(S('ice')) > 1.5, `${glide(S('ice'))}`)
+  assert.ok(glide(S('blue_ice')) > glide(S('ice')))
+  const jump = (s: number) => {
+    const p = spawn()
+    const w = floor(s)
+    tickPlayer(p, input({ jump: true }), w)
+    let top = p.pos.y
+    for (let i = 0; i < 20; i++) {
+      tickPlayer(p, input(), w)
+      top = Math.max(top, p.pos.y)
+    }
+    return top - 64
+  }
+  assert.ok(jump(S('honey_block')) < 0.4 && jump(S('honey_block')) > 0.3, `${jump(S('honey_block'))}`)
+  // 一面蜂蜜块的墙：贴着往下，每 tick 0.1274 格
+  const honey = S('honey_block')
+  const wall: LivingWorld = { minY: 0, shape: (x) => (x === 1 ? collisionBoxes(honey) : EMPTY), block: (x) => (x === 1 ? honey : BlockType.air) }
+  const p = spawn(1 + 1 / 16 - 0.3 + 1e-4 - 1e-4, 100, 0.5)
+  p.onGround = false
+  const v = new Vitals()
+  for (let i = 0; i < 30; i++) livingTick(p, v, input(), wall)
+  const y = p.pos.y
+  livingTick(p, v, input(), wall)
+  assert.ok(Math.abs(y - p.pos.y - 0.1274) < 1e-3, `${y - p.pos.y}`)
+  assert.equal(v.fallDistance < 1, true)
 })

@@ -64,9 +64,15 @@ export interface ModBlockDef {
   redstone?: number | string
   /** v23：比较器从它读到多少（0..15 或者属性名） */
   comparator?: number | string
+  /** v24：活塞推它会怎样：normal 推得动、never 推不动、destroy 推碎、push_only 能推不能拉。默认：挖不动的推不动，cross 的推碎，其他推得动 */
+  push?: PushKind
+  /** v24：像粘液块（slime）或蜂蜜块（honey）那样，被活塞推拉时带着旁边的方块一起走；两种之间不粘 */
+  sticky?: 'slime' | 'honey'
   /** 自动注册同名的方块物品（默认 true）；能写最大堆叠数 */
   item?: boolean | { maxStack?: number }
 }
+
+export type PushKind = 'normal' | 'never' | 'destroy' | 'push_only'
 
 export interface ModItemDef {
   id: string
@@ -140,6 +146,8 @@ export function validateMod(m: ModManifest): void {
       if (typeof v === 'string' ? !b.properties?.[v] : v !== undefined && !(Number.isInteger(v) && v >= 0 && v <= 15)) throw new Error(`${m.id}：${b.id} 的 ${k} 要是 0 到 15 的整数，或者 properties 里有的属性名`)
     }
   for (const b of m.blocks ?? []) {
+    if (b.push !== undefined && !['normal', 'never', 'destroy', 'push_only'].includes(b.push)) throw new Error(`${m.id}：${b.id} 的 push 要是 normal、never、destroy、push_only 里的一个`)
+    if (b.sticky !== undefined && b.sticky !== 'slime' && b.sticky !== 'honey') throw new Error(`${m.id}：${b.id} 的 sticky 要是 slime 或者 honey`)
     const x = b.experience
     if (x === undefined) continue
     const [lo, hi] = typeof x === 'number' ? [x, x] : x
@@ -209,6 +217,8 @@ export interface ModBlock {
   falling: boolean
   redstone?: number | string
   comparator?: number | string
+  push: PushKind
+  sticky?: 'slime' | 'honey'
   item: { maxStack: number } | null
 }
 
@@ -236,6 +246,8 @@ export function modBlocks(): ModBlock[] {
         falling: shape === 'cube' && d.falling === true,
         redstone: d.redstone,
         comparator: d.comparator,
+        push: d.push ?? ((d.hardness ?? 1.5) < 0 ? 'never' : shape === 'cross' ? 'destroy' : 'normal'),
+        sticky: d.sticky,
         item: d.item === false ? null : { maxStack: (typeof d.item === 'object' && d.item.maxStack) || 64 }
       }
     })

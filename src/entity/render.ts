@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import type Terrain from '../terrain'
+import { facingOf, headState, isPistonBase, movingOffset, PISTON_HEAD, STICKY_PISTON } from '../terrain/piston'
+import { BLOCK_OF, withState } from '../terrain/blocks'
 import { itemIcon } from '../ui/icons'
 import type { Arrow } from './arrow'
 import { orbIcon, type ExperienceOrb } from './orb'
@@ -899,6 +901,57 @@ export class FallingRenderer {
       }
       m.mesh.position.set(x - 0.5, y, z - 0.5)
     }
+  }
+}
+
+/**
+ * 正在被活塞推着走的方块（v24，原版 PistonHeadRenderer）：格子里是看不见的 moving_piston，真正的样子在这里按走到哪画。
+ * 收回来的活塞分两块画：活塞头往回走，底座不动。
+ */
+export class PistonRenderer {
+  private readonly meshes = new Map<string, { mesh: THREE.Mesh; key: number }>()
+
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly terrain: Terrain
+  ) {}
+
+  private put(id: string, s: number, x: number, y: number, z: number, light: { sky: number; block: number }, seen: Set<string>): void {
+    seen.add(id)
+    const key = s * 256 + light.sky * 16 + light.block
+    let m = this.meshes.get(id)
+    if (m && m.key !== key) {
+      this.drop(id, m.mesh)
+      m = undefined
+    }
+    if (!m) {
+      m = { mesh: this.terrain.blockMesh(s, light.sky, light.block, 1), key }
+      this.meshes.set(id, m)
+      this.scene.add(m.mesh)
+    }
+    m.mesh.position.set(x - 1, y - 1, z - 1)
+  }
+  private drop(id: string, mesh: THREE.Mesh): void {
+    this.scene.remove(mesh)
+    mesh.geometry.dispose()
+    this.meshes.delete(id)
+  }
+
+  update(t: number): void {
+    const list = this.terrain.movings
+    if (!list.length && !this.meshes.size) return
+    const seen = new Set<string>()
+    for (const { x, y, z, m } of list) {
+      const id = `${x},${y},${z}`
+      const l = this.terrain.lightAt(x, y, z) ?? { sky: 15, block: 0 }
+      const [ox, oy, oz] = movingOffset(m, t)
+      const k = m.last + (m.progress - m.last) * t
+      if (isPistonBase(m.state) && m.source && !m.extending) {
+        this.put(id, headState(facingOf(m.state), BLOCK_OF[m.state] === STICKY_PISTON, k >= 0.5), x + ox, y + oy, z + oz, l, seen)
+        this.put(`${id} 底座`, withState(m.state, { extended: true }), x, y, z, l, seen)
+      } else this.put(id, BLOCK_OF[m.state] === PISTON_HEAD ? withState(m.state, { short: k <= 0.5 }) : m.state, x + ox, y + oy, z + oz, l, seen)
+    }
+    for (const [id, { mesh }] of this.meshes) if (!seen.has(id)) this.drop(id, mesh)
   }
 }
 

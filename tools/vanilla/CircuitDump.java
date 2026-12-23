@@ -9,6 +9,7 @@ import java.util.concurrent.*;
  *
  * 用到的混淆名（1.21.4，前面写过的不重复）：
  *   dwx$a：d(dfo,ji) isRedstoneConductor、p() isSignalSource、a(dfo,ji,jn) getSignal、b(dfo,ji,jn) getDirectSignal、q() hasAnalogOutputSignal、a(dgj,ji) getAnalogOutputSignal
+ *   dwr PistonBaseBlock（静态 a(dwy,dgj,ji,jn,boolean,jn) isPushable）、dwu PistonMovingBlockEntity（静态 a(dgj,ji,dwy,dwu) tick）、dwx$a.r() getPistonPushReaction、ard.aa handlingTick
  *   djn.a(dgm,ji,jn) canSupportCenter、djn.c(dfo,ji) canSupportRigidBlock、dwx$a.a(dgm,ji) canSurvive
  *   dwx$a：a(dgj,coy,fax) useWithoutItem、a(dgj,ji,bum) entityInside、a(dgj,dwy,fax,cpr) onProjectileHit
  *   ard.T blockTicks（fcq.a(long,int,BiConsumer) tick）、ard.d(ji,djn) tickBlock、ard.aw() runBlockEvents
@@ -152,6 +153,12 @@ public class CircuitDump extends MachineDump {
           out.println("target\t" + d.ordinal() + "," + v[0] + "," + v[1] + "," + v[2] + "\t" + m.invoke(null, new fax(at, d, new ji(0, 0, 0), false), at));
         }
       }
+      case "push" -> {
+        // 每个状态：活塞朝着推、推不推得碎，粘液块带着走，从侧面粘；后面是 PushReaction 的编号
+        ji at = pos(p, 1);
+        for (List<dwy> l : STATES.values())
+          for (dwy s : l) out.println("push\t" + str(s) + "\t" + (dwr.a(s, level, at, jn.f, true, jn.f) ? 1 : 0) + (dwr.a(s, level, at, jn.f, false, jn.f) ? 1 : 0) + (dwr.a(s, level, at, jn.f, false, jn.c) ? 1 : 0) + s.r().ordinal());
+      }
       case "circ" -> circ(level, p, out);
       default -> throw new RuntimeException(p[0]);
     }
@@ -185,15 +192,20 @@ public class CircuitDump extends MachineDump {
       now.put(q, level.a_(q));
     }
     Map<ji, dwy> before = new LinkedHashMap<>(now);
-    List<bum> live = new ArrayList<>();
+    List<bum> live = new ArrayList<>(), bodies = new ArrayList<>();
+    Map<bum, String> where = new HashMap<>();
     StringBuilder b = new StringBuilder("circ\t" + p[1] + "\t");
     long t0 = level.ad();
     for (int t = 0; t <= n; t++) {
       if (t > 0) {
         data.a(level.ad() + 1);
+        put(ard.class, "aa", level, true);
         tick.invoke(ticks, level.ad(), 65536, run);
         events.invoke(level);
+        put(ard.class, "aa", level, false);
       }
+      // 会被活塞推的：TNT 自己也动，牛站着不动
+      if (t > 0) for (bum e : bodies) if (!e.aq().toString().contains("cow")) e.h();
       // 实体碰到方块（压力板、按钮）
       for (bum e : live) {
         ji q = e.dv();
@@ -201,6 +213,8 @@ public class CircuitDump extends MachineDump {
       }
       // 漏斗
       for (ji q : now.keySet()) if (level.c_(q) instanceof dvc h) dvc.a((dgj) level, q, level.a_(q), h);
+      // 正在动的方块
+      if (t > 0) for (ji q : now.keySet()) if (level.c_(q) instanceof dwu m) dwu.a((dgj) level, q, level.a_(q), m);
       for (String[] a : acts) {
         if (Integer.parseInt(a[0]) != t) continue;
         int[] c = Arrays.stream(a[2].split(",")).mapToInt(Integer::parseInt).toArray();
@@ -228,6 +242,13 @@ public class CircuitDump extends MachineDump {
               live.add(e);
             }
           }
+          case "ent" -> {
+            bum e = make(TYPES.get(a[3]), level);
+            double[] v = Arrays.stream(a[4].split(",")).mapToDouble(Double::parseDouble).toArray();
+            e.a_(q.u() + v[0], q.v() + v[1], q.w() + v[2]);
+            level.b(e);
+            bodies.add(e);
+          }
           case "kill" -> {
             for (bum e : live) e.at();
             live.clear();
@@ -249,10 +270,16 @@ public class CircuitDump extends MachineDump {
         ji q = e.getKey();
         d.append(q.u() - o.u()).append(',').append(q.v() - o.v()).append(',').append(q.w() - o.w()).append('=').append(str(s)).append(' ');
       }
+      for (int i = 0; i < bodies.size(); i++) {
+        bum e = bodies.get(i);
+        String w = (e.dA() - o.u()) + "," + (e.dC() - o.v()) + "," + (e.dG() - o.w());
+        if (!w.equals(where.put(e, w))) d.append('@').append(i).append('=').append(w).append(' ');
+      }
       if (d.length() > 0) b.append(t).append('|').append(d.toString().trim()).append(';');
     }
     out.println(b);
     for (bum e : live) e.at();
+    for (bum e : bodies) e.at();
     // 清掉，顺便把还约着的计划刻跑完
     for (int k = 0; k < 2; k++) for (Map.Entry<ji, dwy> e : before.entrySet()) if (level.a_(e.getKey()) != e.getValue()) level.a(e.getKey(), e.getValue(), 18);
     for (int k = 0; k < 200; k++) {

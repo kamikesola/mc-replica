@@ -18,7 +18,7 @@ const ICON_TINT = [0, 0x91bd59, 0x48b518, 0x3f76e4]
  */
 let pixels: Uint8Array | null = null
 
-function layerCanvas(layer: number, brightness: number): HTMLCanvasElement {
+function layerCanvas(layer: number, brightness: number, holes = false): HTMLCanvasElement {
   pixels ??= paintAll()
   const c = document.createElement('canvas')
   c.width = c.height = TEX
@@ -28,11 +28,11 @@ function layerCanvas(layer: number, brightness: number): HTMLCanvasElement {
   const k = [(tint >> 16) & 255, (tint >> 8) & 255, tint & 255].map((v) => v / 255)
   for (let i = 0; i < TEX * TEX * 4; i += 4) {
     // alpha < 255 的像素要染色（见 textures/painters.ts）
-    const t = tint !== 0 && pixels[off + i + 3] < 255
+    const t = tint !== 0 && (holes || pixels[off + i + 3] < 255)
     img.data[i] = pixels[off + i] * brightness * (t ? k[0] : 1)
     img.data[i + 1] = pixels[off + i + 1] * brightness * (t ? k[1] : 1)
     img.data[i + 2] = pixels[off + i + 2] * brightness * (t ? k[2] : 1)
-    img.data[i + 3] = 255
+    img.data[i + 3] = holes && pixels[off + i + 3] === 0 ? 0 : 255
   }
   c.getContext('2d')!.putImageData(img, 0, 0)
   return c
@@ -45,6 +45,7 @@ function boxesIcon(type: BlockType): string {
   // 拉杆、按钮画放在地上的样子；中继器、比较器转过来，看得见火把
   let s: number = type
   if (propOf(s, 'face') !== undefined) s = withState(s, { face: 'floor' })
+  if (propOf(s, 'extended') !== undefined) s = withState(s, { facing: 'up' }) // v24：活塞脸朝上
   const size = 64
   const c = document.createElement('canvas')
   c.width = c.height = size
@@ -87,6 +88,12 @@ export function blockIcon(type: BlockType): string {
     return url
   }
   const { top, side } = BLOCKS[type].textures
+  // v24：花草、梯子、藤蔓：和原版一样是一张平的小图（以前画成了贴着花的黑方块）
+  if (/^(cross|ladder|multiface)$/.test(BLOCKS[type].shape)) {
+    const url = layerCanvas(TEXTURE_LAYER[side], 1, true).toDataURL()
+    cache.set(type, url)
+    return url
+  }
   // v22：熔炉、发射器、投掷器：左边那面画正面
   const front = /^minecraft:(furnace|dispenser|dropper)$/.exec(NAME_BY_BLOCK[type] ?? '')?.[1]
   const size = 64

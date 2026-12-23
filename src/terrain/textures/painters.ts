@@ -1101,6 +1101,26 @@ function observerFace(kind: 'front' | 'back' | 'back_on' | 'top') {
   }
 }
 
+/** 活塞的正面（v24）：一块木板，四角是铁钉；粘性的糊着一层粘液 */
+function pistonFront(sticky: boolean) {
+  return (c: Canvas, r: () => number) =>
+    c.fill((x, y) => {
+      const edge = Math.min(x, y, 15 - x, 15 - y)
+      const nail = (x === 1 || x === 14) && (y === 1 || y === 14)
+      const slime = sticky && edge > 2 && !((x + y * 3) % 11 === 0)
+      return shade(hex(nail ? 0x55555a : slime ? 0x74b35c : edge === 0 ? 0x8a6a3c : y % 5 === 0 ? 0x9c7a48 : 0xb8935a), 0.94 + r() * 0.12)
+    })
+}
+
+/** 粘液块、蜂蜜块（v24）：外面一圈颜色深，中间一块亮的 */
+function jelly(rim: number, core: number) {
+  return (c: Canvas, r: () => number) =>
+    c.fill((x, y) => {
+      const edge = Math.min(x, y, 15 - x, 15 - y)
+      return shade(hex(edge === 0 || edge === 3 ? rim : core), (edge < 3 ? 0.9 : 1) * (0.96 + r() * 0.08))
+    })
+}
+
 /** 标靶（v23）：干草色的底，红白圈 */
 function targetFace(top: boolean) {
   return (c: Canvas, r: () => number) =>
@@ -1472,6 +1492,12 @@ export const PAINTERS = {
   daylight_inverted_top: daylightTop(0x5a4f42, 0x3a4a78),
   redstone_lamp: lampFace(0x5a3a22, 0x7a5030),
   redstone_lamp_on: lampFace(0xc07a30, 0xffdf9a),
+  // v24
+  piston_front: pistonFront(false),
+  piston_front_sticky: pistonFront(true),
+  piston_inner: (c, r) => c.fill((x, y) => shade(hex(Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)) < 3 ? 0x3a3a3c : 0x5e5e60), 0.92 + r() * 0.16)),
+  slime_block: jelly(0x6fb95a, 0x8fd47a),
+  honey_block: jelly(0xe08a1c, 0xf7b545),
   redstone_on: (c, r) => speckle(c, hex(0xd8200c), 0.18, r),
   // 红石线的四档亮度（v23）：看得出强度一格一格变弱
   redstone_low: (c, r) => speckle(c, hex(0x7a0e08), 0.18, r),

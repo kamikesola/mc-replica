@@ -27,6 +27,7 @@
       "name": "红宝石块",
       "textures": "rubies:ruby_block",
       "redstone": 7,
+      "sticky": "honey",
       "hardness": 5,
       "resistance": 6,
       "requiresTool": true
@@ -37,6 +38,7 @@
       "textures": "rubies:ruby_lamp",
       "hardness": 0.3,
       "resistance": 0.3,
+      "push": "push_only",
       "light": 15
     }
   ],

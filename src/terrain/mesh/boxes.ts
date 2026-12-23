@@ -43,6 +43,15 @@ function attach(b: Box[], face: string): Box[] {
   return b.map((q) => ({ ...q, box: map(q.box), faces: ALL }))
 }
 
+/** 朝上的样子 → 朝着 facing（v24，活塞） */
+function aim(b: Box[], facing: string): Box[] {
+  if (facing === 'up') return b
+  if (facing === 'down') return b.map(({ box: [x0, y0, z0, x1, y1, z1], faces, layer }) => ({ box: [x0, 16 - y1, z0, x1, 16 - y0, z1], faces: faces.map((f) => (f === 2 || f === 3 ? 5 - f : f)), layer }))
+  // 先放倒，脸朝北
+  const next: Record<number, number> = { 3: 4, 2: 5, 4: 2, 5: 3, 0: 0, 1: 1 }
+  return turn(b.map(({ box: [x0, y0, z0, x1, y1, z1], faces, layer }) => ({ box: [x0, z0, 16 - y1, x1, z1, 16 - y0], faces: faces.map((f) => next[f]), layer })), facing)
+}
+
 function make(s: number): Box[] {
   const name = NAME_BY_BLOCK[BLOCK_OF[s]].replace('minecraft:', '')
   const p = (k: string) => String(propOf(s, k))
@@ -85,6 +94,17 @@ function make(s: number): Box[] {
   if (name === 'cake') {
     const x0 = 1 + 2 * Number(p('bites'))
     return [at([x0, 0, 1, 15, 5, 15], 'brown_concrete_powder', [0, 1, 2, 4, 5]), at([x0, 5, 1, 15, 8, 15], 'white_concrete')]
+  }
+  // v24：蜂蜜块的碰撞箱小一圈，以前被当成花草画成了大叉
+  if (name === 'honey_block') return [at([0, 0, 0, 16, 16, 16], 'honey_block')]
+  if (/piston/.test(name)) {
+    // v24：朝上的样子：底座 12 高，活塞头 4 厚，伸出去以后中间一根杆
+    const front: TextureName = name === 'sticky_piston' || p('type') === 'sticky' ? 'piston_front_sticky' : 'piston_front'
+    const plate = [at([0, 12, 0, 16, 16, 16], 'planks', SIDE4), at([0, 12, 0, 16, 16, 16], front, [3])]
+    const base = [at([0, 0, 0, 16, 12, 16], 'machine_side', SIDE4), at([0, 0, 0, 16, 12, 16], 'machine_top', [2])]
+    if (name === 'piston_head') return aim([...plate, at([0, 12, 0, 16, 16, 16], 'planks', [2]), at([6, 0, 6, 10, 12, 10], 'planks', SIDE4)], facing)
+    if (p('extended') === 'true') return aim([...base, at([0, 0, 0, 16, 12, 16], 'piston_inner', [3]), at([6, 12, 6, 10, 16, 10], 'planks', SIDE4)], facing)
+    return aim([...base, ...plate], facing)
   }
   if (name.endsWith('_pressure_plate')) {
     const down = p('powered') === 'true' || Number(propOf(s, 'power') ?? 0) > 0

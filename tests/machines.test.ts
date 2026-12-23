@@ -420,12 +420,16 @@ function circuit(blocks: Record<string, string>) {
 test('红石：信号来的那一下过 4 tick 喷一次，一直亮着不会再喷；上面那格旁边有信号也算', () => {
   const c = circuit({ '0,0,0': 'dispenser[facing=east]' })
   c.put(1, 1, 0, 'redstone_block') // 斜上方：挨着的是上面那一格
+  // v24：信号到了但没人通知它（原版也是），旁边有东西变了才发现
+  assert.equal(propOf(S(c.at(0, 0, 0)), 'triggered'), 'false')
+  c.put(0, 0, -1, 'stone')
   assert.equal(propOf(S(c.at(0, 0, 0)), 'triggered'), 'true')
   c.run(3)
   assert.deepEqual(c.shots, [])
   c.run(20)
   assert.deepEqual(c.shots, [4])
   c.put(1, 1, 0, 'air')
+  c.put(0, 0, -1, 'air')
   assert.equal(propOf(S(c.at(0, 0, 0)), 'triggered'), 'false')
   c.put(0, 0, 1, 'redstone_block')
   c.run(10)
@@ -450,7 +454,7 @@ test('原版存档里的漏斗、发射器：东西和冷却都读得进来', ()
 
 test('没有资源包时用小盒子拼的方块：每个状态都有东西画，都在一格里', () => {
   let n = 0
-  for (const name of ['hopper', 'anvil', 'damaged_anvil', 'torch', 'wall_torch', 'redstone_wall_torch', 'lever', 'oak_button', 'redstone_wire', 'repeater'])
+  for (const name of ['hopper', 'anvil', 'damaged_anvil', 'torch', 'wall_torch', 'redstone_wall_torch', 'lever', 'oak_button', 'redstone_wire', 'repeater', 'piston', 'sticky_piston', 'piston_head'])
     for (const s of statesOf(`minecraft:${name}`)) {
       const boxes = boxesOf(s)
       assert.ok(boxes.length > 0, name)

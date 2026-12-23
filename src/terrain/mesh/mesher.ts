@@ -327,7 +327,7 @@ export function meshSection(blocks: Uint16Array, opts: MeshOptions = {}): { opaq
       const sp = SPLIT[b]
       return sp ? sp[sp.length === 1 ? 0 : chosen(b, x, y, z)].faces[face] : 0
     }
-    return SOLID[b] ? PROC_FACE[b * 6 + face] : 0
+    return SOLID[b] && SHAPE[b] !== 7 ? PROC_FACE[b * 6 + face] : 0 // v24：收着的活塞是实心的，但用小盒子画
   }
 
   for (let face = 0; face < 6; face++) {
@@ -604,7 +604,14 @@ function shapedBlocks(out: Builder, blocks: Uint16Array, light: Uint8Array | und
         } else if (shape === 7) {
           for (const { box, faces, layer } of boxesOf(b)) {
             const cells = box.map((v) => v / 16)
-            for (const f of faces) boxFace(out, x, y, z, cells, f, layer, own)
+            for (const f of faces) {
+              // v24：贴着格子边的面取外面那一格的亮度（收着的活塞自己不透光，里面是黑的），外面是实心方块就不用画
+              const n = FACE_DIRS[f]
+              const ni = nIndex(x + n[0], y + n[1], z + n[2])
+              const edge = f & 1 ? cells[(f >> 1) + 3] === 1 : cells[f >> 1] === 0
+              if (edge && OCCLUDES[blocks[ni]]) continue
+              boxFace(out, x, y, z, cells, f, layer, edge ? flatL(ni) : own)
+            }
           }
         } else {
           const look = FACE_LOOKS[PROC_FACE[b * 6] - 1]

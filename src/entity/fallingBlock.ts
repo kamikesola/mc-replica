@@ -1,6 +1,6 @@
 import { AABB, type ShapeFn, type Vec3 } from '../control/physics'
 import { clipBlocks } from './clip'
-import { moveEntity, stuckIn } from './move'
+import { moveEntity, slide, stuckIn } from './move'
 import { FLUIDS, FluidKind, NAME_BY_STATE, propOf, withState } from '../terrain/blocks'
 import { canLandIn, hardened, isAnvil, isFree, isPowder, touchesWater, wornAnvil } from '../terrain/falling'
 
@@ -86,6 +86,7 @@ export class FallingBlock {
     this.stuck = stuckIn(p, FALLING_SIZE, w)
     // 蜘蛛网接住就不疼了；水不行——原版的它根本不知道自己在水里：不会浮、不会被冲走，砸得一样疼
     if (this.stuck) this.fallDistance = 0
+    if (slide(this, FALLING_SIZE, w)) this.fallDistance = 0
 
     let [x, y, z] = [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)]
     const powder = isPowder(this.state)

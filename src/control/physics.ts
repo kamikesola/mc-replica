@@ -78,7 +78,11 @@ export const EPS = 1e-7
  * 一个方块的碰撞形状（相对方块原点，0..1）。普通方块是一个完整的立方体，空气是空数组。
  * 以后台阶、半砖、栅栏就是返回不同的盒子（v7）。
  */
-export type ShapeFn = (x: number, y: number, z: number) => readonly AABB[]
+export type ShapeFn = {
+  (x: number, y: number, z: number): readonly AABB[]
+  /** v24：碰撞箱可能伸出自己那一格多远（活塞推着走的方块是 1），找的时候往外多看几格 */
+  reach?: () => number
+}
 
 export const FULL_CUBE: readonly AABB[] = [new AABB(0, 0, 0, 1, 1, 1)]
 export const EMPTY: readonly AABB[] = []
@@ -86,13 +90,14 @@ export const EMPTY: readonly AABB[] = []
 /** 收集和 region 相交的所有方块碰撞箱（已经换成世界坐标） */
 export function collectColliders(region: AABB, shape: ShapeFn): AABB[] {
   const out: AABB[] = []
-  const x0 = Math.floor(region.minX - EPS)
-  const x1 = Math.floor(region.maxX + EPS)
+  const r = shape.reach?.() ?? 0
+  const x0 = Math.floor(region.minX - EPS) - r
+  const x1 = Math.floor(region.maxX + EPS) + r
   // 往下多看一格：栅栏这种比 1 格高的形状会伸进上面那一格（原版也是这样）
   const y0 = Math.floor(region.minY - EPS) - 1
-  const y1 = Math.floor(region.maxY + EPS)
-  const z0 = Math.floor(region.minZ - EPS)
-  const z1 = Math.floor(region.maxZ + EPS)
+  const y1 = Math.floor(region.maxY + EPS) + r
+  const z0 = Math.floor(region.minZ - EPS) - r
+  const z1 = Math.floor(region.maxZ + EPS) + r
   for (let x = x0; x <= x1; x++)
     for (let y = y0; y <= y1; y++)
       for (let z = z0; z <= z1; z++)

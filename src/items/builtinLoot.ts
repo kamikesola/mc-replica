@@ -41,6 +41,7 @@ const SIMPLE: Record<string, [string, number, number]> = {
  */
 export function builtinLoot(s: number, tool: LootTool, random: () => number = Math.random): ItemStack[] | null {
   const n = NAME_BY_STATE[s].replace('minecraft:', '')
+  if (/^(water|lava|piston_head|moving_piston)$/.test(n)) return [] // v24：活塞推掉的水、挖掉的活塞头，什么都不掉
   const age = Number(propOf(s, 'age') ?? 0)
   const out: ItemStack[] = []
   const add = (item: string, count = 1) => void (count > 0 && out.push({ item: `minecraft:${item}`, count }))

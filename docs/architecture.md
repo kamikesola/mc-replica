@@ -198,6 +198,17 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - `items/builtinLoot.ts`：没有原版战利品表时庄稼、树叶、草掉什么
 - `worldgen/feature/tree.ts`：`setDirtAt` 走 `setLog`（泥土算进原木集合）；`updateLeaves` 按 Java HashSet 的顺序取（`JavaPosSet`），所以结果和绝对坐标有关
 
+### 活塞和粘液块（v24）
+
+- `terrain/piston.ts`：规则，不碰 three.js。`pushReaction / isPushable`（名单在 `push.json`，从原版导出）、`resolvePush`（一起动的是哪些）、`Moving`（正在动的方块，也是方块实体 `kind: 'piston'`）、`movingShape`（它的碰撞箱）、`pushEntities`（推实体）
+- `Redstone`：`checkPiston` 只排一个事件，`tick` 里计划刻跑完才 `runEvents`。`moveBlocks` 先把方块全写好再通知。`tickMoving` 由 `Terrain.tickBlockEntities` 叫，每 tick 走半格
+- `changed` 的 `direct`：曼哈顿距离 2 以内都会重新算，但只有原版真的会通知到的（`notifies`）才是 `direct`；活塞、发射器只认 `direct`。加新的红石零件时，它通知谁写在 `notifies` 里
+- `ShapeFn.reach`：碰撞箱会伸到旁边一格（正在动的方块）时，`collectColliders` 往外多看一格。没有东西在动时是 0
+- `Terrain.movings`：正在动的方块，每 tick 更新，`PistonRenderer` 按 `partialTick` 插值着画。格子里的 `moving_piston` 自己不画（形状 `none`）
+- `entity/move.ts` 的 `moveBy`：给一个位移走一步（`moveEntity` 是用速度走）。`pushBody` 把任何有位置、速度的东西包成能被推的，`Control.pushables` 列出附近所有的
+- `control/ground.ts`：摩擦、快慢、跳多高、贴着蜂蜜块滑，玩家、生物、掉落物共用
+- 存档：`Moving.block` 存方块名，读回来重新查编号
+
 ### 比较器、侦测器和压力板（v23）
 
 - 都在 `terrain/redstone.ts`。它要从外面知道的（容器多满、压力板上有几个、天多亮、谁开着陷阱箱）全在 `RedstoneWorld` 的可选方法里，`Terrain` 填，测试里换成假的
@@ -457,6 +468,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/enchant.test.ts` | 附魔台、铁砧、砂轮、伤害、减伤、属性和原版服务端对照（1384 条）；三个界面、耐久、时运、抢夺（v19） |
 | `tests/fishing.test.ts` | 点着的 TNT、掉落物、浮标逐 tick 和原版服务端对照；每个状态的倒和舀、开阔水面、甩竿、收线、8500 次钓鱼的战利品；炼药锅、掉落物合并（v21） |
 | `tests/machines.test.ts` | 会掉的方块、发射器、投掷器、火焰弹、漏斗和原版服务端对照（27866 个状态、505 次运行）；红石怎么触发、读原版存档、小盒子模型（v22） |
+| `tests/pistons.test.ts` | 462 个活塞场景逐 tick、实体的位置、每个状态推不推得动和原版服务端对照；掉落、推到一半存档、世界边界、mod 拦截（v24）。重放用的小世界在 `tests/circuitBench.ts`，和电路的测试共用 |
 | `tests/circuits.test.ts` | 150 个红石电路逐 tick、每个状态的信号和支撑、阳光探测器、标靶和原版服务端对照；零件掉落、红石线的点、陷阱箱（v23） |
 | `tests/weather.test.ts` | 天气循环、降水、天黑程度、积雪结冰、火、闪电和原版服务端对照；着火和下雨、雷暴刷怪、闪电苦力怕、避雷针的红石、存档、颜色（v20） |
 | `tests/scripts.test.ts` | 随机刻的挑格子公式和原版对照、范围、跳过；示例 mod「魔法花园」的每个事件和命令；内置命令、聊天；脚本出错、命令重名、mc.world；包里的脚本（v16）。用假的世界（真的 Chunk） |

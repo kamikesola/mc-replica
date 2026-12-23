@@ -246,3 +246,19 @@ test('mod 方块发红石信号、给比较器读（v23）：写数字，或者�
   assert.equal(isSignalSource(LAMP), false)
   assert.equal(analogOf(LAMP), null)
 })
+
+test('mod 方块和活塞（v24）：push 说推不推得动，sticky 带着旁边的一起走', async () => {
+  const { validateMod } = await import('../src/mod/content')
+  const block = (extra: object) => ({ id: 'foo', name: 'foo', version: '1', blocks: [{ id: 'foo:bar', textures: 'stone', ...extra }] })
+  validateMod(block({ push: 'never', sticky: 'slime' }))
+  assert.throws(() => validateMod(block({ push: 'maybe' })), /push/)
+  assert.throws(() => validateMod(block({ sticky: 'glue' })), /sticky/)
+  const { Push, pushReaction, resolvePush } = await import('../src/terrain/piston')
+  // 示例 mod：红宝石灯能推不能拉；红宝石块像蜂蜜块，和粘液块不粘
+  assert.equal(pushReaction(LAMP), Push.pushOnly)
+  assert.equal(pushReaction(ORE), Push.normal)
+  const S = (n: string) => BLOCK_BY_NAME[`minecraft:${n}`]
+  const cells = new Map([['1,5,0', RUBY_BLOCK], ['1,6,0', S('stone')], ['1,4,0', S('slime_block')], ['1,5,1', LAMP]])
+  const r = resolvePush({ get: (x, y, z) => cells.get(`${x},${y},${z}`) ?? 0 }, [0, 5, 0], 5, true)!
+  assert.deepEqual(r.push.map(String).sort(), ['1,5,0', '1,6,0'])
+})

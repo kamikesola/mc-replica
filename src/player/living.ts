@@ -1,5 +1,6 @@
 import type Player from '.'
 import { AABB } from '../control/physics'
+import { honeySlide } from '../control/ground'
 import { beginTick, climbableAt, moveTick, onPosLegacy, updateFluids, type MoveInput, type MoveWorld } from '../control/movement'
 import { BLOCK_OF, COLLISION, NAME_BY_BLOCK, propOf } from '../terrain/blocks'
 import { EXHAUSTION, type Vitals } from './vitals'
@@ -193,6 +194,9 @@ function afterMove(p: Player, v: Vitals, sneaking: boolean, world: LivingWorld):
     const s = world.block(...onPosLegacy(p, world))
     if (name(s) === 'minecraft:magma_block' && !sneaking) v.hurt('hot_floor', 1)
   }
+
+  // v24：贴着蜂蜜块慢慢滑下来
+  if (honeySlide(p.pos, p.velocity, p.onGround, p.body.width, p.body.height, world.block)) v.fallDistance = 0
 
   // 碰到的方块（entityInside）
   let touchingFire = false

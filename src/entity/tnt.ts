@@ -1,5 +1,5 @@
 import type { Vec3 } from '../control/physics'
-import { fluidPush, moveEntity, type MoverWorld, stuckIn } from './move'
+import { fluidPush, moveEntity, slide, type MoverWorld, stuckIn } from './move'
 
 /**
  * 点着的 TNT（v21，原版 PrimedTnt，1.21.4）。
@@ -55,6 +55,7 @@ export class PrimedTnt {
     v.y -= 0.04
     moveEntity(this, TNT_SIZE, w, this.stuck)
     this.stuck = stuckIn(this.pos, TNT_SIZE, w)
+    slide(this, TNT_SIZE, w)
     v.x *= 0.98
     v.y *= 0.98
     v.z *= 0.98

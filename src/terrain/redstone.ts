@@ -1,8 +1,10 @@
+import type { AABB } from '../control/physics'
 import { modBlocks } from '../mod/content'
 import { cos as mthCos } from './worldgen/math/Mth'
 import { NEEDS_SUPPORT, survives } from './plants'
 import { BLOCK_BY_NAME, BLOCK_OF, BlockType, COLLISION, NAME_BY_STATE, propOf, STATE_COUNT, STURDY, withState } from './blocks'
-import { DIR_NAMES, DIR_VEC, Dir, inTag, neighborUpdates, opposite, type PlaceWorld } from './placement'
+import { DIR_NAMES, DIR_VEC, Dir, inTag, neighborUpdates, opposite, updateShape, type PlaceWorld } from './placement'
+import { createMoving, facingOf, fitsHead, headState, isMovingState, isPistonBase, isPushable, movingState, PISTON_HEAD, Push, pushEntities, pushReaction, resolvePush, STICKY_PISTON, type Cell, type Moving, type PushBody, type PushWorld } from './piston'
 
 /**
  * 红石（v9.1）：移植自原版 1.21.4 的 RedStoneWireBlock、RedstoneTorchBlock、LeverBlock、ButtonBlock、DiodeBlock（中继器）、
@@ -44,6 +46,11 @@ export interface RedstoneWorld extends PlaceWorld {
   signal?(x: number, y: number, z: number, s: number, power: number): void
   /** v23：压力板、按钮那一格里有几个什么 */
   pressing?(x: number, y: number, z: number, s: number): Pressing
+  /** v24：正在动的方块存在哪；活塞旁边的实体；要推了，返回 false 就不推（mod） */
+  moving?(x: number, y: number, z: number): Moving | null
+  setMoving?(x: number, y: number, z: number, m: Moving | null): void
+  near?(region: AABB): Iterable<PushBody>
+  beforePiston?(x: number, y: number, z: number, facing: Dir, extending: boolean, cells: Cell[]): boolean
   /** v23：阳光探测器看到的天：天空光（扣掉天黑的程度）、太阳的角度；还不知道返回 null */
   sky?(x: number, y: number, z: number): { light: number; angle: number } | null
 }
@@ -72,7 +79,6 @@ const isObserver = (s: number) => BLOCK_OF[s] === OBSERVER
 const isPlate = (s: number) => is(s, /_pressure_plate$/)
 const isButton = (s: number) => is(s, /_button$/)
 const isDispenser = (s: number) => is(s, /^(dispenser|dropper)$/)
-const isPiston = (s: number) => is(s, /^(sticky_)?piston$/)
 
 /** mod 方块（v23）：mod.json 里写了 redstone（发多少信号）、comparator（比较器读到多少）的；数字，或者拿哪个属性当强度 */
 const MOD_SIGNAL = new Map<number, number | string>()
@@ -377,6 +383,52 @@ export function targetPower(d: Dir, fx: number, fy: number, fz: number): number 
 
 export { getSignal as signalOf, getDirectSignal as directSignalOf }
 
+/** 只改了状态（亮了、开了）时，原版不通知旁边的（setBlock 的标志没有 1） */
+const QUIET = (s: number) => is(s, /^(redstone_lamp|hopper|dispenser|dropper)$|door$|fence_gate$/)
+/** 通知谁的邻居；第 4 个是 true 时连它自己也通知 */
+type Center = [number, number, number, true?]
+/** 原版 NeighborUpdater.UPDATE_ORDER */
+const UPDATE_ORDER = [4, 5, 0, 1, 2, 3] // 西 东 下 上 北 南（写数字：placement 和这个文件互相引用，这时候 Dir 还没有值）
+const HERE: Cell[] = [[0, 0, 0]]
+/**
+ * 红石线的强度变了：自己和 6 个邻居，各自再通知一圈。原版把这 7 格放进 HashSet 再遍历，先后由坐标的哈希决定
+ * ——所以同一个电路换个地方摆，两个活塞谁先动可能不一样，这是原版出了名的毛病，这里也照样
+ */
+function wireOrder(x: number, y: number, z: number): Cell[] {
+  const bucket = ([dx, dy, dz]: Cell) => {
+    const h = (Math.imul((y + dy + Math.imul(z + dz, 31)) | 0, 31) + x + dx) | 0
+    return (h ^ (h >>> 16)) & 15
+  }
+  return [...HERE, ...(DIR_VEC as Cell[])].map((c): [Cell, number] => [c, bucket(c)]).sort((a, b) => a[1] - b[1]).map(([c]) => c)
+}
+/** 这一格从 was 变成 now，原版通知哪几格的邻居（相对坐标）；was 不知道就只看 now */
+function notifies(was: number | undefined, now: number, x: number, y: number, z: number): Center[] {
+  const kept = was !== undefined && BLOCK_OF[was] === BLOCK_OF[now]
+  if (kept && QUIET(now)) return []
+  const out: Center[] = []
+  for (const s of kept || was === undefined ? [now] : [was, now]) {
+    if (isWire(s)) {
+      if (kept && prop(was, 'power') === prop(now, 'power')) return []
+      return wireOrder(x, y, z)
+    }
+    if (isTorch(s)) return [...HERE, ...(DIR_VEC as Cell[])]
+    if (isDiode(s) || (isObserver(s) && (kept || on(s, 'powered')))) {
+      const [dx, dy, dz] = DIR_VEC[facingOf(s)]
+      // 亮、灭只通知前面那一格和它的邻居
+      out.push([-dx, -dy, -dz, true])
+      if (kept) return out
+    } else if (is(s, /^lever$|_button$/)) {
+      const [dx, dy, dz] = DIR_VEC[attachedDir(s)]
+      out.push([-dx, -dy, -dz])
+    } else if (isPlate(s) || is(s, /^(trapped_chest|detector_rail|lectern|(calibrated_)?sculk_sensor)$/)) out.push([0, -1, 0])
+    else if (is(s, /^(lightning_rod|tripwire_hook)$/)) {
+      const [dx, dy, dz] = DIR_VEC[facingOf(s)]
+      out.push([-dx, -dy, -dz])
+    }
+  }
+  return [...HERE, ...out]
+}
+
 export class Redstone {
   /** 当前游戏时间（tick） */
   time = 0
@@ -390,9 +442,16 @@ export class Redstone {
   private lastSignal = new Map<string, number>()
   /** 火把最近熄灭的时间（原版 RECENT_TOGGLES）：60 tick 里灭了 8 次就烧坏了 */
   private toggles: { k: string; t: number }[] = []
-  /** 等着重新算的位置（neighborChanged） */
-  private queue: [number, number, number][] = []
-  private queued = new Set<string>()
+  /** 等着重新算的位置（neighborChanged），按先后；最后一个是原版会不会真的通知到它 */
+  private queue = new Map<string, [number, number, number, boolean]>()
+  /** 刚改掉的格子原来是什么（observed 记的，changed 用掉） */
+  private was = new Map<string, number>()
+  /** 等着的方块事件（原版 blockEvents）：活塞要动。一样的只排一次 */
+  private events = new Map<string, { x: number; y: number; z: number; block: number; type: number; facing: Dir }>()
+  /** 正在跑计划刻、方块事件（原版 isHandlingTick） */
+  private handling = false
+  /** 正在动的方块；世界自己有地方放（Terrain 的方块实体）就不用这个 */
+  readonly movings = new Map<string, Moving>()
   /** 一次 process 最多处理多少个（防止有环路时卡死） */
   maxPerProcess = 20000
   /** 上一次 process 处理了多少（F3 用） */
@@ -400,13 +459,32 @@ export class Redstone {
 
   constructor(private readonly w: RedstoneWorld) {}
 
+  /** 世界的上下边界：活塞推不出去 */
+  bounds = { minY: -64, height: 384 }
+  private get pushWorld(): PushWorld {
+    return { get: (x, y, z) => this.w.get(x, y, z), ...this.bounds }
+  }
+
+  /** 看托不托得住、连不连得上时用的世界：正在收回来的活塞，底座还在原地，算伸着的底座 */
+  private readonly seen: PlaceWorld = {
+    get: (x, y, z) => {
+      const s = this.w.get(x, y, z)
+      if (s === null || !isMovingState(s)) return s
+      const m = this.moving(x, y, z)
+      return m && !m.extending && m.source ? withState(m.state, { extended: true }) : s
+    },
+    light: (x, y, z) => this.w.light?.(x, y, z) ?? null
+  }
+
   clear(): void {
     this.scheduled.clear()
     this.running.clear()
     this.toggles.length = 0
     this.lastSignal.clear()
-    this.queue.length = 0
-    this.queued.clear()
+    this.queue.clear()
+    this.was.clear()
+    this.events.clear()
+    this.movings.clear()
   }
 
   get pending(): number {
@@ -428,7 +506,8 @@ export class Redstone {
    * (x, y, z) 的方块状态变了（v23，原版 updateShape 里侦测器那一条）：脸朝着它的侦测器 2 tick 以后亮一下。
    * 谁改的都算，所以由 Terrain.writeBlock 叫，不走 changed
    */
-  observed(x: number, y: number, z: number): void {
+  observed(x: number, y: number, z: number, old?: number): void {
+    if (old !== undefined && !this.was.has(key(x, y, z))) this.was.set(key(x, y, z), old)
     for (let d = 0; d < 6; d++) {
       const [dx, dy, dz] = DIR_VEC[d]
       const s = this.w.get(x + dx, y + dy, z + dz)
@@ -488,39 +567,72 @@ export class Redstone {
     this.process()
   }
 
-  /** (x,y,z) 变了：通知曼哈顿距离 2 以内的格子 */
-  changed(x: number, y: number, z: number): void {
-    for (let dy = -2; dy <= 2; dy++)
-      for (let dz = -2; dz <= 2; dz++)
-        for (let dx = -2; dx <= 2; dx++) {
-          if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 2) continue
-          const k = key(x + dx, y + dy, z + dz)
-          if (this.queued.has(k)) continue
-          this.queued.add(k)
-          this.queue.push([x + dx, y + dy, z + dz])
-        }
+  /**
+   * (x,y,z) 变了：通知曼哈顿距离 2 以内的格子。
+   * 大部分方块多通知几次没关系，算出来一样；活塞和发射器不行：“半连接”就是信号到了但没人通知，所以另外记着原版会不会通知到（direct）
+   */
+  changed(x: number, y: number, z: number, direct = true): void {
+    const k = key(x, y, z)
+    const now = this.w.get(x, y, z) ?? BlockType.air
+    const was = this.was.get(k)
+    this.was.delete(k)
+    if (was !== undefined && BLOCK_OF[was] === PISTON_HEAD && BLOCK_OF[now] !== PISTON_HEAD) {
+      // 活塞头被挖掉了：底座跟着掉（原版 PistonHeadBlock.onRemove）
+      const [dx, dy, dz] = DIR_VEC[facingOf(was)]
+      const b = this.w.get(x - dx, y - dy, z - dz)
+      if (b !== null && fitsHead(b, was)) {
+        this.set(x - dx, y - dy, z - dz, BlockType.air)
+        this.w.drop?.(x - dx, y - dy, z - dz, b)
+      }
+    }
+    const push = (dx: number, dy: number, dz: number, near: boolean) => {
+      const k = key(x + dx, y + dy, z + dz)
+      const had = this.queue.get(k)
+      if (had && (had[3] || !near)) return
+      // 原来只是顺便再算一遍的，现在真的被通知到了：排到后面去
+      if (had) this.queue.delete(k)
+      this.queue.set(k, [x + dx, y + dy, z + dz, near])
+    }
+    if (direct) {
+      // 只是换了状态的话，自己不算（原版 onPlace 只在换了方块时才看一眼信号；发射器放下时也不看）
+      if ((was === undefined || BLOCK_OF[was] !== BLOCK_OF[now]) && !isDispenser(now)) push(0, 0, 0, true)
+      // 先后也照原版（西 东 下 上 北 南）：几个活塞同时来电时，先轮到谁就是谁先推
+      for (const [cx, cy, cz, front] of notifies(was, now, x, y, z)) {
+        // 中继器、侦测器先通知正前面那一格，再通知它的邻居
+        if (front) push(cx, cy, cz, true)
+        for (const d of UPDATE_ORDER) push(cx + DIR_VEC[d][0], cy + DIR_VEC[d][1], cz + DIR_VEC[d][2], true)
+      }
+    }
+    for (let dy = -2; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) <= 2) push(dx, dy, dz, false)
   }
 
   /** 写一格，形状更新（门的另一半……），再通知周围 */
   private set(x: number, y: number, z: number, s: number): void {
     this.w.set(x, y, z, s)
-    this.changed(x, y, z)
-    neighborUpdates(this.w, (nx, ny, nz, ns) => {
+    this.notify(x, y, z)
+  }
+
+  /** 这一格已经写好了：形状更新、通知周围；待不住了的掉东西 */
+  private notify(x: number, y: number, z: number, direct = true): void {
+    this.changed(x, y, z, direct)
+    neighborUpdates(this.seen, (nx, ny, nz, ns, old) => {
       this.w.set(nx, ny, nz, ns)
       this.changed(nx, ny, nz)
+      // 两格高的花草，上面那一半先没了的话已经掉过了；门、床的另一半在推碎的时候算过了
+      if (ns === BlockType.air && !inTag('doors', old) && !inTag('beds', old) && !(NEEDS_SUPPORT[old] && prop(old, 'half') === 'lower' && this.w.get(nx, ny + 1, nz) === BlockType.air)) this.w.drop?.(nx, ny, nz, old)
     }, x, y, z)
   }
 
   /** 处理所有等着的 neighborChanged */
   process(): void {
     let n = 0
-    while (this.queue.length && n < this.maxPerProcess) {
-      const [x, y, z] = this.queue.shift()!
-      this.queued.delete(key(x, y, z))
+    while (this.queue.size && n < this.maxPerProcess) {
+      const [k, [x, y, z, direct]] = this.queue.entries().next().value!
+      this.queue.delete(k)
       n++
       const s = this.w.get(x, y, z)
       if (s === null || s === BlockType.air) continue
-      this.neighborChanged(x, y, z, s)
+      this.neighborChanged(x, y, z, s, direct)
     }
     this.lastProcessed = n
     // 剩下的下次再算（不丢）
@@ -529,6 +641,8 @@ export class Redstone {
   /** 一个游戏 tick：到期的计划刻 */
   tick(): void {
     this.time++
+    this.was.clear()
+    this.handling = true
     const due = [...this.scheduled].filter(([, q]) => q.t <= this.time).sort(([, a], [, b]) => a.t - b.t || a.priority - b.priority || a.order - b.order)
     for (const [k] of due) {
       this.scheduled.delete(k)
@@ -542,10 +656,12 @@ export class Redstone {
       this.process()
     }
     this.process()
+    this.runEvents()
+    this.handling = false
   }
 
   /** 原版 neighborChanged：周围变了，这一格要不要变 */
-  private neighborChanged(x: number, y: number, z: number, s: number): void {
+  private neighborChanged(x: number, y: number, z: number, s: number, direct: boolean): void {
     if (this.listening.size && this.listening.has(BLOCK_OF[s])) {
       const k = tickKey(x, y, z, s)
       const power = bestNeighborSignal(this.w, x, y, z)
@@ -556,7 +672,7 @@ export class Redstone {
       }
     }
     const name = nameOf(s)
-    if (NEEDS_SUPPORT[s] && isPart(s) && !survives(this.w, x, y, z, s)) {
+    if (NEEDS_SUPPORT[s] && isPart(s) && !survives(this.seen, x, y, z, s)) {
       // v23：活塞把脚下的方块推走了之类（玩家挖掉的在 Terrain.updateBlock 里已经掉了）
       this.set(x, y, z, BlockType.air)
       this.w.drop?.(x, y, z, s)
@@ -596,10 +712,19 @@ export class Redstone {
     } else if (inTag('trapdoors', s) || inTag('fence_gates', s)) {
       const powered = hasNeighborSignal(this.w, x, y, z)
       if (powered !== on(s, 'powered')) this.set(x, y, z, withState(s, { powered, open: powered }))
-    } else if (isPiston(s)) {
-      this.checkPiston(x, y, z, s)
+    } else if (isPistonBase(s)) {
+      if (direct) this.checkPiston(x, y, z, s)
+    } else if (BLOCK_OF[s] === PISTON_HEAD) {
+      // 原版 PistonHeadBlock.canSurvive：后面得是伸着的底座，或者正在动的
+      const f = facingOf(s)
+      const [dx, dy, dz] = DIR_VEC[f]
+      const b = this.w.get(x - dx, y - dy, z - dz)
+      const fits = b === null || (isMovingState(b) && facingOf(b) === f) || fitsHead(b, s)
+      if (!fits) this.set(x, y, z, BlockType.air)
+      else if (direct && b !== null && isPistonBase(b)) this.checkPiston(x - dx, y - dy, z - dz, b) // 头被通知了，转告底座
     } else if (isDispenser(s)) {
       // v22：和活塞一样，上面那格旁边有信号也算。信号刚来的那一下才喷，过 4 tick
+      if (!direct) return
       const powered = hasNeighborSignal(this.w, x, y, z) || hasNeighborSignal(this.w, x, y + 1, z)
       if (powered === on(s, 'triggered')) return
       if (powered) this.schedule(x, y, z, 4)
@@ -770,82 +895,186 @@ export class Redstone {
     return (far === null ? null : this.analog(x + 2 * dx, y, z + 2 * dz, far)) ?? i
   }
 
-  // ---------------------------------------------------------------- 活塞
+  // ---------------------------------------------------------------- 活塞（v24）
 
-  /** 原版 PistonBaseBlock.checkIfExtend：除了正面，周围有信号就推；上面那格周围有信号也推（“半连接”） */
+  /** 原版 PistonBaseBlock.getNeighborSignal：除了正面，周围有信号；上面那格周围有信号也算（“半连接”） */
+  private pistonPowered(x: number, y: number, z: number, facing: Dir): boolean {
+    if (hasNeighborSignal(this.w, x, y, z, facing)) return true
+    for (let d = 1; d < 6; d++) {
+      const [dx, dy, dz] = DIR_VEC[d]
+      if (signalAt(this.w, x + dx, y + 1 + dy, z + dz, d as Dir) > 0) return true
+    }
+    return false
+  }
+
+  /** 原版 checkIfExtend：该动了就排一个方块事件，这一 tick 的计划刻都跑完再动 */
   private checkPiston(x: number, y: number, z: number, s: number): void {
-    const facing = dirByName(prop(s, 'facing'))
-    let powered = hasNeighborSignal(this.w, x, y, z, facing)
-    if (!powered) {
-      for (let d = 0; d < 6 && !powered; d++) {
-        if (d === Dir.down) continue
-        const [dx, dy, dz] = DIR_VEC[d]
-        if (signalAt(this.w, x + dx, y + 1 + dy, z + dz, d as Dir) > 0) powered = true
-      }
-    }
-    const extended = on(s, 'extended')
-    if (powered && !extended) this.extend(x, y, z, s, facing)
-    else if (!powered && extended) this.retract(x, y, z, s, facing)
-  }
-
-  /** 推得动吗：0 推得动，1 推不动，2 会被推碎（花草、火把……） */
-  private pushReaction(s: number): 0 | 1 | 2 {
-    if (s === BlockType.air) return 2
-    if (is(s, /^(obsidian|crying_obsidian|bedrock|end_portal_frame|reinforced_deepslate|respawn_anchor|piston_head|moving_piston)$/) || (isPiston(s) && on(s, 'extended'))) return 1
-    // 有方块实体的方块原版推不动
-    if (is(s, /chest$|furnace|smoker|barrel|hopper|dispenser|dropper|beacon|spawner|sign$|banner$|jukebox|lectern|brewing_stand|enchanting_table|conduit|bell|campfire|beehive|bee_nest|command_block|structure_block|jigsaw|daylight_detector|comparator|crafter|vault|decorated_pot|chiseled_bookshelf|end_gateway|end_portal$/)) return 1
-    if (inTag('replaceable', s) || COLLISION[s] === 0 || inTag('beds', s) || inTag('doors', s)) return 2
-    return 0
-  }
-
-  /** 推：前面一排最多 12 个方块往前挪一格，推碎最前面那个会碎的，前面放活塞头 */
-  private extend(x: number, y: number, z: number, s: number, facing: Dir): void {
+    const facing = facingOf(s)
+    const powered = this.pistonPowered(x, y, z, facing)
     const [dx, dy, dz] = DIR_VEC[facing]
-    const line: [number, number, number, number][] = []
-    let [px, py, pz] = [x + dx, y + dy, z + dz]
-    for (;;) {
-      const b = this.w.get(px, py, pz)
-      if (b === null) return
-      const r = this.pushReaction(b)
-      if (r === 1) return
-      if (r === 2) {
-        if (b !== BlockType.air) this.w.set(px, py, pz, BlockType.air) // 推碎（原版会掉落物品）
-        break
-      }
-      line.push([px, py, pz, b])
-      if (line.length > 12) return
-      px += dx
-      py += dy
-      pz += dz
+    if (!on(s, 'extended')) {
+      if (powered && resolvePush(this.pushWorld, [x, y, z], facing, true)) this.event(x, y, z, s, 0, facing)
+      return
     }
-    for (let i = line.length - 1; i >= 0; i--) {
-      const [bx, by, bz, b] = line[i]
-      this.w.set(bx + dx, by + dy, bz + dz, b)
-    }
-    const sticky = nameOf(s) === 'sticky_piston'
-    this.w.set(x, y, z, withState(s, { extended: true }))
-    this.w.set(x + dx, y + dy, z + dz, withState(BLOCK_OF_NAME('piston_head'), { facing: DIR_NAMES[facing], type: sticky ? 'sticky' : 'normal', short: false }))
-    for (const [bx, by, bz] of [[x, y, z], ...line.map(([a, b, c]) => [a + dx, b + dy, c + dz]), [px, py, pz]]) this.changed(bx, by, bz)
+    if (powered) return
+    // 刚推出去的那个方块还在路上就断电了：把它留在那，自己收回来
+    const m = this.moving(x + 2 * dx, y + 2 * dy, z + 2 * dz)
+    const drop = m !== null && m.facing === facing && m.extending && (m.last < 0.5 || m.ticked === this.time || this.handling)
+    this.event(x, y, z, s, drop ? 2 : 1, facing)
   }
 
-  /** 收：去掉活塞头；粘性活塞把头前面那个方块拉回来 */
-  private retract(x: number, y: number, z: number, s: number, facing: Dir): void {
+  private event(x: number, y: number, z: number, s: number, type: number, facing: Dir): void {
+    this.events.set(`${x},${y},${z},${BLOCK_OF[s]},${type},${facing}`, { x, y, z, block: BLOCK_OF[s], type, facing })
+  }
+
+  /** 原版 runBlockEvents */
+  private runEvents(): void {
+    for (let n = 0; this.events.size && n < this.maxPerProcess; n++) {
+      const [k, e] = this.events.entries().next().value!
+      this.events.delete(k)
+      const s = this.w.get(e.x, e.y, e.z)
+      if (s === null || BLOCK_OF[s] !== e.block) continue
+      this.pistonEvent(e.x, e.y, e.z, s, e.type, e.facing)
+      this.process()
+    }
+  }
+
+  moving(x: number, y: number, z: number): Moving | null {
+    return this.w.moving ? this.w.moving(x, y, z) : (this.movings.get(key(x, y, z)) ?? null)
+  }
+  private setMoving(x: number, y: number, z: number, m: Moving | null): void {
+    if (this.w.setMoving) this.w.setMoving(x, y, z, m)
+    else if (m) this.movings.set(key(x, y, z), m)
+    else this.movings.delete(key(x, y, z))
+  }
+
+  /** 原版 PistonBaseBlock.triggerEvent：0 推，1 收，2 收但是不拉（刚推出去的方块还在路上） */
+  private pistonEvent(x: number, y: number, z: number, s: number, type: number, param: Dir): void {
+    const facing = facingOf(s)
+    const powered = this.pistonPowered(x, y, z, facing)
+    if (type === 0 ? !powered : powered) return
+    if (type === 0) {
+      if (!this.moveBlocks(x, y, z, facing, true, BLOCK_OF[s] === STICKY_PISTON)) return
+      // 先把“旁边变了”都算完，底座再伸出去：供电的侦测器自己也被推走时，这一下断电底座看不到（原版也是）
+      this.process()
+      this.set(x, y, z, withState(s, { extended: true }))
+      return
+    }
+    const sticky = BLOCK_OF[s] === STICKY_PISTON
     const [dx, dy, dz] = DIR_VEC[facing]
-    const head = this.w.get(x + dx, y + dy, z + dz)
-    this.w.set(x, y, z, withState(s, { extended: false }))
-    if (head !== null && nameOf(head) === 'piston_head') this.w.set(x + dx, y + dy, z + dz, BlockType.air)
-    if (nameOf(s) === 'sticky_piston') {
-      const far = this.w.get(x + 2 * dx, y + 2 * dy, z + 2 * dz)
-      if (far !== null && far !== BlockType.air && this.pushReaction(far) === 0) {
-        this.w.set(x + dx, y + dy, z + dz, far)
-        this.w.set(x + 2 * dx, y + 2 * dy, z + 2 * dz, BlockType.air)
+    const front: Cell = [x + dx, y + dy, z + dz]
+    const head = this.moving(...front)
+    if (head) this.finishMoving(...front, head)
+    // 底座也要 2 tick：先换成正在动的
+    this.w.set(x, y, z, movingState(facing, sticky))
+    this.setMoving(x, y, z, createMoving(withState(s, { extended: false, facing: DIR_NAMES[param] }), facing, false, true))
+    this.notify(x, y, z)
+    this.process()
+    if (sticky) {
+      const two: Cell = [x + 2 * dx, y + 2 * dy, z + 2 * dz]
+      const m = this.moving(...two)
+      if (m && m.facing === facing && m.extending) {
+        this.finishMoving(...two, m)
+        return
+      }
+      const far = this.w.get(...two)
+      if (type === 1 && far !== null && far !== BlockType.air && isPushable(this.pushWorld, two[1], far, opposite(facing), false, facing) && pushReaction(far) === Push.normal) {
+        this.moveBlocks(x, y, z, facing, false, true)
+        return
       }
     }
-    for (const k of [0, 1, 2]) this.changed(x + k * dx, y + k * dy, z + k * dz)
+    this.set(...front, BlockType.air)
+  }
+
+  /** 原版 PistonBaseBlock.moveBlocks：要动的方块全部换成 moving_piston，被推碎的掉东西，再一起通知 */
+  private moveBlocks(x: number, y: number, z: number, facing: Dir, extending: boolean, sticky: boolean): boolean {
+    const [fx, fy, fz] = DIR_VEC[facing]
+    const front: Cell = [x + fx, y + fy, z + fz]
+    const at = this.w.get(...front)
+    if (!extending && at !== null && BLOCK_OF[at] === PISTON_HEAD) this.w.set(...front, BlockType.air)
+    const r = resolvePush(this.pushWorld, [x, y, z], facing, extending)
+    if (!r) return false
+    if (this.w.beforePiston && !this.w.beforePiston(x, y, z, facing, extending, r.push)) return false
+    const [dx, dy, dz] = DIR_VEC[r.dir]
+    const states = r.push.map((p) => this.w.get(...p)!)
+    for (const p of [...r.destroy].reverse()) {
+      const s = this.w.get(...p)!
+      // 门、床两半只掉一个：战利品表只认门的下半、床头
+      this.w.drop?.(...p, inTag('doors', s) ? withState(s, { half: 'lower' }) : inTag('beds', s) ? withState(s, { part: 'head' }) : s)
+      this.w.set(...p, BlockType.air)
+    }
+    const left = new Map(r.push.map((p) => [key(...p), p]))
+    const touched: Cell[] = []
+    for (let i = r.push.length - 1; i >= 0; i--) {
+      const [px, py, pz] = r.push[i]
+      const to: Cell = [px + dx, py + dy, pz + dz]
+      left.delete(key(...to))
+      this.w.set(...to, movingState(facing, false))
+      this.setMoving(...to, createMoving(states[i], facing, extending, false))
+      touched.push(to)
+    }
+    if (extending) {
+      left.delete(key(...front))
+      this.w.set(...front, movingState(facing, sticky))
+      this.setMoving(...front, createMoving(headState(facing, sticky), facing, true, true))
+    }
+    for (const p of left.values()) this.w.set(...p, BlockType.air)
+    // 要去的地方只通知形状（侦测器、火把），原来在的地方才算“邻居变了”（原版的 68 号标志）
+    for (const p of touched) this.notify(...p, false)
+    for (const p of [...r.destroy, ...r.push]) this.notify(...p)
+    if (extending) this.notify(...front)
+    return true
+  }
+
+  /** 走完了的方块看一眼四周再落下（原版 Block.updateFromNeighbourShapes） */
+  private settle(x: number, y: number, z: number, s: number): number {
+    for (const d of [Dir.west, Dir.east, Dir.north, Dir.south, Dir.down, Dir.up]) {
+      const [dx, dy, dz] = DIR_VEC[d]
+      s = updateShape(this.seen, x, y, z, s, d, this.seen.get(x + dx, y + dy, z + dz) ?? BlockType.air)
+      if (s === BlockType.air) break
+    }
+    return s
+  }
+
+  private land(x: number, y: number, z: number, s: number): void {
+    this.set(x, y, z, s)
+    // 侦测器被推动了，自己也亮一下
+    if (isObserver(s) && !on(s, 'powered')) this.schedule(x, y, z, 2)
+  }
+
+  /** 原版 PistonMovingBlockEntity.finalTick：不等了，马上到位（伸到一半的头直接没了） */
+  private finishMoving(x: number, y: number, z: number, m: Moving): void {
+    if (m.last >= 1) return
+    this.setMoving(x, y, z, null)
+    const here = this.w.get(x, y, z)
+    if (here !== null && isMovingState(here)) this.land(x, y, z, m.source ? BlockType.air : this.settle(x, y, z, m.state))
+  }
+
+  /** 正在动的方块走一 tick（原版 PistonMovingBlockEntity.tick），在方块实体那一步由外面叫 */
+  tickMoving(x: number, y: number, z: number, m: Moving): void {
+    m.ticked = this.time
+    m.last = m.progress
+    if (m.last < 1) {
+      const next = m.progress + 0.5
+      pushEntities(m, x, y, z, next, this.time, (box) => this.w.near?.(box) ?? [])
+      m.progress = Math.min(next, 1)
+      return
+    }
+    this.setMoving(x, y, z, null)
+    const here = this.w.get(x, y, z)
+    if (here === null || !isMovingState(here)) return
+    let s = this.settle(x, y, z, m.state)
+    if (s === BlockType.air) {
+      // 到了新地方待不住：掉东西
+      this.set(x, y, z, BlockType.air)
+      this.w.drop?.(x, y, z, m.state)
+    } else {
+      if (on(s, 'waterlogged')) s = withState(s, { waterlogged: false })
+      this.land(x, y, z, s)
+    }
+    this.process()
   }
 }
-
-const BLOCK_OF_NAME = (n: string) => BLOCK_BY_NAME[`minecraft:${n}`]
 
 /** 右键：拉杆扳动、按钮按下、中继器调延迟（1→2→3→4→1）。不是这些返回 null */
 export function useRedstone(s: number): number | null {

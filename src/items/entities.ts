@@ -1,5 +1,5 @@
 import { AABB, noCollision, type Vec3 } from '../control/physics'
-import { fluidPush, frictionUnder, moveEntity, type MoverWorld, pushOut, stuckIn } from '../entity/move'
+import { fluidPush, frictionUnder, moveEntity, type MoverWorld, pushOut, slide, stuckIn } from '../entity/move'
 import { sameItem, withCount } from './inventory'
 import { maxStack, type ItemStack } from './items'
 
@@ -70,6 +70,7 @@ export class ItemEntity {
         this.pos.z += v.z
       } else moveEntity(this, BOX, w, this.stuck)
       this.stuck = stuckIn(this.pos, BOX, w)
+      slide(this, BOX, w)
       const f = this.onGround ? f32(f32(frictionUnder(w, this.pos, BOX.below)) * f32(0.98)) : f32(0.98)
       v.x *= f
       v.y *= 0.98

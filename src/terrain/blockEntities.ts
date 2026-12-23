@@ -1,6 +1,9 @@
 import { createBlockEntity, type BlockEntity, type FurnaceEntity } from '../items/containers'
 import type { ItemStack } from '../items/items'
 import type { NbtCompound } from '../save/nbt'
+import { BlockType, parseState } from './blocks'
+import { createMoving } from './piston'
+import type { Dir } from './placement'
 
 /**
  * 方块实体放在哪（v10.3）：区块 key → (区块内下标 → 方块实体)，下标和 Terrain.edits 一样（Chunk.index）。
@@ -38,6 +41,13 @@ export class BlockEntities {
     return be
   }
 
+  /** 直接放一个进去（v24：活塞推着走的方块） */
+  put(x: number, y: number, z: number, be: BlockEntity): void {
+    const [k, i] = this.locate(x, y, z)
+    if (!this.chunks.has(k)) this.chunks.set(k, new Map())
+    this.chunks.get(k)!.set(i, be)
+  }
+
   /** 去掉，返回原来的（挖掉箱子时要把东西撒出来） */
   remove(x: number, y: number, z: number): BlockEntity | undefined {
     const [k, i] = this.locate(x, y, z)
@@ -72,6 +82,8 @@ export class BlockEntities {
   }
 
   load(key: string, list: [number, BlockEntity][]): void {
+    // 活塞推着的方块按名字存，这次的编号重新查（换过 mod 编号会变）
+    for (const [, be] of list) if (be.kind === 'piston') be.state = parseState(be.block) ?? BlockType.air
     this.chunks.set(key, new Map(list.map(([i, be]) => [i, be])))
   }
 
@@ -118,6 +130,16 @@ export function itemFromNbt(n: NbtCompound): ItemStack | null {
  */
 export function blockEntityFromNbt(n: NbtCompound): [number, number, number, BlockEntity] | null {
   const id = String(n.id ?? '')
+  if (id === 'minecraft:piston') {
+    // v24：存档那一刻活塞正推到一半
+    const b = n.blockState as { Name?: string; Properties?: Record<string, string> } | undefined
+    const props = Object.entries(b?.Properties ?? {})
+    const s = parseState(`${b?.Name ?? 'minecraft:air'}${props.length ? `[${props.map(([k, v]) => `${k}=${v}`).join()}]` : ''}`)
+    if (s === undefined) return null
+    const m = createMoving(s, Number(n.facing ?? 0) as Dir, !!Number(n.extending ?? 0), !!Number(n.source ?? 0))
+    m.progress = m.last = Number(n.progress ?? 0)
+    return [Number(n.x), Number(n.y), Number(n.z), m]
+  }
   const be = createBlockEntity(id)
   if (!be) return null
   const x = Number(n.x)

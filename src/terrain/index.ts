@@ -13,7 +13,9 @@ import type { ChunkData, WorldInfo } from './worker/protocol'
 import { bakeAll, setModels } from './models'
 import { loadPackTextures, loadResourcePack, type LoadedPack } from './models/pack'
 import { regionChunk } from '../save/anvil'
-import { neighborUpdates, type PlaceWorld } from './placement'
+import type { AABB } from '../control/physics'
+import { isMovingState, type Cell, type Moving, type PushBody } from './piston'
+import { neighborUpdates, type Dir, type PlaceWorld } from './placement'
 import { Fire, HUMID_BIOMES, type FireWorld } from './fire'
 import { WeatherSystem, type WeatherWorld } from '../weather'
 import { isRod, type LightningBolt } from '../weather/lightning'
@@ -78,7 +80,10 @@ export default class Terrain {
   /** 红石（v9.1）：信号、计划刻（火把、中继器、按钮……） */
   redstone = new Redstone({
     get: (x, y, z) => this.getBlock(x, y, z),
-    set: (x, y, z, s) => this.setBlock(x, y, z, s),
+    // v24：不马上重建网格（活塞一次改几十格），这一帧画之前会一起重建
+    set: (x, y, z, s) => {
+      if (this.writeBlock(x, y, z, s)) this.fluids.blockChanged(x, y, z)
+    },
     prime: (x, y, z) => this.hooks.prime?.(x, y, z),
     dispense: (x, y, z, s) => this.hooks.dispense?.(x, y, z, s),
     // v23
@@ -108,8 +113,29 @@ export default class Terrain {
       const l = this.lightAt(x, y, z)
       return l && this.info?.hasSkyLight ? { light: l.sky - this.skyDarken(), angle: Math.fround(sunAngle(timeOfDay(this.fixedTime ?? this.dayTime))) } : null
     },
-    signal: (x, y, z, s, power) => this.hooks.signal?.(x, y, z, s, power)
+    signal: (x, y, z, s, power) => this.hooks.signal?.(x, y, z, s, power),
+    // v24：活塞
+    moving: (x, y, z) => this.movingAt(x, y, z),
+    setMoving: (x, y, z, m) => {
+      if (m) this.blockEntities.put(x, y, z, m)
+      else this.blockEntities.remove(x, y, z)
+      if (m) this.movingCount++
+    },
+    near: (box) => this.hooks.near?.(box) ?? [],
+    beforePiston: (...a) => this.hooks.beforePiston?.(...a) ?? true
   })
+
+  /** v24：正在被活塞推着走的方块（方块实体），没有返回 null */
+  movingAt(x: number, y: number, z: number): Moving | null {
+    const s = this.getBlock(x, y, z)
+    if (s === null || !isMovingState(s)) return null
+    const be = this.blockEntities.get(x, y, z)
+    return be?.kind === 'piston' ? be : null
+  }
+  /** 有几个在动（每 tick 数一遍，开始动的时候先加上）：0 的时候碰撞不用往外多看 */
+  movingCount = 0
+  /** 画的时候用：在动的方块和它们的格子 */
+  readonly movings: { x: number; y: number; z: number; m: Moving }[] = []
 
   /** v23：玩家开着的箱子（陷阱箱会发信号） */
   private opened: [number, number, number][] = []
@@ -220,7 +246,10 @@ export default class Terrain {
     items: null as HopperWorld['items'] | null,
     /** v23：这个盒子里有几个实体；mod 听着的方块信号变了 */
     pressing: null as ((x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => Pressing) | null,
-    signal: null as ((x: number, y: number, z: number, s: number, power: number) => void) | null
+    signal: null as ((x: number, y: number, z: number, s: number, power: number) => void) | null,
+    /** v24：活塞旁边能推的实体；活塞要推了，返回 false 就不推（mod） */
+    near: null as ((region: AABB) => Iterable<PushBody>) | null,
+    beforePiston: null as ((x: number, y: number, z: number, facing: Dir, extending: boolean, cells: Cell[]) => boolean) | null
   }
 
   /** v20：天气 */
@@ -314,6 +343,7 @@ export default class Terrain {
     this.falling.clear()
     this.reload()
     this.info = await this.pool.broadcast('init', { seed, settings })
+    this.redstone.bounds = { minY: this.info.minY, height: this.info.height }
     this.gen.reset(this.info.features)
     this.fixedTime = fixedTime(this.info.settings)
     this.weather.active = this.info.hasSkyLight
@@ -515,10 +545,17 @@ export default class Terrain {
    * 点着 / 灭了时改方块状态 lit（发光、贴图跟着变）
    */
   private tickBlockEntities(): void {
+    this.movings.length = 0
     for (const [x, y, z, be, key] of this.blockEntities.entries()) {
       if (be.kind === 'chest' || be.kind === 'comparator') continue
       const s = this.getBlock(x, y, z)
       if (s === null) continue
+      if (be.kind === 'piston') {
+        if (isMovingState(s)) this.redstone.tickMoving(x, y, z, be)
+        else this.blockEntities.remove(x, y, z)
+        if (this.movingAt(x, y, z) === be) this.movings.push({ x, y, z, m: be })
+        continue
+      }
       if (be.kind === 'hopper') {
         hopperTick(this.hopperWorld, x, y, z, s, be)
         continue
@@ -530,6 +567,7 @@ export default class Terrain {
         this.redstone.analogChanged(x, y, z)
       }
     }
+    this.movingCount = this.movings.length
   }
 
   /** v22：漏斗、投掷器看到的世界 */
@@ -614,6 +652,7 @@ export default class Terrain {
         chunk.set(lx, y, lz, type)
         this.fire.changed(data.cx * 16 + lx, y, data.cz * 16 + lz, type) // v20：存档里还在烧的火接着烧
         if (WAKES[type]) this.redstone.wake(data.cx * 16 + lx, y, data.cz * 16 + lz, type) // v23：计划刻不存档，重新约
+        if (isMovingState(type) && !this.blockEntities.get(data.cx * 16 + lx, y, data.cz * 16 + lz)) chunk.set(lx, y, lz, BlockType.air) // v24：推到一半，却没有记着推的是什么：清掉
         if (isHopper(type)) this.blockEntities.getOrCreate(data.cx * 16 + lx, y, data.cz * 16 + lz, 'minecraft:hopper') // v22：以前放的漏斗没有记录
       }
 
@@ -748,7 +787,7 @@ export default class Terrain {
     // v22：不管是谁改的（玩家、活塞、流体、爆炸），旁边的沙子都要看一眼脚下
     if (old !== type) {
       this.falling.changed(x, y, z)
-      this.redstone.observed(x, y, z) // v23：侦测器
+      this.redstone.observed(x, y, z, old) // v23：侦测器
     }
     return true
   }
@@ -922,15 +961,15 @@ export default class Terrain {
 
   /**
    * 只画一个方块的网格（v22，掉下来的沙子）：放在一个空的 section 里照常生成，所以有没有资源包、什么形状，都和放着的时候一模一样。
-   * 整个方块一个亮度。方块在 (0, 0, 0) 那一格，网格放在哪由调用的人定
+   * 整个方块一个亮度。方块在 (at, at, at) 那一格，网格放在哪由调用的人定（v24：活塞头的杆会伸到旁边一格，坐标又不能是负的，所以要挪开）
    */
-  blockMesh(s: number, sky: number, block: number): THREE.Mesh {
+  blockMesh(s: number, sky: number, block: number, at = 0): THREE.Mesh {
     const hood = new Uint16Array(N * N * N)
-    hood[nIndex(0, 0, 0)] = s
+    hood[nIndex(at, at, at)] = s
     const m = meshSection(hood, { light: new Uint8Array(N * N * N).fill(sky | (block << 4)) })
     const a = m.opaque.indices.length ? m.opaque : m.water
     const mesh = new THREE.Mesh(this.geometry(a), a === m.opaque ? this.materials.opaque : this.materials.water)
-    mesh.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.5, 0.5, 0.5), 1)
+    mesh.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(at + 0.5, at + 0.5, at + 0.5), 1 + at)
     return mesh
   }
 

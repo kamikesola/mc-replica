@@ -1,6 +1,8 @@
 import { AABB, collide, type ShapeFn, type Vec3 } from '../control/physics'
 import { fluidFlow, fluidHeight } from '../control/movement'
+import { frictionOf, honeySlide, speedFactor } from '../control/ground'
 import { BLOCK_OF, FLUIDS, FluidKind, NAME_BY_BLOCK } from '../terrain/blocks'
+import type { PushBody } from '../terrain/piston'
 
 /**
  * 不是活物的东西（经验球、掉落物、点着的 TNT、浮标）怎么在世界里移动（v21，原版 Entity.move 里它们用得到的部分）。
@@ -10,15 +12,6 @@ import { BLOCK_OF, FLUIDS, FluidKind, NAME_BY_BLOCK } from '../terrain/blocks'
  */
 
 const f32 = Math.fround
-
-/** 方块的摩擦（原版 Block.friction，不写的都是 0.6） */
-const FRICTION: Record<string, number> = {
-  'minecraft:ice': 0.98,
-  'minecraft:packed_ice': 0.98,
-  'minecraft:frosted_ice': 0.98,
-  'minecraft:blue_ice': 0.989,
-  'minecraft:slime_block': 0.8
-}
 
 /** 会动的东西 */
 export interface Mover {
@@ -48,20 +41,29 @@ export interface MoverSize {
 }
 
 /** 脚下的方块滑不滑（原版 Block.friction） */
-export const frictionUnder = (w: MoverWorld, p: Vec3, below = 0.500001): number => FRICTION[nameAt(w, p, below)] ?? 0.6
+export const frictionUnder = (w: MoverWorld, p: Vec3, below = 0.500001): number => frictionOf(w.block(Math.floor(p.x), Math.floor(p.y - below), Math.floor(p.z)))
 
 /**
  * 按速度走一步（原版 Entity.move）。stuck：蜘蛛网之类让这一步变小多少（走完速度清零）。
  * 返回水平方向有没有撞到东西
  */
 export function moveEntity(e: Mover, size: MoverSize, w: MoverWorld, stuck: Vec3 | null = null): boolean {
-  const { pos: p, velocity: v } = e
-  let d = v
+  const v = e.velocity
+  let d: Vec3 = v
   if (stuck) {
     d = { x: v.x * stuck.x, y: v.y * stuck.y, z: v.z * stuck.z }
     v.x = v.y = v.z = 0
   }
-  const m = collide(bodyBox(p, size), d, w.shape, 0, e.onGround)
+  return moveBy(e, size, w, d)
+}
+
+/**
+ * 走 d 这么远，撞到东西停下，速度跟着变（原版 Entity.move 去掉卡在蜘蛛网里的部分）。
+ * 自己走的时候 d 就是速度；被活塞推的时候（v24）d 是推多远，和速度没关系。step：能迈上多高（生物、玩家 0.6）
+ */
+export function moveBy(e: Mover, size: MoverSize, w: MoverWorld, d: Vec3, step = 0): boolean {
+  const { pos: p, velocity: v } = e
+  const m = collide(bodyBox(p, size), d, w.shape, step, e.onGround)
   // 被挡住、剩下的又太短（长度² ≤ 1e-7）就干脆不动，所以贴地滑到最后会一下停住
   const moved = m.x * m.x + m.y * m.y + m.z * m.z
   if (moved > 1e-7 || d.x * d.x + d.y * d.y + d.z * d.z - moved < 1e-7) {
@@ -90,13 +92,49 @@ export function moveEntity(e: Mover, size: MoverSize, w: MoverWorld, stuck: Vec3
     }
   }
   // 灵魂沙、蜂蜜块上走得慢（原版 getBlockSpeedFactor）
-  const on = nameAt(w, p, 0)
-  if (/:(soul_sand|honey_block)$/.test(on) || (!/:(water|bubble_column)$/.test(on) && /:(soul_sand|honey_block)$/.test(nameAt(w, p, f32(size.below ?? 0.500001))))) {
-    v.x *= f32(0.4)
-    v.z *= f32(0.4)
-  }
+  const at = (dy: number) => w.block(Math.floor(p.x), Math.floor(p.y - dy), Math.floor(p.z))
+  const k = speedFactor(at(0), at(f32(size.below ?? 0.500001)))
+  v.x *= k
+  v.z *= k
   return hitX || hitZ
 }
+
+/** 能被活塞推的（v24） */
+export const pushBody = (key: object, e: Mover, size: MoverSize, w: MoverWorld, step = 0): PushBody => ({
+  key,
+  box: () => bodyBox(e.pos, size),
+  get velocity() {
+    return e.velocity
+  },
+  get onGround() {
+    return e.onGround
+  },
+  move: (x: number, y: number, z: number) => {
+    moveBy(e, size, w, { x, y, z }, step)
+    slide(e, size, w)
+  },
+  /** 站在哪一格上（原版 checkSupportingBlock：脚底薄薄一层碰到的方块里，中心离得最近的） */
+  standsOn: (x: number, y: number, z: number) => {
+    const b = bodyBox(e.pos, size)
+    const feet = new AABB(b.minX, b.minY - 1e-6, b.minZ, b.maxX, b.minY, b.maxZ)
+    let best = ''
+    let bestD = Infinity
+    for (let yy = Math.floor(feet.minY) - 1; yy <= Math.floor(feet.maxY); yy++)
+      for (let zz = Math.floor(feet.minZ) - 1; zz <= Math.floor(feet.maxZ) + 1; zz++)
+        for (let xx = Math.floor(feet.minX) - 1; xx <= Math.floor(feet.maxX) + 1; xx++) {
+          if (!w.shape(xx, yy, zz).some((s) => s.move(xx, yy, zz).intersects(feet))) continue
+          const d = (xx + 0.5 - e.pos.x) ** 2 + (yy + 0.5 - e.pos.y) ** 2 + (zz + 0.5 - e.pos.z) ** 2
+          if (d < bestD) {
+            bestD = d
+            best = `${xx},${yy},${zz}`
+          }
+        }
+    return best === `${x},${y},${z}`
+  }
+})
+
+/** 贴着蜂蜜块往下滑（v24）；返回 true 就是在滑 */
+export const slide = (e: Mover, size: MoverSize, w: MoverWorld): boolean => honeySlide(e.pos, e.velocity, e.onGround, size.width, size.height, (x, y, z) => w.block(x, y, z))
 
 const STUCK: Record<string, Vec3> = {
   'minecraft:cobweb': { x: 0.25, y: f32(0.05), z: 0.25 },

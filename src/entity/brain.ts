@@ -52,6 +52,8 @@ export interface Memories {
   avoid_target: Foe
   nearest_visible_adult: Mob
   breed_target: Mob
+  /** 家：蛮兵站岗的那一格（v32） */
+  home: Vec3
   // 猪灵
   angry_at: Foe
   admiring_item: true
@@ -113,6 +115,8 @@ export interface Tick<E> {
   brain: Brain<any>
   world: MobWorld
   random: () => number
+  /** 打乱行为顺序用的。原版是另一个随机数生成器；平时和 random 一样，对照的时候分开 */
+  shuffle: () => number
   /** 这个大脑转了多少 tick */
   now: number
   /** 自己控制移动（弩手往后退）写这里 */
@@ -178,13 +182,14 @@ export function rest<E>(min: number, max: number): Behavior<E> {
 }
 
 /** 随机挑一个能做的来做，做完再挑（原版 RunOne）：权重大的更可能排在前面 */
-export function oneOf<E>(list: [Behavior<E>, number][]): Behavior<E> {
+export function oneOf<E>(items: [Behavior<E>, number][]): Behavior<E> {
+  let list = items // 原版是在上一次排好的顺序上再抽
   return {
     running: false,
     start(t) {
       this.running = true
-      const order = list.map(([b, w]) => ({ b, k: -Math.pow(t.random(), 1 / w) })).sort((a, b) => a.k - b.k)
-      for (const { b } of order) if (!b.running && b.start(t)) break
+      list = list.map((it) => ({ it, k: -Math.pow(t.shuffle(), 1 / it[1]) })).sort((a, b) => a.k - b.k).map(({ it }) => it)
+      for (const [b] of list) if (!b.running && b.start(t)) break
       return true
     },
     tick(t) {
@@ -206,6 +211,8 @@ export class Brain<E> {
   private readonly behaviors: { priority: number; activity: Activity; b: Behavior<E> }[] = []
   private readonly needs = new Map<Activity, Memory | null>([['idle', null]])
   now = 0
+  /** 见 Tick.shuffle */
+  shuffle: (() => number) | null = null
   activity: Activity = 'idle'
 
   // ---------------------------------------------------------------- 记忆
@@ -247,7 +254,7 @@ export class Brain<E> {
   // ---------------------------------------------------------------- 每 tick
 
   tick(mob: E, world: MobWorld, input: MoveInput): void {
-    const t: Tick<E> = { mob, brain: this, world, random: world.random, now: ++this.now, input }
+    const t: Tick<E> = { mob, brain: this, world, random: world.random, shuffle: this.shuffle ?? world.random, now: ++this.now, input }
     for (const [m, e] of [...this.mem]) {
       if (e.ttl <= 0) this.mem.delete(m)
       else e.ttl--

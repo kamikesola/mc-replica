@@ -1,0 +1,41 @@
+{
+  "fallback": "demo:outpost/ends",
+  "elements": [
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "demo:outpost/tower",
+        "projection": "rigid",
+        "processors": "demo:outpost_wear"
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "demo:outpost/pen",
+        "projection": "rigid",
+        "processors": "demo:outpost_wear"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "demo:outpost/vault",
+        "projection": "rigid",
+        "processors": "demo:outpost_wear"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "demo:outpost/hall",
+        "projection": "rigid",
+        "processors": "demo:outpost_wear"
+      }
+    }
+  ]
+}

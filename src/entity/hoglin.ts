@@ -80,6 +80,8 @@ export abstract class Rammer extends BrainMob {
 // ---------------------------------------------------------------- 疣猪兽
 
 export class Hoglin extends Rammer {
+  /** 堡垒遗迹猪圈里养的（v32，原版 CannotBeHunted）：猪灵不打它 */
+  cannotBeHunted = false
   /** 在外面待了多少 tick */
   away = 0
   immune = false
@@ -200,11 +202,13 @@ export class Hoglin extends Rammer {
     const out = super.toJSON()
     if (this.away) out.away = this.away
     if (this.immune) out.immune = true
+    if (this.cannotBeHunted) out.cannotBeHunted = true
     return out
   }
   protected override restore(s: MobSave): void {
     this.away = s.away ?? 0
     this.immune = s.immune ?? false
+    this.cannotBeHunted = s.cannotBeHunted ?? false
   }
 }
 

@@ -14,10 +14,10 @@ import { mods } from '../../mod/content'
  */
 
 // 自带数据很小，打包时直接内联
-const builtin = import.meta.glob('/data/*/worldgen/{noise,density_function,noise_settings}/**/*.json', {
-  eager: true,
-  import: 'default'
-})
+const builtin = {
+  ...import.meta.glob('/data/*/worldgen/{noise,density_function,noise_settings,processor_list,structure_set,template_pool,structure}/**/*.json', { eager: true, import: 'default' }),
+  ...import.meta.glob('/data/*/structure/**/*.json', { eager: true, import: 'default' })
+}
 
 // 你自己的数据包用懒加载。`npm run build:public`（--mode public）时这一支整个被删掉，
 // 原版数据不会进入 dist/（版权原因）
@@ -25,9 +25,10 @@ const user: Record<string, () => Promise<unknown>> =
   import.meta.env.MODE === 'public'
     ? {}
     : {
-        ...import.meta.glob('/datapacks/*/worldgen/{noise,density_function,noise_settings,biome,configured_feature,placed_feature,configured_carver,processor_list,structure_set,structure}/**/*.json', { import: 'default' }),
+        ...import.meta.glob('/datapacks/*/worldgen/{noise,density_function,noise_settings,biome,configured_feature,placed_feature,configured_carver,processor_list,structure_set,template_pool,structure}/**/*.json', { import: 'default' }),
         ...import.meta.glob('/datapacks/*/structure/**/*.json', { import: 'default' }),
-        ...import.meta.glob('/datapacks/*/data/*/worldgen/{noise,density_function,noise_settings,biome,configured_feature,placed_feature,configured_carver,processor_list,structure_set,structure}/**/*.json', {
+        ...import.meta.glob('/datapacks/*/data/*/structure/**/*.json', { import: 'default' }),
+        ...import.meta.glob('/datapacks/*/data/*/worldgen/{noise,density_function,noise_settings,biome,configured_feature,placed_feature,configured_carver,processor_list,structure_set,template_pool,structure}/**/*.json', {
           import: 'default'
         })
       }

@@ -107,7 +107,7 @@ function flat(blocks: string, random: () => number) {
 
 /** 种类:x,y,z:b:右手:左手:胸甲 */
 function actor(s: string): Mob {
-  const [kind, at, baby, main = '-', off = '-', chest = '-'] = s.split(':')
+  const [kind, at, baby, main = '-', off = '-', chest = '-', home] = s.split(':')
   const [x, y, z] = nums(at)
   const m = createMob(kind as MobKind, x, y, z, 0)
   if (baby === 'b') {
@@ -119,6 +119,7 @@ function actor(s: string): Mob {
     m.gear.off = stack(off)
     m.gear.armor[2] = stack(chest)
   }
+  if (home && m instanceof BrainMob) m.brain.set('home', { x: nums(home)[0], y: nums(home)[1], z: nums(home)[2] })
   // 感觉从第一 tick 就开始
   if (m instanceof BrainMob) for (const q of (m.brain as unknown as { sensors: { left: number }[] }).sensors) q.left = 1
   return m
@@ -154,11 +155,18 @@ const thrown = (o: { p: Vec3 }) => o.p.y > -59.9
 
 /** 一个场景：返回每 tick 的想法和扔出去、射出去的东西 */
 function play(c: Case) {
-  const [t, ticks, who, blocks, players, events = ''] = c.in
+  const [both, ticks, who, blocks, players, events = ''] = c.in
+  const [t, own = t] = both.split('/')
   const stage = flat(blocks, tape(t))
   const { world, mobs, items, arrows, tossed } = stage
   const cast = players.split(';').map(actor)
   mobs.push(...cast)
+  // 原版每只生物、每个大脑各有自己的随机数，都从这条纸带的头上开始
+  for (const m of cast)
+    if (m instanceof BrainMob) {
+      m.own = tape(own)
+      m.brain.shuffle = tape(t)
+    }
   const home = cast.map((m) => ({ ...m.pos }))
   const [at, ...with_] = who.split(':')
   let held: ItemStack | null = null
@@ -555,6 +563,23 @@ test('怪物挨了别的生物的打会还手；凋灵骷髅见了猪灵就打�
   const creeper = createMob('creeper', 5.5, -60, 0.5, 0)
   live([actor('zoglin:0.5,-60,0.5:a'), creeper], 120)
   assert.equal(creeper.vitals.health, 20)
+})
+
+test('蛮兵守着家：追完人走回来，存档也记得；跟着结构放下的、刷怪蛋放的都有家', () => {
+  const m = createMob('piglin_brute', 0.5, -60, 0.5, 0) as BrainMob
+  m.outfit(Math.random)
+  assert.deepEqual(m.brain.get('home'), { x: 0, y: -60, z: 0 })
+  const back = loadMob(JSON.parse(JSON.stringify(m.toJSON()))) as BrainMob
+  assert.deepEqual(back.brain.get('home'), { x: 0, y: -60, z: 0 })
+  back.body.pos = { x: 30.5, y: -60, z: 0.5 }
+  let near = Infinity
+  live([back], 3000, null, () => (near = Math.min(near, Math.hypot(back.pos.x - 0.5, back.pos.z - 0.5))))
+  assert.ok(near < 4, `最近走到 ${near}`)
+  // 超过 100 格就不认得路了
+  const far = loadMob(m.toJSON()) as BrainMob
+  far.brain.set('home', { x: 200, y: -60, z: 0 })
+  live([far], 600)
+  assert.ok(Math.hypot(far.pos.x - 200, far.pos.z) > 120)
 })
 
 test('打赢疣猪兽：该跳的时候大家一起跳', () => {

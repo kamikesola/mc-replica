@@ -72,6 +72,10 @@ export interface MobSave {
   immune?: boolean
   mind?: Record<string, number>
   cannotHunt?: boolean
+  /** v32：猪圈里的疣猪兽，猪灵不打 */
+  cannotBeHunted?: boolean
+  /** v32：蛮兵的家 */
+  home?: [number, number, number]
 }
 
 /** 手里、身上的东西（v31）。armor 的顺序和玩家的一样：脚、腿、胸、头。sure：捡来的，死了一定掉、不磨损 */

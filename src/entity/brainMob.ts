@@ -16,6 +16,8 @@ export abstract class BrainMob extends Monster {
   readonly brain: Brain<any> = new Brain()
   /** 最近一次被谁打了（原版 lastDamageSource，40 tick 就忘） */
   lastHurt: { by: Foe | null; age: number } | null = null
+  /** 挑地方用的随机数。原版每只生物有自己的；平时用世界的，对照的时候分开 */
+  own: (() => number) | null = null
   protected world: MobWorld | null = null
 
   // ---------------------------------------------------------------- 每 tick
@@ -139,7 +141,8 @@ export abstract class BrainMob extends Monster {
 
   /** 随便挑个地方（原版 LandRandomPos.getPos） */
   somewhere(world: MobWorld, h: number, v: number): Vec3 | null {
-    const n = (k: number) => Math.floor(world.random() * (2 * k + 1)) - k
+    const r = this.own ?? world.random
+    const n = (k: number) => Math.floor(r() * (2 * k + 1)) - k
     return this.pick(world, () => ({ x: n(h), y: n(v), z: n(h) }))
   }
   /** 试 10 次，要最合适的。挑中的那格脚下得是整块（悬在半空的不要）；埋在地里的往上挪到地面 */
@@ -163,7 +166,7 @@ export abstract class BrainMob extends Monster {
 
   /** 往那个方向（左右各 90° 以内）挑个地方（原版 getPosAway / getPosTowards）：试 10 次，要最合适的 */
   toward(world: MobWorld, h: number, v: number, dx: number, dz: number): Vec3 | null {
-    const r = world.random
+    const r = this.own ?? world.random
     return this.pick(world, () => {
       const a = Math.atan2(dz, dx) - Math.PI / 2 + (2 * Math.fround(r()) - 1) * (Math.PI / 2)
       const d = Math.sqrt(r()) * Math.SQRT2 * h

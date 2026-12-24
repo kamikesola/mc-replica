@@ -1,3 +1,4 @@
+import type { MadeMob } from '../worldgen/structure/piece'
 import type * as THREE from 'three'
 import { BlockType } from '../blocks'
 import Section from './Section'
@@ -29,6 +30,8 @@ export default class Chunk {
   flat: Uint16Array
   /** 光照（v6）：18×18 列，下标 ((y - minY) * 18 + lz + 1) * 18 + lx + 1，低 4 位天空光、高 4 位方块光；还没点亮时为 null */
   light: Uint8Array | null = null
+  /** 结构里自带的生物（v32）：第一次点亮时交给 EntityManager */
+  made: MadeMob[] | null = null
   /** 正在 Worker 里算光照 */
   lighting = false
   /**

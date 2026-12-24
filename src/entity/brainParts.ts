@@ -136,6 +136,32 @@ export const stroll = (speed: number, h = 10, v = 7): Behavior<M> =>
     if (at) walkTo(t, { at }, speed, 0)
     return true
   })
+/** 离家不到 far 格：每 80 tick 往家走一趟（StrollToPoi） */
+export function strollHome(speed: number, close: number, far: number): Behavior<M> {
+  let again = 0
+  return once((t) => {
+    const h = t.brain.get('home')
+    if (!h || t.mob.dist2To({ x: h.x + 0.5, y: h.y + 0.5, z: h.z + 0.5 }) >= far * far) return false
+    if (t.now <= again) return true
+    walkTo(t, { at: { x: h.x + 0.5, y: h.y, z: h.z + 0.5 } }, speed, close)
+    again = t.now + 80
+    return true
+  })
+}
+/** 在家附近：每 180 tick 在旁边溜达一下（StrollAroundPoi） */
+export function strollAround(speed: number, within: number): Behavior<M> {
+  let again = 0
+  return once((t) => {
+    const h = t.brain.get('home')
+    if (!h || t.mob.dist2To({ x: h.x + 0.5, y: h.y + 0.5, z: h.z + 0.5 }) >= within * within) return false
+    if (t.now <= again) return true
+    const at = t.mob.somewhere(t.world, 8, 6)
+    if (at) walkTo(t, { at }, speed, 1)
+    else t.brain.forget('walk_target')
+    again = t.now + 180
+    return true
+  })
+}
 /** 看着哪就往哪走（SetWalkTargetFromLookTarget） */
 export const walkWhereLooking = (speed: number, close: number): Behavior<M> =>
   once((t) => {

@@ -1,0 +1,52 @@
+{
+  "key": {
+    "#": "polished_blackstone_bricks",
+    "B": "blackstone",
+    "s": "polished_blackstone_brick_slab[type=bottom]",
+    "1": {"block": "jigsaw[orientation=north_up]", "name": "demo:bridge", "pool": "empty", "final": "polished_blackstone_bricks"}
+  },
+  "layers": [
+    [
+      "     ",
+      "     ",
+      "     ",
+      "     ",
+      "     "
+    ],
+    [
+      "##1##",
+      "#BBB#",
+      "#BBB#",
+      "#BBB ",
+      " #   "
+    ],
+    [
+      "s...s",
+      "s...s",
+      ".....",
+      ".....",
+      "....."
+    ],
+    [
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      "....."
+    ],
+    [
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      "....."
+    ],
+    [
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      "....."
+    ]
+  ]
+}

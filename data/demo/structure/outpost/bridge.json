@@ -1,0 +1,93 @@
+{
+  "key": {
+    "#": "polished_blackstone_bricks",
+    "B": "blackstone",
+    "l": "lantern[hanging=false]",
+    "s": "polished_blackstone_brick_slab[type=bottom]",
+    "^": "polished_blackstone_brick_stairs[facing=north]",
+    "_": "polished_blackstone_brick_stairs[facing=south]",
+    "1": {"block": "jigsaw[orientation=north_up]", "name": "demo:bridge", "pool": "demo:outpost/rooms", "final": "polished_blackstone_bricks"},
+    "3": {"block": "jigsaw[orientation=south_up]", "name": "demo:bridge", "pool": "demo:outpost/rooms", "final": "polished_blackstone_bricks"},
+    "g": {"block": "jigsaw[orientation=up_south]", "name": "demo:spot", "pool": "demo:outpost/walkers", "final": "polished_blackstone_bricks", "joint": "rollable"}
+  },
+  "layers": [
+    [
+      " ___ ",
+      "     ",
+      "     ",
+      "     ",
+      "     ",
+      "     ",
+      "     ",
+      "     ",
+      "     ",
+      "     ",
+      " ^^^ "
+    ],
+    [
+      "##1##",
+      "#BBB#",
+      "#BBB#",
+      "#BBB#",
+      "#BBB#",
+      "#BgB#",
+      "#BBB#",
+      "#BBB#",
+      "#BBB#",
+      "#BBB#",
+      "##3##"
+    ],
+    [
+      "#...#",
+      "s...s",
+      "s...s",
+      "s...s",
+      "s...s",
+      "#...#",
+      "s...s",
+      "s...s",
+      "s...s",
+      "s...s",
+      "#...#"
+    ],
+    [
+      "s...s",
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      "l...l",
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      "s...s"
+    ],
+    [
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      "....."
+    ],
+    [
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      ".....",
+      "....."
+    ]
+  ]
+}

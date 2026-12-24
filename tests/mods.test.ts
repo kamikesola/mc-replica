@@ -140,7 +140,7 @@ test('战利品表：矿石掉红宝石（没有精准采集），块和灯掉�
   assert.equal(content.blockLootTable('rubies:ruby_ore'), 'rubies:blocks/ruby_ore')
   assert.equal(content.blockLootTable('minecraft:stone'), 'minecraft:blocks/stone')
   const tables = new Map(content.modData('loot_table') as [string, Record<string, unknown>][])
-  assert.deepEqual([...tables.keys()], ['rubies:blocks/deepslate_ruby_ore', 'rubies:blocks/ruby_block', 'rubies:blocks/ruby_lamp', 'rubies:blocks/ruby_ore'])
+  assert.deepEqual([...tables.keys()], ['rubies:blocks/deepslate_ruby_ore', 'rubies:blocks/ruby_block', 'rubies:blocks/ruby_lamp', 'rubies:blocks/ruby_ore', 'rubies:chests/shrine'])
   const loot = new LootTables(tables)
   assert.deepEqual(loot.blockDrops(ORE, 'minecraft:iron_pickaxe'), [{ item: 'rubies:ruby', count: 1 }])
   assert.deepEqual(loot.blockDrops(DEEP, 'minecraft:diamond_pickaxe'), [{ item: 'rubies:ruby', count: 1 }])

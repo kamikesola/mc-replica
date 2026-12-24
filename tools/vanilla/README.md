@@ -69,7 +69,7 @@ npx tsx tools/vanilla/probe.ts <存档> <cx> <cz> <方块名>     # v5.1：某�
 npx tsx tools/vanilla/make-full-fixture.ts <full 存档> tools/vanilla/areas51.txt tools/vanilla/areas.txt
                                                               # v5.1：重新生成 tests/fixtures/features51.json
 python3 tools/vanilla/gen-tags.py <解包的 jar 目录>          # v5.1：从原版 jar 展开方块标签，写 blockTags.json（v9 多了栅栏、墙、楼梯等 12 个）
-npx tsx tools/vanilla/structures-to-json.ts <jar 里的 data/minecraft/structure> datapacks/vanilla/structure
+npx tsx tools/vanilla/structures-to-json.ts <server.jar 或者解压出来的 data/minecraft/structure> datapacks/vanilla/structure
                                                               # v5.2：化石的结构模板（.nbt → JSON）
 python3 tools/vanilla/gen-blocks.py <generated/reports/blocks.json> <server-1.21.4.jar> <libraries 目录>
                                                               # v8.1：原版全部方块（代替 v6 的 gen-light.py、v7 的 gen-states.py）：
@@ -280,6 +280,25 @@ python3 tools/vanilla/make-portal-fixture.py server-extract/META-INF/versions/1.
 
 半分钟左右。写出 `tests/fixtures/portals28.json`。造门用的地形不存在夹具里：`PortalDump.terrain` 和测试里各有一份一样的公式，按种子现算。
 找门的场景要分两步：先 `poi` 摆门，再 `near` 去找。原版登记兴趣点是排队的，同一个任务里查不到。
+
+## 堡垒遗迹和拼零件的结构（v32）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/{WeatherDump,FishDump,MachineDump,CircuitDump,BrewDump,MonsterDump,PortalDump,FortressDump,NetherDump,PiglinDump,BastionDump}.java
+python3 tools/vanilla/make-bastion-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+一分钟以内。写出 `tests/fixtures/bastion32.json`。服务端会装上两个数据包：`data/demo`（哨站）和 `tests/fixtures/pack32`（随机造的零件），都由 `data-to-pack.ts` 现转。
+环境变量 `SEED`、`LAYOUTS`、`BLOCKS`、`OUT`、`FULL=/tmp/v-` 和要塞的一样，测试用 `F32=<文件>` 读它。
+
+想把自己画的结构拿到原版里看：
+
+```bash
+npx tsx tools/vanilla/data-to-pack.ts data demo <存档>/datapacks/demo
+npx tsx tools/vanilla/data-to-pack.ts mods/rubies/data rubies <存档>/datapacks/rubies    # 用了 mod 方块的那些格子原版不认识
+```
+
+`gen-tags.py` 重新跑过，v32 起带上全部 186 个方块标签。
 
 ## 猪灵、猪灵蛮兵、疣猪兽、僵尸疣猪兽（v31）
 

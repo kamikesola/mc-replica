@@ -21,7 +21,10 @@ mods/<id>/
     <id>/worldgen/configured_feature/*.json    地物
     <id>/worldgen/placed_feature/*.json        地物放在哪
     <id>/worldgen/biome_modifier/*.json        把地物加进已有的群系（我们的扩展，原版没有）
-    <id>/worldgen/structure/*.json             让要塞长在别的群系（v29）
+    <id>/worldgen/structure/*.json             结构：要塞（v29）、自己拼的（v32）
+    <id>/worldgen/template_pool/**/*.json      零件池（v32）
+    <id>/worldgen/processor_list/*.json        放零件的时候换掉一些方块（v32）
+    <id>/structure/**/*.json 或 *.nbt          零件（v32）
     <id>/worldgen/structure_set/*.json         结构隔多远一座（v29）
     <id>/loot_table/chests/*.json              战利品箱里有什么（v29）
     minecraft/tags/block/*.json                往原版标签里加方块（用镐挖、要铁镐……）
@@ -131,8 +134,8 @@ gems/
   `ammo_use`、`projectile_spawned`（`ignite`）、`block_experience`、`repair_with_xp`、`prevent_equipment_drop`、`prevent_armor_change`。
   想让附魔台能出，在 `minecraft/tags/enchantment/in_enchanting_table.json` 里加上它；不加的话只能 `/enchant <id> [等级]` 或者用附魔书
 - **世界生成** `worldgen/configured_feature/`、`worldgen/placed_feature/`：和原版数据包一样
-- **结构**（v29）`worldgen/structure/`、`worldgen/structure_set/`：格式和原版一样。现在会造的只有下界要塞（`type` 写 `minecraft:fortress`），
-  但是能换地方、换疏密、换里面刷的怪。比如让沙漠里长出要塞：
+- **结构**（v29）`worldgen/structure/`、`worldgen/structure_set/`：格式和原版一样。会造两种：下界要塞（`type` 写 `minecraft:fortress`），
+  和自己拼的（`minecraft:jigsaw`，v32，见下面“自己画结构”）。要塞能换地方、换疏密、换里面刷的怪。比如让沙漠里长出要塞：
 
   ```json
   // data/mymod/worldgen/structure/desert_fort.json
@@ -150,7 +153,37 @@ gems/
   ```
 
   想让下界的要塞密一点，就写一份 `data/minecraft/worldgen/structure_set/nether_complexes.json` 盖掉原来的。
-  `biomes` 写群系的列表，或者 `#minecraft:is_nether`；`placement` 只认 `random_spread`。要塞总在 y 48 到 70 之间。
+  `biomes` 写群系的列表，或者 `#minecraft:is_nether`；`placement` 只认 `random_spread`；`salt` 随便写一个，别和其他结构集一样；`exclusion_zone` 能让它离别的结构远一点（v32）。要塞总在 y 48 到 70 之间。
+- **自己画结构**（v32）：完整的例子是 [rubies](rubies/data/rubies) 的神坛。四种文件：
+
+  零件 `structure/shrine/altar.json`，一层层从下往上画。每层是几行，行是 z，列是 x：
+
+  ```json
+  {
+    "key": {
+      "#": "stone_bricks",
+      "C": { "block": "chest[facing=south]", "loot": "rubies:chests/shrine" },
+      "P": { "mob": "piglin", "holding": "golden_sword", "yaw": 90 },
+      "W": { "block": "spawner", "mob": "blaze" },
+      "1": { "block": "jigsaw[orientation=south_up]", "name": "rubies:altar", "target": "rubies:path", "pool": "rubies:shrine/paths", "final": "stone_bricks" }
+    },
+    "layers": [["###", "###", "#1#"], ["C..", ".P.", " . "]]
+  }
+  ```
+
+  空格是“别动原来的”，点是空气。生物还能写 `"baby": true`。
+  也可以在原版里用结构方块存成 `.nbt`，放进 `structure/`，zip 装的时候会自动转。直接放进 `mods/` 文件夹的要先转一下：`npx tsx tools/vanilla/structures-to-json.ts <文件夹> <文件夹> <子文件夹>`。
+
+  拼图方块是接口。两个接口面对面、`target` 和对方的 `name` 一样就能接上。`orientation` 前一半是朝哪边，后一半是哪边朝上；
+  `pool` 写从哪个池子抽下一块，`final` 写拼完以后这一格变成什么。朝上朝下的接口写 `"joint": "rollable"`，下一块怎么转都行。
+
+  零件池 `worldgen/template_pool/`、处理器 `worldgen/processor_list/`、结构 `worldgen/structure/`、结构集 `worldgen/structure_set/`，都是原版的格式。
+  - 想贴着地面，写 `"project_start_to_heightmap": "WORLD_SURFACE_WG"`，`start_height` 写负几就往地下埋几格
+  - `size` 是最多接几层，`max_distance_from_center` 是最远伸到哪，别超过 116
+  - 处理器认得 `rule`、`block_ignore`、`block_rot`、`protected_blocks`、`nop`，别的跳过并在控制台说一声
+  - 还不会：`terrain_adaptation`（除了 `none`）、`use_expansion_hack`、`pool_aliases`，写了整座都不造；`terrain_matching`、地物零件
+
+  画的时候用 `/place template <id>` 看一块，`/place structure <id>` 看一整座，`/locate structure <id>` 找自己长出来的。
 - **群系修改器** `worldgen/biome_modifier/`（我们的扩展）：
 
 ```json
@@ -250,7 +283,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
 也可以 `ctx.reply(文字)` 回好几行。v29 起也能写成 `async` 函数，等结果出来了再显示。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
 你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`（药水写成 `potion[potion_contents=swiftness]`）、`/effect give <效果> [秒数或 infinite] [等级]`、`/effect clear [效果]`（v26）、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、`/dimension [overworld|nether|end] [x y z]`（v28；不写坐标就去对应的地方）、
-`/locate structure fortress`（v29；最近的下界要塞）、`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]`、
+`/locate structure <结构>`（v29；`fortress`、`bastion_remnant`、`demo:outpost`，还有 mod 的）、`/place <structure|template> <名字> [x y z] [none|clockwise_90|180|counterclockwise_90]`（v32）、`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]`、
 `/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`、`tntExplosionDropDecay`、`mobGriefing`（v27：关了以后生物不改方块）、`doMobSpawning`（v30：关了以后不自己刷怪，刷怪笼照刷）、`playersNetherPortalDefaultDelay`、`playersNetherPortalCreativeDelay`（v28：站在传送门里多少 tick 才走））。
 
 ### 世界和玩家
@@ -267,6 +300,8 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.world.getSpawner(x, y, z)` | 这一格的刷怪笼：`{ entity, delay }`；不是刷怪笼返回 `null`（v29） |
 | `mc.world.setSpawner(x, y, z, 生物, { delay }?)` | 改成刷这一种；`delay` 是还有多少 tick 刷下一批（v29） |
 | `mc.world.findStructure(结构, x, z)` | 离这里最近的结构，返回 `Promise`：`{ id, x, z }`，这个维度没有就是 `null`（v29） |
+| `await mc.world.placeStructure(id, x, y, z)` | 在这个区块造一座（v32），返回 `{ blocks, skipped, mobs }`：放了几格、没加载跳过几格、几只生物。高度按结构自己的，不看 `y`。没有这个结构会报错 |
+| `await mc.world.placeTemplate(id, x, y, z, { rotation }?)` | 放一个零件（v32）。`rotation`：`'none'`、`'clockwise_90'`、`'180'`、`'counterclockwise_90'`。拼图方块会变成 `final` |
 | `mc.world.weather`、`mc.world.setWeather(天气, tick 数?)` | 现在的天气，能写：`'clear'` `'rain'` `'thunder'`；时长不给就按原版的范围随机（v20） |
 | `mc.world.isRainingAt(x, y, z)` | 这一格淋不淋得到雨：在下雨、头顶没东西、不是下雪的地方（v20） |
 | `mc.world.strikeLightning(x, y, z, { visualOnly }?)` | 劈一道闪电；`visualOnly: true` 只有样子，不伤人不点火（v20） |

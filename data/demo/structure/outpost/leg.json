@@ -1,0 +1,50 @@
+{
+  "key": {
+    "#": "polished_blackstone_bricks",
+    "B": "blackstone",
+    "u": {"block": "jigsaw[orientation=up_south]", "name": "demo:leg", "pool": "empty", "final": "blackstone", "joint": "rollable"},
+    "d": {"block": "jigsaw[orientation=down_south]", "name": "demo:leg", "pool": "demo:outpost/legs", "final": "blackstone", "joint": "rollable"}
+  },
+  "layers": [
+    [
+      "BBB",
+      "BdB",
+      "BBB"
+    ],
+    [
+      "   ",
+      " B ",
+      "   "
+    ],
+    [
+      "   ",
+      " B ",
+      "   "
+    ],
+    [
+      "   ",
+      " B ",
+      "   "
+    ],
+    [
+      "BBB",
+      "BBB",
+      "BBB"
+    ],
+    [
+      "   ",
+      " B ",
+      "   "
+    ],
+    [
+      "   ",
+      " B ",
+      "   "
+    ],
+    [
+      "#B#",
+      "BuB",
+      "#B#"
+    ]
+  ]
+}

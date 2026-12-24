@@ -20,8 +20,8 @@ import { blocksMotion, isLeaves, type HeightmapType, type WorldGenLevel } from '
 import { applyBiomeDecoration, buildFeaturesPerStep } from '../worldgen/feature/decorate'
 import { FeatureRegistry } from '../worldgen/feature/features'
 import { Structures, type StructureStart } from '../worldgen/structure/structures'
-import type { StructureNotes } from '../worldgen/structure/fortress'
-import type { BlockEntity } from '../../items/containers'
+import type { MadeMob, StructureNotes } from '../worldgen/structure/piece'
+import { createBlockEntity, type BlockEntity } from '../../items/containers'
 import { protoChunk, type ProtoChunk } from './surface'
 
 /** 简单的 LRU：Map 的插入顺序就是使用顺序 */
@@ -54,8 +54,8 @@ export interface Proto extends ProtoChunk {
   oceanFloorWG: Int16Array
 }
 
-/** 一个区块的装饰结果：对周围 3×3 每个区块，改了哪些格子、改成什么；v29：放下的刷怪笼、箱子（下标 → 里面是什么） */
-export type Decoration = { idx: Int32Array; ids: Uint16Array; entities?: [number, BlockEntity][] }[]
+/** 一个区块的装饰结果：对周围 3×3 每个区块，改了哪些格子、改成什么；v29：放下的刷怪笼、箱子（下标 → 里面是什么）；v32：结构里自带的生物 */
+export type Decoration = { idx: Int32Array; ids: Uint16Array; entities?: [number, BlockEntity][]; mobs?: MadeMob[] }[]
 
 const NAMES = NAME_BY_STATE
 /** 按方块 ID 预先算好的性质（高度图用） */
@@ -112,7 +112,9 @@ export class ChunkSource {
     const reg = wg.registry
     const hasData = reg.placedFeature.size > 0 && biomes.possible.some((b) => reg.biome.has(b))
     this.features = hasData ? new FeatureRegistry(reg) : null
-    this.structures = new Structures(wg.seed, biomes.possible, (qx, qy, qz) => biomes.noiseBiome(qx, qy, qz), { defs: reg.structureDef, sets: reg.structureSet }, settingsId === 'demo:nether_lite')
+    // demo: 开头的（我们自己画的哨站）只在公开版的简化世界里有，原版的世界不能多出东西来
+    // 下界、末地的地形只有 128 格高，可是维度有 256 格：结构拼多高看的是维度
+    this.structures = new Structures(wg.seed, biomes.possible, (qx, qy, qz) => biomes.noiseBiome(qx, qy, qz), { defs: reg.structureDef, sets: [...reg.structureSet].filter(([id]) => !id.startsWith('demo:') || settingsId.startsWith('demo:')), pools: reg.templatePool, templates: reg.structure, processors: reg.processorList, minY: s.minY, height: Math.max(s.height, 256), ground: s.height, surface: (x, z) => this.proto(x >> 4, z >> 4).worldSurfaceWG[(z & 15) * 16 + (x & 15)] + s.minY }, settingsId === 'demo:nether_lite')
     if (this.features) {
       // v14：群系修改器按 id 排序依次用上（mod 往群系里加的地物）
       const modifiers = [...reg.biomeModifier].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, m]) => m as BiomeModifier)
@@ -229,7 +231,10 @@ export class ChunkSource {
       const i = slot(x, z)
       if (i >= 0) entities[i].set(index(x, y, z), be)
     }
+    const mobs: MadeMob[] = []
     const notes: StructureNotes = {
+      block: note,
+      mob: (m) => void mobs.push(m),
       spawner: (x, y, z, mob) => note(x, y, z, { kind: 'spawner', items: [], mob, delay: 20 }),
       chest: (x, y, z, table, seed) => note(x, y, z, { kind: 'chest', items: new Array(27).fill(null), loot: { table, seed: seed.toString() } })
     }
@@ -322,6 +327,7 @@ export class ChunkSource {
         }
       const out: Decoration[number] = { idx: Int32Array.from(idx), ids: Uint16Array.from(ids) }
       if (entities[i].size) out.entities = [...entities[i]]
+      if (i === 4 && mobs.length) out.mobs = mobs // 结构只往自己这个区块里放
       return out
     })
     this.decorations.set(k, d)
@@ -345,8 +351,13 @@ export class ChunkSource {
     const all = new Map<number, BlockEntity>()
     for (const part of this.partsOf(cx, cz, cx, cz)) for (const [i, be] of part.entities ?? []) all.set(i, be)
     return [...all]
-      .filter(([i, be]) => NAMES[blocks[i]] === `minecraft:${be.kind}`)
+      .filter(([i, be]) => createBlockEntity(NAMES[blocks[i]])?.kind === be.kind)
       .map(([i, be]) => [cx * 16 + (i & 15), (i >> 8) + this.s.minY, cz * 16 + ((i >> 4) & 15), be])
+  }
+
+  /** v32：结构里自带的生物（堡垒遗迹里的猪灵） */
+  madeMobs(cx: number, cz: number): MadeMob[] {
+    return this.partsOf(cx, cz, cx, cz).flatMap((p) => p.mobs ?? [])
   }
 
   /** 周围 3×3 个区块的装饰里，落在 (cx, cz) 的那些，按叠的顺序 */

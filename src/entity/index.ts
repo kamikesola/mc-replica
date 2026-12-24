@@ -20,7 +20,8 @@ import { dismountSpot, Minecart, type CartBody, type CartSave, type CartWorld } 
 import { shouldDespawn, spawnMonsters, type NaturalWorld } from './natural'
 import { createMob, loadMob } from './bestiary'
 import { naturalSize, Slime } from './slime'
-import { HOLDING, isAnimalKind, type MobKind } from './types'
+import { HOLDING, isAnimalKind, isMobKind, type MobKind } from './types'
+import type { MadeMob } from '../terrain/worldgen/structure/piece'
 import { Hoglin } from './hoglin'
 
 /**
@@ -109,11 +110,12 @@ export class EntityManager {
    * Worker 算出来的区块生成动物：我们做了的（猪、牛、羊、鸡）放下去，别的（马、兔子……）先不要。
    * 羊的颜色、是不是幼崽原版用的是世界的随机数（finalizeSpawn），这里按同样的概率随机：一群里第一只总是大的，后面每只 5% 是幼崽
    */
-  onSpawns = (cx: number, cz: number, list: SpawnedMob[]): void => {
+  onSpawns = (cx: number, cz: number, list: SpawnedMob[], made: MadeMob[] = []): void => {
     const key = `${cx},${cz}`
     if (this.spawned.has(key)) return
     this.spawned.add(key)
     this.touched.add(key)
+    for (const m of made) this.putMade(m)
     let first = true
     for (const s of list) {
       if (!isAnimalKind(s.type)) continue
@@ -127,6 +129,39 @@ export class EntityManager {
       first = false
       this.mobs.push(m)
     }
+  }
+
+  /**
+   * 结构模板里自带的一只（v32，原版 StructureTemplate.placeEntities）：先按存着的来，再按“结构里刷的”打扮一遍
+   * （猪灵不会变成小的、也不换武器，盔甲看运气）。不认识的种类不放
+   */
+  putMade(s: MadeMob): Mob | null {
+    const kind = s.type.replace('minecraft:', '')
+    if (!isMobKind(kind)) return null
+    const m = createMob(kind, s.x, s.y, s.z, s.yaw)
+    const n = s.nbt
+    if (Number(n.Age ?? 0) < 0 || n.IsBaby) {
+      m.age = Math.min(Number(n.Age ?? -24000), -1) || -24000
+      m.syncBody()
+    }
+    const item = (o: unknown): ItemStack | null => ((o as { id?: string })?.id ? { item: (o as { id: string }).id, count: Number((o as { count?: number }).count ?? 1) } : null)
+    if (m.gear) {
+      const [main, off] = (n.HandItems ?? []) as unknown[]
+      m.gear.main = item(main) ?? m.gear.main
+      m.gear.off = item(off)
+      ;((n.ArmorItems ?? []) as unknown[]).forEach((a, i) => (m.gear!.armor[i] = item(a)))
+    }
+    if (m instanceof Piglin) {
+      m.cannotHunt = !!n.CannotHunt
+      m.outfit(Math.random, true)
+    } else m.outfit(Math.random)
+    if (m instanceof Hoglin) m.cannotBeHunted = !!n.CannotBeHunted
+    if (m instanceof Slime) m.setSize(Number(n.Size ?? 0) + 1)
+    if (kind === 'sheep') m.color = Number(n.Color ?? 0)
+    m.kept = !!n.PersistenceRequired
+    this.mobs.push(m)
+    this.touched.add(chunkKey(m.pos))
+    return m
   }
 
   /** 新放一只（刷怪蛋、繁殖……；现在只有调试用：浏览器控制台里 game.control.entities.summon('zombie', x, y, z)） */

@@ -1,0 +1,14 @@
+{
+  "key": {
+    "J": {"block": "jigsaw[orientation=down_south]", "name": "demo:spot", "pool": "empty", "final": "air", "joint": "rollable"},
+    "M": {"mob": "piglin", "holding": "crossbow"}
+  },
+  "layers": [
+    [
+      "J"
+    ],
+    [
+      "M"
+    ]
+  ]
+}

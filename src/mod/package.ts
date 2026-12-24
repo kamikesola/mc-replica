@@ -1,5 +1,8 @@
 import { validateMod, type ModManifest, type ModPackage, type ModTextureDef } from './content'
 import { decodePng } from './png'
+import { inflate } from './zip'
+import { readNbt } from '../save/nbt'
+import { packNbt } from '../terrain/worldgen/structure/templateFile'
 
 /**
  * 一堆文件（ZIP 解出来的，或者选的文件夹）→ 一个 mod（v15）。
@@ -10,6 +13,7 @@ import { decodePng } from './png'
  *
  * 读哪些文件：
  *   data/**\/*.json                              原样读进 files（配方、战利品表、标签、世界生成……）
+ *   data/<ns>/structure/**\/*.nbt（v32）          → 原版的结构模板，转成 JSON（同名的 .json 优先）
  *   assets/<ns>/textures/{block,item}/<名字>.png → 纹理 "<ns>:<名字>"（mod.json 里同名的纹理优先）
  *   mod.json 的 script（v16）→ 脚本的源代码
  *
@@ -118,6 +122,16 @@ export async function packageFromFiles(input: Map<string, Uint8Array>, fileName:
 
   const data: Record<string, unknown> = {}
   for (const [path, b] of files) if (path.startsWith('data/') && path.endsWith('.json')) data[path] = parseJson(path, b)
+  // v32：原版的结构模板（结构方块存出来的 .nbt）。1.21 以前的文件夹叫 structures
+  for (const [path, b] of files) {
+    const m = /^(data\/[^/]+\/)structures?\/(.+)\.nbt$/.exec(path)
+    if (!m) continue
+    try {
+      data[`${m[1]}structure/${m[2]}.json`] ??= packNbt(readNbt(b[0] === 0x1f && b[1] === 0x8b ? await inflate(b, 'gzip') : b))
+    } catch (e) {
+      warnings.push(`${path}：读不了（${e instanceof Error ? e.message : String(e)}）`)
+    }
+  }
 
   const textures: Record<string, ModTextureDef> = {}
   for (const [path, b] of [...files].sort(([a], [c]) => (a < c ? -1 : 1))) {

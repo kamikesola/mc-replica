@@ -1,0 +1,1 @@
+{"type": "minecraft:jigsaw", "biomes": ["minecraft:nether_wastes"], "step": "surface_structures", "spawn_overrides": {}, "start_pool": "t32:start", "use_expansion_hack": false, "size": 4, "start_height": {"absolute": 60}, "start_jigsaw_name": "t32:first", "max_distance_from_center": 30}

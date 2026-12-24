@@ -10,7 +10,7 @@ import { LegacyRandomSource } from '../terrain/worldgen/random/LegacyRandomSourc
 import { Arrow } from './arrow'
 import { kindOf, lasting, once, oneOf, rest, seen, when, type Behavior, type Foe, type Sensor, type Tick } from './brain'
 import { BrainMob } from './brainMob'
-import { awayFrom, chase, dodge, forgetIf, inRange, look, lookAtSomeone, melee, seconds, senseHurt, senseItems, senseMobs, sensePlayer, startAttacking, stopAttacking, stroll, visit, walk, walkTo, walkWhereLooking } from './brainParts'
+import { awayFrom, chase, dodge, forgetIf, inRange, look, lookAtSomeone, melee, seconds, senseHurt, senseItems, senseMobs, sensePlayer, startAttacking, stopAttacking, stroll, strollAround, strollHome, visit, walk, walkTo, walkWhereLooking } from './brainParts'
 import { approachDeg, emptyGear, type Gear, type Mob, type MobSave, type MobWorld } from './mob'
 import { mobTarget, type HostileWorld } from './monster'
 
@@ -25,7 +25,7 @@ import { mobTarget, type HostileWorld } from './monster'
  *   怕灵魂火（火把、灯笼、营火），怕僵尸猪灵和僵尸疣猪兽。
  *   离开下界 15 秒（300 tick）变成僵尸猪灵。
  * 小猪灵：不打人不交易，看见凋灵骷髅就跑，跑得快 1/5。
- * 蛮兵：血 50，拿金斧（7 + 6）。只管打：金盔甲没用，不捡东西，不怕灵魂火，不打猎。
+ * 蛮兵：血 50，拿金斧（7 + 6）。只管打：金盔甲没用，不捡东西，不怕灵魂火，不打猎。守着自己站的地方（v32）。
  *
  * 和原版对过（tests/fixtures/piglin31.json）。
  */
@@ -505,7 +505,7 @@ const sensePiglin: Sensor<Piglin> = (t) => {
       if (f.isBaby) piggy ??= f
       else {
         hogs++
-        game ??= f
+        if (!(f as Mob & { cannotBeHunted?: boolean }).cannotBeHunted) game ??= f
       }
     } else if (k === 'piglin_brute') kin.push(f)
     else if (k === 'piglin') {
@@ -780,13 +780,26 @@ export class PiglinBrute extends PiglinKin {
           [lookAtSomeone(() => true, 8), 1],
           [rest(30, 60), 1]
         ]),
-        oneOf<BrainMob>([[stroll(0.6), 2], [visit('piglin', 8, 0.6, 2), 2], [visit('piglin_brute', 8, 0.6, 2), 2], [rest(30, 60), 1]]),
+        oneOf<BrainMob>([[stroll(0.6), 2], [visit('piglin', 8, 0.6, 2), 2], [visit('piglin_brute', 8, 0.6, 2), 2], [strollHome(0.6, 2, 100), 2], [strollAround(0.6, 5), 2], [rest(30, 60), 1]]),
         interact(4)
       ])
       .when('fight', 10, [stopAttacking<PiglinBrute>((t, f) => t.mob.prey(t.world) !== f), chase(1), melee(20)], 'attack_target')
   }
   get hunts(): boolean {
     return false
+  }
+  /** 刚放下的地方就是家（原版 PiglinBruteAi.initMemories）：站岗的蛮兵追完人会走回来 */
+  override outfit(): void {
+    const { x, y, z } = this.pos
+    this.brain.set('home', { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) })
+  }
+  override toJSON(): MobSave {
+    const h = this.brain.get('home')
+    return { ...super.toJSON(), ...(h && { home: [h.x, h.y, h.z] as [number, number, number] }) }
+  }
+  protected override restore(s: MobSave): void {
+    super.restore(s)
+    if (s.home) this.brain.set('home', { x: s.home[0], y: s.home[1], z: s.home[2] })
   }
   override xpReward(): number {
     return 20

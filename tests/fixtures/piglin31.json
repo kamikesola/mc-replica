@@ -69,7 +69,7 @@
 "piglin:8.50,-60,8.50:a:crossbow:-:-"
 ],
 "out": [
-"fight attack_target=p interaction_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/default;fight attack_target=p interaction_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/crossbow_charge;;;;;;;;;;;;;;;;;;;;;;;;;fight attack_target=p interaction_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/crossbow_hold;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;fight attack_target=p interaction_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/default arrow=8.5,-58.31,8.5/1.522374,-0.581505,-0.117409;fight attack_target=p interaction_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/crossbow_charge;;;;;;;;;;;;;;;;;;;;;;;;;fight attack_target=p interaction_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/crossbow_hold;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;"
+"fight attack_target=p interaction_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/default;fight attack_target=p interaction_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/crossbow_charge;;;;;;;;;;;;;;;;;;;;;;;;;fight attack_target=p interaction_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/crossbow_hold;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;fight attack_target=p interaction_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/default arrow=8.5,-58.31,8.5/1.42805,-0.501226,-0.143248;fight attack_target=p interaction_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/crossbow_charge;;;;;;;;;;;;;;;;;;;;;;;;;fight attack_target=p interaction_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/crossbow_hold;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;"
 ]
 },
 "meet_crossbow1": {
@@ -81,7 +81,7 @@
 "piglin:8.50,-60,8.50:a:crossbow:-:-"
 ],
 "out": [
-"fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/default;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/crossbow_charge;;;;;;;;;;;;;;;;;;;;;;;;;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/crossbow_hold;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/default arrow=8.5,-58.31,8.5/1.690752,0.042971,0.115675;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/crossbow_charge;;;;;;;;;;;;;;;;;;;;;;;;;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/crossbow_hold;;;;;;;;;;;;;;;;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/crossbow_hold;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/crossbow_hold;;;;;;;;;;;;;;;;;;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/default arrow=8.5,-58.31,8.5/1.662717,0.119698,0.009662;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/crossbow_charge;;;;;;;"
+"fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/default;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/crossbow_charge;;;;;;;;;;;;;;;;;;;;;;;;;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/crossbow_hold;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/default arrow=8.5,-58.31,8.5/1.584958,0.020264,0.08903;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/crossbow_charge;;;;;;;;;;;;;;;;;;;;;;;;;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/crossbow_hold;;;;;;;;;;;;;;;;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 held=crossbow/-/crossbow_hold;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/crossbow_hold;;;;;;;;;;;;;;;;;;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/default arrow=8.5,-58.31,8.5/1.631366,0.178618,-0.095097;fight attack_target=p look= nearest_targetable_player_not_wearing_gold=p nearest_visible_player=p nearest_visible_targetable_player=p visible_adult_hoglin_count=0 visible_adult_piglin_count=0 walk=1.0/0 held=crossbow/-/crossbow_charge;;;;;;;"
 ]
 },
 "meet_crossbow2": {
@@ -1768,6 +1768,162 @@
 ],
 "out": [
 "idle nearest_repellent=20,-60,8 nearest_visible_adult=1 nearest_visible_player=p nearest_visible_targetable_player=p pacified=@200 visible_adult_hoglin_count=1 visible_adult_piglin_count=0 held=-/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;idle look= nearest_repellent=20,-60,8 nearest_visible_adult=1 nearest_visible_player=p nearest_visible_targetable_player=p pacified=@200 visible_adult_hoglin_count=1 visible_adult_piglin_count=0 held=-/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;idle nearest_repellent=20,-60,8 nearest_visible_adult=1 nearest_visible_player=p nearest_visible_targetable_player=p pacified=@200 visible_adult_hoglin_count=1 visible_adult_piglin_count=0 held=-/-;"
+]
+},
+"brute_home0": {
+"in": [
+"0.0829,0.6402,0.7823,0.8529,0.3689/0.3",
+"80",
+"-",
+"-",
+"piglin_brute:8.50,-60,8.50:a:golden_axe:-:-:8,-60,8"
+],
+"out": [
+"idle walk=0.6/2 held=golden_axe/-;idle held=golden_axe/-;idle walk=0.6/0 held=golden_axe/-;;idle walk=0.6/1 held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;"
+]
+},
+"brute_home1": {
+"in": [
+"0.0251,0.4138,0.4264,0.4867,0.6953,0.5922,0.0302,0.1748,0.1119/0.3",
+"80",
+"-",
+"-",
+"piglin_brute:8.50,-60,8.50:a:golden_axe:-:-:8,-60,8"
+],
+"out": [
+"idle walk=0.6/0 held=golden_axe/-;idle held=golden_axe/-;idle walk=0.6/1 held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;"
+]
+},
+"brute_home2": {
+"in": [
+"0.2287,0.6292,0.7727,0.4267,0.7494,0.1548,0.0726/0.3",
+"80",
+"-",
+"-",
+"piglin_brute:8.50,-60,8.50:a:golden_axe:-:-:9,-60,8"
+],
+"out": [
+"idle walk=0.6/1 held=golden_axe/-;;;;idle held=golden_axe/-;;idle walk=0.6/0 held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;"
+]
+},
+"brute_home3": {
+"in": [
+"0.1360,0.3067,0.6488,0.7609,0.5576,0.7398,0.9133,0.5841,0.7566/0.3",
+"80",
+"-",
+"-",
+"piglin_brute:8.50,-60,8.50:a:golden_axe:-:-:11,-60,8"
+],
+"out": [
+"idle walk=0.6/2 held=golden_axe/-;idle walk=0.6/1 held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;"
+]
+},
+"brute_home4": {
+"in": [
+"0.0958,0.4766,0.7316,0.1372,0.9297,0.4193,0.2625/0.3",
+"80",
+"-",
+"-",
+"piglin_brute:8.50,-60,8.50:a:golden_axe:-:-:12,-60,8"
+],
+"out": [
+"idle walk=0.6/1 held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;"
+]
+},
+"brute_home5": {
+"in": [
+"0.6886,0.6705,0.3720,0.8686,0.5949,0.2266,0.0982,0.3480,0.4153/0.3",
+"80",
+"-",
+"-",
+"piglin_brute:8.50,-60,8.50:a:golden_axe:-:-:13,-60,8"
+],
+"out": [
+"idle held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;"
+]
+},
+"brute_home6": {
+"in": [
+"0.4125,0.0161,0.8610,0.8221,0.8184/0.3",
+"80",
+"-",
+"-",
+"piglin_brute:8.50,-60,8.50:a:golden_axe:-:-:13,-60,8"
+],
+"out": [
+"idle walk=0.6/2 held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;"
+]
+},
+"brute_home7": {
+"in": [
+"0.3753,0.8120,0.8028,0.9129,0.7495,0.6560,0.4249/0.3",
+"80",
+"-",
+"-",
+"piglin_brute:8.50,-60,8.50:a:golden_axe:-:-:40,-60,8"
+],
+"out": [
+"idle held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;idle walk=0.6/2 held=golden_axe/-;idle cant_reach_walk_target_since=1059 walk=0.6/2 held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;"
+]
+},
+"brute_home8": {
+"in": [
+"0.7256,0.7740,0.5938,0.7381,0.3793/0.3",
+"80",
+"-",
+"-",
+"piglin_brute:8.50,-60,8.50:a:golden_axe:-:-:40,-60,8"
+],
+"out": [
+"idle walk=0.6/2 held=golden_axe/-;idle cant_reach_walk_target_since=1002 walk=0.6/2 held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;"
+]
+},
+"brute_home9": {
+"in": [
+"0.0699,0.2579,0.5629,0.1777,0.8912,0.0895,0.7911,0.6371,0.6562/0.3",
+"80",
+"-",
+"-",
+"piglin_brute:8.50,-60,8.50:a:golden_axe:-:-:90,-60,8"
+],
+"out": [
+"idle walk=0.6/2 held=golden_axe/-;idle cant_reach_walk_target_since=1002 walk=0.6/2 held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;"
+]
+},
+"brute_home10": {
+"in": [
+"0.2162,0.1517,0.1154,0.6117,0.9511,0.2155,0.2756,0.2352,0.8185/0.3",
+"80",
+"-",
+"-",
+"piglin_brute:8.50,-60,8.50:a:golden_axe:-:-:107,-60,8"
+],
+"out": [
+"idle walk=0.6/2 held=golden_axe/-;idle cant_reach_walk_target_since=1002 walk=0.6/2 held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;"
+]
+},
+"brute_home11": {
+"in": [
+"0.3179,0.8353,0.8818,0.3877,0.4131/0.3",
+"80",
+"-",
+"-",
+"piglin_brute:8.50,-60,8.50:a:golden_axe:-:-:108,-60,8"
+],
+"out": [
+"idle walk=0.6/0 held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;"
+]
+},
+"brute_home12": {
+"in": [
+"0.7058,0.7401,0.7797,0.3742,0.7828,0.4726,0.7309,0.4237,0.1929/0.3",
+"80",
+"-",
+"-",
+"piglin_brute:8.50,-60,8.50:a:golden_axe:-:-:120,-60,8"
+],
+"out": [
+"idle held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;idle walk=0.6/0 held=golden_axe/-;;;;;;;;;;;;;;;;;;;;;;;;;;"
 ]
 }
 },

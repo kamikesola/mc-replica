@@ -1,0 +1,23 @@
+{
+  "fallback": "demo:outpost/ends",
+  "elements": [
+    {
+      "weight": 5,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "demo:outpost/bridge",
+        "projection": "rigid",
+        "processors": "demo:outpost_wear"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "demo:outpost/bridge_end",
+        "projection": "rigid",
+        "processors": "demo:outpost_wear"
+      }
+    }
+  ]
+}

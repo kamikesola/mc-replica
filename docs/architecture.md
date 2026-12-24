@@ -238,6 +238,27 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 传送门自己刷怪：`growth.ts` 把 `nether_portal` 算进随机刻 → `terrain.hooks.portalMob` → `Control.portalMob`，规则是 `portal.ts` 的 `portalSpawn`
 - 手里拿什么、加多少伤害：`types.ts` 的 `HOLDING`、`WEAPONS`；掉不掉：`heldDrop`
 
+### 拼零件的结构（v32）
+
+要塞是代码画的，堡垒遗迹是数据拼的。三层：
+
+```text
+Structures   放在哪：网格、群系、让开别的结构        structures.ts
+Jigsaw       怎么拼：从第一块开始，一个接口接一块      jigsaw.ts
+Template     每一块：格子、箱子、生物、处理器          template.ts
+```
+
+- `Jigsaw.lay` 只算“哪一块、在哪、转了多少”，不碰方块。`placeJigsaw` 每个区块各放各的，只写自己 16×16 里的
+- 处理器的随机数种子是这一格的坐标，所以一块零件横跨四个区块也对得上。箱子的种子从区块的随机数里抽，顺序是 y、x、z
+- `turnState.ts`：整张“状态 → 转 90° 以后的状态”的表，两万七千种状态一次算好
+- `templateFile.ts`：模板文件的三种写法。手画的和 `.nbt` 都先变成压缩的那种
+- 模板里的生物走 `Decoration.mobs` → `ChunkData.mobs` → `Chunk.made`，区块第一次点亮时 `EntityManager.putMade` 放下。放过没有，和动物用同一个记录（`wantsSpawn`）
+- `demo:` 开头的结构集只在 `demo:` 的世界设置里生效，原版的世界不会多出东西
+- `Terrain.place`（`/place`、脚本）：Worker 用 `Structures.buildAt` 在一片空气里造好，主线程写进世界
+- 还不会的写法一律不造：`terrain_adaptation`、`use_expansion_hack`、`pool_aliases`。零件里的 `terrain_matching`、地物当空的
+
+加一个处理器：`template.ts` 的 `processors` 里加一个 `case`，返回 `(状态, 这一格) => 新状态`，不放返回 -1。
+
 ### 结构、刷怪笼、战利品箱（v29）
 
 结构在“装饰”那一步放，和地物一起走原来的三段任务，调度器一行没改：
@@ -251,7 +272,7 @@ assemble ──► ChunkData.made：[x, y, z, 刷怪笼 | 战利品箱]
 light ─────► settleFences：3×3 个区块都在了，栅栏按邻居算连哪边
 ```
 
-- `worldgen/structure/structures.ts`：`Structures` 每个 `ChunkSource` 一个。结构集、结构从注册表读（`structure_set`、`structure_def`），没有就用代码里自带的下界那一套。只认 `minecraft:fortress` 这一种类型；堡垒遗迹只算“占不占位置”
+- `worldgen/structure/structures.ts`：`Structures` 每个 `ChunkSource` 一个。结构集、结构从注册表读（`structure_set`、`structure_def`），没有就用代码里自带的下界那一套。`minecraft:fortress` 用代码拼，`minecraft:jigsaw` 见上面；没有堡垒遗迹的零件时，只算它占不占位置
 - 没有地物的世界（公开版）只要有结构，`hasFeatures` 也是 `true`，会多走装饰这一步
 - 加一种结构：在 `generate` 里按 `type` 拼出 `pieces`，`placePiece` 里写每一块。坐标系、镜像、打桩在 `piece.ts` 的 `Pen`
 - 放下的刷怪笼、箱子通过 `StructureNotes` 记到 `Decoration[].entities`，地牢（`monsterRoom`）用的也是它。`Terrain.onChunk` 收到 `made`：以前没记过、玩家没动过的才放进 `blockEntities`
@@ -598,6 +619,8 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 | `tests/fortress29.test.ts` | 60 座要塞怎么拼、4 座要塞的每一格、576 个格子里是要塞还是堡垒遗迹、8 个生成好的下界区块、46 个刷怪笼场景、烈焰人开火和飞、50 个战利品箱，和原版服务端对照；简化下界里的要塞、mod 改要塞、地牢、存档（v29） |
 | `tests/nether30.test.ts` | 36 个岩浆怪、46 个恶魂、15 个僵尸猪灵、15 颗大火球、13 次传送门刷怪、121 行方块规则、20 组电荷、雷劈猪、手里的东西，随机数换成“纸带”后和原版服务端对照；自己刷、刷怪笼、存档、掉落（v30） |
 | `tests/piglin31.test.ts` | 140 个场景里每一 tick 在想什么、拿着什么、射和扔出去的东西，40 只猪灵想不想捡 34 样东西，24 次疣猪兽顶人，40 只刚刷出来的穿什么，160 次以物易物，7 次僵尸化，方块规则，和原版服务端对照；存档、掉落、繁殖、怪物还手、弩、和平模式（v31） |
+| `tests/bastion32.test.ts` | 40 座堡垒遗迹、40 座哨站、24 座随机零件怎么拼，20 座的每一格、86 个箱子的种子、307 只生物，全部方块的全部状态转三次，100 个战利品箱，和原版服务端对照。堡垒遗迹的要有原版零件才跑 |
+| `tests/structures32.test.ts` | 手画的模板、mod 包里的 `.nbt`、让开要塞、还不会的不造、神坛贴着地面、生物只放一次、存档、`/place` |
 | `tests/pistons.test.ts` | 462 个活塞场景逐 tick、实体的位置、每个状态推不推得动和原版服务端对照；掉落、推到一半存档、世界边界、mod 拦截（v24）。重放用的小世界在 `tests/circuitBench.ts`，和电路的测试共用 |
 | `tests/circuits.test.ts` | 150 个红石电路逐 tick、每个状态的信号和支撑、阳光探测器、标靶和原版服务端对照；零件掉落、红石线的点、陷阱箱（v23） |
 | `tests/weather.test.ts` | 天气循环、降水、天黑程度、积雪结冰、火、闪电和原版服务端对照；着火和下雨、雷暴刷怪、闪电苦力怕、避雷针的红石、存档、颜色（v20） |

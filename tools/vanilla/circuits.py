@@ -33,11 +33,13 @@ def runs_of(rows):
     return [[n, ';'.join(f'{w}*{k}' for w, k in l)] for n, l in byname.items()]
 
 
-def run(main='CircuitDump', depth=0, props=''):
-    """跑完所有 commands，返回 {种类: [[列…]…]}；props：server.properties 里另外要写的几行"""
+def run(main='CircuitDump', depth=0, props='', packs=()):
+    """跑完所有 commands，返回 {种类: [[列…]…]}；props：server.properties 里另外要写的几行；packs：装哪些数据包：(目录, 命名空间)（v32）"""
     jar, libs, classes = sys.argv[1:4]
     tmp = tempfile.mkdtemp()
     open(os.path.join(tmp, 'eula.txt'), 'w').write('eula=true\n')
+    for src, ns in packs:
+        subprocess.run([os.path.join(root, 'node_modules', '.bin', 'tsx'), os.path.join(root, 'tools', 'vanilla', 'data-to-pack.ts'), os.path.join(root, src), ns, os.path.join(tmp, 'world', 'datapacks', ns)], check=True)
     open(os.path.join(tmp, 'server.properties'), 'w').write(
         'online-mode=false\nlevel-type=minecraft\\:flat\ngenerate-structures=false\npause-when-empty-seconds=-1\nview-distance=3\nspawn-monsters=false\ndifficulty=normal\nmax-tick-time=-1\nserver-port=25599\n' + props)
     open(os.path.join(tmp, 'cmds.txt'), 'w').write('\n'.join(commands) + '\n')

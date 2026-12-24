@@ -928,6 +928,54 @@ const cryingObsidian = (c: Canvas, r: () => number) => {
   const { edge } = voronoi(6, r)
   for (let y = 0; y < TEX; y++) for (let x = 0; x < TEX; x++) if (edge[y * TEX + x] < 0.8 && r() < 0.6) c.set(x, y, mix(hex(0x5a0ec8), hex(0xb45cff), r()))
 }
+/** 磨制黑石（v32）：四边一圈亮、暗边，中间平平的；凿制的中间刻一个猪鼻子 */
+const polishedBlackstone = (snout: boolean) => (c: Canvas, r: () => number) => {
+  const base = hex(0x35303a)
+  c.fill((x, y) => {
+    const k = x === 0 || y === 0 ? 1.3 : x === 15 || y === 15 ? 0.6 : 1
+    return shade(base, k * (0.92 + r() * 0.16))
+  })
+  if (!snout) return
+  for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) {
+    const rim = x === 3 || x === 12 || y === 3 || y === 12
+    const nostril = y >= 6 && y <= 9 && (x === 5 || x === 6 || x === 9 || x === 10)
+    c.set(x, y, shade(base, (rim ? 0.62 : nostril ? 0.45 : 1.25) * (0.95 + r() * 0.1)))
+  }
+}
+/** 磨制黑石砖（v32）：两皮砖，错半块；裂的多几道黑缝 */
+const blackstoneBricks = (cracked: boolean) => (c: Canvas, r: () => number) => {
+  const tone = Array.from({ length: 4 }, () => 0.88 + r() * 0.24)
+  c.fill((x, y) => {
+    const row = y >> 3
+    const u = (x + row * 8) & 15
+    const v = y & 7
+    if (v === 7 || u === 15) return shade(hex(0x16131a), 0.85 + r() * 0.3)
+    const lit = v === 0 || u === 0 ? 1.28 : v === 6 || u === 14 ? 0.78 : 1
+    return shade(hex(0x37313c), tone[row * 2 + (u >> 3)] * lit * (0.93 + r() * 0.14))
+  })
+  if (cracked) for (let i = 0; i < 4; i++) {
+    let x = 2 + Math.floor(r() * 12)
+    for (let y = (i >> 1) * 8; y < (i >> 1) * 8 + 7; y++) {
+      c.set(x, y, hex(0x121016))
+      x = Math.max(0, Math.min(15, x + Math.floor(r() * 3) - 1))
+    }
+  }
+}
+/** 磁石（v32）：石头框，上面一个指针 */
+const lodestone = (top: boolean) => (c: Canvas, r: () => number) =>
+  c.fill((x, y) => {
+    const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5))
+    if (d > 7) return shade(hex(0x6c6c70), 0.85 + r() * 0.2)
+    if (d > 5) return shade(hex(0x9a9a9e), 0.92 + r() * 0.12)
+    const needle = top && Math.abs(x - 7.5) + Math.abs(y - 7.5) / 2.5 < 2.2
+    return shade(hex(needle ? (y < 8 ? 0xb8443c : 0xd8d8dc) : 0x4c4c52), 0.92 + r() * 0.12)
+  })
+/** 灯笼（v32）：左右两根黑框，中间是火光。只有中间那 6 × 5 格露在外面 */
+const lantern = (c: Canvas, r: () => number) =>
+  c.fill((x, y) => {
+    if (x <= 5 || x >= 10) return shade(hex(0x3a3f4e), 0.85 + r() * 0.25)
+    return mix(hex(0xf08a24), hex(0xfff0a8), Math.max(0, 1 - Math.hypot(x - 7.5, (y - 12) * 0.8) / 3.2) * (0.85 + r() * 0.15))
+  })
 /** 镶金黑石（v31） */
 const gildedBlackstone = (c: Canvas, r: () => number) => {
   rocky(0x2a2428, 0.8, 1.25)(c, r)
@@ -1530,6 +1578,14 @@ export const PAINTERS = {
   raw_gold_block: rocky(0xdca032, 0.78, 1.25),
   crying_obsidian: cryingObsidian,
   gilded_blackstone: gildedBlackstone,
+  // v32
+  polished_blackstone: polishedBlackstone(false),
+  chiseled_polished_blackstone: polishedBlackstone(true),
+  polished_blackstone_bricks: blackstoneBricks(false),
+  cracked_polished_blackstone_bricks: blackstoneBricks(true),
+  lodestone_top: lodestone(true),
+  lodestone_side: lodestone(false),
+  lantern,
   // v25
   rail: rail(0xa8a8ac),
   rail_corner: railCorner,

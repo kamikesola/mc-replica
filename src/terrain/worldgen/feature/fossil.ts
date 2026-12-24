@@ -5,6 +5,7 @@
 import { blockName, isAir, parseState, propOfState, withProp, type WorldGenLevel } from './core'
 import { inTag } from './tags'
 import type { FeaturePlacer } from './placement'
+import { listCells, type PackedTemplate } from '../structure/templateFile'
 import type { RandomSource } from '../random/RandomSource'
 
 interface Template {
@@ -88,7 +89,11 @@ function placeTemplate(l: WorldGenLevel, r: RandomSource, t: Template, ox: numbe
 }
 
 export function fossil(cfg: Record<string, unknown>, structure: (id: string) => unknown, processorList: (id: string) => unknown): FeaturePlacer {
-  const load = (ids: string[]) => ids.map((id) => structure(id.includes(':') ? id : `minecraft:${id}`) as Template | undefined)
+  const load = (ids: string[]) =>
+    ids.map((id): Template | undefined => {
+      const t = structure(id.includes(':') ? id : `minecraft:${id}`) as PackedTemplate | undefined
+      return t && { size: t.size, palette: t.palette, blocks: listCells(t) }
+    })
   const fossils = load(cfg.fossil_structures as string[])
   const overlays = load(cfg.overlay_structures as string[])
   const procList = (j: unknown) => processors(typeof j === 'string' ? processorList(j.includes(':') ? j : `minecraft:${j}`) : j)

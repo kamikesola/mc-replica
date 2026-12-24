@@ -195,14 +195,21 @@ const handlers: { [M in Method]: Handler<M> } = {
         }
     // v29：伸到这个区块里来的要塞：里面刷的是另一张表
     const src = chunkSource(wg, settingsId, settings)
-    const near = src.structures.touching(p.cx, p.cz)
-    const fortress = near.length ? { ...structureBoxes(near, p.cx, p.cz), monsters: src.structures.monstersOf(near[0].id) } : undefined
+    const near = src.structures.touching(p.cx, p.cz).filter((s) => src.structures.monstersOf(s.id))
+    const own = near.length ? src.structures.monstersOf(near[0].id)! : null
+    const fortress = own ? { ...structureBoxes(near, p.cx, p.cz, own.rule), monsters: own.monsters } : undefined
     return [{ lists, cells, slimy, costs, fortress }, [cells.buffer]]
   },
 
   locate(wg, p) {
     if (!settings) throw new Error('还没有 init')
     return [chunkSource(wg, settingsId, settings).structures.nearest(p.x, p.z, p.id), []]
+  },
+
+  build(wg, p) {
+    if (!settings) throw new Error('还没有 init')
+    const r = chunkSource(wg, settingsId, settings).structures.buildAt(p.kind, p.id, p.x, p.y, p.z, p.rot)
+    return [r, r ? [r.cells.buffer, r.legs.buffer] : []]
   },
 
   f3(wg, p) {

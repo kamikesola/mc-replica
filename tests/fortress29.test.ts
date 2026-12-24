@@ -106,7 +106,9 @@ test('每一块的方块：整座放在高低不平的地上，每个区块和�
           if (intersects(p.box, limit))
             placePiece(p, level, limit, r, {
               chest: (x, y, z, _t, seed) => void notes.push(`${x},${y},${z},${/facing=(\w+)/.exec(fullStateName(get(x, y, z)))![1]},${seed}`),
-              spawner: (x, y, z, mob) => void notes.push(`${x},${y},${z},spawner,${mob}`)
+              spawner: (x, y, z, mob) => void notes.push(`${x},${y},${z},spawner,${mob}`),
+              block: () => {},
+              mob: () => {}
             })
       }
     // 地形里撒的箱子没有战利品（种子 0）
@@ -158,19 +160,21 @@ test('哪里有要塞：每个格子抽中的是要塞还是堡垒遗迹（要�
   for (const s of want) {
     const [cx, cz, id, count, ...box] = s.split(',')
     const st = src.structures.startAt(+cx, +cz)
-    if (id !== 'fortress') {
-      assert.equal(st, null, s)
+    // v32：有零件的话，堡垒遗迹也拼出来比；没有就空着
+    if (id !== 'fortress' && !wg.registry.templatePool.has('minecraft:bastion/starts')) {
+      assert.ok(!st, s)
       continue
     }
     assert.ok(st, s)
+    assert.equal(st.id, `minecraft:${id}`)
     assert.deepEqual([st.pieces.length, st.box.x0, st.box.y0, st.box.z0, st.box.x1, st.box.y1, st.box.z1], [+count, ...box.map(Number)], s)
-    got++
+    if (id === 'fortress') got++
   }
   assert.equal(want.length, n * n) // 每个格子都有一个
   assert.equal(got, forts.size)
   // 最近的一座：和一个一个量的一样
   for (const [x, z] of [[0, 0], [5000, -3000], [-700, 12], [x0 * 100, z0 * 50]]) {
-    const near = src.structures.nearest(x, z)!
+    const near = src.structures.nearest(x, z, 'minecraft:fortress')!
     assert.ok(forts.has([...forts].find((s) => s.startsWith(`${near.x / 16},${near.z / 16},`))!))
   }
 })
@@ -376,7 +380,7 @@ test('公开版的简化下界也有要塞：格子里都是要塞；三段任�
   assert.equal(src.structures.nearest(0, 0, 'minecraft:village'), null)
   // 27 × 27 个区块一格，每格都有
   for (let gx = -2; gx < 2; gx++) for (let gz = -2; gz < 2; gz++) assert.ok(src.structures.nearest(gx * 432 + 200, gz * 432 + 200, undefined, 1))
-  const throne = start.pieces.find((p) => p.kind === 'throne') ?? start.pieces[0]
+  const throne = start.pieces.find((p) => 'kind' in p && p.kind === 'throne') ?? start.pieces[0]
   const [cx, cz] = [throne.box.x0 >> 4, throne.box.z0 >> 4]
   const made: string[] = []
   const memo = <T>(f: (a: number, b: number) => T) => {
@@ -434,8 +438,8 @@ test('数据包、mod 能改要塞：隔多远一座、长在哪个群系、里�
   const k = keeps.nearest(0, 0, 'test:keep')!
   assert.equal(k.id, 'test:keep')
   assert.deepEqual([...keeps.stepsAt(k.x / 16, k.z / 16).keys()], [4])
-  assert.deepEqual(keeps.monstersOf('test:keep').map((m) => m.type), ['minecraft:witch'])
-  assert.equal(keeps.monstersOf('minecraft:fortress'), FORTRESS_MONSTERS)
+  assert.deepEqual(keeps.monstersOf('test:keep')!.monsters.map((m) => m.type), ['minecraft:witch'])
+  assert.equal(keeps.monstersOf('minecraft:fortress')!.monsters, FORTRESS_MONSTERS)
 })
 
 test('伸得最远的一块离起点 8 个区块：那个区块也要有它；再远的原版不管', () => {

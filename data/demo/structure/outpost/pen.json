@@ -1,0 +1,93 @@
+{
+  "key": {
+    "#": "polished_blackstone_bricks",
+    "B": "blackstone",
+    "l": "lantern[hanging=false]",
+    "s": "polished_blackstone_brick_slab[type=bottom]",
+    "n": "crimson_nylium",
+    "1": {"block": "jigsaw[orientation=north_up]", "name": "demo:bridge", "pool": "empty", "final": "polished_blackstone_bricks"},
+    "d": {"block": "jigsaw[orientation=down_south]", "name": "demo:leg", "pool": "demo:outpost/legs", "final": "polished_blackstone_bricks", "joint": "rollable"},
+    "h": {"block": "jigsaw[orientation=up_south]", "name": "demo:spot", "pool": "demo:outpost/hoglins", "final": "crimson_nylium", "joint": "rollable"},
+    "C": {"block": "chest[facing=north]", "loot": "minecraft:chests/bastion_hoglin_stable"}
+  },
+  "layers": [
+    [
+      "#####1#####",
+      "#dnnnnnnnd#",
+      "#nnnnnnnnn#",
+      "#nnhnnnhnn#",
+      "#nnnnnnnnn#",
+      "#nnnnnnnnn#",
+      "#nnnnhnnnn#",
+      "#nnnnnnnnn#",
+      "#nnnnnnnnn#",
+      "#dnnnnnnnd#",
+      "###########"
+    ],
+    [
+      "B###...###B",
+      "#.........#",
+      "#.........#",
+      "#.........#",
+      "#.........#",
+      "#.........#",
+      "#.........#",
+      "#.........#",
+      "#..BBBBB..#",
+      "#.........#",
+      "B#########B"
+    ],
+    [
+      "B###...###B",
+      "#.........#",
+      "#.........#",
+      "#.........#",
+      "#.........#",
+      "#.........#",
+      "#.........#",
+      "#.........#",
+      "#....C....#",
+      "#.........#",
+      "B#########B"
+    ],
+    [
+      "Bsss...sssB",
+      "s.........s",
+      "s.........s",
+      "s.........s",
+      "s.........s",
+      "s.........s",
+      "s.........s",
+      "s.........s",
+      "s.........s",
+      "s.........s",
+      "BsssssssssB"
+    ],
+    [
+      "B.........B",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "B.........B"
+    ],
+    [
+      "l.........l",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "l.........l"
+    ]
+  ]
+}

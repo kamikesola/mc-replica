@@ -10,7 +10,7 @@ import { clampedMap, nextIntBetween } from '../math/Mth'
 import { NormalNoise, type NoiseParameters } from '../noise/NormalNoise'
 import { LegacyRandomSource } from '../random/LegacyRandomSource'
 import type { RandomSource } from '../random/RandomSource'
-import type { StructureNotes } from '../structure/fortress'
+import type { StructureNotes } from '../structure/piece'
 
 // ---------------------------------------------------------------- 世界接口
 

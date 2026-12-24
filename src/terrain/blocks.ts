@@ -466,6 +466,17 @@ const perVanillaState = <T>(v: T | T[], i: number): T => (Array.isArray(v) ? v[i
 
 /** 没有资源包时用哪张程序纹理 */
 const PROC_TEXTURES: [RegExp, TextureName, TextureName?][] = [
+  // v32：堡垒遗迹的砖
+  [/^cracked_polished_blackstone_bricks$/, 'cracked_polished_blackstone_bricks'],
+  [/^chiseled_polished_blackstone$/, 'chiseled_polished_blackstone'],
+  [/^polished_blackstone_brick/, 'polished_blackstone_bricks'],
+  [/^polished_blackstone/, 'polished_blackstone'],
+  [/^blackstone_/, 'blackstone'],
+  [/^lodestone$/, 'lodestone_top', 'lodestone_side'],
+  [/^(soul_)?lantern$/, 'lantern'],
+  [/^chain$/, 'anvil'],
+  // 石头类的台阶、楼梯以前都画成了木板
+  [/^(?!.*(sandstone|nether_brick)).*(stone|cobble|brick|andesite|diorite|granite|tuff|deepslate|quartz|prismarine|purpur).*_(slab|stairs)$/, 'cobblestone'],
   // v31：猪灵喜欢的、换来的
   [/^gold_block$/, 'gold_block'],
   [/^raw_gold_block$/, 'raw_gold_block'],
@@ -564,7 +575,7 @@ for (const d of modBlocks()) {
 
 const CROP_TEXTURE = /^minecraft:(wheat|carrots|potatoes|beetroots|nether_wart|(?:attached_)?(?:melon|pumpkin)_stem)$/
 /** v22：用小盒子拼出来的方块（mesh/boxes.ts） */
-const BOXES = /^minecraft:(\w+_(stairs|fence|fence_gate|wall|pane)|iron_bars|spawner|hopper|brewing_stand|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block|nether_portal)$/
+const BOXES = /^minecraft:((soul_)?lantern|chain|\w+_(stairs|fence|fence_gate|wall|pane)|iron_bars|spawner|hopper|brewing_stand|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block|nether_portal)$/
 // v13：没有资源包时床和梯子的画法（原版的床是方块实体，没有方块模型；梯子原来画成了十字）
 BLOCKS.forEach((info, b) => {
   const name = NAME_BY_BLOCK[b] ?? ''

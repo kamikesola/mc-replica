@@ -2,6 +2,32 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v32 · 堡垒遗迹
+
+文章：[docs/articles/v32-堡垒遗迹.md](docs/articles/v32-堡垒遗迹.md) · 日志：[docs/notes/v32-notes.md](docs/notes/v32-notes.md)
+
+**新增**
+
+- 拼零件的结构（`src/terrain/worldgen/structure/`）：`template.ts` 结构模板和处理器，`jigsaw.ts` 一块接一块地拼
+- 堡垒遗迹：四种都有，里面的猪灵、蛮兵、疣猪兽、刷怪笼、四种战利品箱。要原版的零件数据
+- 猪灵哨站（`data/demo/structure/outpost/`）：自己画的，放在公开版的简化下界里
+- 蛮兵记得自己从哪来，走远了会往回走（`home` 记忆）
+- 命令 `/place structure|template`；`/locate` 能找堡垒遗迹、哨站和 mod 的结构
+- mod：自己画结构。零件可以是手画的 JSON，也可以是原版结构方块存的 `.nbt`；脚本多了 `mc.world.placeStructure`、`placeTemplate`；示例 mod `rubies` 多了一座神坛
+- 没有资源包时，磨制黑石和它的砖、磁石、灯笼、铁链有了自己的样子，生肉、熟肉、锻造模板、猪步舞唱片有了图标
+- `tools/vanilla/structures-to-json.ts` 能直接读 `server.jar`；`data-to-pack.ts` 把自己画的结构变成原版能装的数据包
+- 和原版服务端对照：104 座怎么拼，20 座的每一格
+
+**修正**
+
+- 没有资源包时，石头类的台阶和楼梯画成了木板
+
+**已知问题**
+
+- 村庄、前哨站、远古城市、试炼密室还不能造：它们要让地形跟着变，或者零件要跟着地面起伏
+- 下界合金升级模板拿到了没处用，锻造台还没做
+- 小猪灵不骑疣猪兽，猪灵不开门
+
 ## v31 · 猪灵和疣猪兽
 
 文章：[docs/articles/v31-猪灵和疣猪兽.md](docs/articles/v31-猪灵和疣猪兽.md) · 日志：[docs/notes/v31-notes.md](docs/notes/v31-notes.md)

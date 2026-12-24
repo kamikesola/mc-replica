@@ -122,6 +122,7 @@ function fakeWorld() {
       weather.bolts.push([x, y, z, visualOnly])
       return true
     },
+    place: async (kind, id, x, y, z, rot) => (id === 'my:none' ? null : (falls.push(['放', kind, id, x, y, z, rot]), { blocks: 12, skipped: id === 'my:far' ? 3 : 0, mobs: 2 })),
     fall: (x, y, z) => y > 0 && !!falls.push([x, y, z]),
     container: (x, y, z) => (y === 3 ? { size: box.length, get: (i) => box[i], set: (i, st) => void (box[i] = st), changed: () => void falls.push(['存', x, z]) } : null),
     insert: (_x, _y, _z, st) => Math.max(0, st.count - 10),
@@ -756,6 +757,9 @@ test('v29：刷怪笼、找结构：getSpawner / setSpawner / findStructure，/l
       `mc.on('spawn', (e) => { if (e.spawner && e.spawner.y === 9) e.cancel() })
        mc.command('cage', (args) => { mc.world.setSpawner(0, 9, 0, args[0], { delay: 5 }); return JSON.stringify([mc.world.getSpawner(0, 9, 0), mc.world.getSpawner(0, 8, 0)]) })
        mc.command('fort', async () => { const r = await mc.world.findStructure('fortress', 10, 20); return r.id + ' ' + r.x })
+       mc.command('hut', async (a) => JSON.stringify(await mc.world.placeTemplate('my:hut', 1.5, 2, -3.5, { rotation: a[0] })))
+       mc.command('far', async () => JSON.stringify(await mc.world.placeStructure('my:far', 1, 2, 3)))
+       mc.command('none', async () => mc.world.placeStructure('my:none', 1, 2, 3))
        mc.command('oops', async () => { throw new Error('坏了') })`
     )
   ])
@@ -768,6 +772,22 @@ test('v29：刷怪笼、找结构：getSpawner / setSpawner / findStructure，/l
   assert.deepEqual(host.input('/fort'), [])
   await settle()
   assert.equal(g.messages.at(-1)![1], 'minecraft:fortress 160')
+  // v32：放结构
+  const say = async (cmd: string): Promise<string> => {
+    host.input(cmd)
+    await settle()
+    return String(g.messages.at(-1)![1])
+  }
+  assert.equal(await say('/hut 90'), '{"blocks":12,"skipped":0,"mobs":2}')
+  assert.deepEqual(g.falls.at(-1), ['放', 'template', 'my:hut', 1, 2, -4, 1])
+  assert.match(await say('/hut sideways'), /旋转只能是/)
+  assert.equal(await say('/far'), '{"blocks":12,"skipped":3,"mobs":2}')
+  assert.match(await say('/none'), /没有这个结构.*my:none/)
+  assert.match(await say('/place template my:hut ~1 64 0 counterclockwise_90'), /放好了 my:hut：12 格、2 只生物$/)
+  assert.deepEqual(g.falls.at(-1), ['放', 'template', 'my:hut', Math.floor(g.state.x + 1), 64, 0, 3])
+  assert.match(await say('/place structure my:far'), /有 3 格在没加载的区块里/)
+  assert.match(await say('/place structure my:none'), /没有这个结构/)
+  assert.match(await say('/place hut'), /用法/)
   host.input('/locate structure fortress')
   await settle()
   assert.match(String(g.messages.at(-1)![1]), /minecraft:fortress 在 \[160, ~, -48\]/)

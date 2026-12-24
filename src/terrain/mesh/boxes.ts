@@ -131,6 +131,19 @@ function make(s: number): Box[] {
     const posts = [at([0, 5 - low, 7, 2, 16 - low, 9], own), at([14, 5 - low, 7, 16, 16 - low, 9], own)]
     return turn(p('open') === 'true' ? [...posts, ...bar(0, 1, 2, 7), ...bar(14, 1, 16, 7)] : [...posts, ...bar(2, 7, 14, 9), at([6, 9 - low, 7, 10, 12 - low, 9], own)], facing)
   }
+  if (name.endsWith('lantern')) {
+    // v32：底板、灯芯、盖子、提手；挂着的高一格，上面有一截链子
+    const up = p('hanging') === 'true' ? 1 : 0
+    const y = (b: number[]): number[] => [b[0], b[1] + up, b[2], b[3], b[4] + up, b[5]]
+    const out = [at(y([5, 0, 5, 11, 1, 11]), 'anvil'), at(y([5, 1, 5, 11, 6, 11]), name === 'lantern' ? 'lantern' : 'light_blue_concrete', SIDE4), at(y([5, 6, 5, 11, 7, 11]), 'anvil'), at(y([6, 7, 6, 10, 9, 10]), 'anvil', [0, 1, 3, 4, 5])]
+    out.push(up ? at([7, 10, 7.5, 9, 16, 8.5], 'anvil', SIDE4) : at([7, 9, 7.5, 9, 11, 8.5], 'anvil', [0, 1, 3, 4, 5]))
+    return out
+  }
+  if (name === 'chain') {
+    // v32：一节横一节竖
+    const links = [0, 1, 2, 3].map((i) => at(i % 2 ? [7.5, i * 4 + 0.3, 6.5, 8.5, i * 4 + 3.7, 9.5] : [6.5, i * 4 - 0.3, 7.5, 9.5, i * 4 + 4.3, 8.5], 'anvil'))
+    return aim(links.map((l) => ({ ...l, box: l.box.map((v) => Math.min(16, Math.max(0, v))) })), p('axis') === 'y' ? 'up' : p('axis') === 'x' ? 'east' : 'north')
+  }
   if (name === 'spawner') return [at([0, 0, 0, 16, 16, 16], 'spawner')] // v29
   if (name === 'honey_block') return [at([0, 0, 0, 16, 16, 16], 'honey_block')]
   if (/piston/.test(name)) {

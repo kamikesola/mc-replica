@@ -48,6 +48,7 @@ import { RandomTicker } from '../terrain/randomTick'
 import { type Dimension, DIMENSION_NAMES, parseDimension } from '../save/dimension'
 import type { WeatherKind } from '../weather/cycle'
 import type { ModPackage } from './content'
+import type { Rot } from '../terrain/turnState'
 
 // ---------------------------------------------------------------- 游戏这边要提供的
 
@@ -167,6 +168,8 @@ export interface GameBridge {
   splash(x: number, y: number, z: number, potion: string, lingering: boolean): void
   /** v29：离 (x, z) 最近的结构（要算，所以是异步的）；这个维度没有返回 null */
   locate(x: number, z: number, id?: string): Promise<{ id: string; x: number; z: number } | null>
+  /** v32：在这里造一座结构、放一块模板（要算，所以是异步的）；没有这个名字返回 null */
+  place(kind: 'structure' | 'template', id: string, x: number, y: number, z: number, rot: Rot): Promise<{ blocks: number; skipped: number; mobs: number } | null>
   /** v29：这一格的刷怪笼；不是刷怪笼返回 null。setSpawner：改成刷这种，不行返回 false */
   spawner(x: number, y: number, z: number): { mob: string; delay: number } | null
   setSpawner(x: number, y: number, z: number, kind: string): boolean
@@ -301,6 +304,13 @@ function enchantHeld(p: PlayerHandle, id: string, level: number): string {
   return enchantName(e.id, level)
 }
 /** 不写命名空间就是 minecraft: */
+/** v32：原版 /place template 的四种写法，或者 0–3（顺时针转几个 90°）、角度 */
+const ROTATIONS: Record<string, Rot> = { none: 0, clockwise_90: 1, 180: 2, counterclockwise_90: 3, 0: 0, 1: 1, 2: 2, 3: 3, 90: 1, 270: 3 }
+const rotation = (v: string | number): Rot => {
+  const r = ROTATIONS[String(v)]
+  if (r === undefined) throw new Error(`旋转只能是 none、clockwise_90、180、counterclockwise_90：${v}`)
+  return r
+}
 const withNs = (id: string) => (id.includes(':') ? id : `minecraft:${id}`)
 
 /** 方块名（可以带属性）+ 额外的属性 → 状态；不认识就抛错 */
@@ -702,14 +712,30 @@ export class ScriptHost {
       'locate',
       async (args) => {
         const name = args[0] === 'structure' ? args[1] : args[0]
-        if (!name) throw new Error('用法：/locate structure fortress')
+        if (!name) throw new Error('用法：/locate structure <结构>，比如 fortress、bastion_remnant')
         const id = withNs(name)
         const p = g.player()
         const r = await g.locate(p.x, p.z, id)
-        if (!r) return `这个维度附近没有 ${id}（现在只有下界要塞 fortress，要到下界去找）`
+        if (!r) return `这个维度附近没有 ${id}（下界有要塞 fortress；堡垒遗迹 bastion_remnant 要有原版数据，公开版里是哨站 demo:outpost）`
         return `最近的 ${id} 在 [${r.x}, ~, ${r.z}]，${Math.round(Math.hypot(r.x - p.x, r.z - p.z))} 格外`
       },
-      { usage: 'structure <结构>', description: '找最近的结构（下界要塞）' }
+      { usage: 'structure <结构>', description: '找最近的结构' }
+    )
+    // v32：原版 /place structure|template
+    this.addCommand(
+      null,
+      'place',
+      async (args) => {
+        const [kind, name] = args
+        if ((kind !== 'structure' && kind !== 'template') || !name || ![2, 5, 6].includes(args.length)) throw new Error('用法：/place <structure|template> <名字> [x y z] [none|clockwise_90|180|counterclockwise_90]')
+        const p = g.player()
+        const [x, y, z] = (args.length > 2 ? coords(args.slice(2, 5), p) : [p.x, p.y, p.z]).map(Math.floor)
+        const id = withNs(name)
+        const r = await g.place(kind, id, x, y, z, rotation(args[5] ?? 'none'))
+        if (!r) throw new Error(`没有这个${kind === 'template' ? '结构模板' : '结构，或者它的零件不全'}：${id}`)
+        return `放好了 ${id}：${r.blocks} 格、${r.mobs} 只生物${r.skipped ? `（有 ${r.skipped} 格在没加载的区块里，没放）` : ''}`
+      },
+      { usage: '<structure|template> <名字> [x y z] [旋转]', description: '在这里造一座结构、放一块结构模板' }
     )
     // v20：原版 /summon，能放我们做了的生物，和闪电
     this.addCommand(
@@ -889,6 +915,17 @@ export class ScriptHost {
       },
       findStructure(id: string, x: number, z: number): Promise<{ id: string; x: number; z: number } | null> {
         return g.locate(num(x, 'x'), num(z, 'z'), withNs(id))
+      },
+      // v32：放结构、放模板；返回放了几格、几只生物
+      async placeStructure(id: string, x: number, y: number, z: number) {
+        const r = await g.place('structure', withNs(id), Math.floor(num(x, 'x')), Math.floor(num(y, 'y')), Math.floor(num(z, 'z')), 0)
+        if (!r) throw new Error(`没有这个结构，或者它的零件不全：${id}`)
+        return r
+      },
+      async placeTemplate(id: string, x: number, y: number, z: number, opts: { rotation?: string | number } = {}) {
+        const r = await g.place('template', withNs(id), Math.floor(num(x, 'x')), Math.floor(num(y, 'y')), Math.floor(num(z, 'z')), rotation(opts.rotation ?? 'none'))
+        if (!r) throw new Error(`没有这个结构模板：${id}`)
+        return r
       },
       explode(x: number, y: number, z: number, power = 4, opts: { fire?: boolean } = {}) {
         const r = num(power, '威力')

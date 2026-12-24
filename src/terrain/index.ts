@@ -30,7 +30,9 @@ import WorkerPool from './worker/pool'
 import { ChunkGenerator } from './generator'
 import { type Dimension, dimensionOf, fixedTime, sunAngle, timeOfDay } from '../sky/formulas'
 import { BlockEntities } from './blockEntities'
-import { brewTick, furnaceTick, isContainer, type BlockEntity, type ChestEntity, type SpawnerEntity } from '../items/containers'
+import type { MadeMob } from './worldgen/structure/piece'
+import type { Rot } from './turnState'
+import { brewTick, createBlockEntity, furnaceTick, isContainer, type BlockEntity, type ChestEntity, type SpawnerEntity } from '../items/containers'
 import type { ItemStack } from '../items/items'
 import { containerAt, hopperTick, type HopperWorld } from '../items/hopper'
 import { maxStack } from '../items/items'
@@ -481,7 +483,7 @@ export default class Terrain {
    * 光照任务顺便按原版算出来，交给 onSpawns（EntityManager）
    */
   wantsSpawn: ((cx: number, cz: number) => boolean) | null = null
-  onSpawns: ((cx: number, cz: number, mobs: SpawnedMob[]) => void) | null = null
+  onSpawns: ((cx: number, cz: number, mobs: SpawnedMob[], made?: MadeMob[]) => void) | null = null
 
   /** 丢掉所有区块重新生成（玩家改动保留） */
   reload(): void {
@@ -595,7 +597,9 @@ export default class Terrain {
         for (let k = 0; k < r.changes.length; k += 2) c.setRaw(r.changes[k], r.changes[k + 1])
         for (let sy = 0; sy < r.meshes.length; sy++) this.setSectionMesh(c, sy, r.meshes[sy])
         this.syncBorders(c)
-        if (r.spawns) this.onSpawns?.(c.cx, c.cz, r.spawns)
+        // v32：结构里自带的（堡垒遗迹里的猪灵）也在这时候放；wantsSpawn 说放过了的不再放
+        if (r.spawns || c.made) this.onSpawns?.(c.cx, c.cz, r.spawns ?? [], c.made ?? [])
+        c.made = null
       })
       .catch((e) => {
         c.lighting = false
@@ -629,6 +633,50 @@ export default class Terrain {
           }
       for (const sy of touched) for (const s of [sy - 1, sy, sy + 1]) if (s >= 0 && s < n.sections.length) this.dirty.add(`${n.cx},${n.cz},${s}`)
     }
+  }
+
+  /**
+   * 在这里造一座结构、放一块模板（v32，/place）：Worker 算出改哪些格子，这里写进世界。没加载的区块里的部分不放
+   * @returns 放了几格、跳过几格、自带哪些生物（调用的人去放）；没有这个名字返回 null
+   */
+  async place(kind: 'structure' | 'template', id: string, x: number, y: number, z: number, rot: Rot): Promise<{ placed: number; skipped: number; mobs: MadeMob[] } | null> {
+    const key = this.info
+    const r = await this.pool.call('build', { kind, id, x, y, z, rot })
+    if (!r) return null
+    if (this.info !== key) throw new Error('放到一半换了世界')
+    let [placed, skipped] = [0, 0]
+    const put = (i: number, a: Int32Array): boolean => {
+      const [px, py, pz] = [a[i], a[i + 1], a[i + 2]]
+      const old = this.getBlock(px, py, pz)
+      if (old === null) {
+        skipped++
+        return false
+      }
+      let s = a[i + 3]
+      // 水里的：能含水的含上
+      const f = FLUIDS[old]
+      if (f.source && f.kind === FluidKind.water && propOf(s, 'waterlogged') === 'false') s = withState(s, { waterlogged: true })
+      if (s !== old && this.writeBlock(px, py, pz, s)) this.fluids.blockChanged(px, py, pz)
+      placed++
+      return true
+    }
+    for (let i = 0; i < r.cells.length; i += 4) put(i, r.cells)
+    // 桥墩：从上往下，碰到实心的停
+    const stopped = new Set<string>()
+    const top = Array.from({ length: r.legs.length / 4 }, (_, i) => i * 4).sort((a, b) => r.legs[b + 1] - r.legs[a + 1])
+    for (const i of top) {
+      const k = `${r.legs[i]},${r.legs[i + 2]}`
+      const old = this.getBlock(r.legs[i], r.legs[i + 1], r.legs[i + 2])
+      if (stopped.has(k)) continue
+      if (old !== null && isSolid(old)) stopped.add(k)
+      else put(i, r.legs)
+    }
+    for (const [bx, by, bz, be] of r.blocks) {
+      const s = this.getBlock(bx, by, bz)
+      if (s !== null && createBlockEntity(NAME_BY_STATE[s])?.kind === be.kind) this.blockEntities.put(bx, by, bz, be)
+    }
+    this.flushRemesh()
+    return { placed, skipped, mobs: r.mobs.filter((m) => this.getChunk(Math.floor(m.x), Math.floor(m.z))) }
   }
 
   /** 离 (x, z) 最近的结构（v29，/locate）：起点那个区块的角 */
@@ -766,6 +814,7 @@ export default class Terrain {
     const key = `${data.cx},${data.cz}`
     this.chunks.set(key, chunk)
     this.lastChunkMs = data.ms
+    chunk.made = data.mobs ?? null
     this.materials.writeTints(data.cx, data.cz, data.tints)
     // v10.3：原版存档的方块实体（这个区块以前没改过时才读；改过的以存档里我们自己存的为准）
     if (data.blockEntities) this.blockEntities.importVanilla(data.cx, data.cz, data.blockEntities)

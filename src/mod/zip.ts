@@ -55,7 +55,7 @@ export async function readZip(data: ArrayBuffer | Uint8Array, filter: ZipFilter 
 }
 
 /** 解压：deflate-raw（ZIP 里的）或 deflate（带 zlib 头，PNG 里的） */
-export async function inflate(data: Uint8Array, format: 'deflate-raw' | 'deflate'): Promise<Uint8Array> {
+export async function inflate(data: Uint8Array, format: 'deflate-raw' | 'deflate' | 'gzip'): Promise<Uint8Array> {
   const stream = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream(format))
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }

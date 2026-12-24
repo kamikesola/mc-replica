@@ -1,7 +1,7 @@
 import { BlockType, NAME_BY_STATE, parseState } from '../../blocks'
 import { reorientChest } from '../feature/terrain'
 import { FastLegacyRandom } from '../random/FastLegacyRandom'
-import { FACINGS, inside, intersects, orientBox, Pen, turn, type Box, type Facing, type StructureLevel } from './piece'
+import { FACINGS, inside, intersects, orientBox, Pen, turn, type Box, type Facing, type StructureLevel, type StructureNotes } from './piece'
 
 /**
  * 下界要塞（v29，原版 NetherFortressPieces，1.21.4）。
@@ -35,12 +35,6 @@ export interface FortressPiece {
 export interface Fortress {
   pieces: FortressPiece[]
   box: Box
-}
-
-/** 生成时顺便要记下来的：刷怪笼刷什么、箱子里是什么 */
-export interface StructureNotes {
-  spawner(x: number, y: number, z: number, mob: string): void
-  chest(x: number, y: number, z: number, table: string, seed: bigint): void
 }
 
 interface Random {

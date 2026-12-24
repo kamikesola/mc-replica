@@ -6,7 +6,9 @@ import type { PalettedData } from '../chunk/PalettedContainer'
 import type { SectionMeshes } from './surface'
 import type { Decoration, Proto } from './pipeline'
 import type { BlockEntity } from '../../items/containers'
-import type { StructureBoxes } from '../worldgen/structure/structures'
+import type { MadeMob } from '../worldgen/structure/piece'
+import type { Rot } from '../turnState'
+import type { Built, StructureBoxes } from '../worldgen/structure/structures'
 
 /**
  * 主线程 ↔ 地形 Worker 的消息格式。
@@ -47,6 +49,8 @@ export interface ChunkData {
   blockEntities?: [number, number, number, BlockEntity][]
   /** 生成的区块里，结构、地牢放下的刷怪笼和箱子（v29） */
   made?: [number, number, number, BlockEntity][]
+  /** 结构里自带的生物（v32） */
+  mobs?: MadeMob[]
 }
 
 export interface Requests {
@@ -95,6 +99,8 @@ export interface Requests {
    * cells 同样的下标，值是 list 的下标
    */
   climate: [{ cx: number; cz: number; heights: Int16Array }, { list: Climate[]; cells: Uint8Array }]
+  /** 凭空造一座结构、放一块模板（v32，/place）；没有这个名字返回 null */
+  build: [{ kind: 'structure' | 'template'; id: string; x: number; y: number; z: number; rot: Rot }, Built | null]
   /** F3 调试屏的 NoiseRouter 一行 */
   f3: [{ x: number; y: number; z: number }, { line: string; biome: string }]
   /** 噪声图面板：以 (cx, cz) 为中心采一张 size×size 的俯视图 */

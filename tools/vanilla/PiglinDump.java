@@ -59,17 +59,20 @@ public class PiglinDump extends NetherDump {
     return st;
   }
 
-  /** 种类:x,y,z[:b][:右手][:左手][:胸甲]；加进世界 */
+  /** 种类:x,y,z[:b][:右手][:左手][:胸甲][:家的 x,y,z]；加进世界 */
   static bvk add(ard level, String s, String tape) throws Exception {
     String[] p = s.split(":");
     boolean baby = p.length > 2 && p[2].equals("b");
-    bvk e = mob(level, p[0], p[1], tape);
+    String[] own = tape.split("/");
+    tape = own[0];
+    bvk e = mob(level, p[0], p[1], own[own.length - 1]);
     if (baby) e.a(true);
     if (e instanceof cnl k) k.x(true);
     if (e instanceof cng k) k.x(true);
     if (p.length > 3) e.a(buu.a, stack(p[3]));
     if (p.length > 4) e.a(buu.b, stack(p[4]));
     if (p.length > 5) e.a(buu.e, stack(p[5]));
+    if (p.length > 6) { String[] h = p[6].split(","); e.eb().a(cem.b, new jq(level.ai(), new ji(Integer.parseInt(h[0]), Integer.parseInt(h[1]), Integer.parseInt(h[2])))); }
     level.b(e);
     if (e instanceof cnl || e instanceof cng || e instanceof cmr) tame(e, Tape.of(tape));
     return e;
@@ -129,9 +132,9 @@ public class PiglinDump extends NetherDump {
   static void piglin(ard level, String[] p, PrintWriter out) throws Exception {
     switch (p[0]) {
       case "mind" -> {
-        // mind 名字 纸带 tick 玩家x,y,z(或 -)[:gold][:手里] 方块 演员;… 事件(tick>做什么;…)：第 0 个演员每 tick 在想什么
+        // mind 名字 纸带[/每只自己的] tick 玩家x,y,z(或 -)[:gold][:手里] 方块 演员;… 事件(tick>做什么;…)：第 0 个演员每 tick 在想什么
         build(level, p[5]);
-        put(dgj.class, "A", level, Tape.of(p[2]));
+        put(dgj.class, "A", level, Tape.of(p[2].split("/")[0]));
         List<bvk> cast = new ArrayList<>();
         List<fbb> home = new ArrayList<>();
         for (String s : p[6].split(";")) {

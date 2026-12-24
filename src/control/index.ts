@@ -534,6 +534,11 @@ export default class Control {
       changeDimension: (to, at) => this.changeDimension(to, at && { kind: 'at', ...at }),
       // v29
       locate: (x, z, id) => this.terrain.locate(x, z, id),
+      // v32
+      place: async (kind, id, x, y, z, rot) => {
+        const r = await this.terrain.place(kind, id, x, y, z, rot)
+        return r && { blocks: r.placed, skipped: r.skipped, mobs: r.mobs.filter((m) => this.entities.putMade(m)).length }
+      },
       spawner: (x, y, z) => {
         const s = this.terrain.getBlock(x, y, z)
         const be = s !== null && NAME_BY_STATE[s] === 'minecraft:spawner' ? this.terrain.blockEntities.getOrCreate(x, y, z, 'minecraft:spawner') : null

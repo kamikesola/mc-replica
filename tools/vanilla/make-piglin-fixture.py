@@ -115,6 +115,9 @@ mind('hog_farther', 140, at(12.5, 8.5), [who('hoglin', 8.5, 8.5), who('cow', 8.5
 mind('hog_ram', 140, at(10.2, 8.5), [who('hoglin', 8.5, 8.5)] + [who('piglin', 8.5 + 1.5 * j, 14.5) for j in range(3)])
 mind('fungus_edge', 60, '-', [who('hoglin', 8.5, 8.5)], blocks=S(16, Y, 8, 'warped_fungus'), t='0.3')
 mind('hog_calm_kin', 140, at(12.5, 13.5), [who('hoglin', 16.5, 8.5), who('hoglin', 8.5, 8.5)], '40>hit:p:1', S(20, Y, 8, 'warped_fungus'))
+# v32：蛮兵守着家：在家旁边溜达、离远了往回走、太远了不管（80 tick 以后钉在原地的会以为自己卡住，不比）
+for i, h in enumerate((8, 8, 9, 11, 12, 13, 13, 40, 40, 90, 107, 108, 120)):
+    mind(f'brute_home{i}', 80, '-', [who('piglin_brute', 8.5, 8.5, main='golden_axe') + f':{h},-60,8'], t=tape(rnd.choice([5, 6, 7, 9])) + '/0.3') # 每只自己的随机数还有别的用处，只能给一个数
 add('turn', 't_admire', who('piglin', 8.5, 8.5, main=SWORD, off='gold_ingot'), 'admire')
 
 if __name__ == '__main__':

@@ -56,6 +56,8 @@ const SHAPES: Record<string, string[]> = {
   // v29：要塞、地牢的箱子里会有的
   horse_armor: ['................', '.....kk.........', '....kllk........', '...kllmmk.......', '..kllmmmmk......', '..klmmkmmmkkkk..', '..kmmk.kmmmmmmk.', '...kk..klmmmmmdk', '.......klmmmmmdk', '......kllmmmmmdk', '......klmmmmmddk', '......klmmkkmmdk', '......kmmdk.kmdk', '......kmdk..kkk.', '.......kk.......', '................'],
   disc: ['................', '................', '....kkkkkkkk....', '..kkmmmmmmmmkk..', '.kmmmdddddmlmmk.', '.kmmdmmmmmmdlmk.', 'kmmdmmcccmmmdmmk', 'kmmdmccwccmmdmmk', 'kmmdmccwccmmdmmk', 'kmmdmmcccmmmdmmk', '.kmldmmmmmmdmmk.', '.kmmldddddmmmmk.', '..kkmmmmmmmmkk..', '....kkkkkkkk....', '................', '................'],
+  // v32：肉，左下角露一截骨头
+  meat: ['................', '................', '......kkkkk.....', '....kkllllmkk...', '...kllwwllmmmk..', '..kllwwlllmmmdk.', '..klllllllmmmdk.', '..kllllllmmmmdk.', '..kmllllmmmmddk.', '...kmmmmmmmddk..', '...kkmmmmdddk...', '..ksskkddddk....', '.kssk..kkkk.....', '.ksk............', '..k.............', '................'],
   apple: ['................', '.........gg.....', '........gk......', '.......sk.......', '....kkkskkkk....', '...kllmkmmmmk...', '..kllmmmmmmmdk..', '..klmmmmmmmmdk..', '..klmmmmmmmmdk..', '..klmmmmmmmmdk..', '..kmmmmmmmmddk..', '...kmmmmmmddk...', '...kmmmmmdddk...', '....kkmkkddk....', '......k..kk.....', '................'],
   template: ['................', '..kkkkkkkkkkkk..', '..kllllllllllk..', '..klmmmmmmmmdk..', '..klmckkkkcmdk..', '..klmkccccmmdk..', '..klmkmmmmkmdk..', '..klmkcccckmdk..', '..klmkmmmmkmdk..', '..klmkcccckmdk..', '..klmkmmmmkmdk..', '..klmckkkkcmdk..', '..klmmmmmmmmdk..', '..kddddddddddk..', '..kkkkkkkkkkkk..', '................'],
   loaf: ['................', '................', '................', '..........kkkk..', '........kkllllk.', '......kkllmcmmk.', '....kkllmcmmmdk.', '...kllmcmmmmdk..', '..kllcmmmmmdk...', '.kllmmmmmddk....', '.klmmmmmddk.....', '.kmmmmddkk......', '.kdddddk........', '..kkkkk.........', '................', '................'],
@@ -157,6 +159,18 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   golden_apple: ['apple', MATERIAL.golden, { g: '#4fae44' }],
   enchanted_golden_apple: ['apple', ['#fff6c8', '#f6d44a', '#c890e0', '#6a2c94'], { g: '#4fae44' }],
   rib_armor_trim_smithing_template: ['template', ['#8a8f98', '#5e636c', '#42464e', '#1e2026'], { c: '#c8543c' }],
+  // v32：堡垒遗迹的箱子里的
+  porkchop: ['meat', ['#ffb8b0', '#ee8f8a', '#c0625f', '#6a2a2a'], { w: '#ffe4dc', s: '#f0e8d8' }],
+  cooked_porkchop: ['meat', ['#e8b880', '#c08a50', '#8c5a2c', '#472a10'], { w: '#f4d8a8', s: '#f0e8d8' }],
+  beef: ['meat', ['#f0625a', '#d03a36', '#982424', '#4a0e10'], { w: '#ffd8d0', s: '#f0e8d8' }],
+  cooked_beef: ['meat', ['#a8704a', '#7c4a2c', '#56301a', '#2a1408'], { w: '#c89870', s: '#f0e8d8' }],
+  mutton: ['meat', ['#f08078', '#d85850', '#a03a36', '#541a1a'], { w: '#ffe8e0', s: '#f0e8d8' }],
+  cooked_mutton: ['meat', ['#c08a58', '#946238', '#684222', '#341e0c'], { w: '#dcb080', s: '#f0e8d8' }],
+  netherite_scrap: ['lump', ['#9a7a6a', '#6a4a40', '#48302a', '#1e1210']],
+  netherite_upgrade_smithing_template: ['template', ['#8a8f98', '#5e636c', '#42464e', '#1e2026'], { c: '#d8a83c' }],
+  snout_armor_trim_smithing_template: ['template', ['#8a8f98', '#5e636c', '#42464e', '#1e2026'], { c: '#e89a9a' }],
+  music_disc_pigstep: ['disc', ['#5a5a5a', '#2c2c2c', '#444444', '#101010'], { c: '#d84a3c' }],
+  piglin_banner_pattern: ['template', ['#fff8e4', '#e8dcbc', '#c0b088', '#6a5c3c'], { c: '#c07a5a' }],
   bread: ['loaf', ['#e8b868', '#c08a3c', '#8e5f22', '#4c300e'], { c: '#f0cf90' }],
   wheat: ['sheaf', ['#f0dc80', '#d8b84a', '#a88428', '#5c4612'], { s: '#a8a040' }],
   wheat_seeds: ['seeds', ['#a8d060', '#6f9a30', '#4c701c', '#26380c']],

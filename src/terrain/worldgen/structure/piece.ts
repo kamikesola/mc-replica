@@ -13,6 +13,8 @@
  * 每个区块都从头跑一遍这一块的代码，出界的方块不放。
  */
 
+import type { BlockEntity } from '../../../items/containers'
+
 /** 包围盒，两头都包含（原版 BoundingBox） */
 export interface Box {
   x0: number
@@ -67,6 +69,25 @@ export function turn(local: Facing, f: Facing): Facing {
   let i = FACINGS.indexOf(local)
   if (f !== 'east' && i % 2 === 0) i = (i + 2) % 4 // 朝南、朝西的先左右镜像：南北对调
   return FACINGS[f === 'south' ? i : (i + 1) % 4] // 朝东、朝西的再顺时针转 90°
+}
+
+/** 生成时顺便要记下来的：刷怪笼刷什么、箱子里是什么；v32：模板里别的方块实体、站着的生物 */
+export interface StructureNotes {
+  spawner(x: number, y: number, z: number, mob: string): void
+  chest(x: number, y: number, z: number, table: string, seed: bigint): void
+  block(x: number, y: number, z: number, be: BlockEntity): void
+  mob(m: MadeMob): void
+}
+
+/** 结构里自带的生物（v32）：区块第一次生成时放下 */
+export interface MadeMob {
+  type: string
+  x: number
+  y: number
+  z: number
+  yaw: number
+  /** 原版 NBT 里我们用得到的几项（HandItems、CannotHunt、Age……） */
+  nbt: Record<string, unknown>
 }
 
 /** 结构往世界里写方块要用的：状态都是编号 */

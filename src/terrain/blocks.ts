@@ -468,6 +468,9 @@ const perVanillaState = <T>(v: T | T[], i: number): T => (Array.isArray(v) ? v[i
 const PROC_TEXTURES: [RegExp, TextureName, TextureName?][] = [
   [/^enchanting_table$/, 'enchanting_table_top', 'enchanting_table_side'],
   [/^redstone_block$/, 'redstone_on'],
+  // v29
+  [/^red_nether_brick/, 'red_nether_bricks'],
+  [/nether_brick/, 'nether_bricks'],
   // v24
   [/^sticky_piston$/, 'piston_front_sticky', 'machine_side'],
   [/^piston(_head)?$/, 'piston_front', 'machine_side'],
@@ -554,7 +557,7 @@ for (const d of modBlocks()) {
 
 const CROP_TEXTURE = /^minecraft:(wheat|carrots|potatoes|beetroots|nether_wart|(?:attached_)?(?:melon|pumpkin)_stem)$/
 /** v22：用小盒子拼出来的方块（mesh/boxes.ts） */
-const BOXES = /^minecraft:(hopper|brewing_stand|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block|nether_portal)$/
+const BOXES = /^minecraft:(\w+_(stairs|fence|fence_gate|wall|pane)|iron_bars|spawner|hopper|brewing_stand|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block|nether_portal)$/
 // v13：没有资源包时床和梯子的画法（原版的床是方块实体，没有方块模型；梯子原来画成了十字）
 BLOCKS.forEach((info, b) => {
   const name = NAME_BY_BLOCK[b] ?? ''
@@ -732,6 +735,8 @@ export const HOTBAR: BlockType[] = [
 export const SOLID: Uint8Array = perState(Uint8Array.from({ length: BLOCK_COUNT }, (_, b) => (BLOCKS[b]?.solid ? 1 : 0)))
 // v24：伸出去的活塞只剩大半截，不挡光、不挡旁边方块的面
 for (let s = 0; s < STATE_COUNT; s++) if (/^minecraft:(sticky_)?piston$/.test(NAME_BY_STATE[s]) && propOf(s, 'extended') === 'true') SOLID[s] = 0
+// v29：刷怪笼是镂空的
+for (let s = 0; s < STATE_COUNT; s++) if (NAME_BY_STATE[s] === 'minecraft:spawner') SOLID[s] = 0
 
 export const isSolid = (b: number) => SOLID[b] === 1
 

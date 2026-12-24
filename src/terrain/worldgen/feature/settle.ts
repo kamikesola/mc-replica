@@ -1,11 +1,12 @@
 import { NAME_BY_STATE, propOfStateId, STATE_COUNT, withState } from '../../blocks'
+import { Dir, fenceConnects } from '../../placement'
 import { inTag } from './tags'
 
 /**
  * 区块“落定”（v7）：原版的区块生成完、开始被游戏刻处理以后，计划刻会把一些方块状态再改一遍。
  * 原版存档里看到的是改完之后的样子，所以和原版对照、以及游戏里看到的，都应该是这一步之后的结果。
  *
- * 目前只有树叶的 distance：
+ * 树叶的 distance（v29 起还有下界要塞的栅栏，见最下面）：
  *   树放完时，原版在这棵树的包围盒里算一次 distance（TreeFeature.updateLeaves，见 tree.ts）。
  *   盒子边上的树叶会被安排一次方块刻，刻到时 distance = min(6 个邻居) + 1（原木算 0），变了就通知邻居再刻……
  *   最后基本等于“沿着树叶走到最近的原木要几步”（最多 7）。这里直接算这个最短路。
@@ -76,5 +77,39 @@ export function settleLeaves(nine: Uint16Array[], H: number): number {
           changed++
         }
       }
+  return changed
+}
+
+/**
+ * 结构里的下界砖栅栏连哪几边（v29）。原版放结构时先随便放，记下位置，等区块全部生成完再按邻居算一遍
+ * （LevelChunk.postProcessGeneration）——一座桥横跨几个区块，放的时候还不知道隔壁是什么。
+ */
+const SETTLED_FENCE = Uint8Array.from(NAME_BY_STATE, (n) => (n === 'minecraft:nether_brick_fence' ? 1 : 0))
+const SIDES: readonly [string, Dir, number, number][] = [
+  ['north', Dir.north, 0, -1],
+  ['south', Dir.south, 0, 1],
+  ['west', Dir.west, -1, 0],
+  ['east', Dir.east, 1, 0]
+]
+
+export function settleFences(nine: Uint16Array[], H: number): number {
+  const center = nine[4]
+  let changed = 0
+  for (let i = 0; i < 256 * H; i++) {
+    const s = center[i]
+    if (!SETTLED_FENCE[s]) continue
+    const x = i & 15
+    const z = (i >> 4) & 15
+    const props: Record<string, boolean> = {}
+    for (const [name, d, dx, dz] of SIDES) {
+      const nx = x + dx + 16
+      const nz = z + dz + 16
+      props[name] = fenceConnects(s, nine[(nz >> 4) * 3 + (nx >> 4)][(i & ~255) | ((nz & 15) << 4) | (nx & 15)], d)
+    }
+    const want = withState(s, props)
+    if (want === s) continue
+    center[i] = want
+    changed++
+  }
   return changed
 }

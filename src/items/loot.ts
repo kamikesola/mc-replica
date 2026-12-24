@@ -1,7 +1,8 @@
 import { BLOCK_OF, NAME_BY_BLOCK, propOf } from '../terrain/blocks'
 import { blockLootTable } from '../mod/content'
-import { enchantLevel, enchantWithLevels } from './enchant'
+import { enchantLevel, enchantRandomly, enchantWithLevels } from './enchant'
 import { maxDamage } from './tools'
+import { withCount } from './inventory'
 import type { ItemStack } from './items'
 import { inItemTag } from './recipes'
 import { cookingRecipe } from './smelting'
@@ -110,6 +111,45 @@ export class LootTables {
     return out && out.filter((st) => st.count > 0)
   }
 
+  /**
+   * 战利品箱里有什么（v29，原版 LootTable.fill）：种子定了就定了。返回每一格；没有这张表返回 null。
+   *   摇出来的东西 → 个数多的随机拆成几份（空格够的话）→ 打乱 → 随机放进空格里
+   */
+  chest(table: string, rng: LootRandom, slots = 27): (ItemStack | null)[] | null {
+    this.tool = undefined
+    this.enchanted = null
+    this.explosionRadius = undefined
+    this.entity = undefined
+    this.rng = rng
+    const rolled = this.roll(table, -1)?.filter((st) => st.count > 0)
+    this.rng = undefined
+    if (!rolled) return null
+    const shuffle = <T>(l: T[]) => {
+      for (let i = l.length; i > 1; i--) {
+        const j = rng.nextInt(i)
+        ;[l[i - 1], l[j]] = [l[j], l[i - 1]]
+      }
+    }
+    const free = Array.from({ length: slots }, (_, i) => i)
+    shuffle(free)
+    const between = (a: number, b: number) => (a >= b ? a : a + rng.nextInt(b - a + 1))
+    const items = rolled.filter((st) => st.count === 1)
+    const big = rolled.filter((st) => st.count > 1)
+    while (slots - items.length - big.length > 0 && big.length) {
+      const st = big.splice(between(0, big.length - 1), 1)[0]
+      const n = between(1, Math.floor(st.count / 2))
+      for (const part of [withCount(st, st.count - n), withCount(st, n)]) (part.count > 1 && rng.nextInt(2) === 1 ? big : items).push(part)
+    }
+    items.push(...big)
+    shuffle(items)
+    const out: (ItemStack | null)[] = new Array(slots).fill(null)
+    for (const st of items) {
+      if (!free.length) break
+      out[free.pop()!] = st
+    }
+    return out
+  }
+
   private roll(table: string, s: number): ItemStack[] | null {
     const t = this.tables.get(table)
     if (!t) return null
@@ -206,6 +246,10 @@ export class LootTables {
         } else if (name === 'enchant_with_levels') {
           const rng = this.rng ?? { nextInt: (n: number) => Math.floor(this.random() * n), nextFloat: () => this.random() }
           stacks[i] = enchantWithLevels(rng, st, this.int(f.levels as NumberProvider))
+        } else if (name === 'enchant_randomly') {
+          // v29：随便一种附魔、随便几级；书变成附魔书
+          const rng = this.rng ?? { nextInt: (n: number) => Math.floor(this.random() * n), nextFloat: () => this.random() }
+          stacks[i] = enchantRandomly(rng, st)
         } else if (name === 'set_count') {
           const n = this.int(f.count as NumberProvider)
           st.count = f.add ? st.count + n : n
@@ -366,6 +410,7 @@ export class LootTables {
     if (p !== undefined && typeof p === 'object' && String(p.type ?? 'minecraft:uniform').replace('minecraft:', '') === 'uniform') {
       const min = Math.round(this.num(p.min))
       const max = Math.round(this.num(p.max))
+      if (this.rng) return min >= max ? min : min + this.rng.nextInt(max - min + 1) // v29：和原版一样抽（Mth.nextInt）
       return min + Math.floor(this.random() * (max - min + 1))
     }
     return Math.floor(this.num(p))

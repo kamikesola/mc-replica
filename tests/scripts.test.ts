@@ -95,6 +95,7 @@ function fakeWorld() {
   }
   const box: (ItemStack | null)[] = [{ item: 'minecraft:stone', count: 3 }, null]
   const falls: unknown[][] = []
+  const cages = [{ mob: 'minecraft:zombie', delay: 20 }]
   const bridge: Bridge = {
     getBlock: (x, y, z) => {
       const c = chunkAt(x, z)
@@ -136,6 +137,9 @@ function fakeWorld() {
       if (at) Object.assign(state, at)
       return true
     },
+    locate: async (x, _z, id) => (id === 'minecraft:fortress' && x < 1000 ? { id, x: 160, z: -48 } : null),
+    spawner: (x, y) => (y === 9 ? cages[x] : null),
+    setSpawner: (x, _y, _z, kind) => /^(blaze|pig)$/.test(kind) && !!(cages[x].mob = `minecraft:${kind}`),
     summon: (kind, x, y, z, opts) => /^(pig|zombie|tnt|slime|enderman)$/.test(kind) && !!weather.mobs.push([kind, x, y, z, ...(opts?.size || opts?.carrying ? [opts.size ?? opts.carrying] : [])] as never),
     rules: { doWeatherCycle: { type: 'boolean', get: () => weather.cycle, set: (v) => void (weather.cycle = !!v) }, snowAccumulationHeight: { type: 'number', get: () => weather.snow, set: (v) => void (weather.snow = Number(v)) } }
   }
@@ -695,8 +699,8 @@ test('v27：spawn、teleport 事件能拦；/summon 和 mc.world.summon 能写�
     )
   ])
   const at = { x: 1, y: 2, z: 3 }
-  assert.equal(host.emit('spawn', { entity: 'minecraft:enderman', ...at }).cancelled, true)
-  assert.equal(host.emit('spawn', { entity: 'minecraft:slime', ...at }).cancelled, false)
+  assert.equal(host.emit('spawn', { entity: 'minecraft:enderman', ...at, spawner: null }).cancelled, true)
+  assert.equal(host.emit('spawn', { entity: 'minecraft:slime', ...at, spawner: null }).cancelled, false)
   assert.equal(host.emit('teleport', { entity: 'minecraft:enderman', from: at, to: { x: 0, y: -5, z: 0 } }).cancelled, true)
   assert.equal(host.emit('teleport', { entity: 'minecraft:player', from: at, to: at }).cancelled, false)
   assert.deepEqual(host.input('/big'), ['ok'])
@@ -708,8 +712,44 @@ test('v27：示例脚本：豆丛周围 8 格不刷怪', () => {
   const host = new ScriptHost(g.bridge)
   host.load([garden])
   g.bridge.setBlock(1, 5, 1, S('garden:bean_bush'))
-  const spawn = (x: number) => host.emit('spawn', { entity: 'minecraft:zombie', x, y: 5, z: 1.5 }).cancelled
+  const spawn = (x: number) => host.emit('spawn', { entity: 'minecraft:zombie', x, y: 5, z: 1.5, spawner: null }).cancelled
   assert.deepEqual([spawn(1.5), spawn(9.5), spawn(10.5)], [true, true, false])
+})
+
+test('v29：刷怪笼、找结构：getSpawner / setSpawner / findStructure，/locate；命令能返回 Promise', async () => {
+  const g = fakeWorld()
+  const host = new ScriptHost(g.bridge)
+  host.load([
+    scriptMod(
+      'm',
+      `mc.on('spawn', (e) => { if (e.spawner && e.spawner.y === 9) e.cancel() })
+       mc.command('cage', (args) => { mc.world.setSpawner(0, 9, 0, args[0], { delay: 5 }); return JSON.stringify([mc.world.getSpawner(0, 9, 0), mc.world.getSpawner(0, 8, 0)]) })
+       mc.command('fort', async () => { const r = await mc.world.findStructure('fortress', 10, 20); return r.id + ' ' + r.x })
+       mc.command('oops', async () => { throw new Error('坏了') })`
+    )
+  ])
+  const at = { entity: 'minecraft:blaze', x: 1, y: 9, z: 2 }
+  assert.deepEqual([null, { x: 0, y: 9, z: 0 }].map((spawner) => host.emit('spawn', { ...at, spawner }).cancelled), [false, true])
+  assert.deepEqual(host.input('/cage blaze'), ['[{"entity":"minecraft:blaze","delay":5},null]'])
+  host.input('/cage dragon')
+  assert.match(String(g.messages.at(-1)![1]), /没有这种生物：dragon/)
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+  assert.deepEqual(host.input('/fort'), [])
+  await settle()
+  assert.equal(g.messages.at(-1)![1], 'minecraft:fortress 160')
+  host.input('/locate structure fortress')
+  await settle()
+  assert.match(String(g.messages.at(-1)![1]), /minecraft:fortress 在 \[160, ~, -48\]/)
+  g.state.x = 5000
+  host.input('/locate fortress')
+  await settle()
+  assert.match(String(g.messages.at(-1)![1]), /没有 minecraft:fortress/)
+  host.input('/locate')
+  await settle()
+  assert.match(String(g.messages.at(-1)![1]), /用法/)
+  host.input('/oops')
+  await settle()
+  assert.match(String(g.messages.at(-1)![1]), /坏了/)
 })
 
 test('v28：portal、dimension 事件能拦；/dimension 和 mc.player.changeDimension、mc.world.dimension', () => {

@@ -5,6 +5,7 @@ import type { PalettedData } from '../chunk/PalettedContainer'
 import type { SectionMeshes } from './surface'
 import type { Decoration, Proto } from './pipeline'
 import type { BlockEntity } from '../../items/containers'
+import type { StructureBoxes } from '../worldgen/structure/structures'
 
 /**
  * 主线程 ↔ 地形 Worker 的消息格式。
@@ -43,6 +44,8 @@ export interface ChunkData {
   ms: number
   /** 原版存档的区块里读出来的方块实体（v10.3）：[x, y, z, 数据]；生成的区块没有 */
   blockEntities?: [number, number, number, BlockEntity][]
+  /** 生成的区块里，结构、地牢放下的刷怪笼和箱子（v29） */
+  made?: [number, number, number, BlockEntity][]
 }
 
 export interface Requests {
@@ -83,7 +86,9 @@ export interface Requests {
    * 一个区块里每个 4×4×4 小格的群系会刷哪些怪物（v11.1，晚上刷怪用）：lists 是去重后的刷怪表，
    * cells[(qy × 4 + qz) × 4 + qx] 是 lists 的下标（qy 从世界最低处数）
    */
-  monsterSpawners: [{ cx: number; cz: number }, { lists: CreatureSpawner[][]; cells: Uint8Array; slimy: boolean[] }]
+  monsterSpawners: [{ cx: number; cz: number }, { lists: CreatureSpawner[][]; cells: Uint8Array; slimy: boolean[]; fortress?: StructureBoxes & { monsters: CreatureSpawner[] } }]
+  /** 离 (x, z) 最近的结构（v29，/locate）；id 不写就是随便哪种，这个维度没有返回 null */
+  locate: [{ x: number; z: number; id?: string }, { id: string; x: number; z: number } | null]
   /**
    * 一个区块每一列地面是什么群系、什么气候（v20，下雨还是下雪）：heights 是每一列的地面高度（lz × 16 + lx），
    * cells 同样的下标，值是 list 的下标

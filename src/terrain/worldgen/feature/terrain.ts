@@ -21,7 +21,7 @@ const HORIZONTAL: [number, number][] = [[0, -1], [1, 0], [0, 1], [-1, 0]]
 /**
  * 原版 StructurePiece.reorient（v7）：箱子背靠唯一的那面墙；不止一面就从默认的朝北开始，挡住了就转
  */
-function reorientChest(l: WorldGenLevel, x: number, y: number, z: number): string {
+export function reorientChest(l: Pick<WorldGenLevel, 'getBlock'>, x: number, y: number, z: number): string {
   const names = ['north', 'east', 'south', 'west']
   const solid = (d: number) => isSolidRender(l.getBlock(x + HORIZONTAL[d][0], y, z + HORIZONTAL[d][1]))
   let dir = -1
@@ -308,6 +308,9 @@ export function desertWell(): FeaturePlacer {
 
 // ---------------------------------------------------------------- monster_room（地牢）
 
+/** 地牢的刷怪笼刷什么（僵尸占一半） */
+const DUNGEON_MOBS = ['minecraft:skeleton', 'minecraft:zombie', 'minecraft:zombie', 'minecraft:spider']
+
 export function monsterRoom(): FeaturePlacer {
   return (l, r, x, y, z) => {
     const j = r.nextInt(2) + 2
@@ -353,11 +356,17 @@ export function monsterRoom(): FeaturePlacer {
         for (const [dx, dz] of HORIZONTAL) if (blocksMotion(l.getBlock(px + dx, y, pz + dz))) walls++
         if (walls !== 1) continue
         safe(px, y, pz, `minecraft:chest[facing=${reorientChest(l, px, y, pz)}]`)
-        if (l.getBlock(px, y, pz) === 'minecraft:chest') r.nextLong() // 战利品表的种子
+        if (l.getBlock(px, y, pz) === 'minecraft:chest') {
+          const seed = r.nextLong()
+          l.notes?.chest(px, y, pz, 'minecraft:chests/simple_dungeon', seed)
+        }
         break
       }
     safe(x, y, z, 'minecraft:spawner')
-    if (l.getBlock(x, y, z) === 'minecraft:spawner') r.nextInt(4) // 刷什么怪
+    if (l.getBlock(x, y, z) === 'minecraft:spawner') {
+      const mob = DUNGEON_MOBS[r.nextInt(4)]
+      l.notes?.spawner(x, y, z, mob)
+    }
     return true
   }
 }

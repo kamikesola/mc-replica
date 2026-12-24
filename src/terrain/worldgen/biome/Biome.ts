@@ -50,11 +50,22 @@ export const DEFAULT_MONSTERS: BiomeData['monsters'] = [
   { type: 'minecraft:witch', weight: 5, minCount: 1, maxCount: 1 }
 ]
 
+const NETHER_WASTES_MONSTERS: BiomeData['monsters'] = (
+  [
+    ['ghast', 50],
+    ['zombified_piglin', 100],
+    ['magma_cube', 2],
+    ['enderman', 1],
+    ['piglin', 15]
+  ] as const
+).map(([type, weight]) => ({ type: `minecraft:${type}`, weight, minCount: 4, maxCount: 4 }))
+
 /** 没有原版群系数据时的默认值（温度 0.8、湿度 0.4，和平原一样） */
 export function defaultBiome(id: string): BiomeData {
-  // v28：公开版的简化下界：雾是暗红色的，不下雨，只会刷末影人（原版的僵尸猪灵、恶魂、岩浆怪、猪灵还没做）
+  // v28：公开版的简化下界：雾是暗红色的，不下雨。
+  // v29：刷怪表照原版写全（以前只写了末影人，下界的刷怪规矩改对以后会刷得满地都是）；末影人以外的还没做，抽到了那一群就不刷
   if (id === 'minecraft:nether_wastes')
-    return { ...defaultBiome(''), id, temperature: 2, downfall: 0, precipitation: false, skyColor: 0x6eb1ff, fogColor: 0x330808, monsters: [{ type: 'minecraft:enderman', weight: 1, minCount: 4, maxCount: 4 }] }
+    return { ...defaultBiome(''), id, temperature: 2, downfall: 0, precipitation: false, skyColor: 0x6eb1ff, fogColor: 0x330808, monsters: NETHER_WASTES_MONSTERS }
   return { id, temperature: 0.8, downfall: 0.4, temperatureModifier: 'none', precipitation: true, waterColor: 0x3f76e4, grassColorModifier: 'none', skyColor: 0x78a7ff, fogColor: 0xc0d8ff, creatures: [], creatureProbability: 0.1, monsters: DEFAULT_MONSTERS }
 }
 

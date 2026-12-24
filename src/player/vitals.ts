@@ -190,6 +190,8 @@ export class Vitals {
   resist: ((type: string) => number) | null = null
   /** 摔不伤（v11：鸡） */
   fallDamageImmune = false
+  /** v29：不怕火（烈焰人）：火、岩浆、火球都伤不到，也点不着 */
+  fireImmune = false
   /** 创造模式（原版 abilities.invulnerable）：只有掉出世界、/kill 能伤到；不饿；不摔 */
   creative = false
   difficulty: Difficulty = 'normal'
@@ -263,7 +265,7 @@ export class Vitals {
       if (sc === 'always' || (sc === 'when_caused_by_living_non_player' && by)) amount = scaleForDifficulty(amount, this.difficulty)
     }
     if (this.isPlayer && amount === 0) return false
-    if (damageHas(type, 'is_fire') && this.effects.has('fire_resistance')) return false
+    if (damageHas(type, 'is_fire') && (this.fireImmune || this.effects.has('fire_resistance'))) return false
     this.beforeHurt?.()
     amount = f32(Math.max(amount, 0))
     if (this.invulnerableTime > 10 && !damageHas(type, 'bypasses_cooldown')) {

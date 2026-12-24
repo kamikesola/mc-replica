@@ -11,6 +11,7 @@
   4. 动物爱吃什么（会跟着拿着它的玩家走）：物品标签 pig_food 等；武器的攻击力、攻击速度：items.json 的 attribute_modifiers
   v11.1：加上我们做了的怪物（僵尸、骷髅、苦力怕、蜘蛛：大小、放置类型、攻击力 / 护甲 / 跟踪距离）和箭的大小
   v27：加上史莱姆（写的是最小的那种，大的按倍数算，见 entity/slime.ts）、女巫、末影人
+  v29：加上烈焰人（多亮都能刷：规则 any_light；不怕火：fireImmune）
 """
 import json, os, queue, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
 
@@ -61,6 +62,8 @@ for m in re.finditer(r'// String (\w+)\n((?:(?!// String).)*?)putstatic\s+#\d+\s
                 info['eyeHeight'] = fl[-1]
             elif sig.startswith('L' + et + '$b;'):
                 info['category'] = pend[-1]
+            elif sig == '' and meth == 'c':  # fireImmune()
+                info['fireImmune'] = True
             elif sig.startswith('[L'):  # immuneTo(Block...)：不怕的方块（狐狸不怕甜浆果丛、北极熊不怕细雪）
                 info['immune'] = [p for p in pend if isinstance(p, str)]
             pend = []
@@ -130,14 +133,15 @@ for name in sorted(creatures):
         OUT[name]['immune'] = ['minecraft:' + BLOCK_FIELD[f] for f in t['immune']]
 
 # v11.1：怪物。生成规则都是 Monster.checkMonsterSpawnRules（够暗、不是和平、脚下能站），不看方块标签；只有史莱姆自己一套（v27）
-MONSTERS = ('zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman')
-assert len({PLACEMENT[m][3] for m in MONSTERS if m != 'slime'}) == 1, '怪物的生成规则不一样了'
+MONSTERS = ('zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze')
+assert len({PLACEMENT[m][3] for m in MONSTERS if m not in ('slime', 'blaze')}) == 1 and PLACEMENT['blaze'][3] == PLACEMENT['breeze'][3] != PLACEMENT['zombie'][3], '怪物的生成规则不一样了'
 for name in MONSTERS:
     t, p = TYPES[name], PLACEMENT[name]
     OUT[name] = {
         'width': t['width'], 'height': t['height'], 'eyeHeight': t.get('eyeHeight', round(t['height'] * 0.85, 6)),
-        'placement': 'on_ground' if p[1] == on_ground else 'other:' + p[1], 'heightmap': p[2], 'rule': {'kind': 'slime' if name == 'slime' else 'monster'},
+        'placement': 'on_ground' if p[1] == on_ground else 'other:' + p[1], 'heightmap': p[2], 'rule': {'kind': {'slime': 'slime', 'blaze': 'any_light'}.get(name, 'monster')},
     }
+    if t.get('fireImmune'): OUT[name]['fireImmune'] = True
 # 箭（骷髅射的）：只要大小
 ARROW = {'width': TYPES['arrow']['width'], 'height': TYPES['arrow']['height']}
 

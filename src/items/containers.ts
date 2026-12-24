@@ -21,6 +21,8 @@ import { cookingRecipe, fuelTicks, type CookingKind } from './smelting'
 export interface ChestEntity {
   kind: 'chest'
   items: (ItemStack | null)[]
+  /** v29：还没打开过的战利品箱：哪张表、种子（64 位整数写成十进制）。第一次打开、挖掉、被漏斗碰到时才摇 */
+  loot?: { table: string; seed: string }
 }
 
 /**
@@ -70,8 +72,16 @@ export interface BrewingEntity {
   ingredient: string | null
 }
 
+/** 刷怪笼（v29），规则在 entity/spawner.ts。mob：刷什么；delay：还有多少 tick 刷下一批（−1 = 还没开始数） */
+export interface SpawnerEntity {
+  kind: 'spawner'
+  items: never[]
+  mob: string
+  delay: number
+}
+
 /** 正在被活塞推着走的方块（v24），见 terrain/piston.ts */
-export type BlockEntity = ChestEntity | FurnaceEntity | HopperEntity | ComparatorEntity | BrewingEntity | Moving
+export type BlockEntity = SpawnerEntity | ChestEntity | FurnaceEntity | HopperEntity | ComparatorEntity | BrewingEntity | Moving
 
 /** 哪些方块有方块实体（按方块名，不带 minecraft:） */
 const FURNACE_KIND: Record<string, CookingKind> = { furnace: 'smelting', blast_furnace: 'blasting', smoker: 'smoking' }
@@ -89,6 +99,7 @@ export function createBlockEntity(blockName: string): BlockEntity | null {
   if (CHESTS.has(n)) return { kind: 'chest', items: new Array(27).fill(null) }
   if (DISPENSERS.has(n)) return { kind: 'chest', items: new Array(9).fill(null) }
   if (n === 'hopper') return { kind: 'hopper', items: new Array(5).fill(null), cooldown: -1 }
+  if (n === 'spawner') return { kind: 'spawner', items: [], mob: '', delay: 20 }
   if (n === 'comparator') return { kind: 'comparator', items: [], output: 0 }
   if (n === 'brewing_stand') return { kind: 'brewing', items: new Array(5).fill(null), brewTime: 0, fuel: 0, ingredient: null }
   const cooking = FURNACE_KIND[n]

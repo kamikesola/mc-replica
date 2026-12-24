@@ -121,13 +121,19 @@ export function livingTick(p: Player, v: Vitals, input: MoveInput, world: Living
   const inLava = p.inLava && !info.firstTick
 
   // ---- 2. Entity.baseTick
-  if (v.fireTicks > 0) {
+  if (v.fireTicks > 0 && v.fireImmune) {
+    // v29：不怕火的：火很快就灭（原版每 tick 减 4）
+    v.fireTicks -= 4
+    if (v.fireTicks < 0) v.clearFire()
+  } else if (v.fireTicks > 0) {
     if (v.fireTicks % 20 === 0 && !inLava) v.hurt('on_fire', 1)
     v.fireTicks--
   }
   if (inLava) {
-    v.ignite(300)
-    v.hurt('lava', 4)
+    if (!v.fireImmune) {
+      v.ignite(300)
+      v.hurt('lava', 4)
+    }
     v.fallDistance = Math.fround(v.fallDistance * 0.5)
   }
   if (p.pos.y < world.minY - 64) v.hurt('out_of_world', 4)
@@ -231,9 +237,11 @@ function afterMove(p: Player, v: Vitals, sneaking: boolean, world: LivingWorld):
     else if (n === 'minecraft:fire' || n === 'minecraft:soul_fire') {
       touchingFire = true
       // 原版 BaseFireBlock.entityInside：没着火时计时先 +1（玩家还要随机多加 1~2），到 0 以后点着 8 秒
-      if (v.fireTicks < 0) v.fireTicks++
-      else if (v.isPlayer) v.fireTicks += 1 + Math.floor(Math.random() * 2)
-      if (v.fireTicks >= 0) v.ignite(160)
+      if (!v.fireImmune) {
+        if (v.fireTicks < 0) v.fireTicks++
+        else if (v.isPlayer) v.fireTicks += 1 + Math.floor(Math.random() * 2)
+        if (v.fireTicks >= 0) v.ignite(160)
+      }
       v.hurt('in_fire', n === 'minecraft:soul_fire' ? 2 : 1)
     } else if (/campfire$/.test(n) && propOf(s, 'lit') === 'true') v.hurt('campfire', n === 'minecraft:soul_campfire' ? 2 : 1)
     else if (n === 'minecraft:cobweb') {

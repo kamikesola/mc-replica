@@ -18,7 +18,8 @@ import { chunkFromBlocks, chunkSource, generateChunk, meshChunk } from './surfac
 import { assembleTask, decorateTask, decorationBuffers, protoBuffers, protoTask } from './tasks'
 import { chunkNbt, decodeChunk, portalCells } from '../../save/anvil'
 import { BlockMapper } from '../../save/blockMap'
-import { settleLeaves } from '../worldgen/feature/settle'
+import { structureBoxes } from '../worldgen/structure/structures'
+import { settleFences, settleLeaves } from '../worldgen/feature/settle'
 import { gaussianSampleRgb } from '../../sky/formulas'
 import { setModels } from '../models'
 import type { Climate } from '../../weather/precipitation'
@@ -126,6 +127,7 @@ const handlers: { [M in Method]: Handler<M> } = {
     // v7：先“落定”（树叶的 distance，见 settle.ts），改了哪些格子要告诉主线程
     const before = p.chunks[4].slice()
     settleLeaves(p.chunks, settings.height)
+    settleFences(p.chunks, settings.height)
     const changes: number[] = []
     for (let i = 0; i < before.length; i++) if (before[i] !== p.chunks[4][i]) changes.push(i, p.chunks[4][i])
     const r: Requests['light'][1] = { ...meshChunk(p.chunks, settings.height, hasSkyLight(settingsId), { greedy: p.greedy }, [p.cx * 16, settings.minY, p.cz * 16]), changes: Int32Array.from(changes), ms: 0 }
@@ -188,7 +190,16 @@ const handlers: { [M in Method]: Handler<M> } = {
           }
           cells[(qy * 4 + qz) * 4 + qx] = i
         }
-    return [{ lists, cells, slimy }, [cells.buffer]]
+    // v29：伸到这个区块里来的要塞：里面刷的是另一张表
+    const src = chunkSource(wg, settingsId, settings)
+    const near = src.structures.touching(p.cx, p.cz)
+    const fortress = near.length ? { ...structureBoxes(near, p.cx, p.cz), monsters: src.structures.monstersOf(near[0].id) } : undefined
+    return [{ lists, cells, slimy, fortress }, [cells.buffer]]
+  },
+
+  locate(wg, p) {
+    if (!settings) throw new Error('还没有 init')
+    return [chunkSource(wg, settingsId, settings).structures.nearest(p.x, p.z, p.id), []]
   },
 
   f3(wg, p) {

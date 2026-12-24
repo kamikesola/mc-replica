@@ -33,13 +33,13 @@ def runs_of(rows):
     return [[n, ';'.join(f'{w}*{k}' for w, k in l)] for n, l in byname.items()]
 
 
-def run(main='CircuitDump', depth=0):
-    """跑完所有 commands，返回 {种类: [[列…]…]}"""
+def run(main='CircuitDump', depth=0, props=''):
+    """跑完所有 commands，返回 {种类: [[列…]…]}；props：server.properties 里另外要写的几行"""
     jar, libs, classes = sys.argv[1:4]
     tmp = tempfile.mkdtemp()
     open(os.path.join(tmp, 'eula.txt'), 'w').write('eula=true\n')
     open(os.path.join(tmp, 'server.properties'), 'w').write(
-        'online-mode=false\nlevel-type=minecraft\\:flat\ngenerate-structures=false\npause-when-empty-seconds=-1\nview-distance=3\nspawn-monsters=false\ndifficulty=normal\nmax-tick-time=-1\nserver-port=25599\n')
+        'online-mode=false\nlevel-type=minecraft\\:flat\ngenerate-structures=false\npause-when-empty-seconds=-1\nview-distance=3\nspawn-monsters=false\ndifficulty=normal\nmax-tick-time=-1\nserver-port=25599\n' + props)
     open(os.path.join(tmp, 'cmds.txt'), 'w').write('\n'.join(commands) + '\n')
     bare = os.path.join(tmp, 'server-unsigned.jar')
     with zipfile.ZipFile(jar) as a, zipfile.ZipFile(bare, 'w') as b:

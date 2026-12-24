@@ -281,6 +281,18 @@ python3 tools/vanilla/make-portal-fixture.py server-extract/META-INF/versions/1.
 半分钟左右。写出 `tests/fixtures/portals28.json`。造门用的地形不存在夹具里：`PortalDump.terrain` 和测试里各有一份一样的公式，按种子现算。
 找门的场景要分两步：先 `poi` 摆门，再 `near` 去找。原版登记兴趣点是排队的，同一个任务里查不到。
 
+## 下界要塞、刷怪笼、烈焰人（v29）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/WeatherDump.java tools/vanilla/FishDump.java tools/vanilla/MachineDump.java tools/vanilla/CircuitDump.java tools/vanilla/BrewDump.java tools/vanilla/MonsterDump.java tools/vanilla/PortalDump.java tools/vanilla/FortressDump.java
+python3 tools/vanilla/make-fortress-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+一分钟以内。写出 `tests/fixtures/fortress29.json`。每座要塞的方块只存每个区块的指纹；对不上时设 `FULL=/tmp/v-`，会把原版的方块一格一行写出来。
+环境变量 `SEED`（场景的种子）、`WORLD`（下界的种子）、`LAYOUTS`、`BLOCKS`、`GRID` 能换着试，`OUT` 写到别的文件，测试用 `F29=<文件>` 读它。
+
+`gen-entities.py` 重新跑过，多了烈焰人（`fireImmune`、规则 `any_light`）。
+
 ## 史莱姆、女巫、末影人（v27）
 
 ```bash

@@ -8,6 +8,7 @@ import DATA from './entities.json'
  * 主世界区块生成会放的所有动物都在里面：没做的（马、兔子……）也要知道大小和规则，它们会消耗随机数。
  * v11.1：加上我们做了的四种怪物（规则都是 monster：够暗、不是和平模式）和箭的大小。
  * v27：史莱姆（大小、属性写的是最小的那种，规则是 slime：沼泽、史莱姆区块）、女巫、末影人。
+ * v29：烈焰人（规则是 any_light：不用等天黑）。
  */
 export interface EntityTypeInfo {
   width: number
@@ -15,8 +16,10 @@ export interface EntityTypeInfo {
   eyeHeight: number
   placement: string
   heightmap: string
-  rule: { kind: 'tag'; tag: string } | { kind: 'turtle' } | { kind: 'polar_bear'; biomeTag: string; tag: string } | { kind: 'monster' } | { kind: 'slime' } | { kind: 'unknown' }
+  rule: { kind: 'tag'; tag: string } | { kind: 'turtle' } | { kind: 'polar_bear'; biomeTag: string; tag: string } | { kind: 'monster' } | { kind: 'slime' } | { kind: 'any_light' } | { kind: 'unknown' }
   immune?: string[]
+  /** v29：不怕火和岩浆（烈焰人） */
+  fireImmune?: boolean
   attributes?: {
     max_health: number
     movement_speed: number
@@ -46,8 +49,8 @@ export const ARROW_SIZE = (DATA as unknown as { arrow: { width: number; height: 
 
 /** 我们做了的动物（v11）：能看见、能打、会走 */
 export const ANIMAL_KINDS = ['pig', 'cow', 'sheep', 'chicken'] as const
-/** 我们做了的怪物（v11.1；v27 加了后三种）：晚上、暗处自己生成，会打玩家 */
-export const MONSTER_KINDS = ['zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman'] as const
+/** 我们做了的怪物（v11.1；v27 加了史莱姆、女巫、末影人，v29 加了烈焰人）：晚上、暗处自己生成，会打玩家 */
+export const MONSTER_KINDS = ['zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze'] as const
 export const MOB_KINDS = [...ANIMAL_KINDS, ...MONSTER_KINDS] as const
 export type AnimalKind = (typeof ANIMAL_KINDS)[number]
 export type MonsterKind = (typeof MONSTER_KINDS)[number]
@@ -68,5 +71,6 @@ export const MOB_NAMES: Record<MobKind, string> = {
   spider: '蜘蛛',
   slime: '史莱姆',
   witch: '女巫',
-  enderman: '末影人'
+  enderman: '末影人',
+  blaze: '烈焰人'
 }

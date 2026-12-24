@@ -116,6 +116,16 @@ mc.command(
   { description: '领一套种魔豆的东西' }
 )
 
+// 要塞里的地狱疣种在灵魂沙上，魔豆不挑：/fort 问问最近的要塞在哪（v29，要算一会儿，所以是 async）
+mc.command(
+  'fort',
+  async () => {
+    const r = await mc.world.findStructure('fortress', mc.player.x, mc.player.z)
+    return r ? `最近的下界要塞在 x ${r.x}、z ${r.z}` : '这个维度没有要塞，去下界找'
+  },
+  { description: '最近的下界要塞在哪' }
+)
+
 mc.command(
   'grow',
   (args) => {

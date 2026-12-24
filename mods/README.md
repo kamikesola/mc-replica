@@ -21,6 +21,9 @@ mods/<id>/
     <id>/worldgen/configured_feature/*.json    地物
     <id>/worldgen/placed_feature/*.json        地物放在哪
     <id>/worldgen/biome_modifier/*.json        把地物加进已有的群系（我们的扩展，原版没有）
+    <id>/worldgen/structure/*.json             让要塞长在别的群系（v29）
+    <id>/worldgen/structure_set/*.json         结构隔多远一座（v29）
+    <id>/loot_table/chests/*.json              战利品箱里有什么（v29）
     minecraft/tags/block/*.json                往原版标签里加方块（用镐挖、要铁镐……）
   assets/<id>/textures/block|item/*.png        PNG 纹理（v15）
   main.js                                      脚本（v16，mod.json 里写 "script": "main.js"）
@@ -128,6 +131,26 @@ gems/
   `ammo_use`、`projectile_spawned`（`ignite`）、`block_experience`、`repair_with_xp`、`prevent_equipment_drop`、`prevent_armor_change`。
   想让附魔台能出，在 `minecraft/tags/enchantment/in_enchanting_table.json` 里加上它；不加的话只能 `/enchant <id> [等级]` 或者用附魔书
 - **世界生成** `worldgen/configured_feature/`、`worldgen/placed_feature/`：和原版数据包一样
+- **结构**（v29）`worldgen/structure/`、`worldgen/structure_set/`：格式和原版一样。现在会造的只有下界要塞（`type` 写 `minecraft:fortress`），
+  但是能换地方、换疏密、换里面刷的怪。比如让沙漠里长出要塞：
+
+  ```json
+  // data/mymod/worldgen/structure/desert_fort.json
+  {
+    "type": "minecraft:fortress",
+    "biomes": ["minecraft:desert"],
+    "step": "surface_structures",
+    "spawn_overrides": { "monster": { "bounding_box": "piece", "spawns": [{ "type": "minecraft:skeleton", "weight": 1, "minCount": 2, "maxCount": 4 }] } }
+  }
+  // data/mymod/worldgen/structure_set/desert_forts.json（真的文件里不能写注释）
+  {
+    "structures": [{ "structure": "mymod:desert_fort", "weight": 1 }],
+    "placement": { "type": "minecraft:random_spread", "spacing": 20, "separation": 8, "salt": 20291229 }
+  }
+  ```
+
+  想让下界的要塞密一点，就写一份 `data/minecraft/worldgen/structure_set/nether_complexes.json` 盖掉原来的。
+  `biomes` 写群系的列表，或者 `#minecraft:is_nether`；`placement` 只认 `random_spread`。要塞总在 y 48 到 70 之间。
 - **群系修改器** `worldgen/biome_modifier/`（我们的扩展）：
 
 ```json
@@ -196,7 +219,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `brew` | 酿造台酿好了一次（v26） | `x y z` `bottles`（三个瓶子，每个是 `item` 或 `null`） | 不能 |
 | `splash` | 喷溅药水、滞留药水砸碎了，还没起作用（v26） | `x y z`（碎在哪） `item`（`item.potion` 是哪种） | 能：没有效果，也没有药水云 |
 | `useCart` | 右键矿车，坐上去、打开箱子、加煤之前（v25） | `cart`（`type` `x` `y` `z`） `item` | 能：什么都不做 |
-| `spawn` | 要自己刷出一只怪物了（v27；刷怪蛋、`/summon`、存档里的不算） | `entity`（`'minecraft:slime'`……） `x y z` | 能：不刷 |
+| `spawn` | 要自己刷出一只怪物了（v27；刷怪蛋、`/summon`、存档里的不算） | `entity`（`'minecraft:slime'`……） `x y z` `spawner`（刷怪笼刷的是笼子的 `{ x, y, z }`，自己刷的是 `null`，v29） | 能：不刷 |
 | `teleport` | 要传送了：末影人躲东西、追人，紫颂果，末影珍珠（v27；`/tp` 不算） | `entity`（玩家是 `'minecraft:player'`） `from` `to`（各有 `x y z`） | 能：留在原地 |
 | `portal` | 门框里点着了火，要开传送门了（v28） | `x y z`（最小的角） `axis`（`'x'` 或 `'z'`） `width` `height` | 能：不开 |
 | `dimension` | 玩家、生物、掉落物要去另一个维度了（v28；死了回主世界重生不算） | `entity`（玩家是 `'minecraft:player'`，掉落物是 `'minecraft:item'`） `from` `to`（`'overworld'` `'nether'` `'end'`） | 能：留在这边 |
@@ -222,9 +245,9 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 ### 命令：`mc.command(名字, (args, ctx) => 回复, { usage, description })`
 
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
-也可以 `ctx.reply(文字)` 回好几行。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
+也可以 `ctx.reply(文字)` 回好几行。v29 起也能写成 `async` 函数，等结果出来了再显示。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
 你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`（药水写成 `potion[potion_contents=swiftness]`）、`/effect give <效果> [秒数或 infinite] [等级]`、`/effect clear [效果]`（v26）、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、`/dimension [overworld|nether|end] [x y z]`（v28；不写坐标就去对应的地方）、
-`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|lightning_bolt> [x y z] [史莱姆多大|末影人拿着的方块]`、
+`/locate structure fortress`（v29；最近的下界要塞）、`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|lightning_bolt> [x y z] [史莱姆多大|末影人拿着的方块]`、
 `/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`、`tntExplosionDropDecay`、`mobGriefing`（v27：关了以后生物不改方块）、`playersNetherPortalDefaultDelay`、`playersNetherPortalCreativeDelay`（v28：站在传送门里多少 tick 才走））。
 
 ### 世界和玩家
@@ -238,6 +261,9 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.world.time` | 时间（tick，能写） |
 | `mc.world.randomTickSpeed` | 随机刻速度（能写） |
 | `mc.world.dimension` | 玩家在哪个维度：`'overworld'` `'nether'` `'end'`（v28） |
+| `mc.world.getSpawner(x, y, z)` | 这一格的刷怪笼：`{ entity, delay }`；不是刷怪笼返回 `null`（v29） |
+| `mc.world.setSpawner(x, y, z, 生物, { delay }?)` | 改成刷这一种；`delay` 是还有多少 tick 刷下一批（v29） |
+| `mc.world.findStructure(结构, x, z)` | 离这里最近的结构，返回 `Promise`：`{ id, x, z }`，这个维度没有就是 `null`（v29） |
 | `mc.world.weather`、`mc.world.setWeather(天气, tick 数?)` | 现在的天气，能写：`'clear'` `'rain'` `'thunder'`；时长不给就按原版的范围随机（v20） |
 | `mc.world.isRainingAt(x, y, z)` | 这一格淋不淋得到雨：在下雨、头顶没东西、不是下雪的地方（v20） |
 | `mc.world.strikeLightning(x, y, z, { visualOnly }?)` | 劈一道闪电；`visualOnly: true` 只有样子，不伤人不点火（v20） |

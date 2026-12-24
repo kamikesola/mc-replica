@@ -1,4 +1,4 @@
-import { createBlockEntity, type BlockEntity, type FurnaceEntity } from '../items/containers'
+import { createBlockEntity, type BlockEntity, type ChestEntity, type FurnaceEntity } from '../items/containers'
 import type { ItemStack } from '../items/items'
 import { isPotionItem, potionStack } from '../items/potions'
 import type { NbtCompound } from '../save/nbt'
@@ -10,12 +10,15 @@ import type { Dir } from './placement'
  * 方块实体放在哪（v10.3）：区块 key → (区块内下标 → 方块实体)，下标和 Terrain.edits 一样（Chunk.index）。
  *
  * 和 edits 一样放在 Terrain 上、不跟着区块卸载：区块卸载再加载，箱子里的东西还在。
- * 生成的世界里地牢的箱子这类没有方块实体，第一次打开时才建一个空的（getOrCreate）。
+ * 箱子第一次打开时才建一个空的（getOrCreate）；v29：地牢、要塞的箱子和刷怪笼跟着区块一起来（Terrain.onChunk）。
  * 原版存档的区块第一次加载时，从区块的 block_entities 读进来（importVanilla）；改过以后存我们自己的（save）。
  */
 export class BlockEntities {
   /** 区块 key → (下标 → 方块实体)。有这个 key（哪怕是空的）就以它为准，不再从原版存档读 */
   readonly chunks = new Map<string, Map<number, BlockEntity>>()
+
+  /** v29：有人碰到了还没打开过的战利品箱：把东西摇出来放进去（Terrain 设） */
+  unpack: ((x: number, y: number, z: number, be: ChestEntity) => void) | null = null
 
   constructor(private readonly minY: () => number) {}
 
@@ -27,7 +30,15 @@ export class BlockEntities {
 
   get(x: number, y: number, z: number): BlockEntity | undefined {
     const [k, i] = this.locate(x, y, z)
-    return this.chunks.get(k)?.get(i)
+    const be = this.chunks.get(k)?.get(i)
+    if (be?.kind === 'chest' && be.loot) this.unpack?.(x, y, z, be)
+    return be
+  }
+
+  /** 只是看看有没有，不打开战利品箱 */
+  has(x: number, y: number, z: number): boolean {
+    const [k, i] = this.locate(x, y, z)
+    return this.chunks.get(k)?.has(i) ?? false
   }
 
   /** 取方块实体，没有就按方块建一个空的（方块没有方块实体返回 null） */
@@ -54,7 +65,9 @@ export class BlockEntities {
     const [k, i] = this.locate(x, y, z)
     const m = this.chunks.get(k)
     const be = m?.get(i)
-    if (be) m!.delete(i)
+    if (!be) return undefined
+    if (be.kind === 'chest' && be.loot) this.unpack?.(x, y, z, be)
+    m!.delete(i)
     return be
   }
 
@@ -132,7 +145,8 @@ export function itemFromNbt(n: NbtCompound): ItemStack | null {
  * 箱子、陷阱箱、木桶：Items 列表，每项有 Slot（0..26）。
  * 熔炉：Items（0 原料、1 燃料、2 产物）和四个计时；1.21.4 的名字是 lit_time_remaining / lit_total_time /
  * cooking_time_spent / cooking_total_time，更早的是 BurnTime / CookTime / CookTimeTotal（没有 lit_total_time）。
- * 还没打开过的战利品箱（有 LootTable、没有 Items）读成空箱子。
+ * 还没打开过的战利品箱（v29）：LootTable、LootTableSeed，打开时再摇；我们没有的表就是空的。
+ * 刷怪笼（v29）：SpawnData.entity.id、Delay（别的参数都按默认的）。
  */
 export function blockEntityFromNbt(n: NbtCompound): [number, number, number, BlockEntity] | null {
   const id = String(n.id ?? '')
@@ -146,7 +160,7 @@ export function blockEntityFromNbt(n: NbtCompound): [number, number, number, Blo
     m.progress = m.last = Number(n.progress ?? 0)
     return [Number(n.x), Number(n.y), Number(n.z), m]
   }
-  const be = createBlockEntity(id)
+  const be = createBlockEntity(id === 'minecraft:mob_spawner' ? 'minecraft:spawner' : id)
   if (!be) return null
   const x = Number(n.x)
   const y = Number(n.y)
@@ -156,6 +170,11 @@ export function blockEntityFromNbt(n: NbtCompound): [number, number, number, Blo
     const st = itemFromNbt(it)
     if (st && slot >= 0 && slot < be.items.length) be.items[slot] = st
   }
+  if (be.kind === 'spawner') {
+    be.mob = String(((n.SpawnData as NbtCompound | undefined)?.entity as NbtCompound | undefined)?.id ?? '')
+    be.delay = Number(n.Delay ?? 20)
+  }
+  if (be.kind === 'chest' && typeof n.LootTable === 'string') be.loot = { table: n.LootTable, seed: String(n.LootTableSeed ?? 0) }
   if (be.kind === 'hopper') be.cooldown = Number(n.TransferCooldown ?? -1)
   if (be.kind === 'brewing') {
     be.brewTime = Number(n.BrewTime ?? 0)

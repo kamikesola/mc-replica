@@ -436,6 +436,31 @@
     "knockback_resistance": 0.0
    },
    "health": 40.0
+  },
+  "blaze": {
+   "width": 0.6,
+   "height": 1.8,
+   "eyeHeight": 1.53,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "any_light"
+   },
+   "fireImmune": true,
+   "attributes": {
+    "max_health": 20.0,
+    "movement_speed": 0.23000000417232513,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 6.0,
+    "armor": 0.0,
+    "follow_range": 48.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 20.0
   }
  },
  "arrow": {

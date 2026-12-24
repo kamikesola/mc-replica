@@ -192,7 +192,28 @@ export const MODELS: Record<MobKind, ModelDef> = {
       { name: 'right_leg', pivot: [-2, -5, 0], cubes: [[56, 0, -1, 0, -1, 2, 30, 2]] },
       { name: 'left_leg', pivot: [2, -5, 0], cubes: [[56, 0, -1, 0, -1, 2, 30, 2, 0, true]] }
     ]
+  },
+  // v29：原版 BlazeModel：一个头，12 根烟杆绕着转（在哪由 render.ts 每帧算）
+  blaze: {
+    texture: 'entity/blaze',
+    size: [64, 32],
+    parts: [
+      { name: 'head', pivot: [0, 0, 0], cubes: [[0, 0, -4, -4, -4, 8, 8, 8]] },
+      ...Array.from({ length: 12 }, (_, i): PartDef => ({ name: `rod${i}`, pivot: [0, 0, 0], cubes: [[0, 16, 0, 0, 0, 2, 8, 2]] }))
+    ]
   }
+}
+
+/**
+ * 烈焰人的 12 根烟杆在哪（v29，原版 BlazeModel.setupAnim），单位 1/16 格。
+ * 三圈，每圈 4 根：上面一圈半径 9、转得最快；中间半径 7，反着转；下面半径 5。上下还一浮一浮的
+ */
+export function blazeRod(i: number, age: number): [number, number, number] {
+  const ring = i >> 2
+  const a = [age * Math.PI * -0.1, Math.PI / 4 + age * Math.PI * 0.03, 0.47123894 + age * Math.PI * -0.05][ring] + (i & 3) * HALF_PI
+  const r = [9, 7, 5][ring]
+  const y = ring === 2 ? 11 + Math.cos((i * 1.5 + age) * 0.5) : (ring === 0 ? -2 : 2) + Math.cos((i * 2 + age) * 0.25)
+  return [Math.cos(a) * r, y, Math.sin(a) * r]
 }
 
 /** 史莱姆外面那层半透明的胶（v27，原版 SlimeOuterLayer） */

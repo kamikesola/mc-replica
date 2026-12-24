@@ -235,7 +235,8 @@ export class Mob {
     this.vitals.isPlayer = false
     this.vitals.fireImmuneTicks = 1
     // 鸡摔不伤（原版 Chicken.causeFallDamage 直接返回 false）
-    this.vitals.fallDamageImmune = kind === 'chicken'
+    this.vitals.fallDamageImmune = kind === 'chicken' || kind === 'blaze'
+    this.vitals.fireImmune = t.fireImmune ?? false // v29
     this.vitals.fireTicks = -1
     // v26：治疗药水打亡灵会疼；蜘蛛不怕中毒
     this.vitals.undead = kind === 'zombie' || kind === 'skeleton'
@@ -588,6 +589,13 @@ export class Mob {
     this.stuckTicks = 0
     this.lastPathDist = Infinity
     return this.path !== null && this.path.length > 0
+  }
+
+  /** v29：不找路，直接朝那一点去（原版 MoveControl.setWantedPosition） */
+  protected moveStraight(x: number, y: number, z: number, speed: number): void {
+    this.path = [{ x: x - 0.5, y, z: z - 0.5 }]
+    this.speedMod = speed
+    this.stuckTicks = 0
   }
 
   /**

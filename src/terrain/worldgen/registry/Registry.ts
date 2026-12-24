@@ -22,7 +22,7 @@ import type { NoiseParameters } from '../noise/NormalNoise'
  *
  * 第二种是直接把 jar 里的 data/minecraft 下的内容拷出来时常见的结构。
  */
-export type WorldgenKind = 'noise' | 'density_function' | 'noise_settings' | 'biome' | 'configured_feature' | 'placed_feature' | 'configured_carver' | 'processor_list' | 'structure' | 'biome_modifier'
+export type WorldgenKind = 'noise' | 'density_function' | 'noise_settings' | 'biome' | 'configured_feature' | 'placed_feature' | 'configured_carver' | 'processor_list' | 'structure' | 'biome_modifier' | 'structure_set' | 'structure_def'
 
 export interface ResourceLocation {
   kind: WorldgenKind
@@ -30,12 +30,15 @@ export interface ResourceLocation {
   id: string
 }
 
-const KINDS = 'noise|density_function|noise_settings|biome_modifier|biome|configured_feature|placed_feature|configured_carver|processor_list'
+const KINDS = 'noise|density_function|noise_settings|biome_modifier|biome|configured_feature|placed_feature|configured_carver|processor_list|structure_set|structure'
 const WITH_NAMESPACE = new RegExp(`(?:^|/)data/([a-z0-9_.-]+)/worldgen/(${KINDS})/(.+)\\.json$`)
 const WITHOUT_NAMESPACE = new RegExp(`(?:^|/)worldgen/(${KINDS})/(.+)\\.json$`)
 /** 结构模板（v5.2，化石）：不在 worldgen 下面，是 data/<命名空间>/structure/…（我们存的是 tools/vanilla/structures-to-json.ts 转成的 JSON） */
 const STRUCTURE_NS = /(?:^|\/)data\/([a-z0-9_.-]+)\/structure\/(.+)\.json$/
 const STRUCTURE = /(?:^|\/)structure\/(.+)\.json$/
+
+/** v29：worldgen/structure 是“结构”（哪些群系里有），和上面的结构模板不是一回事 */
+const kindOf = (dir: string): WorldgenKind => (dir === 'structure' ? 'structure_def' : (dir as WorldgenKind))
 
 /**
  * 文件路径 → 资源位置；不是这几类 worldgen 文件时返回 null。
@@ -44,9 +47,9 @@ const STRUCTURE = /(?:^|\/)structure\/(.+)\.json$/
 export function resourceFromPath(path: string): ResourceLocation | null {
   const p = path.replace(/\\/g, '/')
   let m = WITH_NAMESPACE.exec(p)
-  if (m) return { kind: m[2] as WorldgenKind, id: `${m[1]}:${m[3]}` }
+  if (m) return { kind: kindOf(m[2]), id: `${m[1]}:${m[3]}` }
   m = WITHOUT_NAMESPACE.exec(p)
-  if (m) return { kind: m[1] as WorldgenKind, id: `minecraft:${m[2]}` }
+  if (m) return { kind: kindOf(m[1]), id: `minecraft:${m[2]}` }
   m = STRUCTURE_NS.exec(p)
   if (m) return { kind: 'structure', id: `${m[1]}:${m[2]}` }
   m = STRUCTURE.exec(p)
@@ -73,6 +76,9 @@ export class Registry {
   /** v5.2：结构处理器列表、结构模板（化石） */
   readonly processorList = new Map<string, unknown>()
   readonly structure = new Map<string, unknown>()
+  /** v29：结构、结构集（要塞在哪些群系里、隔多远一座，见 structure/structures.ts） */
+  readonly structureDef = new Map<string, unknown>()
+  readonly structureSet = new Map<string, unknown>()
   /** v14：群系修改器（mod 往已有的群系里加地物，见 feature/biomeModifier.ts） */
   readonly biomeModifier = new Map<string, unknown>()
   /** "kind|id" → 来自哪个数据包。后加载的覆盖先加载的，与原版数据包的优先级规则一致 */
@@ -125,6 +131,12 @@ export class Registry {
         break
       case 'structure':
         this.structure.set(id, json)
+        break
+      case 'structure_def':
+        this.structureDef.set(id, json)
+        break
+      case 'structure_set':
+        this.structureSet.set(id, json)
         break
       case 'biome_modifier':
         this.biomeModifier.set(id, json)

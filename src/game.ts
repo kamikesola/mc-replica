@@ -247,6 +247,7 @@ const clock = new THREE.Clock()
   // v10：地上的物品、挖方块的裂纹
   items.update(control.drops, control.partialTick, f.lightmap)
   mobs.update(control.entities.mobs, control.partialTick, f.lightmap)
+  mobs.updateCages(terrain.cages, control.feet, terrain.gameTick, control.partialTick, f.lightmap)
   arrows.update(control.entities.arrows, control.partialTick, f.lightmap)
   explosions.update(dt * 20)
   orbs.update(control.entities.orbs, control.partialTick, f.lightmap)

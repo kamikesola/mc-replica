@@ -161,6 +161,15 @@ export function enchantWithLevels(r: Omit<TableRandom, 'setSeed'>, st: ItemStack
   return applyTable(st, selectEnchantments(r, st, level, LOOT_POOL).map(([e, l]) => [e.id, l]))
 }
 
+/** 随便来一种附魔（v29，原版 EnchantRandomlyFunction，战利品箱里的附魔书）：书什么都行，别的只要用得上的 */
+export function enchantRandomly(r: Pick<TableRandom, 'nextInt'>, st: ItemStack): ItemStack {
+  const pool = LOOT_POOL.filter((e) => st.item === BOOK || e.supported.has(st.item))
+  if (!pool.length) return st
+  const e = pool[r.nextInt(pool.length)]
+  const level = e.maxLevel > 1 ? 1 + r.nextInt(e.maxLevel) : 1
+  return setEnchants(st.item === BOOK ? { ...st, item: ENCHANTED_BOOK } : st, { [e.id]: level })
+}
+
 export const BOOKSHELF_TRANSMITTER = new Set(data.transmitter)
 
 /** 附魔能力（原版 minecraft:enchantable）：越高越容易出好的；0 上不了附魔台 */

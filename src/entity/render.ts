@@ -14,9 +14,14 @@ import type { ThrownItem } from './thrown'
 import type { Mob } from './mob'
 import { Monster } from './monster'
 import { trackAhead, trackPos, type CartKind, type Minecart } from './cart'
-import { CREEPER_ARMOR, cubeFaces, ENDERMAN_EYES, MINECART, MODELS, SHEEP_FUR, SLIME_OUTER, SPIDER_EYES, woolColor, type ModelDef } from './models'
+import { blazeRod, CREEPER_ARMOR, cubeFaces, ENDERMAN_EYES, MINECART, MODELS, SHEEP_FUR, SLIME_OUTER, SPIDER_EYES, woolColor, type ModelDef } from './models'
+import { Blaze } from './blaze'
+import { createMob } from './bestiary'
 import { Enderman } from './enderman'
 import { Slime } from './slime'
+import { spawnerActive } from './spawner'
+import { isMobKind } from './types'
+import type { SpawnerEntity } from '../items/containers'
 import { Witch } from './witch'
 import { paintTexture } from './textures'
 
@@ -38,8 +43,11 @@ import { paintTexture } from './textures'
  *   史莱姆（SlimeRenderer，v27）：外面一层半透明的胶；整个放大 size 倍，跳起来拉长、落地压扁
  *   女巫（WitchModel）：腿摆得慢一半，鼻子一直在抖；喝药的时候鼻子翘起来，瓶子举在嘴边
  *   末影人（EndermanModel）：手脚摆的幅度小；盯上人的时候头往上抬、嘴张开、浑身发抖；手里抱着方块
+ *   烈焰人（BlazeModel，v29）：12 根烟杆分三圈绕着转；自己发亮，要开火的时候身上着火
  * 亮度：生物所在那一格的天空光、方块光查光照贴图（和地上的物品一样）。
  */
+
+const FIRE = parseState('minecraft:fire')!
 
 interface Built {
   root: THREE.Group
@@ -52,6 +60,8 @@ interface Built {
   /** 闪白 / 发红（原版 OverlayTexture）：rgb + 混合比例 */
   overlay: THREE.Vector4
   flip: THREE.Group
+  /** v29：身上的火 */
+  fire?: THREE.Mesh
   /** v27：女巫嘴边的药瓶；末影人抱着的方块 */
   held?: THREE.Object3D
   carried?: { key: number; mesh: THREE.Mesh | null; at: THREE.Group }
@@ -219,18 +229,22 @@ export class MobRenderer {
     return mesh
   }
 
+  private discard(b: Built): void {
+    b.root.traverse((o: THREE.Object3D) => {
+      const mesh = o as THREE.Mesh
+      mesh.geometry?.dispose()
+      if (mesh.userData?.bow) (mesh.material as THREE.Material).dispose()
+    })
+    for (const mat of [...b.materials, ...b.extra, b.furMaterial]) mat?.dispose()
+  }
+
   /** 每帧：加新的、删没了的、摆姿势。t 是两个 tick 之间的位置（0..1） */
   update(mobs: Mob[], t: number, lightmap: Uint8Array): void {
     const alive = new Set(mobs)
     for (const [m, b] of this.built) {
       if (alive.has(m)) continue
       this.group.remove(b.root)
-      b.root.traverse((o: THREE.Object3D) => {
-        const mesh = o as THREE.Mesh
-        mesh.geometry?.dispose()
-        if (mesh.userData?.bow) (mesh.material as THREE.Material).dispose()
-      })
-      for (const mat of [...b.materials, ...b.extra, b.furMaterial]) mat?.dispose()
+      this.discard(b)
       this.built.delete(m)
     }
     for (const m of mobs) {
@@ -240,7 +254,8 @@ export class MobRenderer {
     }
   }
 
-  private pose(m: Mob, b: Built, t: number, lightmap: Uint8Array): void {
+  /** at：看哪一格的亮度（刷怪笼里的小怪自己没有位置，v29） */
+  private pose(m: Mob, b: Built, t: number, lightmap: Uint8Array, at?: readonly [number, number, number]): void {
     const lerp = (a: number, c: number) => a + (c - a) * t
     const lerpDeg = (a: number, c: number) => a + ((((c - a + 180) % 360) + 360) % 360 - 180) * t
     const p = m.body
@@ -325,6 +340,11 @@ export class MobRenderer {
         this.witch(b, m, swing, age)
       } else if (m instanceof Enderman) {
         this.enderman(b, m, swing, pos, speed, age)
+      } else if (m.kind === 'blaze') {
+        for (let i = 0; i < 12; i++) {
+          const [rx, ry, rz] = blazeRod(i, age)
+          parts.get(`rod${i}`)!.position.set(rx / 16, ry / 16, rz / 16)
+        }
       } else if (m.kind === 'slime') {
         // 没有手脚
       } else {
@@ -348,8 +368,10 @@ export class MobRenderer {
     if (b.fur) b.fur.get('head')!.parent!.visible = !m.sheared
 
     // 亮度 + 受伤变红 / 苦力怕闪白
-    const l = this.terrain.lightAt(Math.floor(x), Math.floor(y + p.body.eye), Math.floor(z))
-    const i = ((l?.sky ?? 15) * 16 + (l?.block ?? 0)) * 3
+    const l = at ? this.terrain.lightAt(...at) : this.terrain.lightAt(Math.floor(x), Math.floor(y + p.body.eye), Math.floor(z))
+    // v29：烈焰人自己是亮的（原版 BlazeRenderer.getBlockLightLevel）
+    const i = ((l?.sky ?? 15) * 16 + (m.kind === 'blaze' ? 15 : (l?.block ?? 0))) * 3
+    this.flames(b, m, at !== undefined)
     const rgb = [lightmap[i] / 255, lightmap[i + 1] / 255, lightmap[i + 2] / 255]
     for (const mat of b.materials) mat.color.setRGB(rgb[0], rgb[1], rgb[2])
     if (b.furMaterial) {
@@ -359,6 +381,73 @@ export class MobRenderer {
     if (m.vitals.hurtTime > 0 || m.dead) b.overlay.set(1, 0, 0, 0.3)
     else if (white > 0) b.overlay.set(1, 1, 1, white * 0.75)
     else b.overlay.set(1, 1, 1, 0)
+  }
+
+  /**
+   * 身上的火（v29，原版 EntityRenderDispatcher.renderFlame）：着火的生物，和正要开火的烈焰人。
+   * 原版是几张朝着镜头的火焰贴图；这里直接套一团火方块，大小按身体来
+   */
+  private flames(b: Built, m: Mob, still: boolean): void {
+    const on = !still && !m.dead && (m instanceof Blaze ? m.charged : m.vitals.onFire && !m.vitals.fireImmune)
+    if (on && !b.fire) {
+      const { width, height } = m.body.body
+      b.fire = this.terrain.blockMesh(FIRE, 15, 15)
+      const w = width * 1.5
+      b.fire.scale.set(w, height * 0.9, w)
+      b.fire.position.set(-w / 2, 0, -w / 2)
+      b.root.add(b.fire)
+    }
+    if (b.fire) b.fire.visible = on
+  }
+
+  // ---------------------------------------------------------------- 刷怪笼里转的小怪（v29）
+
+  private readonly cages = new Map<SpawnerEntity, { kind: string; mob: Mob; built: Built; outer: THREE.Group; spin: number; prev: number; tick: number }>()
+
+  /** 每帧：player 离得近才转（原版 SpawnerRenderer、BaseSpawner.clientTick） */
+  updateCages(list: readonly { x: number; y: number; z: number; be: SpawnerEntity }[], player: { x: number; y: number; z: number }, tick: number, t: number, lightmap: Uint8Array): void {
+    const shown = new Set<SpawnerEntity>()
+    for (const { x, y, z, be } of list) {
+      const kind = be.mob.replace('minecraft:', '')
+      if (!isMobKind(kind) || (x - player.x) ** 2 + (y - player.y) ** 2 + (z - player.z) ** 2 > 64 * 64) continue
+      shown.add(be)
+      let c = this.cages.get(be)
+      if (c && c.kind !== kind) {
+        this.dropCage(be)
+        c = undefined
+      }
+      if (!c) {
+        const mob = createMob(kind, 0, 0, 0)
+        const built = this.build(mob)
+        const outer = new THREE.Group()
+        const inner = new THREE.Group()
+        const size = Math.max(mob.body.body.width, mob.body.body.height)
+        inner.position.y = -0.2
+        inner.rotation.x = (-30 * Math.PI) / 180
+        inner.scale.setScalar(0.53125 / Math.max(size, 1))
+        inner.add(built.root)
+        outer.add(inner)
+        this.group.add(outer)
+        this.cages.set(be, (c = { kind, mob, built, outer, spin: 0, prev: 0, tick }))
+      }
+      for (; c.tick < tick; c.tick++) {
+        c.prev = c.spin
+        if (spawnerActive(player, x, y, z)) c.spin += 1000 / (Math.max(be.delay, 0) + 200)
+      }
+      c.tick = tick
+      this.pose(c.mob, c.built, 0, lightmap, [x, y, z])
+      c.outer.position.set(x + 0.5, y + 0.4, z + 0.5)
+      c.outer.rotation.y = ((c.prev + (c.spin - c.prev) * t) * 10 * Math.PI) / 180
+    }
+    for (const be of this.cages.keys()) if (!shown.has(be)) this.dropCage(be)
+  }
+
+  private dropCage(be: SpawnerEntity): void {
+    const c = this.cages.get(be)
+    if (!c) return
+    this.group.remove(c.outer)
+    this.discard(c.built)
+    this.cages.delete(be)
   }
 
   /** 僵尸、骷髅（原版 HumanoidModel.setupAnim + ZombieModel / SkeletonModel） */
@@ -1264,21 +1353,22 @@ export class PuffFx {
   private readonly group = new THREE.Group()
   private readonly list: { sprite: THREE.Sprite; age: number; life: number; v: [number, number, number]; gravity: number }[] = []
   private readonly smoke = pixelTexture(paintArt(['..xx..', '.xxxx.', 'xxxxxx', 'xxxxxx', '.xxxx.', '..xx..'], { x: '#4a4a4a' }))
+  private readonly flame = pixelTexture(paintArt(['..x..', '.xx..', '.xyx.', 'xywyx', '.yyx.'], { x: '#f08a1c', y: '#ffd34a', w: '#fff6c8' }))
   private readonly drop = pixelTexture(paintArt(['.xx.', 'xwxx', 'xxxx', '.xx.'], { x: '#7fa8f0', w: '#e8f2ff' }))
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group)
   }
 
-  add(x: number, y: number, z: number, kind: 'smoke' | HookFx): void {
+  add(x: number, y: number, z: number, kind: 'smoke' | 'flame' | HookFx): void {
     if (this.list.length > 400) return
-    const smoke = kind === 'smoke'
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: smoke ? this.smoke : this.drop, alphaTest: 0.1 }))
+    const smoke = kind === 'smoke' || kind === 'flame'
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: kind === 'flame' ? this.flame : smoke ? this.smoke : this.drop, alphaTest: 0.1 }))
     sprite.position.set(x, y, z)
-    sprite.scale.setScalar(smoke ? 0.18 : 0.09)
+    sprite.scale.setScalar(kind === 'flame' ? 0.12 : smoke ? 0.18 : 0.09)
     this.group.add(sprite)
     const r = () => (Math.random() - 0.5) * 0.06
-    const up = { smoke: 0.05, bubble: 0.02, trail: 0.03, splash: 0.12, bite: 0.18, enter: 0.16 }[kind]
+    const up = { smoke: 0.05, flame: 0.01, bubble: 0.02, trail: 0.03, splash: 0.12, bite: 0.18, enter: 0.16 }[kind]
     this.list.push({ sprite, age: 0, life: smoke ? 14 : 12, v: [r(), up * (0.7 + Math.random() * 0.6), r()], gravity: smoke ? 0 : 0.02 })
   }
 

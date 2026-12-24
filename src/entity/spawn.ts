@@ -108,7 +108,8 @@ export function validSpawnOn(s: number, type: string): boolean {
   const n = name(s)
   if (inTag(n, 'minecraft:leaves')) return type === 'parrot'
   if (n === 'minecraft:ice') return type === 'polar_bear'
-  if (/glass$|^minecraft:barrier$|^minecraft:magma_block$/.test(n)) return false
+  if (n === 'minecraft:magma_block') return ENTITY_TYPES[type]?.fireImmune ?? false
+  if (/glass$|^minecraft:barrier$/.test(n)) return false
   return ((STURDY[s] >> 1) & 1) === 1 && LIGHT_EMISSION[s] < 14
 }
 
@@ -119,6 +120,7 @@ export function validEmpty(s: number, t: EntityTypeInfo): boolean {
   if (inTag(n, 'minecraft:prevent_mob_spawning_inside')) return false
   if (t.immune?.includes(n)) return true
   // 原版 EntityType.isBlockDangerous：会烧的（火、岩浆、岩浆块、点着的营火）、凋灵玫瑰、甜浆果丛、仙人掌、细雪
+  if (t.fireImmune && /^minecraft:(soul_)?(fire|campfire)$|^minecraft:(magma_block|lava_cauldron)$/.test(n)) return true
   if (/^minecraft:(soul_)?fire$|^minecraft:lava$|^minecraft:magma_block$|^minecraft:lava_cauldron$/.test(n)) return false
   if (/campfire$/.test(n) && fullStateName(s).includes('lit=true')) return false
   return !/^minecraft:(wither_rose|sweet_berry_bush|cactus|powder_snow)$/.test(n)
@@ -154,7 +156,7 @@ function rulesOk(level: SpawnLevel, t: EntityTypeInfo, x: number, y: number, z: 
   const r = t.rule
   if (r.kind === 'tag') return inTag(below, `minecraft:${r.tag}`) && bright
   if (r.kind === 'turtle') return y < level.seaLevel + 4 && inTag(below, 'minecraft:sand') && bright
-  if (r.kind === 'unknown' || r.kind === 'monster' || r.kind === 'slime') return false // 炽足兽：下界的，我们只在主世界放；怪物不在区块生成时放
+  if (r.kind === 'unknown' || r.kind === 'monster' || r.kind === 'slime' || r.kind === 'any_light') return false // 炽足兽：下界的，我们只在主世界放；怪物不在区块生成时放
   // 北极熊：冻洋里站在冰上，别的地方按普通动物（草方块）
   if (level.biomeInTag(level.biome(x, y, z), `minecraft:${r.biomeTag}`)) return bright && inTag(below, `minecraft:${r.tag}`)
   return inTag(below, 'minecraft:animals_spawnable_on') && bright

@@ -345,5 +345,5 @@ test('简化的下界：上下是基岩，中间空得能走，海是岩浆，�
   assert.deepEqual([...count.keys()].map((n) => n.slice(10)).sort(), ['air', 'bedrock', 'glowstone', 'gravel', 'lava', 'nether_gold_ore', 'nether_quartz_ore', 'netherrack', 'soul_sand'])
   assert.deepEqual(chunk(2, 3), chunk(2, 3))
   assert.equal(wg.biomes(id).noiseBiome(0, 10, 0), 'minecraft:nether_wastes')
-  assert.deepEqual(wg.biome('minecraft:nether_wastes').monsters.map((m) => m.type), ['minecraft:enderman'])
+  assert.ok(wg.biome('minecraft:nether_wastes').monsters.some((m) => m.type === 'minecraft:enderman'))
 })

@@ -1,6 +1,7 @@
 import { LootTables } from './loot'
 import { modData } from '../mod/content'
 import FISHING from './fishingLoot.json'
+import CHESTS from './chestLoot.json'
 
 /**
  * 读方块的战利品表（v10，主线程，按需）。放在数据包里，和世界生成数据一样（见 datapacks/README.md）：
@@ -28,13 +29,17 @@ for (const [id, json] of modData('loot_table')) byName.set(id, () => Promise.res
 const tables = new Map<string, Record<string, unknown>>()
 export const lootTables = new LootTables(tables)
 
+// v29：箱子一打开就要摇，来不及等：自己带的先放好，数据包、mod 的开始读
+for (const [name, t] of Object.entries(CHESTS)) if (!byName.has(name)) tables.set(name, t as Record<string, unknown>)
+for (const name of byName.keys()) if (name.includes(':chests/')) void loadLootTable(name)
+
 /** 有没有战利品表可用 */
 export const hasLootTables = () => byName.size > 0
 
 /** 确保这张表读进来了（第一次挖某种方块时读）；v11：表里引用的别的表也一起读 */
 export async function loadLootTable(name: string): Promise<void> {
   if (tables.has(name)) return
-  // v21：钓鱼的表自己带了一份；数据包、mod 里有就用它们的
+  // v21：钓鱼的表自己带了一份，数据包、mod 里有就用它们的
   const own = (FISHING as Record<string, unknown>)[name]
   const load = byName.get(name) ?? (own ? () => Promise.resolve(own) : undefined)
   if (!load) return

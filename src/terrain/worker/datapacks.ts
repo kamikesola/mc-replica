@@ -10,7 +10,7 @@ import { mods } from '../../mod/content'
  *      datapacks/vanilla/data/minecraft/worldgen/...   （标准数据包结构）
  *
  * 后加载的覆盖先加载的：放了原版数据后，minecraft:* 自动换成真正的原版定义。
- * 只匹配 noise / density_function / noise_settings / biome 四个目录，别的文件不会被打包进页面。
+ * 只匹配下面列出的几个 worldgen 目录和结构模板，别的文件不会被打包进页面。
  */
 
 // 自带数据很小，打包时直接内联
@@ -25,9 +25,9 @@ const user: Record<string, () => Promise<unknown>> =
   import.meta.env.MODE === 'public'
     ? {}
     : {
-        ...import.meta.glob('/datapacks/*/worldgen/{noise,density_function,noise_settings,biome,configured_feature,placed_feature,configured_carver,processor_list}/**/*.json', { import: 'default' }),
+        ...import.meta.glob('/datapacks/*/worldgen/{noise,density_function,noise_settings,biome,configured_feature,placed_feature,configured_carver,processor_list,structure_set,structure}/**/*.json', { import: 'default' }),
         ...import.meta.glob('/datapacks/*/structure/**/*.json', { import: 'default' }),
-        ...import.meta.glob('/datapacks/*/data/*/worldgen/{noise,density_function,noise_settings,biome,configured_feature,placed_feature,configured_carver,processor_list}/**/*.json', {
+        ...import.meta.glob('/datapacks/*/data/*/worldgen/{noise,density_function,noise_settings,biome,configured_feature,placed_feature,configured_carver,processor_list,structure_set,structure}/**/*.json', {
           import: 'default'
         })
       }

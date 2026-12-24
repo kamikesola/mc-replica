@@ -112,7 +112,7 @@ const isWaterSource = (s: number) => FLUIDS[s].kind === FluidKind.water && FLUID
 // ---------------------------------------------------------------- 连接（栅栏、墙、玻璃板）
 
 /** 原版 FenceBlock.connectsTo */
-function fenceConnects(self: number, n: number, d: Dir): boolean {
+export function fenceConnects(self: number, n: number, d: Dir): boolean {
   const sameFence = inTag('fences', n) && inTag('wooden_fences', n) === inTag('wooden_fences', self)
   return (!isConnectionException(n) && sturdyToward(n, d) === 1) || sameFence || gateConnects(n, d)
 }

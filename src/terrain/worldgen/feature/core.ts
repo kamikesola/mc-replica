@@ -10,6 +10,7 @@ import { clampedMap, nextIntBetween } from '../math/Mth'
 import { NormalNoise, type NoiseParameters } from '../noise/NormalNoise'
 import { LegacyRandomSource } from '../random/LegacyRandomSource'
 import type { RandomSource } from '../random/RandomSource'
+import type { StructureNotes } from '../structure/fortress'
 
 // ---------------------------------------------------------------- 世界接口
 
@@ -42,6 +43,8 @@ export interface WorldGenLevel {
   temperature(biome: string, x: number, y: number, z: number): number
   /** 方块位置能不能写（原版 ensureCanWrite） */
   canWrite(x: number, y: number, z: number): boolean
+  /** v29：刚放下的刷怪笼刷什么、箱子里是哪张战利品表（没有给就算了，方块照放） */
+  notes?: StructureNotes
 }
 
 export const isOutsideBuildHeight = (level: WorldGenLevel, y: number) => y < level.minY || y >= level.minY + level.height

@@ -300,7 +300,8 @@ export function generateChunk(wg: Worldgen, settingsId: string, s: NoiseSettings
     meshes.push(m.opaque.indices.length + m.water.indices.length > 0 ? m : null)
   }
 
-  return { cx, cz, sections, blocks: flat, meshes, fluidUpdates: Int32Array.from(fluidUpdates), tints, ms: performance.now() - t0 }
+  const blockEntities = features ? src.blockEntities(cx, cz, flat) : []
+  return { cx, cz, sections, blocks: flat, meshes, fluidUpdates: Int32Array.from(fluidUpdates), tints, ms: performance.now() - t0, ...(blockEntities.length ? { made: blockEntities } : {}) }
 }
 
 /**

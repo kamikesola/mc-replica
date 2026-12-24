@@ -95,21 +95,27 @@ export interface DecorationInput {
   minX: number
   minZ: number
   steps: string[][]
-  features: FeatureRegistry
+  features: FeatureRegistry | null
   biomeHasFeature: (biome: string, feature: string) => boolean
   /** 只跑这些步骤（调试用），默认全部 */
   onlySteps?: Set<number>
+  /** v29：每一步放地物之前先放结构 */
+  structures?: (step: number, random: WorldgenRandom, decorationSeed: bigint) => void
 }
 
-/** 原版 applyBiomeDecoration（不含结构） */
+/** 一共几步（原版 GenerationStep.Decoration） */
+const STEP_COUNT = 11
+
+/** 原版 applyBiomeDecoration；没有地物的世界（features 为 null）只放结构 */
 export function applyBiomeDecoration(input: DecorationInput): void {
   const { level, seed, minX, minZ, steps, features } = input
   const r = new WorldgenRandom(0n)
   const decorationSeed = r.setDecorationSeed(seed, minX, minZ)
-  const placed: PlacedFeature[][] = steps.map((list) => list.map((id) => features.placedFeature(id)))
-  for (let step = 0; step < placed.length; step++) {
+  const placed: PlacedFeature[][] = features ? steps.map((list) => list.map((id) => features.placedFeature(id))) : []
+  for (let step = 0; step < Math.max(placed.length, STEP_COUNT); step++) {
     if (input.onlySteps && !input.onlySteps.has(step)) continue
-    const list = placed[step]
+    input.structures?.(step, r, decorationSeed)
+    const list = placed[step] ?? []
     for (let i = 0; i < list.length; i++) {
       if (list[i].noop) continue // 每个地物有自己的种子，跳过不影响别的地物
       r.setFeatureSeed(decorationSeed, i, step)

@@ -26,6 +26,7 @@ import { ENTITY_TYPES, isMonsterKind, type MonsterKind } from './types'
  *   史莱姆（v27，原版 Slime.checkSlimeSpawnRules）不看亮度这一套，两个地方会刷：
  *     沼泽、红树林沼泽：y 51..69，一半的概率，再过“月亮有多圆”这一关（新月一只都没有），亮度 ≤ 随机(0..7)
  *     史莱姆区块（种子算出来的，十个里有一个）：y < 40，十分之一的概率，多亮都行
+ *   v29：下界要塞里刷的是另一张表（Control.spawnersAt）；下界看亮度的规矩也不一样（monster.ts 的 darkEnoughToSpawn）。
  *   僵尸：一群里要么全是小僵尸（5%）要么全是大的（原版 ZombieGroupData）。
  *
  * 消失（原版 Mob.checkDespawn，每只每 tick）：
@@ -161,7 +162,8 @@ function validPosition(w: NaturalWorld, type: MonsterKind, x: number, y: number,
   const level = { state: w.state }
   if (!positionOk(level, t, type, x, y, z)) return false
   const slime = t.rule.kind === 'slime'
-  if (slime ? !slimeOk(w, x, y, z) : !darkEnoughToSpawn(w.hostile, x, y, z, nextInt(w.random))) return false
+  // v29：烈焰人不等天黑（原版 checkAnyLightMonsterSpawnRules），只看下面的走路价值
+  if (slime ? !slimeOk(w, x, y, z) : t.rule.kind !== 'any_light' && !darkEnoughToSpawn(w.hostile, x, y, z, nextInt(w.random))) return false
   if (!validSpawnOn(w.state(x, y - 1, z), type)) return false
   const box = spawnBox(type, x + 0.5, y, z + 0.5)
   if (!noCollision(level, box)) return false

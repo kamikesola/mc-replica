@@ -11,7 +11,7 @@ import { fullStateName, NAME_BY_STATE } from '../../src/terrain/blocks'
 import { chunkSource } from '../../src/terrain/worker/surface'
 import { settleLeaves } from '../../src/terrain/worldgen/feature/settle'
 import { Worldgen } from '../../src/terrain/worldgen/Worldgen'
-import { vanillaPack } from '../../tests/loadDatapack'
+import { noStructures, vanillaPack } from '../../tests/loadDatapack'
 import { loadChunk } from './anvil'
 
 /** 维度 → 存档里的子目录（v5.2） */
@@ -83,7 +83,7 @@ if (process.argv[1]?.endsWith('diff.ts')) {
   const [cx1, cz1] = c === undefined ? [cx0, cz0] : [Number(c), Number(d)]
   const chunks: [number, number][] = []
   for (let x = cx0; x <= cx1; x++) for (let z = cz0; z <= cz1; z++) chunks.push([x, z])
-  const wg = new Worldgen([vanillaPack()!])
+  const wg = new Worldgen([vanillaPack()!, noStructures()])
   wg.setSeed(42n)
   const r = diffChunks(world, wg, chunks, { features: process.env.FEATURES !== '0', states: process.env.STATES === '1' })
   console.log(`比较了 ${r.compared} 个区块，${r.total} 格，方块一致 ${((r.same / r.total) * 100).toFixed(3)}%，状态也一致 ${((r.sameState / r.total) * 100).toFixed(3)}%`)

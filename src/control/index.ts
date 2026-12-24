@@ -14,7 +14,7 @@ import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
 import { facingOf, fitsHead, isMovingState, movingShape, PISTON_HEAD, type PushBody } from '../terrain/piston'
 import { chestPartnerDir, DIR_NAMES, DIR_VEC, type Dir, dirOf, inTag, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
 import { bestNeighborSignal, isConductor, targetPower, toggleWire, TOUCHABLE, useRedstone } from '../terrain/redstone'
-import { isContainer, takeFurnaceXp, type FurnaceEntity } from '../items/containers'
+import { isContainer, takeFurnaceXp, type ChestEntity, type FurnaceEntity, type SpawnerEntity } from '../items/containers'
 import { fluidAt, type MoveInput } from './movement'
 import { livingTick, type LivingWorld } from '../player/living'
 import { DAMAGE, damageHas, EXHAUSTION, FOODS, Vitals, type Difficulty, type FoodInfo } from '../player/vitals'
@@ -22,7 +22,11 @@ import { EntityManager } from '../entity'
 import type { Mob, MobWorld } from '../entity/mob'
 import { mobTarget, Monster, type HostileWorld } from '../entity/monster'
 import { Enderman } from '../entity/enderman'
-import { makeSlime, oozeCount, Slime } from '../entity/slime'
+import { makeSlime, naturalSize, oozeCount, Slime } from '../entity/slime'
+import { spawnerActive, spawnerTick } from '../entity/spawner'
+import { FastLegacyRandom } from '../terrain/worldgen/random/FastLegacyRandom'
+import { inFortress } from '../terrain/worldgen/structure/structures'
+import type { Result } from '../terrain/worker/protocol'
 import { landing } from '../entity/teleport'
 import { Arrow, type ArrowTarget, type ArrowWorld } from '../entity/arrow'
 import { armorSlotOf, armorStats, hurtArmor } from '../items/armor'
@@ -33,7 +37,7 @@ import { fireState, ignitable, isFire } from '../terrain/fire'
 import { survives } from '../terrain/plants'
 import type { WeatherKind } from '../weather/cycle'
 import type { LightningBolt } from '../weather/lightning'
-import { isAnimalKind, isMonsterKind } from '../entity/types'
+import { isAnimalKind, isMobKind, isMonsterKind } from '../entity/types'
 import { castHook, FishingHook, mathRandom, pullHooked, reelVelocity, type HookFx, type HookTarget, type HookWorld } from '../entity/fishing'
 import { cartOnRail, CART_SIZE, dismountSpot, isCartKind, Minecart, type CartBody, type CartKind, type CartWorld } from '../entity/cart'
 import { isRail, isSlope, shapeOf } from '../terrain/rails'
@@ -334,9 +338,13 @@ export default class Control {
         if (!this.scripts?.listens('portal')) return true
         return !this.scripts.emit('portal', { x: Math.min(f.x, f.x + f.dx * (f.width - 1)), y: f.y, z: f.z, axis: f.axis, width: f.width, height: f.height }).cancelled
       },
+      // v29：刷怪笼、战利品箱
+      cage: (x: number, y: number, z: number, be: SpawnerEntity) => this.cage(x, y, z, be),
+      unpack: (be: ChestEntity) => this.unpackLoot(be),
       beforeStrike: (x: number, y: number, z: number) => !this.scripts?.listens('lightning') || !this.scripts.emit('lightning', { x, y, z }).cancelled
     })
     terrain.weather.onChange = (weather) => this.scripts?.listens('weather') && this.scripts.emit('weather', { weather })
+    this.vitals.creative = this.mode === 'creative' // v29：没开存档直接进来的时候以前没设，创造模式也会死
     this.initKeyboard()
     this.initMouse()
     // 创造模式的默认物品栏：v1 起的那 9 种方块
@@ -509,6 +517,14 @@ export default class Control {
       // v28
       dimension: () => this.terrain.dimension,
       changeDimension: (to, at) => this.changeDimension(to, at && { kind: 'at', ...at }),
+      // v29
+      locate: (x, z, id) => this.terrain.locate(x, z, id),
+      spawner: (x, y, z) => {
+        const s = this.terrain.getBlock(x, y, z)
+        const be = s !== null && NAME_BY_STATE[s] === 'minecraft:spawner' ? this.terrain.blockEntities.getOrCreate(x, y, z, 'minecraft:spawner') : null
+        return be?.kind === 'spawner' ? be : null
+      },
+      setSpawner: (x, y, z, kind) => isMobKind(kind) && this.setCage(x, y, z, kind),
       explode: (x, y, z, power, fire) => this.explode(null, x, y, z, power, { fire, damage: 'explosion' }),
       summon: (kind, x, y, z, opts) => {
         // v21：点着的 TNT 也能放
@@ -927,6 +943,12 @@ export default class Control {
     // v26：水瓶浇在泥土上（底面不行，原版 PotionItem.useOn）
     if (this.wetMud(t)) return true
     // v22：刷怪蛋：放在点到的那一面外面
+    // v29：刷怪蛋点刷怪笼：以后就刷这一种（原版 SpawnEggItem.useOn）
+    if (this.held?.item.endsWith('_spawn_egg') && this.eggCage(this.held.item, t.x, t.y, t.z)) {
+      this.useDelay = 4
+      if (this.mode === 'survival') this.inventory.take(this.slot, 1)
+      return true
+    }
     if (this.held?.item.endsWith('_spawn_egg') && this.useSpawnEgg(this.held.item, t.x + t.nx, t.y + t.ny, t.z + t.nz)) {
       if (this.mode === 'survival') this.inventory.take(this.slot, 1)
       return true
@@ -2163,7 +2185,7 @@ export default class Control {
       targets: () => [...(this.vitals.dead ? [] : [this.playerArrowTarget()]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget), ...this.cartTargets()],
       onHit: (t, hit) => {
         const { x, y, z } = t.pos
-        if (t.kind === 'small_fireball') this.fireballHit(hit)
+        if (t.kind === 'small_fireball') this.fireballHit(hit, t)
         if (t.stack) this.shatter(t, hit)
         if (t.kind === 'ender_pearl') this.pearlHit(t)
         if (!('target' in hit)) this.hitTarget(hit, t.pos, 8)
@@ -2183,7 +2205,7 @@ export default class Control {
     const by = thrower instanceof Monster ? thrower.name : undefined
     const out: Drenched[] = this.entities.mobs
       .filter((m) => !m.dead)
-      .map((m) => ({ key: m, pos: m.pos, width: m.body.body.width, height: m.body.body.height, vitals: m.vitals, hurt: (n, from) => void m.hurtBy('indirect_magic', m === thrower ? 0 : n, { from, byPlayer, by, potion: cloud ? undefined : 'other' }), sensitive: m.kind === 'enderman' ? (from) => void m.hurtBy('indirect_magic', 1, { from, byPlayer, by, potion: 'water' }) : undefined }))
+      .map((m) => ({ key: m, pos: m.pos, width: m.body.body.width, height: m.body.body.height, vitals: m.vitals, hurt: (n, from) => void m.hurtBy('indirect_magic', m === thrower ? 0 : n, { from, byPlayer, by, potion: cloud ? undefined : 'other' }), sensitive: m.kind === 'enderman' || m.kind === 'blaze' ? (from) => void m.hurtBy('indirect_magic', 1, { from, byPlayer, by, potion: 'water' }) : undefined }))
     if (!this.vitals.dead) out.push({ key: p, pos: p.pos, width: p.body.width, height: p.body.height, vitals: this.vitals, hurt: (n, from) => void this.hurtByMob({ name: by ?? '' }, 'indirect_magic', n, from, thrower) })
     return out
   }
@@ -2597,7 +2619,7 @@ export default class Control {
   // ---------------------------------------------------------------- TNT（v21）
 
   /** 冒烟、水花（game.ts 画） */
-  onPuff: ((x: number, y: number, z: number, kind: 'smoke' | HookFx) => void) | null = null
+  onPuff: ((x: number, y: number, z: number, kind: 'smoke' | 'flame' | HookFx) => void) | null = null
 
   /** 玩家点着这一格的 TNT */
   private primeAt(x: number, y: number, z: number): void {
@@ -2746,6 +2768,22 @@ export default class Control {
     }
   }
 
+  private eggCage(item: string, x: number, y: number, z: number): boolean {
+    const kind = /^minecraft:(\w+)_spawn_egg$/.exec(item)?.[1]
+    return !!kind && isMobKind(kind) && this.setCage(x, y, z, kind)
+  }
+
+  /** 刷怪笼改成刷这一种；那里不是刷怪笼返回 false */
+  private setCage(x: number, y: number, z: number, kind: string): boolean {
+    const s = this.terrain.getBlock(x, y, z)
+    if (s === null || NAME_BY_STATE[s] !== 'minecraft:spawner') return false
+    const be = this.terrain.blockEntities.getOrCreate(x, y, z, 'minecraft:spawner')
+    if (be?.kind !== 'spawner') return false
+    be.mob = `minecraft:${kind}`
+    this.terrain.blockEntityChanged(x, y, z)
+    return true
+  }
+
   /** 刷怪蛋（v22）：放在 (x, y, z) 这一格；只认得做了的那几种生物 */
   private useSpawnEgg(item: string, x: number, y: number, z: number): boolean {
     const kind = /^minecraft:(\w+)_spawn_egg$/.exec(item)?.[1]
@@ -2756,7 +2794,10 @@ export default class Control {
   }
 
   /** 火焰弹砸到东西（原版 SmallFireball）：生物着火 5 秒、掉 5 点血；方块在砸到的那一面外面点火，TNT、营火、蜡烛直接着 */
-  private fireballHit(h: ThrownHit): void {
+  private fireballHit(h: ThrownHit, t: ThrownItem): void {
+    // v29：烈焰人射的：伤害看难度，死了算它的
+    const by = (t.owner as { mob?: Mob } | null)?.mob ?? null
+    const name = by instanceof Monster ? by.name : ''
     if ('target' in h) {
       if (isCartKind((h.target as { kind?: string }).kind ?? '')) return
       const m = (h.target as { mob?: Mob }).mob
@@ -2764,9 +2805,11 @@ export default class Control {
       const before = v.fireTicks
       if (!m && this.mode !== 'survival') return
       v.ignite(100)
-      if (!(m ? m.hurtBy('fireball', 5) : this.hurtByMob({ name: '' }, 'fireball', 5, null))) v.fireTicks = before
+      if (!(m ? m.hurtBy('fireball', 5, { by: name || undefined }) : this.hurtByMob({ name }, 'fireball', 5, null, by))) v.fireTicks = before
       return
     }
+    // 生物射的，关了 mobGriefing 就不点火
+    if (by && !this.mobGriefing) return
     const s = this.terrain.getBlock(h.x, h.y, h.z)
     if (s === null) return
     if (NAME_BY_STATE[s] === 'minecraft:tnt') return this.primeAt(h.x, h.y, h.z)
@@ -3015,7 +3058,13 @@ export default class Control {
   private hostileWorld(): HostileWorld {
     const darken = this.skyDarken
     const fixed = fixedTime(this.terrain.info?.settings ?? '') !== null
+    const nether = this.terrain.dimension === 'nether'
     return {
+      // v29：下界的 dimension_type
+      ambient: nether ? 0.1 : 0,
+      spawnLight: nether ? { block: 15, level: 7 } : undefined,
+      friends: (m, r) =>
+        this.entities.mobs.filter((o): o is Monster => o instanceof Monster && o !== m && o.kind === m.kind && !o.dead && Math.abs(o.pos.x - m.pos.x) <= r && Math.abs(o.pos.z - m.pos.z) <= r && Math.abs(o.pos.y - m.pos.y) <= 10),
       difficulty: this.difficulty,
       skyDarken: darken,
       isDay: !fixed && darken < 4,
@@ -3036,6 +3085,59 @@ export default class Control {
         for (let i = 0; i < 12; i++) this.onSwirl?.(m.pos.x + (Math.random() - 0.5) * 0.5, m.pos.y + m.body.body.height + 0.3 + Math.random() * 0.3, m.pos.z + (Math.random() - 0.5) * 0.5, 0x9b30c8)
       }
     }
+  }
+
+  // ---------------------------------------------------------------- 刷怪笼、战利品箱（v29）
+
+  /** 刷怪笼的一个 tick：玩家在 16 格以内才冒火、才刷 */
+  private cage(x: number, y: number, z: number, be: SpawnerEntity): void {
+    const p = this.vitals.dead ? null : { ...this.player.pos, width: this.player.body.width, height: this.player.body.height }
+    if (!spawnerActive(p, x, y, z)) return
+    const spark = (r: number) => {
+      const at = () => 0.5 + (Math.random() - 0.5) * r
+      const [a, b, c] = [x + at(), y + at(), z + at()]
+      this.onPuff?.(a, b, c, 'smoke')
+      this.onPuff?.(a, b, c, 'flame')
+    }
+    // 原版每 tick 各冒一个；我们的粒子大一点，隔几 tick 冒一次
+    if (this.terrain.gameTick % 4 === 0) spark(1)
+    if (!this.terrain.getChunk(x, z)?.light) return
+    const out = spawnerTick(
+      {
+        hostile: this.hostileWorld(),
+        difficulty: this.difficulty,
+        state: (a, b, c) => this.terrain.getBlock(a, b, c) ?? BlockType.air,
+        player: p,
+        mobs: this.entities.mobs,
+        random: Math.random,
+        finish: (m) => {
+          if (m instanceof Slime) m.setSize(naturalSize(Math.random))
+          if (m.kind === 'zombie' && Math.random() < 0.05) {
+            m.age = -1
+            m.syncBody()
+          }
+        },
+        allow: (m) => !this.scripts?.listens('spawn') || !this.scripts.emit('spawn', { entity: `minecraft:${m.kind}`, x: m.pos.x, y: m.pos.y, z: m.pos.z, spawner: { x, y, z } }).cancelled
+      },
+      x,
+      y,
+      z,
+      be
+    )
+    if (out.length) for (let i = 0; i < 12; i++) spark(2)
+    for (const m of out) {
+      this.entities.touch(m)
+      for (let i = 0; i < 6; i++) this.onPuff?.(m.pos.x + (Math.random() - 0.5) * 0.8, m.pos.y + Math.random() * 1.6, m.pos.z + (Math.random() - 0.5) * 0.8, 'smoke')
+    }
+  }
+
+  /** 第一次有人碰到的战利品箱：按种子把东西摇出来（原版 RandomizableContainer.unpackLootTable） */
+  private unpackLoot(be: ChestEntity): void {
+    const { table, seed } = be.loot!
+    const n = BigInt(seed)
+    const items = lootTables.chest(table, new FastLegacyRandom(n === 0n ? BigInt(Math.floor(Math.random() * 2 ** 48)) : n), be.items.length)
+    delete be.loot
+    if (items) items.forEach((st, i) => (be.items[i] ??= st))
   }
 
   // ---------------------------------------------------------------- 末影人、末影珍珠（v27）
@@ -3285,7 +3387,7 @@ export default class Control {
       slimy: (x, y, z) => this.spawnersAt(x, y, z)?.slimy ?? false,
       seed: BigInt(info.seed),
       moonPhase: moonPhase(terrain.dayTime),
-      allow: (m) => !this.scripts?.listens('spawn') || !this.scripts.emit('spawn', { entity: `minecraft:${m.kind}`, x: m.pos.x, y: m.pos.y, z: m.pos.z }).cancelled,
+      allow: (m) => !this.scripts?.listens('spawn') || !this.scripts.emit('spawn', { entity: `minecraft:${m.kind}`, x: m.pos.x, y: m.pos.y, z: m.pos.z, spawner: null }).cancelled,
       monsters: (x, y, z) => this.monsterSpawners(x, y, z),
       chunks: () => {
         const out: [number, number][] = []
@@ -3300,7 +3402,7 @@ export default class Control {
   }
 
   /** 每个区块里每个 4×4×4 小格会刷哪些怪物（Worker 算，第一次问的时候还没有，返回 null） */
-  private spawners = new Map<string, { lists: CreatureSpawner[][]; cells: Uint8Array; slimy: boolean[] } | null>()
+  private spawners = new Map<string, Result<'monsterSpawners'> | null>()
   private monsterSpawners(x: number, y: number, z: number): CreatureSpawner[] | null {
     return this.spawnersAt(x, y, z)?.list ?? null
   }
@@ -3318,6 +3420,9 @@ export default class Control {
     if (!v) return null
     const qy = (y - (this.terrain.info?.minY ?? -64)) >> 2
     const i = v.cells[(qy * 4 + ((z & 15) >> 2)) * 4 + ((x & 15) >> 2)]
+    // v29：要塞里、要塞的下界砖上面，刷的是要塞的怪
+    const f = v.fortress
+    if (f && inFortress(f, x, y, z, NAME_BY_STATE[this.terrain.getBlock(x, y - 1, z) ?? 0] === 'minecraft:nether_bricks')) return { list: f.monsters, slimy: false }
     return v.lists[i] ? { list: v.lists[i], slimy: v.slimy[i] } : null
   }
 

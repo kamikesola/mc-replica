@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { BLOCK_OF, BlockType, COLLISION, FLUID_KIND, FluidKind, FLUIDS, isSolid, NAME_BY_STATE, propOf, withState } from './blocks'
+import { BLOCK_BY_NAME, BLOCK_OF, BlockType, COLLISION, FLUID_KIND, FluidKind, FLUIDS, isSolid, NAME_BY_STATE, propOf, withState } from './blocks'
 import Chunk, { CHUNK_SIZE } from './chunk/Chunk'
 import Section from './chunk/Section'
 import { FluidTicker } from './fluid/FluidTicker'
@@ -29,7 +29,7 @@ import WorkerPool from './worker/pool'
 import { ChunkGenerator } from './generator'
 import { type Dimension, dimensionOf, fixedTime, sunAngle, timeOfDay } from '../sky/formulas'
 import { BlockEntities } from './blockEntities'
-import { brewTick, furnaceTick, isContainer, type BlockEntity } from '../items/containers'
+import { brewTick, furnaceTick, isContainer, type BlockEntity, type ChestEntity, type SpawnerEntity } from '../items/containers'
 import type { ItemStack } from '../items/items'
 import { containerAt, hopperTick, type HopperWorld } from '../items/hopper'
 import { maxStack } from '../items/items'
@@ -37,6 +37,7 @@ import { Falling, type FallingWorld } from './falling'
 
 export { BlockType } from './blocks'
 
+const SPAWNER = BLOCK_BY_NAME['minecraft:spawner']
 const isHopper = (s: number) => NAME_BY_STATE[s] === 'minecraft:hopper'
 
 /**
@@ -139,6 +140,8 @@ export default class Terrain {
   movingCount = 0
   /** 画的时候用：在动的方块和它们的格子 */
   readonly movings: { x: number; y: number; z: number; m: Moving }[] = []
+  /** v29：加载着的刷怪笼（画里面转的小怪用） */
+  readonly cages: { x: number; y: number; z: number; be: SpawnerEntity }[] = []
 
   /** v23：玩家开着的箱子（陷阱箱会发信号） */
   private opened: [number, number, number][] = []
@@ -334,6 +337,9 @@ export default class Terrain {
     cartViews: null as HopperWorld['carts'] | null,
     /** v26：酿造台酿好了一次；left 是掉出来的空瓶（龙息） */
     brewed: null as ((x: number, y: number, z: number, left: ItemStack | null) => void) | null,
+    /** v29：刷怪笼的一个 tick（生物在 Control 那边）；第一次打开战利品箱 */
+    cage: null as ((x: number, y: number, z: number, be: SpawnerEntity) => void) | null,
+    unpack: null as ((be: ChestEntity) => void) | null,
     /** v28：门框里点着了，要开门；返回 false 就不开（mod） */
     beforePortal: null as ((f: PortalFrame) => boolean) | null,
     beforePiston: null as ((x: number, y: number, z: number, facing: Dir, extending: boolean, cells: Cell[]) => boolean) | null
@@ -415,6 +421,10 @@ export default class Terrain {
     this.scene = scene
     this.camera = camera
     this.highlight = new Highlight(scene)
+    this.blockEntities.unpack = (x, y, z, be) => {
+      this.hooks.unpack?.(be)
+      this.blockEntityChanged(x, y, z)
+    }
   }
 
   /** 通知所有 Worker 换种子 / noise_settings，并清空现有区块 */
@@ -617,6 +627,11 @@ export default class Terrain {
     }
   }
 
+  /** 离 (x, z) 最近的结构（v29，/locate）：起点那个区块的角 */
+  locate(x: number, z: number, id?: string): Promise<{ id: string; x: number; z: number } | null> {
+    return this.pool.call('locate', { x: Math.floor(x), z: Math.floor(z), id })
+  }
+
   /** 一个游戏 tick（由 Control 的 20 TPS 循环调用）：推进流体、红石、熔炉、漏斗 */
   tick(): void {
     this.gameTick++
@@ -636,6 +651,7 @@ export default class Terrain {
    */
   private tickBlockEntities(): void {
     this.movings.length = 0
+    this.cages.length = 0
     for (const [x, y, z, be, key] of this.blockEntities.entries()) {
       if (be.kind === 'chest' || be.kind === 'comparator') continue
       const s = this.getBlock(x, y, z)
@@ -644,6 +660,15 @@ export default class Terrain {
         if (isMovingState(s)) this.redstone.tickMoving(x, y, z, be)
         else this.blockEntities.remove(x, y, z)
         if (this.movingAt(x, y, z) === be) this.movings.push({ x, y, z, m: be })
+        continue
+      }
+      if (be.kind === 'spawner') {
+        if (BLOCK_OF[s] !== SPAWNER) {
+          this.blockEntities.remove(x, y, z)
+          continue
+        }
+        this.cages.push({ x, y, z, be })
+        this.hooks.cage?.(x, y, z, be)
         continue
       }
       if (be.kind === 'hopper') {
@@ -740,6 +765,11 @@ export default class Terrain {
     this.materials.writeTints(data.cx, data.cz, data.tints)
     // v10.3：原版存档的方块实体（这个区块以前没改过时才读；改过的以存档里我们自己存的为准）
     if (data.blockEntities) this.blockEntities.importVanilla(data.cx, data.cz, data.blockEntities)
+    // v29：地牢、要塞的刷怪笼和箱子：以前没记过、也没被玩家动过的才放
+    for (const [x, y, z, be] of data.made ?? []) {
+      const i = Chunk.index(x - data.cx * 16, y, z - data.cz * 16, info.minY)
+      if (!this.blockEntities.has(x, y, z) && !this.edits.get(key)?.has(i)) this.blockEntities.put(x, y, z, be)
+    }
 
     // 玩家改过的方块写回去（网格、光照在点亮时一起算，这里不用管）
     const edits = this.edits.get(key)
@@ -864,6 +894,7 @@ export default class Terrain {
       this.blockEntities.remove(x, y, z)
       // v22：漏斗没人打开过也要干活
       if (isHopper(type)) this.blockEntities.getOrCreate(x, y, z, 'minecraft:hopper')
+      if (BLOCK_OF[type] === SPAWNER) this.blockEntities.getOrCreate(x, y, z, 'minecraft:spawner') // v29：空的笼子，用刷怪蛋点一下才知道刷什么
     }
     // 光照（v6）：区块已经点亮了才增量更新；没点亮的，点亮时会用新的方块算
     if (c.light && old !== type) updateLight(this.lightWorld, x, y, z, old, type)

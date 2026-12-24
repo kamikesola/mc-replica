@@ -17,15 +17,15 @@
  *   mc.on('brew', ...)                               酿造台酿好了：e.bottles 是三个瓶子（v26）
  *   mc.on('splash', ...)                             喷溅药水、滞留药水砸碎：e.item.potion 是哪种，cancel 就什么都没有（v26）
  *   mc.on('useCart', ...)                            右键矿车，坐上去、打开箱子之前：cancel 就不做（v25）
- *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）
+ *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）；刷怪笼刷的 e.spawner 是笼子的位置（v29）
  *   mc.on('teleport', ...)                           末影人、紫颂果、末影珍珠要传送了：e.entity、e.from、e.to，cancel 就不去（v27）
  *   mc.on('portal', ...)                             门框里点着了火、要开传送门：e.x / y / z / axis / width / height，cancel 就不开（v28）
  *   mc.on('dimension', ...)                          玩家、生物、掉落物要去另一个维度：e.entity、e.from、e.to，cancel 就不去（v28）
  *   mc.on('lightning', ...)                          要落雷了：e.x / y / z，cancel 就不落（v20）
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.onSignal('mymod:lamp', (e) => ...)            这种方块收到的红石信号变了：e.power 是 0..15（v23）
- *   mc.command('grow', (args, ctx) => '回复', { usage, description })
- *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'；v27 能写史莱姆多大、末影人拿着什么）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ splashPotion（v26）/ dimension（v28）
+ *   mc.command('grow', (args, ctx) => '回复', { usage, description })   v29 起也能返回 Promise（等 Worker 的结果）
+ *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'；v27 能写史莱姆多大、末影人拿着什么）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ splashPotion（v26）/ dimension（v28）/ getSpawner / setSpawner / findStructure（v29）
  *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / effects / addEffect / removeEffect / clearEffects（v26）/ heal / consumeHeld / teleport / changeDimension（v28）/ message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
@@ -135,6 +135,11 @@ export interface GameBridge {
   summon(kind: string, x: number, y: number, z: number, opts?: { size?: number; carrying?: number }): boolean
   /** v26：在这里砸碎一瓶药水 */
   splash(x: number, y: number, z: number, potion: string, lingering: boolean): void
+  /** v29：离 (x, z) 最近的结构（要算，所以是异步的）；这个维度没有返回 null */
+  locate(x: number, z: number, id?: string): Promise<{ id: string; x: number; z: number } | null>
+  /** v29：这一格的刷怪笼；不是刷怪笼返回 null。setSpawner：改成刷这种，不行返回 false */
+  spawner(x: number, y: number, z: number): { mob: string; delay: number } | null
+  setSpawner(x: number, y: number, z: number, kind: string): boolean
   /** v21：炸一下；fire：炸完点火 */
   explode(x: number, y: number, z: number, power: number, fire: boolean): void
   /** v22：让这一格的方块往下掉；是空的、流体、没加载返回 false */
@@ -191,8 +196,8 @@ export interface ScriptEvents {
   weather: { weather: WeatherKind }
   brew: { x: number; y: number; z: number; bottles: (ItemInfo | null)[] }
   splash: Cancellable & { x: number; y: number; z: number; item: ItemInfo }
-  /** v27：自然刷出来的怪物（刷怪蛋、/summon 不算） */
-  spawn: Cancellable & { entity: string; x: number; y: number; z: number }
+  /** v27：自然刷出来的怪物（刷怪蛋、/summon 不算）；v29：刷怪笼刷的也算，spawner 是笼子的位置，不是笼子刷的就是 null */
+  spawn: Cancellable & { entity: string; x: number; y: number; z: number; spawner: { x: number; y: number; z: number } | null }
   teleport: Cancellable & { entity: string; from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number } }
   /** v28：(x, y, z) 是最小的角；axis 是门朝哪个方向摆 */
   portal: Cancellable & { x: number; y: number; z: number; axis: 'x' | 'z'; width: number; height: number }
@@ -210,7 +215,7 @@ type Payload<K extends EventName> = Omit<ScriptEvents[K], 'cancelled' | 'cancel'
 export interface CommandContext {
   reply(text: string): void
 }
-type CommandFn = (args: string[], ctx: CommandContext) => string | void
+type CommandFn = (args: string[], ctx: CommandContext) => string | void | Promise<string | void>
 interface Command {
   name: string
   mod: string | null
@@ -486,7 +491,12 @@ export class ScriptHost {
     const out: string[] = []
     try {
       const r = c.fn(args, { reply: (t) => out.push(String(t)) })
-      if (r !== undefined && r !== null) out.push(String(r))
+      if (r instanceof Promise)
+        r.then(
+          (t) => t !== undefined && t !== null && this.game.message(String(t), 'chat'),
+          (e) => (c.mod ? this.report(c.mod, `/${c.name}`, e) : this.game.message((e as Error).message, 'chat'))
+        )
+      else if (r !== undefined && r !== null) out.push(String(r))
     } catch (e) {
       // 内置命令的错（参数不对）直接显示；mod 命令的错也报一次到 mod 列表
       if (c.mod) this.report(c.mod, `/${c.name}`, e)
@@ -648,6 +658,21 @@ export class ScriptHost {
         return { clear: '天气设成了晴天', rain: '天气设成了下雨', thunder: '天气设成了雷暴' }[args[0]]
       },
       { usage: '<clear|rain|thunder> [时长]', description: '改天气' }
+    )
+    // v29：原版 /locate structure <结构>
+    this.addCommand(
+      null,
+      'locate',
+      async (args) => {
+        const name = args[0] === 'structure' ? args[1] : args[0]
+        if (!name) throw new Error('用法：/locate structure fortress')
+        const id = withNs(name)
+        const p = g.player()
+        const r = await g.locate(p.x, p.z, id)
+        if (!r) return `这个维度附近没有 ${id}（现在只有下界要塞 fortress，要到下界去找）`
+        return `最近的 ${id} 在 [${r.x}, ~, ${r.z}]，${Math.round(Math.hypot(r.x - p.x, r.z - p.z))} 格外`
+      },
+      { usage: 'structure <结构>', description: '找最近的结构（下界要塞）' }
     )
     // v20：原版 /summon，能放我们做了的生物，和闪电
     this.addCommand(
@@ -813,6 +838,20 @@ export class ScriptHost {
       summon(kind: string, x: number, y: number, z: number, opts: { size?: number; carrying?: string } = {}) {
         const more = { size: opts.size === undefined ? undefined : slimeSize(opts.size), carrying: opts.carrying === undefined ? undefined : stateFrom(opts.carrying) }
         if (!g.summon(String(kind).replace('minecraft:', ''), num(x, 'x'), num(y, 'y'), num(z, 'z'), more)) throw new Error(`没有这种生物：${kind}`)
+      },
+      // v29：刷怪笼、结构
+      getSpawner(x: number, y: number, z: number): { entity: string; delay: number } | null {
+        const s = g.spawner(Math.floor(x), Math.floor(y), Math.floor(z))
+        return s && { entity: s.mob, delay: s.delay }
+      },
+      setSpawner(x: number, y: number, z: number, entity: string, opts: { delay?: number } = {}) {
+        const [a, b, c] = [Math.floor(x), Math.floor(y), Math.floor(z)]
+        if (!g.spawner(a, b, c)) throw new Error(`(${x}, ${y}, ${z}) 不是刷怪笼`)
+        if (!g.setSpawner(a, b, c, String(entity).replace('minecraft:', ''))) throw new Error(`没有这种生物：${entity}`)
+        if (opts.delay !== undefined) g.spawner(a, b, c)!.delay = Math.max(0, Math.floor(num(opts.delay, 'delay')))
+      },
+      findStructure(id: string, x: number, z: number): Promise<{ id: string; x: number; z: number } | null> {
+        return g.locate(num(x, 'x'), num(z, 'z'), withNs(id))
       },
       explode(x: number, y: number, z: number, power = 4, opts: { fire?: boolean } = {}) {
         const r = num(power, '威力')

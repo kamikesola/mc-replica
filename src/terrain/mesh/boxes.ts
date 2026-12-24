@@ -1,4 +1,5 @@
 import { BLOCK_OF, BLOCKS, NAME_BY_BLOCK, propOf } from '../blocks'
+import { collisionBoxes } from '../../control/shapes'
 import { TEXTURE_LAYER, type TextureName } from '../textures/painters'
 
 /**
@@ -50,6 +51,16 @@ function aim(b: Box[], facing: string): Box[] {
   // 先放倒，脸朝北
   const next: Record<number, number> = { 3: 4, 2: 5, 4: 2, 5: 3, 0: 0, 1: 1 }
   return turn(b.map(({ box: [x0, y0, z0, x1, y1, z1], faces, layer }) => ({ box: [x0, z0, 16 - y1, x1, z1, 16 - y0], faces: faces.map((f) => next[f]), layer })), facing)
+}
+
+/** 往四边伸出去的（栅栏、墙、玻璃板）：中间一根柱子，连着哪边就往哪边加一截（arm 写的是朝北的样子） */
+function sides(s: number, post: Box[], arm: (how: string) => Box[]): Box[] {
+  const out = [...post]
+  for (const d of ['north', 'east', 'south', 'west']) {
+    const how = String(propOf(s, d))
+    if (how !== 'false' && how !== 'none') out.push(...turn(arm(how), d))
+  }
+  return out
 }
 
 function make(s: number): Box[] {
@@ -108,6 +119,19 @@ function make(s: number): Box[] {
     return [at([x0, 0, 1, 15, 5, 15], 'brown_concrete_powder', [0, 1, 2, 4, 5]), at([x0, 5, 1, 15, 8, 15], 'white_concrete')]
   }
   // v24：蜂蜜块的碰撞箱小一圈，以前被当成花草画成了大叉
+  // v29：楼梯、栅栏、墙、玻璃板。以前没有资源包时全是两片大叉，下界要塞一出来就太难看了
+  const own = BLOCKS[BLOCK_OF[s]].textures.side
+  if (name.endsWith('_stairs')) return collisionBoxes(s).map((b) => at([b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ].map((v) => v * 16), own))
+  if (name.endsWith('_fence')) return sides(s, [at([6, 0, 6, 10, 16, 10], own)], () => [at([7, 6, 0, 9, 9, 6], own, [0, 1, 2, 3, 4]), at([7, 12, 0, 9, 15, 6], own, [0, 1, 2, 3, 4])])
+  if (name.endsWith('_pane') || name === 'iron_bars') return sides(s, [at([7, 0, 7, 9, 16, 9], own)], () => [at([7, 0, 0, 9, 16, 7], own)])
+  if (name.endsWith('_wall')) return sides(s, p('up') === 'false' ? [] : [at([4, 0, 4, 12, 16, 12], own)], (how) => [at([5, 0, 0, 11, how === 'tall' ? 16 : 14, 8], own)])
+  if (name.endsWith('_fence_gate')) {
+    const low = p('in_wall') === 'true' ? 3 : 0
+    const bar = (x0: number, z0: number, x1: number, z1: number) => [at([x0, 6 - low, z0, x1, 9 - low, z1], own), at([x0, 12 - low, z0, x1, 15 - low, z1], own)]
+    const posts = [at([0, 5 - low, 7, 2, 16 - low, 9], own), at([14, 5 - low, 7, 16, 16 - low, 9], own)]
+    return turn(p('open') === 'true' ? [...posts, ...bar(0, 1, 2, 7), ...bar(14, 1, 16, 7)] : [...posts, ...bar(2, 7, 14, 9), at([6, 9 - low, 7, 10, 12 - low, 9], own)], facing)
+  }
+  if (name === 'spawner') return [at([0, 0, 0, 16, 16, 16], 'spawner')] // v29
   if (name === 'honey_block') return [at([0, 0, 0, 16, 16, 16], 'honey_block')]
   if (/piston/.test(name)) {
     // v24：朝上的样子：底座 12 高，活塞头 4 厚，伸出去以后中间一根杆

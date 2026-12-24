@@ -2,6 +2,33 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v29 · 下界要塞和烈焰人
+
+文章：[docs/articles/v29-下界要塞和烈焰人.md](docs/articles/v29-下界要塞和烈焰人.md) · 日志：[docs/notes/v29-notes.md](docs/notes/v29-notes.md)
+
+**新增**
+
+- 下界要塞（`src/terrain/worldgen/structure/`）：同一个种子，位置和每块砖跟原版一样。去过的下界也会有
+- 烈焰人（`src/entity/blaze.ts`）：蓄力、三连发火球、飘着飞、挨打了叫同伴；掉烈焰棒，酿造从头到尾能在生存模式里做了
+- 刷怪笼（`src/entity/spawner.ts`）：里面转着小怪，刷怪蛋能改它；主世界地牢里的也通了
+- 战利品箱：要塞和地牢的箱子有东西了，第一次碰才摇，同一个种子每一格都和原版一样
+- 公开版的简化下界里也有要塞
+- `/locate structure fortress`
+- mod：`structure`、`structure_set`、箱子的战利品表能改能加；`spawn` 事件多了 `spawner`，`mc.world.getSpawner`、`setSpawner`、`findStructure`；命令可以写成 `async`
+- 和原版服务端对照：60 座要塞的拼法、4 座的每一格、576 个格子、46 个刷怪笼场景、50 个战利品箱
+
+**修正**
+
+- 没开存档就进游戏，创造模式也会掉血、会死
+- 下界刷怪按下界的亮度规矩来（v28 用的是主世界的）
+- 没有资源包时，栅栏、楼梯、墙、玻璃板按真的形状画，不再是两片交叉的纸
+
+**已知问题**
+
+- 要塞里没有凋灵骷髅、岩浆怪、僵尸猪灵，比原版冷清
+- 堡垒遗迹没做，它的位置空着
+- 在去过的下界盖过东西的话，可能和新长出来的要塞叠在一起
+
 ## v28 · 下界传送门
 
 文章：[docs/articles/v28-下界传送门.md](docs/articles/v28-下界传送门.md) · 日志：[docs/notes/v28-notes.md](docs/notes/v28-notes.md)

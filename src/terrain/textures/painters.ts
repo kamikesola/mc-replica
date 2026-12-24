@@ -846,7 +846,16 @@ const magma = (c: Canvas, r: () => number) => {
   c.fill((x, y) => (edge[y * TEX + x] < 0.9 ? hex(0xe8781a) : shade(hex(0x6a2a12), 0.8 + r() * 0.4)))
 }
 
-const spawner = (c: Canvas) => c.fill((x, y) => (x % 4 === 0 || y % 4 === 0 ? hex(0x2a3a4a) : [12, 16, 22]))
+/** 刷怪笼（v29 起是镂空的，看得见里面转的小怪）：一圈框，中间横竖几根铁条 */
+const spawner = (c: Canvas, r: () => number) => {
+  for (let y = 0; y < TEX; y++)
+    for (let x = 0; x < TEX; x++) {
+      const rim = x === 0 || y === 0 || x === 15 || y === 15
+      const bar = x === 5 || x === 10 || y === 5 || y === 10
+      if (rim || bar) c.set(x, y, shade(hex(rim ? 0x2c3f4c : 0x3a5260), 0.85 + r() * 0.3))
+      else c.set(x, y, [20, 28, 34], 0)
+    }
+}
 const chestSide = (c: Canvas, r: () => number) => c.fill((x, y) => (y === 5 || x === 0 || x === 15 || y === 0 || y === 15 ? hex(0x4a3014) : (x >= 7 && x <= 8 && y >= 4 && y <= 7 ? hex(0xb8b8b8) : shade(hex(0xa8742a), 0.9 + r() * 0.12))))
 const boneSide = (c: Canvas, r: () => number) => c.fill((x) => shade(hex(0xe2dcc4), (x % 5 === 0 ? 0.85 : 1) * (0.94 + r() * 0.08)))
 const boneTop = (c: Canvas, r: () => number) => c.fill((x, y) => (Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)) < 3 ? hex(0xb8b09a) : shade(hex(0xe2dcc4), 0.94 + r() * 0.08)))
@@ -876,6 +885,17 @@ const tntTop = (c: Canvas, r: () => number) =>
     const d = Math.hypot(u, v)
     return d < 0.8 ? shade(hex(0x5a5248), 0.9 + r() * 0.2) : d < 1.9 ? shade(hex(0xc8321e), 0.9 + r() * 0.14) : hex(0x6e1a10)
   })
+/** 下界砖（v29）：一皮四格高的砖，上下错半块，缝比砖还黑 */
+const netherBricks = (brick: number, gap: number) => (c: Canvas, r: () => number) => {
+  const tone = Array.from({ length: 12 }, () => 0.82 + r() * 0.36)
+  c.fill((x, y) => {
+    const row = y >> 2
+    const u = (x + (row % 2) * 4) & 15
+    if (y % 4 === 3 || u % 8 === 7) return shade(hex(gap), 0.85 + r() * 0.3)
+    const lit = y % 4 === 0 ? 1.18 : u % 8 === 0 ? 1.08 : 1
+    return shade(hex(brick), tone[(row * 3 + (u >> 3)) % 12] * lit * (0.94 + r() * 0.12))
+  })
+}
 const netherrack = (c: Canvas, r: () => number) => {
   speckle(c, hex(0x6e2a2a), 0.12, r)
   blotches(c, () => shade(hex(0x6e2a2a), 0.7 + r() * 0.1), 14, 2, r)
@@ -1415,6 +1435,8 @@ export const PAINTERS = {
   mossy_cobblestone: mossyCobble,
   magma_block: magma,
   spawner: spawner,
+  nether_bricks: netherBricks(0x34191e, 0x170a0d),
+  red_nether_bricks: netherBricks(0x4e0a0c, 0x200405),
   chest: chestSide,
   bone_block: boneSide,
   bone_block_top: boneTop,
@@ -1678,7 +1700,7 @@ export const TINT_BY_LAYER: Uint8Array = (() => {
   t[TEXTURE_LAYER.water] = Tint.water
   for (const n of ['jungle_leaves', 'acacia_leaves', 'dark_oak_leaves', 'mangrove_leaves'] as const) t[TEXTURE_LAYER[n]] = Tint.foliage
   t[TEXTURE_LAYER.vine] = Tint.foliage | CUTOUT
-  for (const n of ['pale_hanging_moss', 'mangrove_propagule', 'cocoa'] as const) t[TEXTURE_LAYER[n]] = CUTOUT
+  for (const n of ['spawner', 'pale_hanging_moss', 'mangrove_propagule', 'cocoa'] as const) t[TEXTURE_LAYER[n]] = CUTOUT
   for (const n of ['cave_vines_lit', 'cave_vines_plant_lit', 'tall_flower_bottom'] as const) t[TEXTURE_LAYER[n]] = CUTOUT
   // v5.1
   for (const n of Object.keys(CROPS) as CropTexture[]) t[TEXTURE_LAYER[n]] = CUTOUT // v17

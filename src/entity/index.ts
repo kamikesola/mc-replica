@@ -133,6 +133,11 @@ export class EntityManager {
     return m
   }
 
+  /** v29：刷怪笼刷出来的（已经在 mobs 里了）：记下它在哪个区块，好存档 */
+  touch(m: Mob): void {
+    this.touched.add(chunkKey(m.pos))
+  }
+
   /** v28：走进传送门了：从这个世界拿走（不算死，不掉东西） */
   take(m: Mob): void {
     this.mobs = this.mobs.filter((o) => o !== m)
@@ -571,6 +576,7 @@ function fallbackDrops(m: Mob): ItemStack[] {
     out.push({ item: 'minecraft:redstone', count: n(4, 8) })
   }
   if (m.kind === 'enderman') out.push({ item: 'minecraft:ender_pearl', count: n(0, 1) })
+  if (m.kind === 'blaze' && m.killedByPlayer) out.push({ item: 'minecraft:blaze_rod', count: n(0, 1) }) // v29：别的怎么死都不掉
   return out.filter((s) => s.count > 0)
 }
 

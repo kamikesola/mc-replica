@@ -23,7 +23,9 @@ const COLORS: Record<string, { base: RGB; parts?: Record<string, RGB> }> = {
   // v27：女巫（紫褐色的袍子、黑帽子）、末影人（黑的，眼睛在另一张上）；史莱姆自己画，见 paintSlime
   'entity/witch': { base: [168, 136, 112], parts: { brim: [34, 30, 40], brim2: [40, 34, 48], brim3: [36, 30, 44], brim4: [60, 44, 74], mole: [70, 90, 40], body: [70, 46, 84], arms: [82, 54, 98], leg: [58, 40, 46] } },
   'entity/enderman/enderman': { base: [20, 19, 22] },
-  'entity/enderman/enderman_eyes': { base: [0, 0, 0] }
+  'entity/enderman/enderman_eyes': { base: [0, 0, 0] },
+  // v29：烈焰人：橙黄的头，深一点的烟杆
+  'entity/blaze': { base: [226, 140, 28] }
 }
 
 /** 确定的杂色：同一个像素每次画出来一样 */
@@ -93,6 +95,7 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
       for (const f of cubeFaces(c)) rect(f.uvs[1][0], f.uvs[0][1], f.uvs[0][0], f.uvs[2][1], color, def.texture === 'entity/cow/cow' && !tiny ? [235, 235, 230] : undefined)
     }
   }
+  if (def.texture === 'entity/blaze') blazeGlow(def, set)
   // v25：矿车：每块板四周一圈深色的边，中间两道横的凹槽
   if (def.texture === 'entity/minecart') minecartPlates(def, set)
   // 脸：头的第一个块的北面（模型的 -z），画眼睛和鼻子
@@ -108,6 +111,22 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
   }
   g.putImageData(img, 0, 0)
   return canvas as HTMLCanvasElement
+}
+
+/** 烈焰人（v29）：一块块深浅不一的橙黄，烟杆上半截亮、下半截暗 */
+function blazeGlow(def: ModelDef, set: (x: number, y: number, c: RGB, k?: number) => void): void {
+  const shades: RGB[] = [[122, 62, 12], [196, 104, 16], [236, 160, 36], [255, 210, 84], [255, 240, 160]]
+  for (const c of [def.parts[0].cubes[0], def.parts[1].cubes[0]])
+    for (const f of cubeFaces(c)) {
+      const [x0, x1] = [f.uvs[1][0], f.uvs[0][0]].sort((a, b) => a - b)
+      const [y0, y1] = [f.uvs[0][1], f.uvs[2][1]].sort((a, b) => a - b)
+      for (let y = y0; y < y1; y++)
+        for (let x = x0; x < x1; x++) {
+          const rod = c[5] === 2
+          const k = noise(x, y) * 2.6 + (rod ? 3.2 - ((y - y0) / Math.max(1, y1 - y0)) * 2.6 : noise(x >> 1, y >> 1) * 1.6)
+          set(x, y, shades[Math.max(0, Math.min(4, Math.floor(k)))])
+        }
+    }
 }
 
 function minecartPlates(def: ModelDef, set: (x: number, y: number, c: RGB, k?: number) => void): void {
@@ -162,6 +181,14 @@ function face(c: Cube, texture: string, set: (x: number, y: number, c: RGB, k?: 
   }
   if (texture === 'entity/enderman/enderman') {
     endermanEyes(c, set)
+    return
+  }
+  if (texture === 'entity/blaze') {
+    // 两只发白的眼睛，中间是黑的
+    px([[1, 3], [2, 3], [5, 3], [6, 3]], [255, 250, 214])
+    px([[1, 4], [6, 4]], [255, 250, 214])
+    px([[2, 4], [5, 4]], [40, 20, 8])
+    px([[2, 2], [5, 2], [3, 6], [4, 6]], [96, 46, 10])
     return
   }
   if (texture === 'entity/witch') {

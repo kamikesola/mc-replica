@@ -11,7 +11,7 @@ import { MOB_NAMES, type MonsterKind } from './types'
 
 /**
  * 怪物（v11.1）：僵尸、骷髅、苦力怕、蜘蛛。身体、受伤、走路和动物共用（mob.ts），这里是它们的 AI 和特有的东西。
- * v27：史莱姆、女巫、末影人各有各的文件（slime.ts、witch.ts、enderman.ts），都继承这里的 Monster；哪一种用哪个类在 bestiary.ts。
+ * v27：史莱姆、女巫、末影人各有各的文件（slime.ts、witch.ts、enderman.ts），v29 的烈焰人在 blaze.ts，都继承这里的 Monster；哪一种用哪个类在 bestiary.ts。
  *
  * 找目标（原版 NearestAttackableTargetGoal / HurtByTargetGoal / TargetGoal）：
  *   每 2 tick 有 1/5 的概率找一次：跟踪距离以内（僵尸 35 格、别的 16 格；玩家潜行时 × 0.8）、看得见（眼睛到眼睛没有方块挡着）、
@@ -46,6 +46,9 @@ export interface HostileWorld {
   isDay: boolean
   /** v20：正在雷暴：刷怪时天空光按减 10 算，所以大白天露天也会刷 */
   thundering?: boolean
+  /** v29：下界（原版 dimension_type）：再黑的地方也有一点亮（ambient 0.1）；刷怪看亮度的规矩也不一样：方块光最多多亮、总亮度不超过多少 */
+  ambient?: number
+  spawnLight?: { block: number; level: number }
   /** 一格的天空光、方块光；区块没点亮返回 null */
   light(x: number, y: number, z: number): { sky: number; block: number } | null
   /** 两点之间没有方块挡着（clip.ts） */
@@ -66,14 +69,17 @@ export interface HostileWorld {
   dropBlock?(state: number, at: Vec3): void
   /** v27：女巫头上冒紫色的星星（只管画） */
   sparkle?(m: Monster): void
+  /** v29：身边（水平 r 格、上下 10 格）的同类，挨了打一起上（烈焰人） */
+  friends?(m: Monster, r: number): Monster[]
 }
 
 const f32 = Math.fround
 
-/** 主世界的亮度曲线（原版 DimensionType.brightness，ambientLight 0） */
-export function brightnessCurve(l: number): number {
+/** 亮度曲线（原版 DimensionType.fillBrightnessRamp）；ambient：主世界 0，下界 0.1（v29） */
+export function brightnessCurve(l: number, ambient = 0): number {
   const f = f32(l / 15)
-  return f32(f / f32(4 - f32(3 * f)))
+  const g = f32(f / f32(4 - f32(3 * f)))
+  return ambient ? f32(g + f32(f32(ambient) * f32(1 - g))) : g
 }
 
 /** 原版 getMaxLocalRawBrightness：天空光减掉天黑程度，和方块光取大的 */
@@ -88,19 +94,21 @@ export function rawBrightness(h: HostileWorld, x: number, y: number, z: number):
  *   天空光 > 随机(0..31) → 不行（所以露天的地方白天晚上都只有 17/32 的机会过这一关）
  *   方块光 > 0 → 不行（火把旁边永远不刷怪）
  *   现在的亮度（天空光 - 天黑程度，和方块光取大的）≤ 随机(0..7) → 行。雷暴时天黑程度固定按 10 算（v20）
- * nextInt 是 Java Random 的 nextInt(n)
+ * nextInt 是 Java Random 的 nextInt(n)。
+ * v29：下界不一样：方块光多亮都不拦，总亮度 ≤ 7 就行——岩浆湖边上照样刷
  */
 export function darkEnoughToSpawn(h: HostileWorld, x: number, y: number, z: number, nextInt: (n: number) => number): boolean {
   const l = h.light(x, y, z)
   if (!l) return false
   if (l.sky > nextInt(32)) return false
-  if (l.block > 0) return false
-  return Math.max(l.sky - (h.thundering ? 10 : h.skyDarken), l.block) <= nextInt(8)
+  const rule = h.spawnLight
+  if (l.block > (rule?.block ?? 0)) return false
+  return Math.max(l.sky - (h.thundering ? 10 : h.skyDarken), l.block) <= (rule ? rule.level : nextInt(8))
 }
 
 /** 怪物的“走路价值”（原版 Monster.getWalkTargetValue = 0.5 - 亮度值）：越暗越想去；生成时要 ≥ 0 */
 export function monsterWalkValue(h: HostileWorld, x: number, y: number, z: number): number {
-  return f32(0.5 - brightnessCurve(rawBrightness(h, x, y, z)))
+  return f32(0.5 - brightnessCurve(rawBrightness(h, x, y, z), h.ambient))
 }
 
 /** 近战够得着（原版 Mob.isWithinMeleeAttackRange：碰撞箱水平扩 √2.04 - 0.6 格，和目标的碰撞箱相交） */
@@ -170,7 +178,7 @@ export class Monster extends Mob {
     const h = world.hostile
     if (!h) return 0
     const p = this.body.pos
-    return brightnessCurve(rawBrightness(h, Math.floor(p.x), Math.floor(p.y + this.body.body.eye), Math.floor(p.z)))
+    return brightnessCurve(rawBrightness(h, Math.floor(p.x), Math.floor(p.y + this.body.body.eye), Math.floor(p.z)), h.ambient)
   }
 
   protected followRange(): number {
@@ -314,6 +322,13 @@ export class Monster extends Mob {
     // v26：隐身的走近了才看得见（原版 TargetingConditions：最少 2 格）
     const vis = Math.max(range * visibility(p!, this.kind), 2)
     if (dist2(this.body.pos, p!) > vis * vis || !this.sees(world, h, p!)) return
+    this.hasTarget = true
+    this.unseen = 0
+  }
+
+  /** v29：同伴叫它一起上 */
+  join(): void {
+    if (this.hasTarget || this.dead) return
     this.hasTarget = true
     this.unseen = 0
   }
@@ -620,7 +635,8 @@ export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; k
         if (m.dead) return
         const v = p.velocity
         const l = Math.hypot(v.x, v.z) || 1
-        m.hurtBy('thrown', 0, { from: { x: m.pos.x - v.x / l, z: m.pos.z - v.z / l }, byPlayer: true })
+        // v29：雪球打烈焰人 3 点
+        m.hurtBy('thrown', p.kind === 'snowball' && m.kind === 'blaze' ? 3 : 0, { from: { x: m.pos.x - v.x / l, z: m.pos.z - v.z / l }, byPlayer: true })
       }
     }
     targets.set(m, t)

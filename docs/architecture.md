@@ -198,6 +198,29 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - `items/builtinLoot.ts`：没有原版战利品表时庄稼、树叶、草掉什么
 - `worldgen/feature/tree.ts`：`setDirtAt` 走 `setLog`（泥土算进原木集合）；`updateLeaves` 按 Java HashSet 的顺序取（`JavaPosSet`），所以结果和绝对坐标有关
 
+### 结构、刷怪笼、战利品箱（v29）
+
+结构在“装饰”那一步放，和地物一起走原来的三段任务，调度器一行没改：
+
+```text
+decorate(cx, cz) ─► applyBiomeDecoration
+                      每一步：先 structures(step)，再放这一步的地物
+                      Structures.stepsAt：周围 8 个区块里的起点，盒子碰到这个区块的
+                      placePiece：每一块从头跑一遍，只写落在自己 16×16 里的
+assemble ──► ChunkData.made：[x, y, z, 刷怪笼 | 战利品箱]
+light ─────► settleFences：3×3 个区块都在了，栅栏按邻居算连哪边
+```
+
+- `worldgen/structure/structures.ts`：`Structures` 每个 `ChunkSource` 一个。结构集、结构从注册表读（`structure_set`、`structure_def`），没有就用代码里自带的下界那一套。只认 `minecraft:fortress` 这一种类型；堡垒遗迹只算“占不占位置”
+- 没有地物的世界（公开版）只要有结构，`hasFeatures` 也是 `true`，会多走装饰这一步
+- 加一种结构：在 `generate` 里按 `type` 拼出 `pieces`，`placePiece` 里写每一块。坐标系、镜像、打桩在 `piece.ts` 的 `Pen`
+- 放下的刷怪笼、箱子通过 `StructureNotes` 记到 `Decoration[].entities`，地牢（`monsterRoom`）用的也是它。`Terrain.onChunk` 收到 `made`：以前没记过、玩家没动过的才放进 `blockEntities`
+- `ChestEntity.loot`：表名和种子。`BlockEntities.get / getOrCreate / remove` 碰到它才摇（`unpack`），`has`、`save` 不会。所以漏斗、比较器、挖掉、打开都算“碰到”
+- `entity/spawner.ts`：规则，世界走 `SpawnerWorld`。每 tick 由 `Terrain.tickBlockEntities` 通过 `hooks.cage` 叫 `Control.cage`。画在 `MobRenderer.updateCages`，里面的小怪是一只真的 `Mob`，只摆姿势不 tick
+- 要塞里刷什么：Worker 的 `monsterSpawners` 顺便带上附近要塞的盒子（`fortress`），主线程用 `inFortress` 判断换不换表
+- 维度的亮度规矩在 `HostileWorld.ambient`、`spawnLight`，v28 的下界漏了，这一版补上
+- `Vitals.fireImmune`：不怕火的生物只要在 `entities.json` 里有 `fireImmune` 就行
+
 ### 下界传送门和几个维度（v28）
 
 同时只开着一个维度。`Terrain`、`EntityManager`、Worker 里都只有现在这个维度的东西，换维度就是整个换掉：
@@ -532,6 +555,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 | `tests/brewing.test.ts` | 281 种配方、120 座酿造台、160 串效果、57 只猪的落地、60 瓶喷溅、24 团药水云、药箭、属性，和原版服务端对照；界面、存档、合成药箭、发射器（v26） |
 | `tests/monsters27.test.ts` | 2352 个史莱姆区块、69 个史莱姆场景、24 次分裂、90 个女巫场景、120 次传送、220 个对视角度、64 个翻脸过程、42 次挨打、300 次拿放方块，随机数换成同一条“纸带”后和原版服务端对照；刷怪规则、存档、掉落（v27） |
 | `tests/portals28.test.ts` | 108 个门框（点着、拆掉）、70 次点火、50 次造门、40 次找门、60 片不规则的门、180 次进出、10 串计时，和原版服务端对照；走一个来回、两个维度的存档、原版存档里的门、简化的下界（v28） |
+| `tests/fortress29.test.ts` | 60 座要塞怎么拼、4 座要塞的每一格、576 个格子里是要塞还是堡垒遗迹、8 个生成好的下界区块、46 个刷怪笼场景、烈焰人开火和飞、50 个战利品箱，和原版服务端对照；简化下界里的要塞、mod 改要塞、地牢、存档（v29） |
 | `tests/pistons.test.ts` | 462 个活塞场景逐 tick、实体的位置、每个状态推不推得动和原版服务端对照；掉落、推到一半存档、世界边界、mod 拦截（v24）。重放用的小世界在 `tests/circuitBench.ts`，和电路的测试共用 |
 | `tests/circuits.test.ts` | 150 个红石电路逐 tick、每个状态的信号和支撑、阳光探测器、标靶和原版服务端对照；零件掉落、红石线的点、陷阱箱（v23） |
 | `tests/weather.test.ts` | 天气循环、降水、天黑程度、积雪结冰、火、闪电和原版服务端对照；着火和下雨、雷暴刷怪、闪电苦力怕、避雷针的红石、存档、颜色（v20） |

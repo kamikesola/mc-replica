@@ -16,7 +16,7 @@ import { WorldgenRandom } from '../src/terrain/worldgen/random/WorldgenRandom'
 import { Worldgen, type PackInput } from '../src/terrain/worldgen/Worldgen'
 import { oresOnlyPack, treesOnlyPack } from './featurePacks'
 import { CATEGORIES } from './featureCategories'
-import { repoPath, vanillaPack } from './loadDatapack'
+import { noStructures, repoPath, vanillaPack } from './loadDatapack'
 
 const vanilla = vanillaPack()
 const hasFeatures = !!vanilla && Object.keys(vanilla.files).some((p) => p.includes('/placed_feature/'))
@@ -143,7 +143,7 @@ test('原版数据：完整的装饰会放下矿石、树和积雪', { skip, tim
 const fixture51 = JSON.parse(readFileSync(repoPath('tests/fixtures/features51.json'), 'utf8')) as Record<string, Record<string, Record<string, number[]>>>
 
 test('v5.1 / v5.2 地物和原版完整存档逐格一致（晶洞、地牢、冰山、化石、气泡柱、下界、末地……）', { skip, timeout: 1_800_000 }, () => {
-  const wg = new Worldgen([vanilla!])
+  const wg = new Worldgen([vanilla!, noStructures()])
   wg.setSeed(42n)
   const sources = new Map<string, ReturnType<typeof chunkSource>>()
   let blocks = 0

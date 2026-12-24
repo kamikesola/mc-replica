@@ -419,15 +419,15 @@ export class BiomeSource {
     const isMinecraft = settingsId.startsWith('minecraft:')
     const params = isMinecraft && OVERWORLD_LIKE.includes(name) ? overworldBiomeParameters({ paleGarden: wg.registry.biome.has('minecraft:pale_garden') }) : isMinecraft && name === 'nether' ? netherBiomeParameters() : null
     this.list = params ? new ParameterList(params) : null
+    // v28：公开版的简化下界（demo:nether_lite）整个都是下界荒地
+    this.single = isMinecraft && name === 'end' ? 'minecraft:the_end' : /nether/.test(name) ? 'minecraft:nether_wastes' : 'minecraft:plains'
     // 原版 possibleBiomes：参数表里第一次出现的顺序（地物排序要用）
     this.isEnd = isMinecraft && name === 'end' && wg.registry.biome.has('minecraft:end_highlands')
     this.possible = params
       ? [...new Set(params.map(([, b]) => b))]
       : this.isEnd
         ? END_BIOMES
-        : [isMinecraft && name === 'end' ? 'minecraft:the_end' : 'minecraft:plains']
-    // v28：公开版的简化下界（demo:nether_lite）整个都是下界荒地
-    this.single = isMinecraft && name === 'end' ? 'minecraft:the_end' : /nether/.test(name) ? 'minecraft:nether_wastes' : 'minecraft:plains'
+        : [this.single]
     const r = s.router
     const fields = ['temperature', 'vegetation', 'continents', 'erosion', 'depth', 'ridges'] as const
     this.climate =

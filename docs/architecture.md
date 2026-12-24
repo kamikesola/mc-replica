@@ -198,6 +198,31 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - `items/builtinLoot.ts`：没有原版战利品表时庄稼、树叶、草掉什么
 - `worldgen/feature/tree.ts`：`setDirtAt` 走 `setLog`（泥土算进原木集合）；`updateLeaves` 按 Java HashSet 的顺序取（`JavaPosSet`），所以结果和绝对坐标有关
 
+### 下界传送门和几个维度（v28）
+
+同时只开着一个维度。`Terrain`、`EntityManager`、Worker 里都只有现在这个维度的东西，换维度就是整个换掉：
+
+```text
+Control.leave ──► game.ts onTravel
+                    1. 存旧的（失败就 Control.stay，留在原地）
+                    2. WorldSave.enter：读新维度改过的区块
+                    3. Control.swapWorld：地上的东西按维度收着；entities.load
+                    4. terrain.init：Worker 换 noise_settings
+                    5. Control.arrive(附近的传送门)
+Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.finish 找门或者造门 → 等点亮 → 放人
+```
+
+这段时间 `control.spawned` 是 `false`，不跑 tick，也不自动保存。
+
+- `terrain/portal.ts`：规则，对应原版 `PortalShape`、`PortalForcer`、`NetherPortalBlock`、`PortalProcessor`。读世界走 `PortalWorld {get, minY, maxY}`，写世界由调用的人给一个 `put`
+- 点门：不管火是谁放的，`Terrain.updateBlock` 看见新的火就调 `light`。传送门方块用 `fillPortal` 放，不通知邻居。拆门走 `placement.updateShape`，`neighborUpdates` 碰到传送门不减深度
+- `control/travel.ts`：`PortalArrival` 只认 `ArrivalWorld`，测试里用一个 `Map` 就能跑一个来回
+- `save/dimension.ts`：`WorldMeta.settings` 是老家的维度，`WorldMeta.dimension` 是人现在在哪。老家的区块键不变，别的维度加前缀（`nether:3,-2`）。`enter` 不写存储，下一次 `save` 才把新维度和新位置一起写进去，所以换到一半关掉页面，人还在原来那边
+- 传送门在哪：没有单独存索引。门只能是玩家点的或者走过来时造的，翻一遍 `edits` 就全了（`ownPortals`）；导入的原版存档还要读附近的区域文件（Worker 的 `vanillaPortals`）
+- 走进门的生物变成 `Traveler`，存在 `WorldMeta.travelers` 里，玩家到了那边由 `releaseTravelers` 放出来
+- 按维度变的东西都从 `terrain.info.settings` 看：时间、天气、床、水会不会蒸发。v28 加了 `fluids.hot`（岩浆快慢）。人在下界时主世界的天气照样往前走
+- 加一个维度：`formulas.ts` 的 `dimensionOf` 认得它，`otherSide` 说从哪去哪，有 `minecraft:<名字>` 的 noise_settings。没有原版数据时的备用地形在 `worker.ts` 的 `init` 里挑
+
 ### 史莱姆、女巫、末影人（v27）
 
 - `entity/bestiary.ts`：`createMob`、`loadMob` 按种类挑类。加一种怪物：`MONSTER_KINDS` 加名字，AI 继承 `Monster` 写一个文件并在这里登记，`models.ts` 补模型，`gen-entities.py` 的 `MONSTERS` 补名字重新导出
@@ -506,6 +531,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | `tests/rails.test.ts` | 389 个铁轨和矿车场景逐 tick、每辆车的位置和下车点和原版服务端对照；打碎、TNT 矿车、存档、放铁轨放车、准星、发射器（v25） |
 | `tests/brewing.test.ts` | 281 种配方、120 座酿造台、160 串效果、57 只猪的落地、60 瓶喷溅、24 团药水云、药箭、属性，和原版服务端对照；界面、存档、合成药箭、发射器（v26） |
 | `tests/monsters27.test.ts` | 2352 个史莱姆区块、69 个史莱姆场景、24 次分裂、90 个女巫场景、120 次传送、220 个对视角度、64 个翻脸过程、42 次挨打、300 次拿放方块，随机数换成同一条“纸带”后和原版服务端对照；刷怪规则、存档、掉落（v27） |
+| `tests/portals28.test.ts` | 108 个门框（点着、拆掉）、70 次点火、50 次造门、40 次找门、60 片不规则的门、180 次进出、10 串计时，和原版服务端对照；走一个来回、两个维度的存档、原版存档里的门、简化的下界（v28） |
 | `tests/pistons.test.ts` | 462 个活塞场景逐 tick、实体的位置、每个状态推不推得动和原版服务端对照；掉落、推到一半存档、世界边界、mod 拦截（v24）。重放用的小世界在 `tests/circuitBench.ts`，和电路的测试共用 |
 | `tests/circuits.test.ts` | 150 个红石电路逐 tick、每个状态的信号和支撑、阳光探测器、标靶和原版服务端对照；零件掉落、红石线的点、陷阱箱（v23） |
 | `tests/weather.test.ts` | 天气循环、降水、天黑程度、积雪结冰、火、闪电和原版服务端对照；着火和下雨、雷暴刷怪、闪电苦力怕、避雷针的红石、存档、颜色（v20） |

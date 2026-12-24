@@ -21,6 +21,8 @@ export interface Mover {
 }
 
 export interface MoverWorld {
+  /** v28：下界：岩浆流得快，冲得也快（原版 ultrawarm） */
+  readonly hot?: boolean
   shape: ShapeFn
   block(x: number, y: number, z: number): number
 }
@@ -157,7 +159,7 @@ export function stuckIn(p: Vec3, size: MoverSize, w: MoverWorld): Vec3 | null {
  * 水流、岩浆流推着走，返回泡了多深（原版 updateInWaterStateAndDoFluidPushing）：
  * 碰撞箱缩小一点，碰到的每格流体的方向取平均，水 × 0.014、岩浆 × 0.0023 加到速度上
  */
-export function fluidPush(e: { pos: Vec3; velocity: Vec3 }, size: MoverSize, w: Pick<MoverWorld, 'block'>): { water: number; lava: number } {
+export function fluidPush(e: { pos: Vec3; velocity: Vec3 }, size: MoverSize, w: Pick<MoverWorld, 'block' | 'hot'>): { water: number; lava: number } {
   const bb = bodyBox(e.pos, size).deflate(0.001)
   const out = { water: 0, lava: 0 }
   for (const kind of [FluidKind.water, FluidKind.lava] as const) {
@@ -182,7 +184,7 @@ export function fluidPush(e: { pos: Vec3; velocity: Vec3 }, size: MoverSize, w: 
         }
     const l = Math.hypot(fx, fy, fz)
     if (l / Math.max(1, n) >= 1e-5) {
-      const scale = kind === FluidKind.water ? 0.014 : 0.0023333333333333335
+      const scale = kind === FluidKind.water ? 0.014 : w.hot ? 0.007 : 0.0023333333333333335
       // 不是玩家的话，方向归一化（玩家取平均）
       fx = (fx / l) * scale
       fy = (fy / l) * scale

@@ -56,6 +56,8 @@ export interface Requests {
     { cx: number; cz: number; compression: number; data: Uint8Array },
     { chunk: ChunkData | null; substituted: Record<string, number>; unknown: Record<string, number> }
   ]
+  /** 原版存档的一个区块里有哪些传送门方块（v28，区块内编号）；大多数区块看一眼调色板就知道没有 */
+  vanillaPortals: [{ compression: number; data: Uint8Array }, Int32Array]
   /** 设置种子和 noise_settings，返回世界信息 */
   init: [{ seed: string; settings: string }, WorldInfo]
   /** 生成一个区块的方块（v6 起不再顺便生成网格）。v10.2 起游戏里改用下面三种任务，这个留给工具和对照用 */

@@ -2,6 +2,34 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v28 · 下界传送门
+
+文章：[docs/articles/v28-下界传送门.md](docs/articles/v28-下界传送门.md) · 日志：[docs/notes/v28-notes.md](docs/notes/v28-notes.md)
+
+**新增**
+
+- 下界传送门（`src/terrain/portal.ts`）：黑曜石围出 2×3 到 21×21 的框，打火石、火焰弹、闪电都能点着；拆掉一块框，整扇门就没了
+- 在主世界和下界之间走（`src/control/travel.ts`）：坐标 ÷8、×8，附近有门用最近的，没有就造一座，从门的同一个位置出来
+- 一个存档里能放几个维度（`src/save/dimension.ts`）：在下界退出，再进来还在下界。旧存档不用转换
+- 生物和掉落物也能走进传送门；死在下界回主世界重生
+- 站在门里画面扭曲、变紫，门边冒紫色的小点
+- 公开版也有下界了：自己写的简化地形 `demo:nether_lite`，有岩浆海、荧石、灵魂沙、石英和金矿
+- 下界的岩浆流得更快更远，和水一样能流 7 格
+- `/dimension nether`；游戏规则 `playersNetherPortalDefaultDelay`、`playersNetherPortalCreativeDelay`
+- mod：`portal`、`dimension` 事件，`mc.world.dimension`、`mc.player.changeDimension`
+- 和原版服务端对照：108 个门框、50 次造门、180 次进出，还有找门、计时
+
+**修正**
+
+- 导入的原版存档没有玩家、出生点又离原点很远时，一直停在加载画面
+- 浏览器不让用 IndexedDB 时，世界改为放在内存里，照样能去下界（关掉页面就没了）
+
+**已知问题**
+
+- 矿车、箭、扔出去的东西走不进传送门；坐在矿车上也不行
+- 没有僵尸猪灵，传送门不会自己冒出生物；下界要塞、烈焰人留到后面
+- 走进门的生物要等玩家也过去才出来；掉落物只在这次玩的时候记着
+
 ## v27 · 史莱姆、女巫、末影人
 
 文章：[docs/articles/v27-更多怪物.md](docs/articles/v27-更多怪物.md) · 日志：[docs/notes/v27-notes.md](docs/notes/v27-notes.md)

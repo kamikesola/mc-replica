@@ -266,6 +266,33 @@ canvas {
   background: #101020;
   opacity: 0;
 }
+/* v28：传送门：站在里面时慢慢盖住屏幕；换维度时铺满，等那边的区块生成 */
+#portalOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 14;
+  pointer-events: none;
+  background: var(--portal) center / 100% 100%;
+  image-rendering: pixelated;
+  opacity: 0;
+}
+#travelScreen {
+  position: fixed;
+  inset: 0;
+  z-index: 17;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(rgb(10 0 24 / 0.55), rgb(10 0 24 / 0.55)), var(--portal, none) #1b0638 center / 128px;
+  image-rendering: pixelated;
+}
+#travelScreen.hidden {
+  display: none;
+}
+#travelText {
+  font-size: 22px;
+  text-shadow: 2px 2px 0 #000;
+}
 #sleepScreen {
   position: fixed;
   inset: auto 0 150px 0;

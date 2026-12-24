@@ -3,12 +3,14 @@ import type { MobSave } from '../entity/mob'
 import type { VitalsSave } from '../player/vitals'
 import type { XpSave } from '../player/xp'
 import type { WeatherSave } from '../weather/cycle'
+import type { Dimension } from '../sky/formulas'
+import type { Traveler } from '../control/travel'
 /**
  * 存档的存储（v8）：浏览器里是 IndexedDB，测试里是内存。
  *
  * 三张表：
  *   worlds   每个世界一条：名字、种子、维度、玩家、时间……（WorldMeta）
- *   chunks   玩家改过的区块：键 "世界id|cx,cz"，值是这个区块里改过的方块（ChunkEdits）
+ *   chunks   玩家改过的区块：键 "世界id|cx,cz"（v28：不是老家的维度前面加名字，"世界id|nether:cx,cz"），值是这个区块里改过的方块（ChunkEdits）
  *   files    导入的原版存档的文件：键 "世界id|region/r.0.0.mca"，值是文件内容（ArrayBuffer）
  *
  * 只存“和生成结果不一样的地方”，所以一个刚建好的世界几乎不占空间；原版存档要把区域文件整个存进来。
@@ -33,6 +35,8 @@ export interface PlayerSave {
   spawn?: RespawnPoint
   /** 存档时正在睡的床（v13，床头的位置）：进游戏时从这张床上起来 */
   sleeping?: [number, number, number]
+  /** 刚从传送门过来（v28，原版 PortalCooldown）：站在门里退出再进，不会又被送回去 */
+  portalCooldown?: number
   /** 坐在矿车上（v25）：进游戏时坐回最近的那辆 */
   riding?: boolean
 }
@@ -49,7 +53,12 @@ export interface WorldMeta {
   id: string
   name: string
   seed: string
+  /** 建存档时的 noise_settings（老家的维度） */
   settings: string
+  /** 玩家现在在哪个维度（v28；没有就是老家，见 dimension.ts） */
+  dimension?: Dimension
+  /** 走进传送门、等着在那边出来的生物（v28，见 control/travel.ts） */
+  travelers?: Traveler[]
   created: number
   lastPlayed: number
   /** generated：我们自己生成的；vanilla：导入的原版存档（没存的区块按它的种子生成） */
@@ -64,7 +73,7 @@ export interface WorldMeta {
   difficulty?: 'peaceful' | 'easy' | 'normal' | 'hard'
   /** 天气（v20；旧存档没有，按晴天、下一 tick 抽时间）和几个游戏规则 */
   weather?: WeatherSave
-  rules?: { weatherCycle: boolean; fireTick: boolean; snowLayers: number; mobGriefing?: boolean }
+  rules?: { weatherCycle: boolean; fireTick: boolean; snowLayers: number; mobGriefing?: boolean; portalDelay?: { survival: number; creative: number } }
   /** 导入的原版存档：level.dat 里的出生点、数据版本、导入时换掉的方块 */
   vanilla?: { spawn: { x: number; y: number; z: number }; dataVersion: number; substituted: Record<string, number>; unknown: Record<string, number> }
 }

@@ -3,6 +3,7 @@ import { TEXTURE_LAYER, type TextureName } from '../textures/painters'
 import { LIGHT_BLOCK, LIGHT_EMISSION } from '../light/LightEngine'
 import type { BakedPart, BakedQuad } from '../models/bakery'
 import { boxesOf } from './boxes'
+import { isPortal } from '../portal'
 import { FACE_LOOKS, fluidLayer, MODELS, OCCLUDES, OFFSET_MAX, OFFSET_TYPE, PACK_LAYER0, PROC_FACE, procTint, SKIPS_SAME, SPLIT, TINT_ALPHA, tintFor, USE_MODEL, worldUV } from '../models'
 import { getSeed } from '../worldgen/math/Mth'
 import { LegacyRandomSource } from '../worldgen/random/LegacyRandomSource'
@@ -444,7 +445,7 @@ export function meshSection(blocks: Uint16Array, opts: MeshOptions = {}): { opaq
     }
   }
   if (MODELS) modelQuads(opaque, water, blocks, light, ox, oy, oz, chosen)
-  shapedBlocks(opaque, blocks, light)
+  shapedBlocks(opaque, water, blocks, light)
   return { opaque: opaque.build(), water: water.build() }
 }
 
@@ -560,7 +561,7 @@ function modelQuads(
  *   multiface（藤蔓、发光地衣、幽匿脉络，v5.1）：贴着的每一面画一片（离开 1/64 格，正反两面）；
  *     v7 起看方块状态记着的面，没有记录时按“哪几面挨着实心方块”画。一面都没有时画成十字
  */
-function shapedBlocks(out: Builder, blocks: Uint16Array, light: Uint8Array | undefined): void {
+function shapedBlocks(out: Builder, water: Builder, blocks: Uint16Array, light: Uint8Array | undefined): void {
   const S = POSITION_SCALE
   const FULL = [3, 3, 3, 3].map((a) => AO_BYTE[a])
   /** 整个面一个亮度（flat 光照），4 个角都一样 */
@@ -612,7 +613,8 @@ function shapedBlocks(out: Builder, blocks: Uint16Array, light: Uint8Array | und
               const ni = nIndex(x + n[0], y + n[1], z + n[2])
               const edge = f & 1 ? cells[(f >> 1) + 3] === 1 : cells[f >> 1] === 0
               if (edge && OCCLUDES[blocks[ni]]) continue
-              boxFace(out, x, y, z, cells, f, layer, edge ? flatL(ni) : own)
+              // v28：传送门是半透明的，画进水那一份网格
+              boxFace(isPortal(b) ? water : out, x, y, z, cells, f, layer, edge ? flatL(ni) : own)
             }
           }
         } else {

@@ -51,7 +51,10 @@ import type { NaturalWorld } from '../entity/natural'
 import type { CreatureSpawner } from '../entity/spawn'
 import { explodedBlocks, explosionHit } from '../entity/explosion'
 import { lineOfSight } from '../entity/clip'
-import { fixedTime, moonPhase, serverSkyDarken } from '../sky/formulas'
+import { type Dimension, fixedTime, moonPhase, serverSkyDarken } from '../sky/formulas'
+import { type Axis, type Box, isPortal, nearest, PORTAL_COOLDOWN, PORTAL_DELAY, PortalTimer, type PortalFrame, type Pos, rectangleAt, scaled, searchRadius } from '../terrain/portal'
+import { type Arrival, type ArrivalWorld, comeOut, type Entry, entryOf, otherSide, PortalArrival, type Traveler } from './travel'
+import { loadMob } from '../entity/bestiary'
 import type { Sight } from '../sky'
 import { cos as mthCos } from '../terrain/worldgen/math/Mth'
 import { blockLootTable } from '../mod/content'
@@ -266,6 +269,9 @@ export default class Control {
       block: (x, y, z) => terrain.getBlock(x, y, z) ?? BlockType.bedrock,
       onLand: (x, y, z, distance, size) => this.trample(x, y, z, distance, size),
       rainingAt: (x, y, z) => terrain.weather.rainingAt(x, y, z),
+      get hot() {
+        return terrain.fluids.hot
+      },
       get minY() {
         return terrain.info?.minY ?? -64
       }
@@ -323,6 +329,11 @@ export default class Control {
       },
       beforePiston: (x: number, y: number, z: number, facing: Dir, extending: boolean, cells: [number, number, number][]) =>
         !this.scripts?.listens('piston') || !this.scripts.emit('piston', { x, y, z, face: DIR_NAMES[facing], extending, blocks: cells.map(([x, y, z]) => ({ x, y, z, ...blockInfo(terrain.getBlock(x, y, z)!) })) }).cancelled,
+      // v28：开门
+      beforePortal: (f: PortalFrame) => {
+        if (!this.scripts?.listens('portal')) return true
+        return !this.scripts.emit('portal', { x: Math.min(f.x, f.x + f.dx * (f.width - 1)), y: f.y, z: f.z, axis: f.axis, width: f.width, height: f.height }).cancelled
+      },
       beforeStrike: (x: number, y: number, z: number) => !this.scripts?.listens('lightning') || !this.scripts.emit('lightning', { x, y, z }).cancelled
     })
     terrain.weather.onChange = (weather) => this.scripts?.listens('weather') && this.scripts.emit('weather', { weather })
@@ -495,6 +506,9 @@ export default class Control {
         const t = new ThrownItem(lingering ? 'lingering_potion' : 'splash_potion', x, y, z, null, potionStack(lingering ? 'minecraft:lingering_potion' : 'minecraft:splash_potion', potion))
         this.shatter(t, { x: Math.floor(x), y: Math.floor(y) - 1, z: Math.floor(z), nx: 0, ny: 1, nz: 0 })
       },
+      // v28
+      dimension: () => this.terrain.dimension,
+      changeDimension: (to, at) => this.changeDimension(to, at && { kind: 'at', ...at }),
       explode: (x, y, z, power, fire) => this.explode(null, x, y, z, power, { fire, damage: 'explosion' }),
       summon: (kind, x, y, z, opts) => {
         // v21：点着的 TNT 也能放
@@ -530,6 +544,9 @@ export default class Control {
     tntExplosionDropDecay: { type: 'boolean', get: () => this.tntDecay, set: (v) => (this.tntDecay = !!v) },
     // v27：关了以后生物不改方块：末影人不搬、苦力怕不炸坑、羊吃草草还在
     mobGriefing: { type: 'boolean', get: () => this.mobGriefing, set: (v) => (this.mobGriefing = !!v) },
+    // v28：站在传送门里多少 tick 才走
+    playersNetherPortalDefaultDelay: { type: 'number', get: () => this.portalDelay.survival, set: (v) => (this.portalDelay.survival = Math.max(0, Number(v))) },
+    playersNetherPortalCreativeDelay: { type: 'number', get: () => this.portalDelay.creative, set: (v) => (this.portalDelay.creative = Math.max(0, Number(v))) },
     snowAccumulationHeight: { type: 'number', get: () => this.terrain.weather.snowLayers, set: (v) => (this.terrain.weather.snowLayers = Math.max(0, Math.min(8, Number(v)))) }
   }
 
@@ -543,7 +560,7 @@ export default class Control {
   /** 存档用 */
   get weatherSave() {
     const w = this.terrain.weather
-    return { weather: w.state.toJSON(), rules: { weatherCycle: w.cycle, fireTick: this.terrain.fire.enabled, snowLayers: w.snowLayers, mobGriefing: this.mobGriefing } }
+    return { weather: w.state.toJSON(), rules: { weatherCycle: w.cycle, fireTick: this.terrain.fire.enabled, snowLayers: w.snowLayers, mobGriefing: this.mobGriefing, portalDelay: { ...this.portalDelay } } }
   }
 
   /**
@@ -593,7 +610,8 @@ export default class Control {
     if (propOf(s, 'lit') === 'false' && propOf(s, 'waterlogged') !== 'true' && /(campfire|candle|candle_cake)$/.test(NAME_BY_STATE[s])) this.setAndUpdate(t.x, t.y, t.z, withState(s, { lit: true }))
     else {
       const [x, y, z] = [t.x + t.nx, t.y + t.ny, t.z + t.nz]
-      const fire = ignitable(this.placeWorld, x, y, z)
+      // v28：黑曜石门框里悬空的地方也点得着，看人朝着哪边
+      const fire = ignitable(this.placeWorld, x, y, z, this.facingAxis)
       if (fire === null) return false
       this.setAndUpdate(x, y, z, fire)
     }
@@ -1181,6 +1199,14 @@ export default class Control {
     p.sprinting = false
     p.stuck = null
     this.resume = null
+    // v28：死在别的维度：先回重生点所在的维度
+    const home = this.respawnPoint ? 'overworld' : this.spawnDimension
+    if (home !== this.terrain.dimension) return this.leave(home, { kind: 'spawn' })
+    this.goToSpawn()
+  }
+
+  private goToSpawn(): void {
+    const p = this.player
     this.spawned = false
     this.bedRespawn = this.respawnPoint
     if (this.bedRespawn) {
@@ -1320,7 +1346,8 @@ export default class Control {
    */
   trySpawn = (): boolean => {
     const info = this.terrain.info
-    if (!info) return false
+    if (!info || this.travelling) return false
+    if (this.arrival) return this.tryArrive()
     // v8：存档里有玩家的位置 → 回到那里（等脚下的区块点亮了再开始物理，免得掉下去）
     const r0 = this.resume
     if (r0) {
@@ -1328,6 +1355,7 @@ export default class Control {
       this.head.rotation.set(r0.pitch, r0.yaw, 0)
       this.player.flying = r0.flying
       const ready = !!this.terrain.getChunk(Math.floor(r0.x), Math.floor(r0.z))?.light
+      this.portal.cooldown = r0.portalCooldown ?? 0 // v28
       if (ready && r0.riding) this.rideBack = 20 // 车要等第一个 tick 才放回来
       // v13：存档时正在睡觉 → 进游戏时从床上起来（原版会接着睡；这里直接起床，免得床一直是“已被占用”）
       if (ready && r0.sleeping) {
@@ -1356,7 +1384,7 @@ export default class Control {
       this.teleport(this.spawnCenter.x + 0.5, this.player.pos.y, this.spawnCenter.z + 0.5)
       return false
     }
-    const { x: sx, z: sz } = this.spawnCenter
+    const { x: sx, z: sz } = this.landNear ?? this.spawnCenter
     for (let r = 0; r <= 48; r += 4) {
       for (let i = 0; i < Math.max(1, r * 2); i++) {
         const a = (i / Math.max(1, r * 2)) * Math.PI * 2
@@ -1365,18 +1393,297 @@ export default class Control {
         // 下界有基岩天花板：从天花板下面往下找落脚点（v5.2）
         const top = /nether/.test(info.settings) ? this.terrain.floorBelow(x, z, 120) : this.terrain.topSolidY(x, z)
         if (top === null) {
-          if (!this.terrain.getChunk(x, z)) return false // 还没加载
+          if (!this.terrain.getChunk(x, z)) {
+            // 还没加载：人先过去，那边的区块才会加载（v28：以前导入的存档出生点离原点远的话一直等不到）
+            if (r === 0) this.teleport(sx + 0.5, this.player.pos.y, sz + 0.5)
+            return false
+          }
           continue
         }
         if (top >= info.seaLevel || /end/.test(info.settings)) {
           this.teleport(x + 0.5, top + 1, z + 0.5)
+          this.landNear = null
           return true
         }
       }
     }
     this.teleport(sx + 0.5, info.seaLevel + 10, sz + 0.5)
+    this.landNear = null
     this.player.flying = true
     return true
+  }
+
+  // ---------------------------------------------------------------- 去另一个维度（v28，规则在 terrain/portal.ts 和 travel.ts）
+
+  /** 玩家和传送门：站了多久、走过来以后的冷却 */
+  readonly portal = new PortalTimer(PORTAL_COOLDOWN.player)
+  /** 站多少 tick 才走（游戏规则 playersNetherPortalDefaultDelay / CreativeDelay） */
+  portalDelay = { ...PORTAL_DELAY }
+  /** 世界出生点在哪个维度（没有床的时候死了回这里） */
+  spawnDimension: Dimension = 'overworld'
+  /** 正在换维度：旧的在存、新的在读 */
+  travelling = false
+  /** 到了那边怎么出现；null 是没在路上 */
+  arrival: Arrival | null = null
+  /** 换维度（game.ts：存旧的、读新的，好了以后调 arrive；失败了调 stay） */
+  onTravel: ((to: Dimension) => void) | null = null
+  /** 走进了传送门、要等玩家过去才出来的生物（存档）、掉落物（不存） */
+  travelers: Traveler[] = []
+  private itemTravelers: (Entry & { to: Dimension; item: ItemEntity })[] = []
+  private gate: PortalArrival | null = null
+  private landed: { pos: Vec3; turn: number } | null = null
+  /** 不是走传送门去的（命令、mod）：在这附近找地方站 */
+  private landNear: { x: number; z: number } | null = null
+  /** 刚到的时候知道的传送门（包括原版存档里的） */
+  private knownPortals: Pos[] = []
+  private momentum: Vec3 = { x: 0, y: 0, z: 0 }
+  /** 等这一 tick 跑完再走 */
+  private leaving: { to: Dimension; how: Arrival } | null = null
+  /** 别的维度的地面上留着的东西（存档里不存掉落物，只在这次玩的时候记着） */
+  private away = new Map<Dimension, { drops: ItemEntity[]; orbs: ExperienceOrb[] }>()
+  /** 生物、掉落物的传送门计时 */
+  private timers = new WeakMap<object, PortalTimer>()
+
+  /** 人在往哪个维度走（UI 显示用），没在路上是 null */
+  get heading(): Dimension | null {
+    return this.travelling || this.arrival ? this.destination : null
+  }
+  private destination: Dimension = 'overworld'
+
+  /** 人水平朝着哪个轴 */
+  private get facingAxis(): Axis {
+    const d = this.lookDirection
+    return Math.abs(d.x) > Math.abs(d.z) ? 'x' : 'z'
+  }
+
+  /** 去另一个维度；mod 拦下来了、已经在路上了返回 false。how 不写就在对应的坐标附近找地方站 */
+  changeDimension(to: Dimension, how?: Arrival): boolean {
+    const from = this.terrain.dimension
+    if (to === from || this.travelling || this.arrival || this.leaving || !this.spawned || !this.terrain.world || this.vitals.dead) return false
+    if (this.scripts?.listens('dimension') && this.scripts.emit('dimension', { entity: 'minecraft:player', from, to }).cancelled) return false
+    if (!how) {
+      const p = this.player.pos
+      const [x, z] = from === 'end' || to === 'end' ? [Math.floor(p.x), Math.floor(p.z)] : scaled(p.x, p.z, to === 'nether')
+      this.landNear = { x, z }
+      how = { kind: 'near' }
+    }
+    this.leaving = { to, how }
+    return true
+  }
+
+  /** 真的走了：手上的事都停下，交给 game.ts 换维度 */
+  private leave(to: Dimension, how: Arrival): void {
+    this.leaving = null
+    if (this.sleeping) this.stopSleeping()
+    this.leaveCart()
+    this.using = null
+    this.mining = null
+    this.hook = null
+    this.target = this.mobTarget = this.cartTarget = null
+    this.momentum = { ...this.player.velocity }
+    this.arrival = how
+    this.destination = to
+    this.travelling = true
+    this.spawned = false
+    this.onTravel?.(to)
+  }
+
+  /** 旧的维度存好了、新的读出来了：地上的东西先收起来，换成那边的 */
+  swapWorld(from: Dimension, to: Dimension): void {
+    this.away.set(from, { drops: this.drops, orbs: this.entities.orbs })
+    const there = this.away.get(to)
+    this.drops = there?.drops ?? []
+    this.away.delete(to)
+    this.arrivedOrbs = there?.orbs ?? []
+    this.resetSpawners()
+  }
+  private arrivedOrbs: ExperienceOrb[] = []
+
+  /** 那边的世界准备好了：portals 是周围的传送门。接下来每帧 trySpawn 里等区块、找门 */
+  arrive(portals: Pos[]): void {
+    this.entities.orbs = this.arrivedOrbs
+    this.knownPortals = portals
+    const a = this.arrival
+    this.landed = null
+    if (a?.kind === 'portal') {
+      this.gate = new PortalArrival(this.arrivalWorld, this.terrain.dimension, a.entry, portals)
+      const [x, y, z] = this.gate.where
+      this.teleport(x + 0.5, y, z + 0.5)
+    }
+    this.travelling = false
+  }
+
+  /** 没走成（旧的维度没存上）：留在原地 */
+  stay(): void {
+    this.travelling = false
+    this.arrival = null
+    this.landNear = null
+    this.spawned = true
+    this.portal.cooldown = this.portal.delay
+    this.onMessage?.('这边的世界没存上，先不过去', 'chat')
+  }
+
+  /** 过去以后的坐标附近要加载哪些传送门（读原版存档的区域文件用） */
+  get searchAround(): [x: number, z: number, radius: number] {
+    const to = this.terrain.dimension
+    const a = this.arrival
+    const [x, z] = a?.kind === 'portal' ? scaled(a.entry.x, a.entry.z, to === 'nether') : [0, 0]
+    return [x, z, a?.kind === 'portal' ? searchRadius(to === 'nether') : 0]
+  }
+
+  private tryArrive(): boolean {
+    const a = this.arrival!
+    if (a.kind === 'spawn') {
+      this.arrival = null
+      this.goToSpawn()
+      return false
+    }
+    if (a.kind === 'near') {
+      this.arrival = null
+      const { x, z } = this.landNear!
+      this.teleport(x + 0.5, this.player.pos.y, z + 0.5)
+      return false
+    }
+    if (a.kind === 'at') {
+      this.teleport(a.x, a.y, a.z)
+      if (!this.terrain.getChunk(Math.floor(a.x), Math.floor(a.z))?.light) return false
+    } else {
+      const p = this.player
+      if (!this.landed) {
+        const r = this.gate!.finish(p.body)
+        if (!r) return false
+        this.landed = r
+        // 原版的 yaw 顺时针增加，我们的逆时针；速度跟着转
+        if (r.turn) {
+          this.head.rotation.y -= Math.PI / 2
+          this.momentum = { x: -this.momentum.z, y: this.momentum.y, z: this.momentum.x }
+        }
+      }
+      const { x, y, z } = this.landed.pos
+      this.teleport(x, y, z)
+      if (!this.terrain.getChunk(Math.floor(x), Math.floor(z))?.light) return false
+      p.velocity = this.momentum
+      this.portal.cooldown = this.portal.delay
+    }
+    this.arrival = this.gate = this.landed = null
+    this.vitals.fallDistance = 0
+    this.releaseTravelers()
+    return true
+  }
+
+  private readonly arrivalWorld: ArrivalWorld = ((c: Control): ArrivalWorld => ({
+    get: (x, y, z) => c.terrain.getBlock(x, y, z),
+    get minY() {
+      return c.terrain.portalWorld.minY
+    },
+    get maxY() {
+      return c.terrain.portalWorld.maxY
+    },
+    loaded: (cx, cz) => c.terrain.chunks.has(`${cx},${cz}`),
+    put: (x, y, z, s) => c.terrain.updateBlock(x, y, z, s, false),
+    fill: (cells, s) => c.terrain.fillPortal(cells, s),
+    boxes: (r) => c.boxesIn(r)
+  }))(this)
+
+  /** 这个范围里方块的碰撞箱 */
+  private *boxesIn(r: Box): Generator<Box> {
+    for (let x = Math.floor(r[0]); x <= Math.floor(r[3]); x++)
+      for (let y = Math.floor(r[1]) - 1; y <= Math.floor(r[4]); y++)
+        for (let z = Math.floor(r[2]); z <= Math.floor(r[5]); z++) for (const b of this.world.shape(x, y, z)) yield [x + b.minX, y + b.minY, z + b.minZ, x + b.maxX, y + b.maxY, z + b.maxZ]
+  }
+
+  private timerOf(e: object): PortalTimer {
+    let t = this.timers.get(e)
+    if (!t) this.timers.set(e, (t = new PortalTimer(PORTAL_COOLDOWN.other)))
+    return t
+  }
+
+  /** 每 tick 开头：站够时间的就走 */
+  private tickPortals(): void {
+    const p = this.player
+    const to = otherSide(this.terrain.dimension)
+    if (this.portal.tick(this.mode === 'creative' ? this.portalDelay.creative : this.portalDelay.survival, !this.riding && !this.vitals.dead && !this.sleeping) && to) {
+      const entry = entryOf(this.terrain.portalWorld, this.portal.entry!, p.pos, p.body)
+      if (entry) this.changeDimension(to, { kind: 'portal', entry })
+    }
+    for (const m of this.entities.mobs) {
+      const t = this.timers.get(m)
+      if (!t?.tick(0, !m.riding && !m.dead) || !to || !this.terrain.world || this.travelers.length >= 256) continue
+      const entry = entryOf(this.terrain.portalWorld, t.entry!, m.pos, m.body.body)
+      if (!entry || !this.mayCross(`minecraft:${m.kind}`, to)) continue
+      this.travelers.push({ ...entry, to, mob: m.toJSON() })
+      this.entities.take(m)
+    }
+    for (const d of this.drops) {
+      const t = this.timers.get(d)
+      if (!t?.tick(0) || !to || !this.terrain.world) continue
+      const entry = entryOf(this.terrain.portalWorld, t.entry!, d.pos, { width: ItemEntity.SIZE, height: ItemEntity.SIZE }, false)
+      if (!entry || !this.mayCross('minecraft:item', to)) continue
+      this.itemTravelers.push({ ...entry, to, item: d })
+      this.drops = this.drops.filter((o) => o !== d)
+    }
+    if (this.terrain.gameTick % 100 === 0) this.releaseTravelers()
+  }
+
+  private mayCross(entity: string, to: Dimension): boolean {
+    return !this.scripts?.listens('dimension') || !this.scripts.emit('dimension', { entity, from: this.terrain.dimension, to }).cancelled
+  }
+
+  /** 从别的维度走过来的生物、掉落物：它们那扇门这边对应的门加载好了，就从里面出来 */
+  private releaseTravelers(): void {
+    const here = this.terrain.dimension
+    if (![...this.travelers, ...this.itemTravelers].some((t) => t.to === here)) return
+    const w = this.terrain.portalWorld
+    // 拆掉了的不算；没加载的还不知道，留着
+    const portals = [...this.knownPortals, ...this.terrain.ownPortals()].filter((p) => (w.get(...p) === null ? true : isPortal(w.get(...p))))
+    const exit = (t: Entry, body: { width: number; height: number }) => {
+      const [x, z] = scaled(t.x, t.z, here === 'nether')
+      const at = nearest(portals, x, Math.floor(t.y), z, searchRadius(here === 'nether'))
+      const rect = at && this.terrain.getChunk(at[0], at[2])?.light ? rectangleAt(w, ...at) : null
+      return rect && comeOut(this.arrivalWorld, rect, t, body)
+    }
+    this.travelers = this.travelers.filter((t) => {
+      if (t.to !== here) return true
+      const m = loadMob(t.mob)
+      const out = exit(t, m.body.body)
+      if (!out) return true
+      const back = loadMob({ ...t.mob, ...out.pos, yaw: t.mob.yaw + out.turn })
+      this.timerOf(back).cooldown = PORTAL_COOLDOWN.other
+      this.entities.mobs.push(back)
+      return false
+    })
+    this.itemTravelers = this.itemTravelers.filter((t) => {
+      if (t.to !== here) return true
+      const out = exit(t, { width: ItemEntity.SIZE, height: ItemEntity.SIZE })
+      if (!out) return true
+      const v = t.item.vel
+      t.item.pos = { ...out.pos }
+      t.item.prev = { ...out.pos }
+      if (out.turn) t.item.vel = { x: -v.z, y: v.y, z: v.x }
+      this.timerOf(t.item).cooldown = PORTAL_COOLDOWN.other
+      this.drops.push(t.item)
+      return false
+    })
+  }
+
+  onMote: ((x: number, y: number, z: number, dx: number, dy: number, dz: number) => void) | null = null
+  /** 传送门冒紫色的小点（原版 NetherPortalBlock.animateTick：每 tick 在周围随便看一千多格，碰到就冒 4 个） */
+  private tickPortalFx(): void {
+    if (!this.onMote) return
+    const p = this.player.pos
+    const r = () => Math.floor(Math.random() * 16) - Math.floor(Math.random() * 16)
+    const [px, py, pz] = [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)]
+    for (let i = 0; i < 667; i++) {
+      const [x, y, z] = [px + r(), py + r(), pz + r()]
+      const s = this.terrain.getBlock(x, y, z)
+      if (!isPortal(s)) continue
+      for (let k = 0; k < 4; k++) {
+        const side = (Math.random() < 0.5 ? -1 : 1) * (0.25 + Math.random() * 0.9)
+        const flat = Math.random()
+        const along = propOf(s!, 'axis') === 'x'
+        this.onMote(x + (along ? flat : 0.5 + side), y + Math.random(), z + (along ? 0.5 + side : flat), along ? 0 : -side, (Math.random() - 0.5) * 0.5, along ? -side : 0)
+      }
+    }
   }
 
   /** 存档里的玩家（v8）：出生时直接回到这里 */
@@ -1400,6 +1707,7 @@ export default class Control {
       // v13：重生点、正在睡的床
       ...(this.respawnPoint ? { spawn: this.respawnPoint } : {}),
       ...(this.sleeping ? { sleeping: this.sleeping.head } : {}),
+      ...(this.portal.cooldown ? { portalCooldown: this.portal.cooldown } : {}),
       ...(this.riding ? { riding: true } : {})
     }
   }
@@ -1417,6 +1725,8 @@ export default class Control {
     while (this.acc >= PHYSICS.TICK) {
       this.acc -= PHYSICS.TICK
       this.tick()
+      if (this.leaving) this.leave(this.leaving.to, this.leaving.how)
+      if (!this.spawned) return this.render(1) // 走了、或者重生去了
     }
     this.render(this.acc / PHYSICS.TICK)
     this.updateTarget()
@@ -1428,6 +1738,7 @@ export default class Control {
     const v = this.vitals
     // v13：睡觉（原版 ServerLevel.tick 开头跳过夜晚，Player.tick 开头数 sleepCounter、天亮了醒来，LivingEntity.tick 床没了就醒）
     this.tickSleep()
+    this.tickPortals()
     // v10.4：移动 + 摔落、溺水、着火、饥饿（player/living.ts）
     if (this.rideBack > 0) this.sitBack()
     if (this.riding && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && !this.sleeping) this.leaveCart()
@@ -1443,6 +1754,7 @@ export default class Control {
     this.entities.tick()
     this.sit()
     this.touchBlocks()
+    this.tickPortalFx()
     this.terrain.tick()
     // v16：mod 脚本的 tick 事件、随机刻
     this.scripts?.tick()
@@ -1468,7 +1780,8 @@ export default class Control {
     if (this.using?.kind === 'bow') fov *= bowFov(this.using.ticks!)
     const sick = v.effects.get('nausea')
     this.prevSpin = this.spin
-    this.spin = Math.min(1, Math.max(0, this.spin + (sick && (sick.duration === -1 || sick.duration > 60) ? 0.0066666667 : -0.05)))
+    // v28：站在传送门里也会，还更快（原版 LocalPlayer.handleConfusionTransitionEffect）
+    this.spin = Math.min(1, Math.max(0, this.spin + (this.portal.inside ? 0.0125 : sick && (sick.duration === -1 || sick.duration > 60) ? 0.0066666667 : -0.05)))
     this.prevFovMod = this.fovMod
     this.fovMod += (fov - this.fovMod) * 0.5
   }
@@ -1489,6 +1802,12 @@ export default class Control {
   /** 反胃：画面扭来扭去（v26，原版 spinningEffectIntensity：慢慢变强，快结束时很快变弱） */
   private spin = 0
   private prevSpin = 0
+  /** 传送门的紫色盖住多少屏幕（v28，原版 Gui.renderPortalOverlay）；反胃的时候不盖 */
+  get portalVeil(): number {
+    const f = this.prevSpin + (this.spin - this.prevSpin) * this.partialTick
+    if (f <= 0 || this.vitals.effects.has('nausea')) return 0
+    return f < 1 ? f ** 4 * 0.8 + 0.2 : 1
+  }
   private spun = false
 
   /** 把插值后的位置、朝向、摇晃、视野放到相机上。t = 0..1，表示在两个 tick 之间的位置 */
@@ -1539,7 +1858,7 @@ export default class Control {
         // 原版 GameRenderer.renderLevel：绕斜着的轴转过去、横着压扁一点、再转回来
         const g = 5 / (spin * spin + 5) - spin * 0.04
         const axis = new THREE.Vector3(0, Math.SQRT1_2, Math.SQRT1_2)
-        const a = ((this.vitals.tickCount + t) * 7 * Math.PI) / 180
+        const a = ((this.vitals.tickCount + t) * (this.vitals.effects.has('nausea') ? 7 : 20) * Math.PI) / 180
         this.camera.projectionMatrix
           .multiply(new THREE.Matrix4().makeRotationAxis(axis, a))
           .multiply(new THREE.Matrix4().makeScale(1 / (g * g), 1, 1))
@@ -2379,12 +2698,13 @@ export default class Control {
   }
 
   /** 会压到东西的实体（v23）：玩家、生物、掉落物、经验球、箭、扔出去的、TNT、掉下来的方块 */
-  private *bodies(): Iterable<{ kind: 'living' | 'arrow' | 'other'; box: AABB }> {
+  private *bodies(): Iterable<{ kind: 'living' | 'arrow' | 'other'; box: AABB; walker?: PortalTimer | object }> {
     const p = this.player
-    if (!this.vitals.dead) yield { kind: 'living', box: AABB.body(p.pos, p.body.width, p.body.height) }
+    // walker：能走传送门的（v28）
+    if (!this.vitals.dead) yield { kind: 'living', box: AABB.body(p.pos, p.body.width, p.body.height), walker: this.portal }
     const e = this.entities
-    for (const m of e.mobs) if (!m.dead) yield { kind: 'living', box: AABB.body(m.pos, m.body.body.width, m.body.body.height) }
-    for (const d of this.drops) if (!d.removed) yield { kind: 'other', box: d.box }
+    for (const m of e.mobs) if (!m.dead) yield { kind: 'living', box: AABB.body(m.pos, m.body.body.width, m.body.body.height), walker: m }
+    for (const d of this.drops) if (!d.removed) yield { kind: 'other', box: d.box, walker: d }
     for (const a of e.arrows) if (!a.removed) yield { kind: 'arrow', box: a.box() }
     for (const o of e.orbs) if (!o.removed) yield { kind: 'other', box: AABB.body(o.pos, 0.5, 0.5) }
     for (const o of e.thrown) if (!o.removed) yield { kind: 'other', box: AABB.body(o.pos, 0.25, 0.25) }
@@ -2415,12 +2735,13 @@ export default class Control {
   /** 踩着的压力板、插着箭的按钮（v23，原版 Entity.applyEffectsFromBlocks → entityInside） */
   private touchBlocks(): void {
     const t = this.terrain
-    for (const { box: b } of this.bodies()) {
+    for (const { box: b, walker } of this.bodies()) {
       for (let y = Math.floor(b.minY + 1e-7); y <= Math.floor(b.maxY - 1e-7); y++)
         for (let z = Math.floor(b.minZ + 1e-7); z <= Math.floor(b.maxZ - 1e-7); z++)
           for (let x = Math.floor(b.minX + 1e-7); x <= Math.floor(b.maxX - 1e-7); x++) {
             const s = t.getBlock(x, y, z)
             if (s !== null && TOUCHABLE[s]) t.redstone.touched(x, y, z, s)
+            else if (walker && isPortal(s)) (walker instanceof PortalTimer ? walker : this.timerOf(walker)).touch(x, y, z) // v28
           }
     }
   }

@@ -162,7 +162,8 @@ export function protoChunk(wg: Worldgen, settingsId: string, s: NoiseSettingsInf
       carvers(target)
     }
   } else {
-    temporarySurface(blocks, wx0, wz0, minY, H, sea)
+    if (/nether/.test(settingsId)) netherSurface(blocks, wx0, wz0, minY, H, sea)
+    else temporarySurface(blocks, wx0, wz0, minY, H, sea)
   }
   return { blocks, fluidUpdates: Int32Array.from(fluidUpdates) }
 }
@@ -382,6 +383,59 @@ function temporarySurface(padded: Uint16Array, wx0: number, wz0: number, minY: n
       }
     }
   }
+}
+
+/**
+ * 简化下界的表面（v28，公开版的 demo 用；放了原版数据包时用原版的地表规则和地物）：
+ * 上下两层基岩，岩浆海边上是灵魂沙和沙砾，洞顶吊着荧石，下界岩里夹着石英和金矿。全按坐标算，区块之间接得上
+ */
+function netherSurface(blocks: Uint16Array, wx0: number, wz0: number, minY: number, H: number, sea: number) {
+  const at = (px: number, y: number, pz: number) => ((y - minY) * 16 + pz) * 16 + px
+  const [rack, soul, gravel, glow, quartz, gold] = ['netherrack', 'soul_sand', 'gravel', 'glowstone', 'nether_quartz_ore', 'nether_gold_ore'].map((n) => BLOCK_BY_NAME[`minecraft:${n}`])
+  const top = minY + H - 1
+  // 一团一团的东西：每 N×N 格一团，圆心在格子里随便挪，返回离最近的圆心多远（按半径算，< 1 在里面）
+  const blob = (x: number, z: number, N: number, salt: number, r0: number, r1: number): number => {
+    let best = 9
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++) {
+        const gx = Math.floor(x / N) + i
+        const gz = Math.floor(z / N) + j
+        const r = r0 + hash01(gx, salt + 2, gz) * (r1 - r0)
+        best = Math.min(best, Math.hypot(x - (gx + hash01(gx, salt, gz)) * N, z - (gz + hash01(gx, salt + 1, gz)) * N) / r)
+      }
+    return best
+  }
+  for (let pz = 0; pz < 16; pz++)
+    for (let px = 0; px < 16; px++) {
+      const wx = wx0 + px
+      const wz = wz0 + pz
+      const shore = blob(wx, wz, 24, 7001, 5, 13)
+      const pebbles = blob(wx, wz, 20, 7101, 2, 7)
+      const lamp = blob(wx, wz, 22, 7201, 1.5, 3.6)
+      for (let y = top; y >= minY; y--) {
+        const i = at(px, y, pz)
+        if (blocks[i] !== rack) continue
+        const above = y < top ? blocks[at(px, y + 1, pz)] : rack
+        const under = y > minY ? blocks[at(px, y - 1, pz)] : rack
+        if ((above === BlockType.air || above === BlockType.lava) && y < sea + 6 && y >= sea - 3) {
+          // 岸边：3 格厚的灵魂沙或者沙砾
+          const b = pebbles < 1 ? gravel : shore < 1 ? soul : rack
+          if (b !== rack) for (let d = 0; d < 3 && y - d >= minY && blocks[at(px, y - d, pz)] === rack; d++) blocks[at(px, y - d, pz)] = b
+        } else if (under === BlockType.air && y > sea + 24 && lamp < 1) {
+          // 洞顶：荧石往下吊，越靠中间越长
+          const n = Math.round((1 - lamp) * 4 + hash01(wx, y, wz) * 1.5)
+          for (let d = 1; d <= n && y - d > sea + 8 && blocks[at(px, y - d, pz)] === BlockType.air; d++) blocks[at(px, y - d, pz)] = glow
+        } else {
+          const h = hash01(wx >> 1, y >> 1, wz >> 1) // 2×2×2 一小簇
+          if (h < 0.012) blocks[i] = hash01(wx, y, wz) < 0.7 ? quartz : rack
+          else if (h > 0.996) blocks[i] = hash01(wx, y, wz) < 0.7 ? gold : rack
+        }
+      }
+      for (let d = 0; d < 5; d++) {
+        if (d === 0 || hash01(wx, minY + d + 1000, wz) < (5 - d) / 5) blocks[at(px, minY + d, pz)] = BlockType.bedrock
+        if (d === 0 || hash01(wx, top - d + 2000, wz) < (5 - d) / 5) blocks[at(px, top - d, pz)] = BlockType.bedrock
+      }
+    }
 }
 
 /** 每一列草 / 树叶 / 水的颜色：5×5 列取平均，结果是 16×16×3 种×RGB */

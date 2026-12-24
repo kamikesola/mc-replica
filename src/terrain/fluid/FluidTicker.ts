@@ -40,11 +40,13 @@ export interface FluidWorld {
 
 type Kind = FluidKind.water | FluidKind.lava
 
-/** 各种流体的参数（主世界） */
+/** 各种流体的参数 */
 const PROPS = {
   [FluidKind.water]: { tickDelay: 5, dropOff: 1, slopeFindDistance: 4, convertToSource: true },
   [FluidKind.lava]: { tickDelay: 30, dropOff: 2, slopeFindDistance: 2, convertToSource: false }
 } as const
+/** 下界的岩浆（v28，原版 dimension_type 的 ultrawarm）：快三倍，和水一样能流 7 格 */
+const HOT_LAVA = { tickDelay: 10, dropOff: 1, slopeFindDistance: 4, convertToSource: false } as const
 
 const EMPTY: FluidState = FLUIDS[BlockType.air]
 const HORIZONTAL = [
@@ -64,6 +66,11 @@ interface Scheduled {
 export class FluidTicker {
   /** 当前游戏时间（tick） */
   time = 0
+  /** 下界（v28） */
+  hot = false
+  private props(kind: Kind) {
+    return kind === FluidKind.lava && this.hot ? HOT_LAVA : PROPS[kind]
+  }
   /** 计划刻：到期时间 → 这一刻要更新的位置（按加入顺序） */
   private queue = new Map<number, Scheduled[]>()
   /** 已经安排了的位置，避免重复安排（原版 hasScheduledTick） */
@@ -96,7 +103,7 @@ export class FluidTicker {
   }
 
   /** 安排 (x, y, z) 在 delay tick 后更新（已经安排过就不重复安排） */
-  schedule(x: number, y: number, z: number, kind: Kind, delay: number = PROPS[kind].tickDelay): void {
+  schedule(x: number, y: number, z: number, kind: Kind, delay: number = this.props(kind).tickDelay): void {
     const key = `${x},${y},${z},${kind}`
     if (this.pending.has(key)) return
     this.pending.add(key)
@@ -185,7 +192,7 @@ export class FluidTicker {
   /** 岩浆在“变高”时有 3/4 的概率慢 4 倍（原版 LavaFluid.getSpreadDelay），水固定 5 tick */
   private spreadDelay(x: number, y: number, z: number, state: FluidState, next: FluidState): number {
     const kind = state.kind as Kind
-    let d: number = PROPS[kind].tickDelay
+    let d: number = this.props(kind).tickDelay
     if (kind === FluidKind.lava && state.kind !== FluidKind.none && next.kind !== FluidKind.none && !state.falling && !next.falling) {
       if (this.height(x, y, z, next) > this.height(x, y, z, state) && Math.random() < 0.75) d *= 4
     }
@@ -200,7 +207,7 @@ export class FluidTicker {
   /** 这一格“应该”是什么流体状态（原版 getNewLiquid） */
   private getNewLiquid(x: number, y: number, z: number, kind: Kind): FluidState {
     if (this.blocked(x, y, z)) return EMPTY
-    const p = PROPS[kind]
+    const p = this.props(kind)
     let maxAmount = 0
     let sources = 0
     for (const [dx, , dz] of HORIZONTAL) {
@@ -240,7 +247,7 @@ export class FluidTicker {
 
   private spreadToSides(x: number, y: number, z: number, state: FluidState): void {
     const kind = state.kind as Kind
-    let i = state.amount - PROPS[kind].dropOff
+    let i = state.amount - this.props(kind).dropOff
     if (state.falling) i = 7
     if (i <= 0) return
     for (const [dx, dz, next] of this.getSpread(x, y, z, kind)) {
@@ -279,7 +286,7 @@ export class FluidTicker {
       const nz = z + dz
       if (!this.canPassThrough(nx, y, nz, kind)) continue
       if (this.isHole(nx, y, nz)) return depth
-      if (depth < PROPS[kind].slopeFindDistance) best = Math.min(best, this.slopeDistance(nx, y, nz, depth + 1, -dx, -dz, kind))
+      if (depth < this.props(kind).slopeFindDistance) best = Math.min(best, this.slopeDistance(nx, y, nz, depth + 1, -dx, -dz, kind))
     }
     return best
   }

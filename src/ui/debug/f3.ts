@@ -1,3 +1,4 @@
+import { DIMENSION_NAMES } from '../../save/dimension'
 import { MOB_NAMES } from '../../entity/types'
 import type Control from '../../control'
 import type Core from '../../core'
@@ -122,8 +123,8 @@ export default class F3 {
     const r = this.core.renderer.info.render
     const mb = (b: number) => (b / 1048576).toFixed(1) + ' MB'
     const lines = [
-      `mc-replica v10.3 (${fps} fps, 20 TPS)`,
-      `种子: ${info?.seed ?? '…'}    noise_settings: ${info?.settings ?? '…'}`,
+      `mc-replica (${fps} fps, 20 TPS)`,
+      `种子: ${info?.seed ?? '…'}    ${DIMENSION_NAMES[this.terrain.dimension]}: ${info?.settings ?? '…'}`,
       `区块: ${st.loaded} 已加载（${st.lit} 已点亮）, ${st.loading} 生成中, 上一个用时 ${this.terrain.lastChunkMs.toFixed(0)} ms, 光照+网格 ${this.terrain.lastLightMs.toFixed(0)} ms, 挖/放重建 ${this.terrain.lastRemeshMs.toFixed(1)} ms`,
       `生成任务: 原型 ${this.terrain.gen.counts.proto} · 装饰 ${this.terrain.gen.counts.decorate} · 组装 ${this.terrain.gen.counts.assemble}，排队 ${this.terrain.gen.queued}，缓存 ${(this.terrain.gen.bytes / 1048576).toFixed(0)} MB`,
       `方块数据: ${mb(st.bytes)}（v0 的存法要 ${mb(st.v0Bytes)}）`,

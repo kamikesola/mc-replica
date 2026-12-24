@@ -94,6 +94,18 @@ test('岩浆在主世界只流 3 格（每格减 2），而且不会形成无限
   assert.notEqual(two.world.get(1, 0, 0), BlockType.lava)
 })
 
+test('v28：下界的岩浆和水一样流 7 格，每 10 tick 走一步', () => {
+  const { world, fluids, place, run } = makeWorld()
+  fluids.hot = true
+  place(0, 0, 0, BlockType.lava)
+  run(12)
+  assert.equal(FLUIDS[world.get(1, 0, 0)].amount, 7)
+  assert.equal(world.get(2, 0, 0), BlockType.air)
+  run(200)
+  for (let d = 1; d <= 7; d++) assert.equal(FLUIDS[world.get(d, 0, 0)].amount, 8 - d)
+  assert.equal(world.get(8, 0, 0), BlockType.air)
+})
+
 test('岩浆遇水：岩浆源变黑曜石，流动的岩浆变圆石', () => {
   const a = makeWorld()
   a.place(0, 0, 0, BlockType.lava)

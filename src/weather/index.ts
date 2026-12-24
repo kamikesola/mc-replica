@@ -79,8 +79,9 @@ export class WeatherSystem {
   // ---------------------------------------------------------------- 每 tick
 
   tick(): void {
-    if (!this.active) return
+    // v28：人在下界的时候，主世界的天气照样往前走（只是没有雨雪和闪电）
     this.state.tick(this.random, this.cycle)
+    if (!this.active) return
     const kind = this.state.kind
     if (kind !== this.last) {
       this.last = kind

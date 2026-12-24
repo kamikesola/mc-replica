@@ -280,6 +280,17 @@ function lava(c: Canvas, r: () => number) {
   blotches(c, () => hex(0x9a2a08), 6, 3, r)
 }
 
+/** 下界传送门（v28）：紫色的旋涡；sin 的周期是 16 的约数，上下左右接得上 */
+function netherPortal(c: Canvas, r: () => number) {
+  const T = (Math.PI * 2) / TEX
+  c.fill((x, y) => {
+    const bend = Math.sin(y * T) * 2.2 + Math.sin((x + y) * T * 2) * 1.1
+    const w = Math.sin((x + bend) * T * 2 + Math.sin(y * T * 2) * 1.3)
+    const t = Math.max(0, Math.min(1, 0.5 + w * 0.42 + (r() - 0.5) * 0.22))
+    return t > 0.9 ? hex(0xd79bff) : mix(hex(0x3d0a86), hex(0x9a3df0), t)
+  })
+}
+
 function obsidian(c: Canvas, r: () => number) {
   speckle(c, hex(0x1b1426), 0.12, r)
   blotches(c, () => hex(0x3b2a5a), 10, 3, r)
@@ -1236,6 +1247,7 @@ export const PAINTERS = {
   glowstone,
   lava,
   obsidian,
+  nether_portal: netherPortal,
   sandstone: sandstoneSide(0xd8cb9b),
   sandstone_top: sandstoneTop(0xdccf9f),
   red_sand: sandLike(0xbe6621),

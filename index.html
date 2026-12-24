@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>mc-replica v27</title>
+    <title>mc-replica v28</title>
   </head>
   <body>
     <!-- 游戏画面（canvas）由 Core 插入到 body 里；下面是 UI，由 src/ui 控制 -->
@@ -11,7 +11,7 @@
     <!-- 菜单：没锁定鼠标时显示 -->
     <div id="menu">
       <div class="panel">
-        <h1>mc-replica <span class="ver">v27</span></h1>
+        <h1>mc-replica <span class="ver">v28</span></h1>
         <p class="sub">用 TypeScript 复刻 Minecraft Java 版 1.21.4 · 地形来自原版密度函数</p>
         <p id="worldInfo" class="info"></p>
 
@@ -101,6 +101,9 @@
     <!-- v16：聊天栏输入（T 打开，/ 打开命令） -->
     <input id="chatInput" class="hidden" maxlength="256" spellcheck="false" autocomplete="off" placeholder="说点什么，或者输入 /help 看命令" />
     <div id="sleepOverlay"></div>
+    <!-- v28：站在传送门里、换维度的时候 -->
+    <div id="portalOverlay"></div>
+    <div id="travelScreen" class="hidden"><p id="travelText"></p></div>
     <div id="sleepScreen" class="hidden"><button id="leaveBed">离开床</button></div>
     <div id="deathScreen" class="hidden">
       <h1>你死了！</h1>

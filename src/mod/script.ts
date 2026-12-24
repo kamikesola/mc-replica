@@ -19,12 +19,14 @@
  *   mc.on('useCart', ...)                            右键矿车，坐上去、打开箱子之前：cancel 就不做（v25）
  *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）
  *   mc.on('teleport', ...)                           末影人、紫颂果、末影珍珠要传送了：e.entity、e.from、e.to，cancel 就不去（v27）
+ *   mc.on('portal', ...)                             门框里点着了火、要开传送门：e.x / y / z / axis / width / height，cancel 就不开（v28）
+ *   mc.on('dimension', ...)                          玩家、生物、掉落物要去另一个维度：e.entity、e.from、e.to，cancel 就不去（v28）
  *   mc.on('lightning', ...)                          要落雷了：e.x / y / z，cancel 就不落（v20）
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.onSignal('mymod:lamp', (e) => ...)            这种方块收到的红石信号变了：e.power 是 0..15（v23）
  *   mc.command('grow', (args, ctx) => '回复', { usage, description })
- *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'；v27 能写史莱姆多大、末影人拿着什么）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ splashPotion（v26）
- *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / effects / addEffect / removeEffect / clearEffects（v26）/ heal / consumeHeld / teleport / message ...
+ *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'；v27 能写史莱姆多大、末影人拿着什么）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ splashPotion（v26）/ dimension（v28）
+ *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / effects / addEffect / removeEffect / clearEffects（v26）/ heal / consumeHeld / teleport / changeDimension（v28）/ message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
  * 这里不防恶意脚本，只防写错：事件里抛错不会让游戏停下，在聊天栏报一次、记在 mod 列表里，别的照常。
@@ -40,6 +42,7 @@ import { isPotionItem, POTIONS, potionStack } from '../items/potions'
 import { effectName, effectTime, isEffect, isInstant } from '../player/effects'
 import type { ContainerView } from '../items/hopper'
 import { RandomTicker } from '../terrain/randomTick'
+import { type Dimension, DIMENSION_NAMES, parseDimension } from '../save/dimension'
 import type { WeatherKind } from '../weather/cycle'
 import type { ModPackage } from './content'
 
@@ -100,6 +103,9 @@ export interface CartHandle {
 }
 
 export interface GameBridge {
+  /** v28：玩家在哪个维度；去另一个（at 不写就在对应的坐标附近找地方站），去不了返回 false。这一 tick 跑完才走 */
+  dimension(): Dimension
+  changeDimension(to: Dimension, at?: { x: number; y: number; z: number }): boolean
   /** 状态编号；区块没加载是 null */
   getBlock(x: number, y: number, z: number): number | null
   /** 写一格并通知邻居（和玩家放方块一样）；区块没加载返回 false */
@@ -188,6 +194,9 @@ export interface ScriptEvents {
   /** v27：自然刷出来的怪物（刷怪蛋、/summon 不算） */
   spawn: Cancellable & { entity: string; x: number; y: number; z: number }
   teleport: Cancellable & { entity: string; from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number } }
+  /** v28：(x, y, z) 是最小的角；axis 是门朝哪个方向摆 */
+  portal: Cancellable & { x: number; y: number; z: number; axis: 'x' | 'z'; width: number; height: number }
+  dimension: Cancellable & { entity: string; from: Dimension; to: Dimension }
   useCart: Cancellable & { cart: { type: string; x: number; y: number; z: number }; item: ItemInfo | null }
   lightning: Cancellable & { x: number; y: number; z: number }
   dispense: Cancellable & { x: number; y: number; z: number; face: Face; block: BlockInfo; item: ItemInfo; consume: number }
@@ -210,7 +219,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'spawn', 'teleport']
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'spawn', 'teleport', 'portal', 'dimension']
 
 // ---------------------------------------------------------------- 工具
 
@@ -530,6 +539,22 @@ export class ScriptHost {
       },
       { usage: '<x> <y> <z>', description: '传送' }
     )
+    // v28：原版要写成 /execute in minecraft:the_nether run tp @s …，这里直接给个短的
+    this.addCommand(
+      null,
+      'dimension',
+      (args) => {
+        const p = g.player()
+        if (!args.length) return `现在在${DIMENSION_NAMES[g.dimension()]}（${g.dimension()}）`
+        const to = parseDimension(args[0])
+        if (!to || (args.length !== 1 && args.length !== 4)) throw new Error('用法：/dimension <overworld|nether|end> [x y z]，不写坐标就去对应的地方')
+        if (to === g.dimension()) throw new Error(`已经在${DIMENSION_NAMES[to]}了`)
+        const at = args.length === 4 ? coords(args.slice(1), p) : null
+        if (!g.changeDimension(to, at ? { x: at[0], y: at[1], z: at[2] } : undefined)) throw new Error('现在去不了')
+        return `去${DIMENSION_NAMES[to]}`
+      },
+      { usage: '[overworld|nether|end] [x y z]', description: '去另一个维度' }
+    )
     // v19：原版 /enchant <玩家> <附魔> [等级]，省掉玩家
     this.addCommand(
       null,
@@ -722,6 +747,12 @@ export class ScriptHost {
       consumeHeld(n = 1) {
         g.player().consumeHeld(Math.floor(num(n, '数量')))
       },
+      // v28
+      changeDimension(to: string, at?: { x: number; y: number; z: number }): boolean {
+        const d = parseDimension(String(to))
+        if (!d) throw new Error(`没有这个维度：${to}（overworld、nether、end）`)
+        return g.changeDimension(d, at && { x: num(at.x, 'x'), y: num(at.y, 'y'), z: num(at.z, 'z') })
+      },
       teleport(x: number, y: number, z: number) {
         g.player().teleport(num(x, 'x'), num(y, 'y'), num(z, 'z'))
       },
@@ -757,6 +788,10 @@ export class ScriptHost {
       },
       set time(t: number) {
         g.setTime(Math.floor(num(t, '时间')))
+      },
+      // v28：玩家在哪个维度
+      get dimension(): Dimension {
+        return g.dimension()
       },
       // v20：天气
       get weather(): WeatherKind {

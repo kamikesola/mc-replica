@@ -16,7 +16,7 @@ import { LP } from '../light/LightEngine'
 import { BlockType } from '../blocks'
 import { chunkFromBlocks, chunkSource, generateChunk, meshChunk } from './surface'
 import { assembleTask, decorateTask, decorationBuffers, protoBuffers, protoTask } from './tasks'
-import { chunkNbt, decodeChunk } from '../../save/anvil'
+import { chunkNbt, decodeChunk, portalCells } from '../../save/anvil'
 import { BlockMapper } from '../../save/blockMap'
 import { settleLeaves } from '../worldgen/feature/settle'
 import { gaussianSampleRgb } from '../../sky/formulas'
@@ -51,9 +51,9 @@ const handlers: { [M in Method]: Handler<M> } = {
     const seed = wg.setSeed(p.seed)
     const all = [...wg.settings.keys()]
     // 指定的不存在时：有原版主世界就用原版，否则用 demo 的简化地形
-    settingsId = all.includes(p.settings)
-      ? p.settings
-      : (['minecraft:overworld', 'demo:overworld_lite'].find((id) => all.includes(id)) ?? all[0])
+    // v28：下界也一样，没有原版的就用简化的
+    const spare = /nether/.test(p.settings) ? ['minecraft:nether', 'demo:nether_lite'] : ['minecraft:overworld', 'demo:overworld_lite']
+    settingsId = all.includes(p.settings) ? p.settings : (spare.find((id) => all.includes(id)) ?? all[0])
     settings = wg.getSettings(settingsId)
     return [
       {
@@ -81,6 +81,12 @@ const handlers: { [M in Method]: Handler<M> } = {
     const buffers: ArrayBufferLike[] = [chunk.tints.buffer, chunk.blocks.buffer]
     for (const s of chunk.sections) if (s.data) buffers.push(s.data.buffer)
     return [{ chunk, substituted: Object.fromEntries(mapper.substituted), unknown: Object.fromEntries(mapper.unknown) }, buffers as Transferable[]]
+  },
+
+  async vanillaPortals(_wg, p) {
+    if (!settings) throw new Error('还没有 init')
+    const list = portalCells(await chunkNbt(p.compression, p.data), settings.minY, settings.height)
+    return [list, [list.buffer]]
   },
 
   chunk(wg, p) {

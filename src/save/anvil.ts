@@ -1,8 +1,8 @@
 import type { VitalsSave } from '../player/vitals'
 import type { XpSave } from '../player/xp'
 import type { WeatherSave } from '../weather/cycle'
-import { BlockType } from '../terrain/blocks'
-import type { BlockMapper } from './blockMap'
+import { BlockType, NAME_BY_STATE } from '../terrain/blocks'
+import { BlockMapper } from './blockMap'
 import { inflate, readNbt, type Nbt, type NbtCompound } from './nbt'
 import type { BlockEntity } from '../items/containers'
 import { blockEntityFromNbt } from '../terrain/blockEntities'
@@ -113,6 +113,20 @@ export function decodeChunk(nbt: NbtCompound, minY: number, height: number, mapp
     if (r) blockEntities.push(r)
   }
   return { full, blocks, blockEntities }
+}
+
+/** 区块里有没有某种方块：只看调色板（v28，找传送门用） */
+export function hasBlock(nbt: NbtCompound, name: string): boolean {
+  return ((nbt.sections ?? []) as NbtCompound[]).some((s) => ((s.block_states as NbtCompound | undefined)?.palette as NbtCompound[] | undefined)?.some((p) => p.Name === name))
+}
+
+/** 区块里的传送门方块（v28，区块内编号）：大多数区块看一眼调色板就知道没有，不用解方块 */
+export function portalCells(nbt: NbtCompound, minY: number, height: number): Int32Array {
+  if (!hasBlock(nbt, 'minecraft:nether_portal')) return new Int32Array(0)
+  const { blocks } = decodeChunk(nbt, minY, height, new BlockMapper())
+  const out: number[] = []
+  for (let i = 0; i < blocks.length; i++) if (NAME_BY_STATE[blocks[i]] === 'minecraft:nether_portal') out.push(i)
+  return Int32Array.from(out)
 }
 
 /** level.dat 里我们要用的东西 */

@@ -198,6 +198,8 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `useCart` | 右键矿车，坐上去、打开箱子、加煤之前（v25） | `cart`（`type` `x` `y` `z`） `item` | 能：什么都不做 |
 | `spawn` | 要自己刷出一只怪物了（v27；刷怪蛋、`/summon`、存档里的不算） | `entity`（`'minecraft:slime'`……） `x y z` | 能：不刷 |
 | `teleport` | 要传送了：末影人躲东西、追人，紫颂果，末影珍珠（v27；`/tp` 不算） | `entity`（玩家是 `'minecraft:player'`） `from` `to`（各有 `x y z`） | 能：留在原地 |
+| `portal` | 门框里点着了火，要开传送门了（v28） | `x y z`（最小的角） `axis`（`'x'` 或 `'z'`） `width` `height` | 能：不开 |
+| `dimension` | 玩家、生物、掉落物要去另一个维度了（v28；死了回主世界重生不算） | `entity`（玩家是 `'minecraft:player'`，掉落物是 `'minecraft:item'`） `from` `to`（`'overworld'` `'nether'` `'end'`） | 能：留在这边 |
 | `lightning` | 要落雷了（v20） | `x y z`（落在哪） | 能：不落 |
 
 `block` 是 `{ id: 'minecraft:oak_stairs', props: { facing: 'east', … }, state: 'minecraft:oak_stairs[facing=east,…]' }`，
@@ -221,9 +223,9 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
 也可以 `ctx.reply(文字)` 回好几行。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
-你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`（药水写成 `potion[potion_contents=swiftness]`）、`/effect give <效果> [秒数或 infinite] [等级]`、`/effect clear [效果]`（v26）、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、
+你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`（药水写成 `potion[potion_contents=swiftness]`）、`/effect give <效果> [秒数或 infinite] [等级]`、`/effect clear [效果]`（v26）、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、`/dimension [overworld|nether|end] [x y z]`（v28；不写坐标就去对应的地方）、
 `/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|lightning_bolt> [x y z] [史莱姆多大|末影人拿着的方块]`、
-`/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`、`tntExplosionDropDecay`、`mobGriefing`（v27：关了以后生物不改方块））。
+`/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`、`tntExplosionDropDecay`、`mobGriefing`（v27：关了以后生物不改方块）、`playersNetherPortalDefaultDelay`、`playersNetherPortalCreativeDelay`（v28：站在传送门里多少 tick 才走））。
 
 ### 世界和玩家
 
@@ -235,6 +237,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.world.dropXp(x, y, z, 点数)` | 在这格方块中间掉经验球（v18） |
 | `mc.world.time` | 时间（tick，能写） |
 | `mc.world.randomTickSpeed` | 随机刻速度（能写） |
+| `mc.world.dimension` | 玩家在哪个维度：`'overworld'` `'nether'` `'end'`（v28） |
 | `mc.world.weather`、`mc.world.setWeather(天气, tick 数?)` | 现在的天气，能写：`'clear'` `'rain'` `'thunder'`；时长不给就按原版的范围随机（v20） |
 | `mc.world.isRainingAt(x, y, z)` | 这一格淋不淋得到雨：在下雨、头顶没东西、不是下雪的地方（v20） |
 | `mc.world.strikeLightning(x, y, z, { visualOnly }?)` | 劈一道闪电；`visualOnly: true` 只有样子，不伤人不点火（v20） |
@@ -260,6 +263,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.player.removeEffect(效果)`、`mc.player.clearEffects()` | 去掉一个、全部去掉（v26） |
 | `mc.player.consumeHeld(n?)` | 生存模式下手上的东西少 n 个（创造模式不少，和原版一样） |
 | `mc.player.teleport(x, y, z)` | 传送 |
+| `mc.player.changeDimension(维度, { x, y, z }?)` | 去另一个维度，这一 tick 跑完才走；不写坐标就在对应的位置附近找地方站。去不了（已经在那边、正在路上、死了、被拦了）返回 `false`（v28） |
 | `mc.player.message(文字) / actionBar(文字)` | 聊天栏、快捷栏上方的提示 |
 | `mc.exists(id)` | 有没有这个物品或方块 |
 | `mc.message(文字)`、`mc.log(…)` | 聊天栏、浏览器控制台（F12） |

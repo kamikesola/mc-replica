@@ -16,13 +16,14 @@ export class SwirlFx {
   private readonly age = new Float32Array(MAX)
   private n = 0
 
-  constructor(scene: THREE.Scene) {
+  /** mote：传送门冒的小方块（v28），飘着飘着被吸回门里 */
+  constructor(scene: THREE.Scene, mote = false) {
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage))
     g.setAttribute('color', new THREE.BufferAttribute(this.color, 3).setUsage(THREE.DynamicDrawUsage))
-    const map = new THREE.CanvasTexture(paint())
+    const map = new THREE.CanvasTexture(paint(mote ? ['.xx.', 'xxxx', 'xxxx', '.xx.'] : undefined))
     map.magFilter = map.minFilter = THREE.NearestFilter
-    this.points = new THREE.Points(g, new THREE.PointsMaterial({ map, size: 0.22, vertexColors: true, alphaTest: 0.1, transparent: true, opacity: 0.9, depthWrite: false }))
+    this.points = new THREE.Points(g, new THREE.PointsMaterial({ map, size: mote ? 0.11 : 0.22, vertexColors: true, alphaTest: 0.1, transparent: true, opacity: 0.9, depthWrite: false }))
     this.points.frustumCulled = false
     scene.add(this.points)
   }
@@ -42,6 +43,15 @@ export class SwirlFx {
       this.v.set([Math.cos(a) * s, 0.02 + Math.random() * 0.12, Math.sin(a) * s], k)
     } else this.v.set([(Math.random() - 0.5) * 0.02, 0.02 + Math.random() * 0.03, (Math.random() - 0.5) * 0.02], k)
     this.age[i] = Math.random() * 5
+  }
+
+  /** v28：从 (x, y, z) 飘到旁边 (dx, dy, dz) 远的地方 */
+  drift(x: number, y: number, z: number, color: number, dx: number, dy: number, dz: number): void {
+    this.add(x, y, z, color)
+    // 活 16 到 36 tick，每 tick 慢 8%，一共大约走速度的 11 倍
+    const i = this.n - 1
+    this.v.set([dx / 11, dy / 11, dz / 11], i * 3)
+    this.age[i] = -Math.random() * 20
   }
 
   /** dt：经过了多少 tick */
@@ -70,9 +80,8 @@ export class SwirlFx {
 }
 
 /** 一个小漩涡 */
-function paint(): HTMLCanvasElement {
-  const art = ['..xxx...', '.x...x..', 'x..xx.x.', 'x.x..x.x', 'x.x....x', '.x.x...x', '..x....x', '...xxxx.']
-  const c = Object.assign(document.createElement('canvas'), { width: 8, height: 8 })
+function paint(art = ['..xxx...', '.x...x..', 'x..xx.x.', 'x.x..x.x', 'x.x....x', '.x.x...x', '..x....x', '...xxxx.']): HTMLCanvasElement {
+  const c = Object.assign(document.createElement('canvas'), { width: art.length, height: art.length })
   const g = c.getContext('2d')!
   g.fillStyle = '#fff'
   art.forEach((row, y) => [...row].forEach((ch, x) => ch === 'x' && g.fillRect(x, y, 1, 1)))

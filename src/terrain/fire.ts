@@ -1,5 +1,6 @@
 import { BLOCK_BY_NAME, BLOCK_OF, BlockType, FLUIDS, FluidKind, NAME_BY_BLOCK, propOf, STATE_COUNT, stateOf, STURDY, withState } from './blocks'
 import FLAMMABLE from './flammable.json'
+import { lightable, type Axis } from './portal'
 import { inTag } from './worldgen/feature/tags'
 import { LegacyRandomSource } from './worldgen/random/LegacyRandomSource'
 import type { RandomSource } from './worldgen/random/RandomSource'
@@ -17,7 +18,7 @@ import type { RandomSource } from './worldgen/random/RandomSource'
  *
  * 随机数的用法和原版一样，tests/weather.test.ts 用同一个种子的结果逐格对照（消耗的个数也对）。
  *
- * v21：烧到 TNT 就点着它。没做：幽匿、下界传送门。
+ * v21：烧到 TNT 就点着它。v28：在黑曜石门框里点火会开门（portal.ts；火放下去的那一刻由 Terrain 看）。没做：幽匿。
  */
 export interface FireWorld {
   get(x: number, y: number, z: number): number | null
@@ -88,11 +89,15 @@ export function fireShape(w: Get, x: number, y: number, z: number, s: number): n
   return BLOCK_OF[s] === SOUL_FIRE ? s : fireState(w, x, y, z, Number(propOf(s, 'age')))
 }
 
-/** 能不能在这一格点火（原版 BaseFireBlock.canBePlacedAt，不含下界传送门）；能的话返回火的状态 */
-export function ignitable(w: Get, x: number, y: number, z: number): number | null {
+/**
+ * 能不能在这一格点火（原版 BaseFireBlock.canBePlacedAt）；能的话返回火的状态。
+ * v28：facing 是人水平朝着哪个轴；火待不住的地方，在黑曜石门框里也能点（马上就变成传送门）
+ */
+export function ignitable(w: Get & { minY?: number }, x: number, y: number, z: number, facing?: Axis): number | null {
   if (w.get(x, y, z) !== AIR) return null
   const s = fireState(w, x, y, z)
-  return fireSurvives(w, x, y, z, s) ? s : null
+  if (fireSurvives(w, x, y, z, s)) return s
+  return facing && lightable(w, x, y, z, facing) ? s : null
 }
 
 export class Fire {

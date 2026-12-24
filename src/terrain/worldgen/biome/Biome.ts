@@ -52,6 +52,9 @@ export const DEFAULT_MONSTERS: BiomeData['monsters'] = [
 
 /** 没有原版群系数据时的默认值（温度 0.8、湿度 0.4，和平原一样） */
 export function defaultBiome(id: string): BiomeData {
+  // v28：公开版的简化下界：雾是暗红色的，不下雨，只会刷末影人（原版的僵尸猪灵、恶魂、岩浆怪、猪灵还没做）
+  if (id === 'minecraft:nether_wastes')
+    return { ...defaultBiome(''), id, temperature: 2, downfall: 0, precipitation: false, skyColor: 0x6eb1ff, fogColor: 0x330808, monsters: [{ type: 'minecraft:enderman', weight: 1, minCount: 4, maxCount: 4 }] }
   return { id, temperature: 0.8, downfall: 0.4, temperatureModifier: 'none', precipitation: true, waterColor: 0x3f76e4, grassColorModifier: 'none', skyColor: 0x78a7ff, fogColor: 0xc0d8ff, creatures: [], creatureProbability: 0.1, monsters: DEFAULT_MONSTERS }
 }
 

@@ -286,6 +286,12 @@ function flatIcon(layers: [ImageBitmap, number][]): string {
   return c.toDataURL()
 }
 
+/** 传送门的贴图（v28，走进去时盖住屏幕的那一层）：有资源包用资源包的 */
+export async function portalImage(pack: LoadedPack | null): Promise<string> {
+  const img = await pack?.image('block/nether_portal')
+  return img ? flatIcon([[img, 0]]) : layerIcon(TEXTURE_LAYER.nether_portal)
+}
+
 /** 一层程序纹理（包括 mod 的像素画）画成平面图标，保留透明像素 */
 function layerIcon(layer: number): string {
   pixels ??= paintAll()

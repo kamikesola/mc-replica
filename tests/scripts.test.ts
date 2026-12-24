@@ -48,7 +48,7 @@ function fakeWorld() {
   const inventory: ItemStack[] = []
   const xp = new Experience()
   const xpDrops: [number, number, number, number][] = []
-  const state = { x: 0.5, y: 5, z: 0.5, health: 10, mode: 'survival' as 'survival' | 'creative', sneaking: false, held: null as ItemStack | null, time: 0, consumed: 0 }
+  const state = { x: 0.5, y: 5, z: 0.5, health: 10, mode: 'survival' as 'survival' | 'creative', sneaking: false, held: null as ItemStack | null, time: 0, consumed: 0, dimension: 'overworld' as string }
   const weather = { kind: 'clear' as 'clear' | 'rain' | 'thunder', ticks: undefined as number | undefined, booms: [] as [number, number, number, number, boolean][], bolts: [] as [number, number, number, boolean][], mobs: [] as [string, number, number, number][], cycle: true, snow: 1 }
   const fx = new Vitals() // v26：药水效果
   const player = {
@@ -129,6 +129,13 @@ function fakeWorld() {
     listenSignal: (b) => void falls.push(['听', b]),
     splash: (x, y, z, potion, lingering) => void weather.booms.push([x, y, z, potion, lingering] as never),
     explode: (x, y, z, power, fire) => void weather.booms.push([x, y, z, power, fire]),
+    dimension: () => state.dimension as never,
+    changeDimension: (to, at) => {
+      if (to === 'end') return false
+      state.dimension = to
+      if (at) Object.assign(state, at)
+      return true
+    },
     summon: (kind, x, y, z, opts) => /^(pig|zombie|tnt|slime|enderman)$/.test(kind) && !!weather.mobs.push([kind, x, y, z, ...(opts?.size || opts?.carrying ? [opts.size ?? opts.carrying] : [])] as never),
     rules: { doWeatherCycle: { type: 'boolean', get: () => weather.cycle, set: (v) => void (weather.cycle = !!v) }, snowAccumulationHeight: { type: 'number', get: () => weather.snow, set: (v) => void (weather.snow = Number(v)) } }
   }
@@ -703,4 +710,29 @@ test('v27：示例脚本：豆丛周围 8 格不刷怪', () => {
   g.bridge.setBlock(1, 5, 1, S('garden:bean_bush'))
   const spawn = (x: number) => host.emit('spawn', { entity: 'minecraft:zombie', x, y: 5, z: 1.5 }).cancelled
   assert.deepEqual([spawn(1.5), spawn(9.5), spawn(10.5)], [true, true, false])
+})
+
+test('v28：portal、dimension 事件能拦；/dimension 和 mc.player.changeDimension、mc.world.dimension', () => {
+  const g = fakeWorld()
+  const host = new ScriptHost(g.bridge)
+  assert.match(host.input('/dimension')[0], /主世界/)
+  assert.match(host.input('/dimension moon')[0], /用法/)
+  assert.match(host.input('/dimension end')[0], /去不了/)
+  assert.match(host.input('/dimension the_nether 8 70 -8')[0], /去下界/)
+  assert.deepEqual([g.state.dimension, g.state.x, g.state.y, g.state.z], ['nether', 8, 70, -8])
+  assert.match(host.input('/dimension nether')[0], /已经在下界了/)
+  host.load([
+    scriptMod(
+      'm',
+      `mc.on('portal', (e) => { if (e.width > 4) e.cancel() })
+       mc.on('dimension', (e) => { if (e.entity === 'minecraft:pig') e.cancel() })
+       mc.command('home', () => mc.world.dimension + ' ' + mc.player.changeDimension('主世界', { x: 1, y: 2, z: 3 }) + ' ' + mc.world.dimension)`
+    )
+  ])
+  assert.deepEqual(host.input('/home'), ['nether true overworld'])
+  const f = { x: 0, y: 0, z: 0, axis: 'x' as const, height: 3 }
+  assert.equal(host.emit('portal', { ...f, width: 5 }).cancelled, true)
+  assert.equal(host.emit('portal', { ...f, width: 2 }).cancelled, false)
+  assert.equal(host.emit('dimension', { entity: 'minecraft:pig', from: 'overworld', to: 'nether' }).cancelled, true)
+  assert.equal(host.emit('dimension', { entity: 'minecraft:player', from: 'overworld', to: 'nether' }).cancelled, false)
 })

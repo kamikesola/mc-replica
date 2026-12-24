@@ -3,6 +3,7 @@ import { BLOCK_BY_NAME, BLOCK_OF, BlockType, COLLISION, FLUIDS, FluidKind, NAME_
 import TAGS from './worldgen/feature/blockTags.json'
 import { wireCross, wireShape } from './redstone'
 import { NEEDS_SUPPORT, survives } from './plants'
+import { isPortal, portalHolds } from './portal'
 import { isRail } from './rails'
 
 /**
@@ -245,6 +246,8 @@ export function updateShape(w: PlaceWorld, x: number, y: number, z: number, s: n
   if (name.startsWith('attached_') && DIR_NAMES[d] === propOf(s, 'facing') && nameOf(n) !== name.slice(9, -5)) return stateOf(block(name.slice(9)), { age: 7 })
   // v20：火：待不住就灭，烧着哪几面重新看
   if (name === 'fire' || name === 'soul_fire') return fireShape(w, x, y, z, s)
+  // v28：下界传送门：门框不完整了就没了
+  if (name === 'nether_portal') return portalHolds(w, x, y, z, s, d < 2 ? 'y' : d < 4 ? 'z' : 'x', n) ? s : BlockType.air
   // v9.1：红石线的连接（见 redstone.ts）
   if (name === 'redstone_wire') return wireShape(w, x, y, z, s)
   // 含水的方块：原版在这里安排水的计划刻，我们的流体按格子更新，不用管
@@ -558,7 +561,8 @@ export function neighborUpdates(w: PlaceWorld, set: (x: number, y: number, z: nu
     const next = updateShape(w, nx, ny, nz, n, opposite(d as Dir), s)
     if (next !== n) {
       set(nx, ny, nz, next, n)
-      neighborUpdates(w, set, nx, ny, nz, depth - 1)
+      // v28：一扇门最多 441 格，一格连着一格没掉，不能数到 16 就停
+      neighborUpdates(w, set, nx, ny, nz, isPortal(n) ? depth : depth - 1)
     }
   }
 }

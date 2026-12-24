@@ -16,7 +16,8 @@ import { regionChunk } from '../save/anvil'
 import type { AABB } from '../control/physics'
 import { isMovingState, type Cell, type Moving, type PushBody } from './piston'
 import { neighborUpdates, type Dir, type PlaceWorld } from './placement'
-import { Fire, HUMID_BIOMES, type FireWorld } from './fire'
+import { Fire, fireSurvives, HUMID_BIOMES, isFire, type FireWorld } from './fire'
+import { cellsOf, findPortal, PORTAL_STATE, type PortalFrame, type PortalWorld, type Pos } from './portal'
 import { WeatherSystem, type WeatherWorld } from '../weather'
 import { isRod, type LightningBolt } from '../weather/lightning'
 import { MOTION_BLOCKING, type Climate } from '../weather/precipitation'
@@ -26,7 +27,7 @@ import { fullnessOf, isConductor, Redstone, touchBox, WAKES, type Pressing } fro
 import type { WorldSave } from '../save/WorldSave'
 import WorkerPool from './worker/pool'
 import { ChunkGenerator } from './generator'
-import { fixedTime, sunAngle, timeOfDay } from '../sky/formulas'
+import { type Dimension, dimensionOf, fixedTime, sunAngle, timeOfDay } from '../sky/formulas'
 import { BlockEntities } from './blockEntities'
 import { brewTick, furnaceTick, isContainer, type BlockEntity } from '../items/containers'
 import type { ItemStack } from '../items/items'
@@ -172,8 +173,10 @@ export default class Terrain {
   updateBlock(x: number, y: number, z: number, s: number, now = true): void {
     // v17：now = false 时不马上重建网格，等这一帧结束一起重建（作物、树自己长的，一次可能改几百格）
     const set = (x: number, y: number, z: number, s: number) => {
-      if (now) this.setBlock(x, y, z, s)
-      else if (this.writeBlock(x, y, z, s)) this.fluids.blockChanged(x, y, z)
+      const old = this.getBlock(x, y, z)
+      if (this.writeBlock(x, y, z, s)) this.fluids.blockChanged(x, y, z)
+      // v28：点火（原版 BaseFireBlock.onPlace）：在完整的门框里就开门
+      if (isFire(s) && old !== null && BLOCK_OF[old] !== BLOCK_OF[s] && this.light(x, y, z, s)) return
       this.redstone.changed(x, y, z)
       this.growth.changed(x, y, z)
       this.fire.changed(x, y, z, s)
@@ -184,7 +187,82 @@ export default class Terrain {
       // v17：待不住的植物掉东西；两格高的花草，另一半没了跟着没的那一半不掉（挖的那一半已经掉了）
       if (ns === BlockType.air && NEEDS_SUPPORT[old] && !(propOf(old, 'half') === 'lower' && this.getBlock(nx, ny + 1, nz) === BlockType.air)) this.onDrop?.(nx, ny, nz, old)
     }, x, y, z)
+    // v28：全部改完再重建一次：拆一扇大门一下子没了 441 格
+    if (now) this.flushRemesh()
     this.redstone.process()
+  }
+
+  // ---------------------------------------------------------------- 下界传送门（v28，规则在 portal.ts）
+
+  /** 现在是哪个维度 */
+  get dimension(): Dimension {
+    return dimensionOf(this.info?.settings ?? '')
+  }
+
+  /** 给传送门的规则看的世界 */
+  readonly portalWorld: PortalWorld = ((t: Terrain): PortalWorld => ({
+    get: (x, y, z) => t.getBlock(x, y, z),
+    get minY() {
+      return t.info?.minY ?? -64
+    },
+    get maxY() {
+      return (t.info?.minY ?? -64) + (t.info?.height ?? 384) - 1
+    }
+  }))(this)
+
+  /** 刚放下一团火：门框完整就开门；开不了、火又待不住的话就没了。返回是不是已经不是火了 */
+  private light(x: number, y: number, z: number, s: number): boolean {
+    const f = this.dimension === 'end' ? null : findPortal(this.portalWorld, x, y, z)
+    if (f && (this.hooks.beforePortal?.(f) ?? true)) {
+      this.fillPortal([...cellsOf(f)], PORTAL_STATE[f.axis])
+      return true
+    }
+    if (fireSurvives(this.placeWorld, x, y, z, s)) return false
+    this.writeBlock(x, y, z, BlockType.air)
+    return true
+  }
+
+  /** 放传送门方块：不通知邻居（原版的标志 18），不然放第一格的时候门还不完整，自己就没了 */
+  fillPortal(cells: Iterable<Pos>, s: number): void {
+    for (const [x, y, z] of cells) if (this.writeBlock(x, y, z, s)) this.fluids.blockChanged(x, y, z)
+  }
+
+  /**
+   * 这个维度里所有的传送门方块。传送门只能是玩家点出来、或者走过来时造出来的，所以翻一遍改过的方块就全了；
+   * 导入的原版存档还要看区域文件里 (x, z) 周围 radius 格（改过的以我们的为准）
+   */
+  async portals(x: number, z: number, radius: number): Promise<Pos[]> {
+    const out: Pos[] = []
+    const minY = this.info?.minY ?? -64
+    if (this.world?.meta.source === 'vanilla') {
+      const jobs: Promise<void>[] = []
+      for (let cx = (x - radius) >> 4; cx <= (x + radius) >> 4; cx++)
+        for (let cz = (z - radius) >> 4; cz <= (z + radius) >> 4; cz++)
+          jobs.push(
+            (async () => {
+              const region = await this.world!.region(cx, cz)
+              const raw = region && regionChunk(region, cx, cz)
+              if (!raw) return
+              const edits = this.edits.get(`${cx},${cz}`)
+              for (const i of await this.pool.call('vanillaPortals', { compression: raw.compression, data: raw.data })) if (!edits?.has(i)) out.push([cx * 16 + (i & 15), (i >> 8) + minY, cz * 16 + ((i >> 4) & 15)])
+            })()
+          )
+      await Promise.all(jobs)
+    }
+    return [...out, ...this.ownPortals()]
+  }
+
+  /** 改过的方块里的传送门 */
+  *ownPortals(): Generator<Pos> {
+    const minY = this.info?.minY ?? -64
+    for (const [key, edits] of this.edits) {
+      let origin: [number, number] | null = null
+      for (const [i, s] of edits) {
+        if (s !== PORTAL_STATE.x && s !== PORTAL_STATE.z) continue
+        const [cx, cz] = (origin ??= key.split(',').map(Number) as [number, number])
+        yield [cx * 16 + (i & 15), (i >> 8) + minY, cz * 16 + ((i >> 4) & 15)]
+      }
+    }
   }
 
   /** 给放方块、方块更新看的世界（v17 起带光照：作物、蘑菇要看亮度） */
@@ -256,6 +334,8 @@ export default class Terrain {
     cartViews: null as HopperWorld['carts'] | null,
     /** v26：酿造台酿好了一次；left 是掉出来的空瓶（龙息） */
     brewed: null as ((x: number, y: number, z: number, left: ItemStack | null) => void) | null,
+    /** v28：门框里点着了，要开门；返回 false 就不开（mod） */
+    beforePortal: null as ((f: PortalFrame) => boolean) | null,
     beforePiston: null as ((x: number, y: number, z: number, facing: Dir, extending: boolean, cells: Cell[]) => boolean) | null
   }
 
@@ -340,6 +420,8 @@ export default class Terrain {
   /** 通知所有 Worker 换种子 / noise_settings，并清空现有区块 */
   async init(seed: string, settings: string, edits?: Map<string, Map<number, BlockType>>, blockEntities?: Map<string, [number, BlockEntity][]>): Promise<WorldInfo> {
     await this.loadModels()
+    // v28：换维度的时候世界高度也变了：新的 info 回来之前不加载区块
+    this.info = null
     this.edits = edits ?? new Map()
     this.blockEntities.clear()
     for (const [k, list] of blockEntities ?? []) this.blockEntities.load(k, list)
@@ -353,6 +435,7 @@ export default class Terrain {
     this.redstone.bounds = { minY: this.info.minY, height: this.info.height }
     this.gen.reset(this.info.features)
     this.fixedTime = fixedTime(this.info.settings)
+    this.fluids.hot = this.dimension === 'nether' // v28
     this.weather.active = this.info.hasSkyLight
     this.weather.clear()
     return this.info

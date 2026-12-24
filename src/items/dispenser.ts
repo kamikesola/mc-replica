@@ -207,7 +207,8 @@ export function dispense(w: DispenseWorld, be: BlockEntity, x: number, y: number
     return one
   }
   if (name === 'flint_and_steel') {
-    const fire = ignitable(w, fx, fy, fz)
+    // v28：门框里也点得着；朝上朝下的随便挑一边（原版 BaseFireBlock.isPortal）
+    const fire = ignitable(w, fx, fy, fz, dx ? 'x' : dz ? 'z' : w.random.nextInt(2) ? 'z' : 'x')
     if (fire !== null) w.set(fx, fy, fz, fire)
     else if (propOf(front, 'lit') === 'false' && propOf(front, 'waterlogged') !== 'true' && /(campfire|candle|candle_cake)$/.test(NAME_BY_STATE[front])) w.set(fx, fy, fz, withState(front, { lit: true }))
     else if (NAME_BY_STATE[front] === 'minecraft:tnt') {

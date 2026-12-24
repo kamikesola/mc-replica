@@ -426,7 +426,8 @@ export class BiomeSource {
       : this.isEnd
         ? END_BIOMES
         : [isMinecraft && name === 'end' ? 'minecraft:the_end' : 'minecraft:plains']
-    this.single = isMinecraft && name === 'end' ? 'minecraft:the_end' : 'minecraft:plains'
+    // v28：公开版的简化下界（demo:nether_lite）整个都是下界荒地
+    this.single = isMinecraft && name === 'end' ? 'minecraft:the_end' : /nether/.test(name) ? 'minecraft:nether_wastes' : 'minecraft:plains'
     const r = s.router
     const fields = ['temperature', 'vegetation', 'continents', 'erosion', 'depth', 'ridges'] as const
     this.climate =

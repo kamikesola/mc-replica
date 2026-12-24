@@ -5,7 +5,7 @@ import type { ScriptHost } from '../mod/script'
 import type Core from '../core'
 import type Terrain from '../terrain'
 import type Sky from '../sky'
-import { iconKey, itemIcon, stackIcon } from './icons'
+import { iconKey, itemIcon, portalImage, stackIcon } from './icons'
 import { itemName, stackName, type ItemStack } from '../items/items'
 import { CraftingGrid } from '../items/crafting'
 import { countBookshelves, enchantName, ENCHANTMENTS, isEnchanted, sortedEnchants } from '../items/enchant'
@@ -26,6 +26,7 @@ import F3 from './debug/f3'
 import NoiseMap from './debug/noiseMap'
 import SavesPanel from './saves'
 import { sleepOverlayAlpha } from '../player/bed'
+import { DIMENSION_NAMES, dimensionOf } from '../save/dimension'
 import { modBlocks, modCatalog, modData, modItems, setModCatalog } from '../mod/content'
 import { installMod, setModEnabled, uninstallMod } from '../mod/storage'
 import { packageFromFiles } from '../mod/package'
@@ -201,17 +202,51 @@ export default class UI {
     this.core.setFogDistance(chunks * 16)
   }
 
+  /** 传送门的图：第一次用到的时候才画 */
+  private portalPainted = false
+  private paintPortal() {
+    if (this.portalPainted || !(this.lastVeil > 0 || this.lastHeading)) return
+    this.portalPainted = true
+    void portalImage(this.terrain.pack).then((url) => ['portalOverlay', 'travelScreen'].forEach((id) => $(id).style.setProperty('--portal', `url(${url})`)))
+  }
+  private lastVeil = -1
+  private lastHeading: string | null = null
+  /** 传送门的紫色、换维度时的等待画面（v28） */
+  private updatePortal() {
+    const veil = this.control.spawned ? Math.round(this.control.portalVeil * 100) / 100 : 0
+    if (veil !== this.lastVeil) {
+      $('portalOverlay').style.opacity = String((this.lastVeil = veil))
+      this.paintPortal()
+    }
+    const to = this.control.heading
+    if (to === this.lastHeading) return
+    this.lastHeading = to
+    this.paintPortal()
+    $('travelScreen').classList.toggle('hidden', !to)
+    if (to) $('travelText').textContent = `正在前往${DIMENSION_NAMES[to]}…`
+  }
+
+  /** 要去另一个维度了（v28）：开着的界面都关掉 */
+  leaveWorld() {
+    if (this.inventoryOpen) this.closeInventory(true)
+  }
+
+  /** 到了另一个维度（v28）：和维度有关的信息换掉 */
+  onDimension(info: WorldInfo) {
+    this.noiseMap.setFields(info.routerFields)
+    this.worldInfo(info)
+  }
+
   /** Worker 准备好之后调用：填菜单里的信息 */
   onWorldReady(info: WorldInfo) {
+    // v28：上次在下界退出的，“世界设置”里还是显示存档自己的那一种
+    const w0 = this.terrain.world
+    const away = w0 && w0.dimension !== dimensionOf(w0.meta.settings)
+    const own = away ? [w0.meta.settings, `minecraft:${dimensionOf(w0.meta.settings)}`].find((id) => info.allSettings.includes(id)) ?? info.allSettings.find((id) => dimensionOf(id) === dimensionOf(w0.meta.settings)) : info.settings
     $<HTMLSelectElement>('settingsSelect').innerHTML = info.allSettings
-      .map((id) => `<option${id === info.settings ? ' selected' : ''}>${id}</option>`)
+      .map((id) => `<option${id === own ? ' selected' : ''}>${id}</option>`)
       .join('')
-    const vanilla = info.packs.some((p) => p.name !== 'builtin')
-    // 公开部署的 demo（npm run build:public）不带原版数据和资源包：说清楚看到的是什么、怎么看到原版效果
-    const missing = import.meta.env.MODE === 'public'
-      ? ' · 这是公开版 demo：地形是自己写的简化版，纹理是程序画的。原版地形和外观需要克隆仓库、放入你自己的 1.21.4 数据后本地运行（见 README）'
-      : ' · 没有检测到原版数据包，正在使用 demo 简化地形（见 datapacks/README.md）'
-    $('worldInfo').textContent = `种子 ${info.seed} · ${info.settings}` + (vanilla ? '' : missing)
+    this.worldInfo(info)
     this.noiseMap.setFields(info.routerFields)
     this.setDistance(this.terrain.distance)
     this.saves.refresh()
@@ -219,6 +254,15 @@ export default class UI {
     $<HTMLSelectElement>('difficultySelect').value = this.control.difficulty
     const w = this.terrain.world
     if (w) $('saveStatus').textContent = `当前存档：${w.meta.name}`
+  }
+
+  private worldInfo(info: WorldInfo) {
+    const vanilla = info.packs.some((p) => p.name !== 'builtin')
+    // 公开部署的 demo（npm run build:public）不带原版数据和资源包：说清楚看到的是什么、怎么看到原版效果
+    const missing = import.meta.env.MODE === 'public'
+      ? ' · 这是公开版 demo：地形是自己写的简化版，纹理是程序画的。原版地形和外观需要克隆仓库、放入你自己的 1.21.4 数据后本地运行（见 README）'
+      : ' · 没有检测到原版数据包，正在使用 demo 简化地形（见 datapacks/README.md）'
+    $('worldInfo').textContent = `种子 ${info.seed} · ${info.settings}` + (vanilla ? '' : missing)
   }
 
   // ---------------------------------------------------------------- 物品栏
@@ -891,6 +935,7 @@ export default class UI {
       this.playButton.disabled = false
     }
 
+    this.updatePortal()
     this.core.setMedium(this.control.medium)
     // 菜单里的时间滑块跟着走（菜单打开时才看得见）
     if (this.timeInput && !this.menu.classList.contains('hidden') && document.activeElement !== this.timeInput)

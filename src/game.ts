@@ -22,10 +22,11 @@ import UI from './ui'
 import { Clouds } from './sky/clouds'
 import { cloudColor, timeOfDay } from './sky/formulas'
 import { LightningRenderer, RainRenderer } from './weather/render'
-import { IdbStore } from './save/store'
+import { IdbStore, MemoryStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
 import { ArrowRenderer, CartRenderer, ExplosionFx, FallingRenderer, HookRenderer, MobRenderer, OrbRenderer, PistonRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
 import { WorldSave } from './save/WorldSave'
+import { type Dimension, dimensionOf } from './save/dimension'
 import { fullStateName, parseState } from './terrain/blocks'
 import { SwirlFx } from './entity/swirls'
 import { modCatalog, mods } from './mod/content'
@@ -61,6 +62,15 @@ ui.scripts = scripts
 
 // v8：存档。地址栏 ?world=<id> 打开一个存档；没有的话按 ?seed=&settings= 打开（或新建）这个种子的默认世界
 
+/** 存不了的时候世界只在内存里（v28：去别的维度也要先把这边收起来，所以总得有个地方放） */
+let volatile = false
+async function memoryWorld(seed: string, settings: string) {
+  volatile = true
+  const m = new MemoryStore()
+  await WorldSave.ensure(m, { id: 'memory', name: '不保存的世界', seed, settings })
+  return WorldSave.open(m, 'memory')
+}
+
 async function start() {
   const q = new URLSearchParams(location.search)
   let opened: Awaited<ReturnType<typeof WorldSave.open>> = null
@@ -79,12 +89,16 @@ async function start() {
     console.error(e)
     ui.saves.warn('浏览器不让用 IndexedDB，这次不会保存')
   }
+  opened ??= await memoryWorld(q.get('seed') ?? '42', q.get('settings') ?? '')
   const meta = opened?.world.meta
   if (opened) {
     terrain.world = opened.world
     control.resume = meta!.player
     control.respawnPoint = meta!.player?.spawn ?? null // v13：床
-    if (meta!.vanilla && !meta!.player) control.spawnCenter = { x: meta!.vanilla.spawn.x, z: meta!.vanilla.spawn.z }
+    if (meta!.vanilla) control.spawnCenter = { x: meta!.vanilla.spawn.x, z: meta!.vanilla.spawn.z }
+    // v28：原版存档的出生点总在主世界
+    control.spawnDimension = meta!.vanilla ? 'overworld' : dimensionOf(meta!.settings)
+    control.travelers = meta!.travelers ?? []
     terrain.dayTime = meta!.dayTime
     terrain.daylightCycle = meta!.daylightCycle
     // v10：游戏模式、背包
@@ -102,6 +116,7 @@ async function start() {
       terrain.weather.snowLayers = meta!.rules.snowLayers
       terrain.fire.enabled = meta!.rules.fireTick
       control.mobGriefing = meta!.rules.mobGriefing ?? true // v27
+      if (meta!.rules.portalDelay) control.portalDelay = { ...meta!.rules.portalDelay } // v28
     }
     // v11：动物
     control.entities.load(opened.entities, opened.strays, opened.carts)
@@ -109,7 +124,7 @@ async function start() {
   // v11：区块第一次生成时按原版放动物（Worker 算光照时顺便算）
   terrain.wantsSpawn = control.entities.wantsSpawn
   terrain.onSpawns = control.entities.onSpawns
-  const info = await terrain.init(meta?.seed ?? q.get('seed') ?? '42', meta?.settings ?? q.get('settings') ?? '', opened?.edits, opened?.blockEntities)
+  const info = await terrain.init(meta?.seed ?? q.get('seed') ?? '42', opened?.world.settings ?? '', opened?.edits, opened?.blockEntities)
   sky.setDimension(info.settings)
   ui.onWorldReady(info)
 }
@@ -117,13 +132,40 @@ start()
 
 /** 自动保存（v8）：每 10 秒一次，切到别的标签页、关掉页面时也存一次 */
 function save() {
-  const w = terrain.world
-  if (!w || !control.spawned) return
+  if (!terrain.world || !control.spawned) return
+  write()
+    .then(() => !volatile && ui.saves.saved())
+    .catch((e) => console.error('保存失败', e))
+}
+function write(): Promise<void> {
+  const w = terrain.world!
   // v22：还在半空的沙子先落地（它既不在世界里也不存）
   control.entities.settle()
-  w.save(terrain.edits, { player: control.saveState, dayTime: terrain.dayTime, daylightCycle: terrain.daylightCycle, mode: control.mode, inventory: control.inventory.toJSON(), difficulty: control.difficulty, ...control.weatherSave }, terrain.blockEntities, control.entities)
-    .then(() => ui.saves.saved())
-    .catch((e) => console.error('保存失败', e))
+  return w.save(terrain.edits, { player: control.saveState, dayTime: terrain.dayTime, daylightCycle: terrain.daylightCycle, mode: control.mode, inventory: control.inventory.toJSON(), difficulty: control.difficulty, travelers: control.travelers, ...control.weatherSave }, terrain.blockEntities, control.entities)
+}
+
+/**
+ * 去另一个维度（v28，control.leave 调的）：同时只开着一个维度，所以先把这边存好、关掉，再打开那边。
+ * 这期间 control.spawned 是 false，什么都不动，也不会自动保存
+ */
+control.onTravel = async (to: Dimension) => {
+  const w = terrain.world!
+  const from = terrain.dimension
+  let opened: Awaited<ReturnType<WorldSave['enter']>>
+  try {
+    ui.leaveWorld()
+    await write()
+    opened = await w.enter(to)
+  } catch (e) {
+    console.error('换维度失败', e)
+    return control.stay()
+  }
+  control.swapWorld(from, to)
+  control.entities.load(opened.entities, opened.strays, opened.carts)
+  const info = await terrain.init(w.meta.seed, w.settings, opened.edits, opened.blockEntities)
+  sky.setDimension(info.settings)
+  ui.onDimension(info)
+  control.arrive(await terrain.portals(...control.searchAround))
 }
 // 有方块正往下掉就等它们掉完，最多等 5 秒
 let waited = 0
@@ -178,6 +220,9 @@ control.onPuff = (x, y, z, kind) => puffs.add(x, y, z, kind)
 // v26：药水的颜色
 const swirls = new SwirlFx(core.scene)
 control.onSwirl = (x, y, z, color, burst) => swirls.add(x, y, z, color, burst)
+// v28：传送门的紫色小点
+const motes = new SwirlFx(core.scene, true)
+control.onMote = (x, y, z, dx, dy, dz) => motes.drift(x, y, z, 0xb35cff, dx, dy, dz)
 
 // v20：雨雪、闪电、云
 const rain = new RainRenderer(core.scene, terrain)
@@ -215,6 +260,7 @@ const clock = new THREE.Clock()
   hook.update(control.hook, control.partialTick, camera, f.lightmap)
   puffs.update(dt * 20)
   swirls.update(dt * 20)
+  motes.update(dt * 20)
   crack.update(control.mining)
   core.setAirFog(f.color, f.start, f.end)
   // v20：天气。眼睛在水里也看得到水面外的雨；雾用现在这一刻的（水里是蓝的）

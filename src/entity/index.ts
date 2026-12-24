@@ -133,6 +133,12 @@ export class EntityManager {
     return m
   }
 
+  /** v28：走进传送门了：从这个世界拿走（不算死，不掉东西） */
+  take(m: Mob): void {
+    this.mobs = this.mobs.filter((o) => o !== m)
+    this.touched.add(chunkKey(m.pos))
+  }
+
   tick(): void {
     const world = this.env.world()
     this.loadCarts()

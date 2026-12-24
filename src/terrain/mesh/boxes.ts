@@ -57,6 +57,8 @@ function make(s: number): Box[] {
   const p = (k: string) => String(propOf(s, k))
   const facing = p('facing')
   if (name === 'hopper') return hopper(facing)
+  // v28：4 像素厚的一片，只画正面和背面
+  if (name === 'nether_portal') return p('axis') === 'z' ? [at([6, 0, 0, 10, 16, 16], 'nether_portal', [0, 1])] : [at([0, 0, 6, 16, 16, 10], 'nether_portal', [4, 5])]
   if (name === 'brewing_stand') {
     // v26：中间一根烈焰棒，三个石头底座，上面放着瓶子（原版 brewing_stand*.json）
     const spots: [number, number][] = [[11, 7], [3, 2], [3, 12]]

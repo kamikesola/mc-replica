@@ -37,6 +37,8 @@ export interface MoveInput {
 
 /** 移动需要知道的世界信息 */
 export interface MoveWorld {
+  /** v28：下界：岩浆冲得更快（原版 ultrawarm） */
+  readonly hot?: boolean
   /** 方块的碰撞形状（没加载的区块当作实心） */
   shape: ShapeFn
   /** 方块 ID（流体的种类、量、水流方向都从这里查） */
@@ -443,7 +445,7 @@ export function updateFluids(p: Player, world: MoveWorld, push = true): void {
   const pushed = push && !p.flying
   for (const [kind, scale] of [
     [FluidKind.water, 0.014],
-    [FluidKind.lava, 0.0023333333333333335]
+    [FluidKind.lava, world.hot ? 0.007 : 0.0023333333333333335]
   ] as const) {
     let depth = 0
     let fx = 0

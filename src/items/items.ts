@@ -25,6 +25,8 @@ export interface ItemStack {
   repairCost?: number
   /** v26：瓶子里、药箭上是哪种药水（"minecraft:swiftness"）；瓶子没写就是水 */
   potion?: string
+  /** v31：弩里上好的箭（药箭还记着是哪种） */
+  charged?: { item: string; potion?: string }
 }
 
 /** 原版全部物品 → 最大堆叠数（tools/vanilla/gen-items.py，来自数据报告） */

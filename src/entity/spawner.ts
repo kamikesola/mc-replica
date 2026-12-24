@@ -85,6 +85,7 @@ export function spawnerTick(w: SpawnerWorld, x: number, y: number, z: number, be
     // 原版 PathfinderMob.checkSpawnRules：那一格“适不适合待” ≥ 0
     if (isMonsterKind(kind) && walks(kind) && monsterWalkValue(w.hostile, Math.floor(px), py, Math.floor(pz)) < 0) continue
     if (!roomFor(w, m)) continue
+    m.outfit(r) // v31
     w.finish?.(m)
     if (w.allow?.(m) === false) continue
     w.mobs.push(m)

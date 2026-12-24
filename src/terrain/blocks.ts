@@ -466,6 +466,13 @@ const perVanillaState = <T>(v: T | T[], i: number): T => (Array.isArray(v) ? v[i
 
 /** 没有资源包时用哪张程序纹理 */
 const PROC_TEXTURES: [RegExp, TextureName, TextureName?][] = [
+  // v31：猪灵喜欢的、换来的
+  [/^gold_block$/, 'gold_block'],
+  [/^raw_gold_block$/, 'raw_gold_block'],
+  [/^crying_obsidian$/, 'crying_obsidian'],
+  [/^gilded_blackstone$/, 'gilded_blackstone'],
+  [/^iron_block$/, 'iron_block'],
+  [/^diamond_block$/, 'diamond_block'],
   [/^enchanting_table$/, 'enchanting_table_top', 'enchanting_table_side'],
   [/^redstone_block$/, 'redstone_on'],
   // v29

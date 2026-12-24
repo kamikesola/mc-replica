@@ -281,6 +281,21 @@ python3 tools/vanilla/make-portal-fixture.py server-extract/META-INF/versions/1.
 半分钟左右。写出 `tests/fixtures/portals28.json`。造门用的地形不存在夹具里：`PortalDump.terrain` 和测试里各有一份一样的公式，按种子现算。
 找门的场景要分两步：先 `poi` 摆门，再 `near` 去找。原版登记兴趣点是排队的，同一个任务里查不到。
 
+## 猪灵、猪灵蛮兵、疣猪兽、僵尸疣猪兽（v31）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/WeatherDump.java tools/vanilla/FishDump.java tools/vanilla/MachineDump.java tools/vanilla/CircuitDump.java tools/vanilla/BrewDump.java tools/vanilla/MonsterDump.java tools/vanilla/PortalDump.java tools/vanilla/FortressDump.java tools/vanilla/NetherDump.java tools/vanilla/PiglinDump.java
+python3 tools/vanilla/make-piglin-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+一分钟左右。写出 `tests/fixtures/piglin31.json`。环境变量 `SEED` 换一批场景，`OUT` 写到别的文件，测试用 `F31=<文件>` 读它；`ONLY="mind gold_hit,ram"` 只跑名字这样开头的。测试加 `LOUD=1` 会说从第几 tick 开始、差在哪。
+
+- 大脑的场景每 tick 把大家放回原位，只比“在想什么”。放回去的时候要给一点往下的速度、标成站在地上，不然原版以为自己悬空，不肯找路
+- 世界时间要自己往前拨：所有 tick 都在同一个服务端任务里跑，时间不动，“做 30 到 60 tick”的行为就永远做不完
+- 大脑里还有自己的随机数生成器（打乱行为顺序用的），也要换成纸带
+
+`gen-entities.py` 重新跑过，多了这四种（猪灵、疣猪兽共用规则 `piglin`）。
+
 ## 僵尸猪灵、凋灵骷髅、岩浆怪、恶魂（v30）
 
 ```bash

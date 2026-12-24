@@ -133,10 +133,11 @@ export function blockIcon(type: BlockType): string {
 const itemCache = new Map<string, Promise<string>>()
 
 /** 一样的图标用一样的 key：药水、药箭按颜色分（v26） */
-export const iconKey = (st: ItemStack): string => (isPotionItem(st.item) ? `${st.item}#${potionColor(st)}` : st.item)
+export const iconKey = (st: ItemStack): string => (st.charged ? 'minecraft:crossbow_arrow' : isPotionItem(st.item) ? `${st.item}#${potionColor(st)}` : st.item)
 
 /** 一组东西的图标（v26）：药水按里面的颜色画 */
 export function stackIcon(st: ItemStack, pack: LoadedPack | null): Promise<string> {
+  if (st.charged) return itemIcon('minecraft:crossbow_arrow', pack) // v31：上好弦的弩
   if (!isPotionItem(st.item)) return itemIcon(st.item, pack)
   const key = iconKey(st)
   let r = itemCache.get(key)
@@ -157,9 +158,10 @@ async function makeItemIcon(item: string, pack: LoadedPack | null, potion: numbe
   if (modItem?.texture && TEXTURE_LAYER[modItem.texture as TextureName]) return layerIcon(TEXTURE_LAYER[modItem.texture as TextureName])
   if (pack && ns === 'minecraft') {
     const def = (await pack.json(`items/${short}`)) as Record<string, unknown> | undefined
-    const ref = def && findModel(def)
+    // v31：弩的模型按有没有上弦挑，直接点名
+    const ref = /^crossbow(_arrow)?$/.test(short) ? { model: `item/${short}` } : def && findModel(def)
     if (ref) {
-      const tints = [0, 1].map((i) => tintColor((ref.tints as Record<string, unknown>[] | undefined)?.[i], potion))
+      const tints = [0, 1].map((i) => tintColor(((ref as { tints?: unknown }).tints as Record<string, unknown>[] | undefined)?.[i], potion))
       const tint = tints[0]
       const model = resourceName(ref.model)
       const resolved = await resolve(pack, model)

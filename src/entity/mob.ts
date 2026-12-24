@@ -2,13 +2,14 @@ import Player from '../player'
 import type { Minecart } from './cart'
 import { attributeValue } from '../items/enchant'
 import type { ItemStack } from '../items/items'
+import type { ItemEntity } from '../items/entities'
 import { livingTick, type LivingWorld } from '../player/living'
 import { loadEffects, saveEffects, Vitals, type EffectsSave } from '../player/vitals'
 import type { MoveInput } from '../control/movement'
 import type { AABB, Vec3 } from '../control/physics'
 import { BLOCK_OF, FLUID_KIND, FluidKind, NAME_BY_BLOCK } from '../terrain/blocks'
 import { findPath, standable, type PathNode } from './path'
-import { ENTITY_TYPES, isAnimalKind, type AnimalKind, type MobKind } from './types'
+import { BABY_EYE, ENTITY_TYPES, HOLDING, isAnimalKind, type AnimalKind, type MobKind } from './types'
 
 /**
  * 一只动物（v11）：猪、牛、羊、鸡。
@@ -64,7 +65,23 @@ export interface MobSave {
   /** v30：不会自己消失（雷劈出来的僵尸猪灵）；僵尸猪灵还记仇多少 tick */
   kept?: boolean
   anger?: number
+  /** v31：身上的装备、猪灵的背包；在下界外面待了多久、永远不变；还记得什么（记忆 → 还剩多少 tick）；不会打猎 */
+  gear?: Gear
+  bag?: ItemStack[]
+  away?: number
+  immune?: boolean
+  mind?: Record<string, number>
+  cannotHunt?: boolean
 }
+
+/** 手里、身上的东西（v31）。armor 的顺序和玩家的一样：脚、腿、胸、头。sure：捡来的，死了一定掉、不磨损 */
+export interface Gear {
+  main: ItemStack | null
+  off: ItemStack | null
+  armor: (ItemStack | null)[]
+  sure: Partial<Record<'main' | 'off' | number, boolean>>
+}
+export const emptyGear = (): Gear => ({ main: null, off: null, armor: [null, null, null, null], sure: {} })
 
 /** 羊毛的 16 种颜色（原版 DyeColor 的顺序） */
 export const DYE = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'] as const
@@ -110,6 +127,9 @@ export interface MobPlayer {
   health?: number
   velocity?: Vec3
   hasEffect?(id: string): boolean
+  /** v31：穿着金盔甲（猪灵看它）；击退抗性 */
+  gold?: boolean
+  knockbackResistance?: number
 }
 
 const HEADS: Record<string, string> = { 'minecraft:zombie_head': 'zombie', 'minecraft:skeleton_skull': 'skeleton', 'minecraft:creeper_head': 'creeper' }
@@ -151,6 +171,18 @@ export interface MobWorld extends LivingWorld {
   griefing?: boolean
   /** v27：这个范围里除了 except 还有别的生物、矿车吗（末影人放方块之前看） */
   crowded?(box: AABB, except: Mob): boolean
+  /** v31：这个范围里的生物、掉在地上的东西 */
+  nearMobs?(box: AABB): Mob[]
+  items?(box: AABB): ItemEntity[]
+  /** v31：原版 dimension_type 的 piglin_safe：下界是 true；猪灵、疣猪兽在别处会变 */
+  piglinSafe?: boolean
+  /** v31：世界跑了多少 tick */
+  gameTime?: number
+  /** v31：扔一个东西出去；掉在脚下 */
+  toss?(st: ItemStack, from: Vec3, velocity: Vec3): void
+  spill?(st: ItemStack, at: Vec3): void
+  /** v31：和猪灵换东西，换来什么 */
+  barter?(m: Mob, paid: ItemStack): ItemStack[]
 }
 
 export interface HurtBy {
@@ -159,6 +191,8 @@ export interface HurtBy {
   by?: string
   /** v27：药水瓶砸的（末影人躲得开；水瓶躲不开）：里面是水还是别的 */
   potion?: 'water' | 'other'
+  /** v31：哪只生物打的 */
+  byMob?: Mob
 }
 
 type Goal = 'panic' | 'breed' | 'tempt' | 'parent' | 'eat' | 'stroll' | null
@@ -214,6 +248,10 @@ export class Mob {
   hitWith: { weapon: ItemStack | null; melee: boolean } | null = null
   /** 死了以后掉过东西了 */
   looted = false
+  /** v31：手里、身上的东西；null 是这种生物固定拿着 HOLDING 里的 */
+  gear: Gear | null = null
+  /** v31：要变成别的了（EntityManager 换） */
+  becoming: MobKind | null = null
 
   protected goal: Goal | string = null
   protected goalTicks = 0
@@ -242,7 +280,7 @@ export class Mob {
     this.vitals.fireImmune = t.fireImmune ?? false // v29
     this.vitals.fireTicks = -1
     // v26：治疗药水打亡灵会疼；蜘蛛不怕中毒
-    this.vitals.undead = /^(zombie|skeleton|zombified_piglin|wither_skeleton)$/.test(kind)
+    this.vitals.undead = /^(zombie|skeleton|zombified_piglin|wither_skeleton|zoglin)$/.test(kind)
     if (kind === 'spider') this.vitals.immuneTo = ['poison']
     if (kind === 'wither_skeleton') this.vitals.immuneTo = ['wither'] // v30
     this.vitals.maxHealth = t.attributes!.max_health
@@ -309,7 +347,7 @@ export class Mob {
       v.fallDistance = 0
     }
     // 幼崽长大（只有动物：小僵尸不会长大）
-    if (isAnimalKind(this.kind)) {
+    if (this.loves) {
       if (this.age < 0) {
         this.age++
         if (this.age === 0) this.syncBody()
@@ -363,7 +401,7 @@ export class Mob {
   syncBody(): void {
     const t = this.type
     const s = this.scale
-    this.body.fixedBody = { width: t.width * s, height: t.height * s, eye: t.eyeHeight * s }
+    this.body.fixedBody = { width: t.width * s, height: t.height * s, eye: this.isBaby ? (BABY_EYE[this.kind] ?? t.eyeHeight * s) : t.eyeHeight * s }
   }
 
   // ---------------------------------------------------------------- AI
@@ -523,7 +561,7 @@ export class Mob {
 
   /** 喂一口（原版 Animal.mobInteract）：大的开始求爱，小的长大一点（剩下时间的 10%）。不想吃返回 false */
   feed(world?: MobWorld): boolean {
-    if (!isAnimalKind(this.kind) || this.dead) return false
+    if (!this.loves || this.dead) return false
     if (this.age === 0 && this.love <= 0) {
       this.love = 600
       world?.sparkle?.(this, 'heart', 7)
@@ -662,7 +700,7 @@ export class Mob {
     const fresh = this.vitals.hurtTime === 10
     if (opts.byPlayer) this.hurtByPlayer = 0
     if (opts.byPlayer || opts.by) this.hurtByMob = 0
-    this.onHurt(opts.byPlayer ?? false, !!(opts.byPlayer || opts.by))
+    this.onHurt(opts.byPlayer ?? false, !!(opts.byPlayer || opts.by), opts.byMob)
     if (opts.from && fresh) {
       let dx = opts.from.x - this.body.pos.x
       let dz = opts.from.z - this.body.pos.z
@@ -676,7 +714,7 @@ export class Mob {
   }
 
   /** 受伤以后：动物被打了要跑（重新挑目标）；怪物在 monster.ts 里还手 */
-  protected onHurt(_byPlayer: boolean, byMob: boolean): void {
+  protected onHurt(_byPlayer: boolean, byMob: boolean, _who?: Mob): void {
     if (!byMob) return
     this.goal = null
     this.path = null
@@ -684,6 +722,28 @@ export class Mob {
 
   /** v27：死的那一刻，战利品表以外还掉什么（末影人手里的方块） */
   dropsOnDeath(_world: MobWorld): void {}
+
+  /** v31：能喂、能生、会长大 */
+  get loves(): boolean {
+    return isAnimalKind(this.kind)
+  }
+  /** v31：右手拿着什么 */
+  get mainHand(): string | null {
+    return this.gear ? (this.gear.main?.item ?? null) : (HOLDING[this.kind] ?? null)
+  }
+  /** v31：自己背着的（猪灵），死了全掉 */
+  get belongings(): ItemStack[] {
+    return []
+  }
+  /** v31：刚刷出来：大的小的、拿什么穿什么（原版 finalizeSpawn） */
+  outfit(_random: () => number): void {}
+  protected turnInto(kind: MobKind): void {
+    this.becoming = kind
+  }
+  /** 没变成（mod 拦下了） */
+  stay(): void {
+    this.becoming = null
+  }
 
   /** v27：不会自己消失（原版 requiresCustomPersistence：手里拿着方块的末影人） */
   get persistent(): boolean {
@@ -740,6 +800,7 @@ export class Mob {
     if (this.kind === 'chicken') out.eggTime = this.eggTime
     if (this.powered) out.powered = true
     if (this.kept) out.kept = true
+    if (this.gear) out.gear = this.gear
     if (this.vitals.effects.size) out.effects = saveEffects(this.vitals.effects)
     if (this.vitals.absorption > 0) out.absorption = this.vitals.absorption
     return out
@@ -753,6 +814,7 @@ export class Mob {
     m.body.velocity = { x: s.vx ?? 0, y: s.vy ?? 0, z: s.vz ?? 0 }
     loadEffects(m.vitals.effects, s.effects)
     if (s.absorption) m.vitals.absorption = s.absorption
+    if (s.gear) m.gear = s.gear
     m.restore(s)
     m.vitals.health = s.health
     if (s.fire) m.vitals.fireTicks = s.fire

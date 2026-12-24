@@ -7,7 +7,7 @@ import { attributeValue, enchantKnockback } from '../items/enchant'
 import { approachDeg, Mob, visibility, type MobPlayer, type MobWorld } from './mob'
 import { standable } from './path'
 import { inRain } from '../player/living'
-import { HOLDING, MOB_NAMES, WEAPONS, type MonsterKind } from './types'
+import { MOB_NAMES, WEAPONS, type MonsterKind } from './types'
 
 /**
  * 怪物（v11.1）：僵尸、骷髅、苦力怕、蜘蛛。身体、受伤、走路和动物共用（mob.ts），这里是它们的 AI 和特有的东西。
@@ -72,11 +72,15 @@ export interface HostileWorld {
   sparkle?(m: Monster): void
   /** v30：给玩家加一个效果（凋灵骷髅砍中了） */
   afflict?(effect: string, amplifier: number, ticks: number): void
+  /** v31：推玩家一把（疣猪兽顶飞） */
+  push?(v: Vec3): void
   /** v29：身边（水平 r 格、上下 10 格，见 withinCall）的同类，挨了打一起上（烈焰人） */
   friends?(m: Monster, r: number): Monster[]
 }
 
 const f32 = Math.fround
+/** 挨了别的生物的打会还手的（v31）：用 Monster 自己这套 AI 的几种 */
+const FIGHTS_BACK = /^(zombie|skeleton|creeper|spider|wither_skeleton)$/
 
 /** 听得见喊（原版 HurtByTargetGoal.alertOthers：AABB.unitCubeFromLowerCorner(自己).inflate(r, 10, r)，碰到就算）：东、南、上三边多一格 */
 export function withinCall(m: Mob, o: Mob, r: number): boolean {
@@ -127,8 +131,14 @@ const dist2 = (a: Vec3, b: Vec3) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z -
 
 export class Monster extends Mob {
   declare readonly kind: MonsterKind
-  /** 目标是玩家（我们的怪物只打玩家） */
+  /** 有目标：foe 是 null 就是玩家 */
   hasTarget = false
+  /** v31：目标是别的生物（挨了它的打；凋灵骷髅见了猪灵） */
+  foe: Mob | null = null
+  /** v31：和平模式下也不消失（猪灵、疣猪兽） */
+  get peaceable(): boolean {
+    return false
+  }
   protected unseen = 0
   /** 多久看不见就算了：自己看见的 60 tick，被打了去报仇的 300（原版 TargetGoal.unseenMemoryTicks） */
   private memory = 60
@@ -252,8 +262,8 @@ export class Monster extends Mob {
     if (b.inWater && b.waterHeight > (b.body.eye < 0.4 ? 0.2 : 0.4) && r() < 0.8) input.jump = true
     if (this.leaping && b.onGround) this.leaping = false
     if (!h || this.exploded) return
-    const p = world.player
-    this.updateTarget(world, h, p)
+    this.updateTarget(world, h, this.quarry(world))
+    const p = this.quarry(world)
     const target = this.hasTarget ? p! : null
 
     let looked = false
@@ -282,6 +292,14 @@ export class Monster extends Mob {
     if (!looked) this.lookAround(world, p)
     if (!steered && !this.leaping) this.followPath(input)
     if (!looked && !this.lookTarget) this.headYaw = approachDeg(this.headYaw, this.yaw, 10)
+  }
+
+  /** 盯着的（没盯着谁就是玩家）现在什么样（v31：可以是别的生物） */
+  private quarry(world: MobWorld): MobPlayer | null {
+    const f = this.foe
+    if (!f) return world.player
+    const b = f.body
+    return { x: b.pos.x, y: b.pos.y, z: b.pos.z, eyeY: b.pos.y + b.body.eye, held: null, alive: !f.dead && !f.removed, targetable: true, width: b.body.width, height: b.body.height }
   }
 
   protected setGoal(g: string): void {
@@ -323,10 +341,12 @@ export class Monster extends Mob {
       if (keep && this.kind === 'spider' && this.ticks % 2 === 0 && this.magic(world) >= 0.5 && world.random() < 0.01) keep = false
       if (!keep) {
         this.hasTarget = false
+        this.foe = null
         this.setGoal('idle')
       }
       return
     }
+    if (this.kind === 'wither_skeleton' && this.ticks % 2 === 0 && this.spotPiglin(world, h)) return
     if (!ok || this.ticks % 2 !== 0 || world.random() >= 1 / 5) return
     if (this.kind === 'spider' && this.magic(world) >= 0.5) return
     if (!this.notices(p!)) return
@@ -336,6 +356,23 @@ export class Monster extends Mob {
     this.hasTarget = true
     this.unseen = 0
     this.memory = 60
+  }
+
+  /** v31：凋灵骷髅见了猪灵也打（原版 WitherSkeleton 的第二个 NearestAttackableTargetGoal） */
+  private spotPiglin(world: MobWorld, h: HostileWorld): boolean {
+    if (!world.nearMobs || world.random() >= 1 / 5) return false
+    const { x, y, z } = this.pos
+    const near = world.nearMobs(new AABB(x - 16, y - 4, z - 16, x + 16, y + 4, z + 16)).filter((m) => /^piglin/.test(m.kind) && !m.dead && dist2(m.pos, this.pos) <= 256)
+    near.sort((a, b) => dist2(a.pos, this.pos) - dist2(b.pos, this.pos))
+    this.foe = near[0] ?? null
+    if (!this.foe || !this.sees(world, h, this.quarry(world)!)) {
+      this.foe = null
+      return false
+    }
+    this.hasTarget = true
+    this.unseen = 0
+    this.memory = 60
+    return true
   }
 
   /** v29：同伴叫它一起上 */
@@ -356,8 +393,18 @@ export class Monster extends Mob {
   }
 
   /** 被打了：玩家打的就还手（原版 HurtByTargetGoal） */
-  protected override onHurt(byPlayer: boolean, _byMob: boolean): void {
+  protected override onHurt(byPlayer: boolean, _byMob: boolean, who?: Mob): void {
     this.noActionTime = 0
+    // v31：被别的生物打了也还手（骷髅的箭射偏了，苦力怕、僵尸会去找它算账）
+    if (who && who !== this && !byPlayer && FIGHTS_BACK.test(this.kind) && (!this.hasTarget || this.foe !== who)) {
+      this.foe = who
+      this.hasTarget = true
+      this.unseen = 0
+      this.memory = 300
+      return
+    }
+    if (byPlayer && this.foe) this.hasTarget = false
+    if (byPlayer) this.foe = null
     if (byPlayer && !this.hasTarget) {
       this.hasTarget = true
       this.unseen = 0
@@ -412,6 +459,12 @@ export class Monster extends Mob {
     }
   }
 
+  /** 打一下多疼：自己的攻击力 + 手里的武器，再算上力量、虚弱 */
+  attackDamage(): number {
+    const base = this.kind === 'wither_skeleton' ? 4 : (this.type.attributes?.attack_damage ?? 2)
+    return Math.max(0, attributeValue(this.vitals.effectMods, 'attack_damage', base + (WEAPONS[this.mainHand ?? '']?.[0] ?? 0)))
+  }
+
   /**
    * 打（原版 Mob.doHurtTarget）。僵尸：自己着火、手上没东西时，有 难度系数 × 0.3 的概率把人点着 2 × 难度系数 秒
    * （难度系数是原版的“区域难度”：简单 0.75、普通 1.5、困难 2.25，世界玩久了、月圆会再高一点，这里不算）
@@ -419,8 +472,11 @@ export class Monster extends Mob {
   protected doHurtTarget(world: MobWorld, h: HostileWorld): void {
     // v26：力量每级 +3，虚弱每级 −4
     // v30：再加上手里的剑；凋灵骷髅刷出来时基础攻击力改成 4
-    const base = this.kind === 'wither_skeleton' ? 4 : (this.type.attributes?.attack_damage ?? 2)
-    const damage = Math.max(0, attributeValue(this.vitals.effectMods, 'attack_damage', base + (WEAPONS[HOLDING[this.kind] ?? '']?.[0] ?? 0)))
+    const damage = this.attackDamage()
+    if (this.foe) {
+      if (this.foe.hurtBy('mob_attack', damage, { from: this.pos, by: this.name, byMob: this }) && this.kind === 'wither_skeleton') this.foe.vitals.addEffect('wither', 0, 200)
+      return
+    }
     if (!h.attackPlayer(this, damage)) return
     if (this.kind === 'wither_skeleton') h.afflict?.('wither', 0, 200)
     if (this.kind === 'zombie' && this.vitals.onFire) {
@@ -487,7 +543,7 @@ export class Monster extends Mob {
    * 绕着走（原版 MoveControl 的 STRAFE）：速度 = 0.25 × movement_speed，输入是 前后 ±0.5、左右 ±0.5；
    * 那个方向脚下没地方站（会掉下去）就改成往前走
    */
-  private strafe(world: MobWorld, forward: number, right: number, input: MoveInput): void {
+  protected strafe(world: MobWorld, forward: number, right: number, input: MoveInput): void {
     const b = this.body
     const speed = f32(0.25 * this.movementSpeed)
     let f2 = forward
@@ -607,6 +663,8 @@ export class Monster extends Mob {
   }
 }
 
+const shooter = (a: Arrow): Mob | undefined => (a.owner as { mob?: Mob } | null)?.mob
+
 /** 怪物作为箭的“射手”（射手自己不会被刚射出的箭射中） */
 const targets = new WeakMap<Mob, ReturnType<typeof mobTarget>>()
 export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; kind: string; mob: Mob; vitals: Vitals; hurtByArrow(d: number, a: Arrow): boolean | 'missed'; hurtByThrown(t: ThrownItem): void } {
@@ -627,12 +685,12 @@ export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; k
       },
       hurtByArrow(d: number, a: Arrow): boolean | 'missed' {
         if (m.dead) return false
-        if (m.dodges) return m.hurtBy('arrow', d, { byPlayer: a.fromPlayer }) ? 'missed' : false
+        if (m.dodges) return m.hurtBy('arrow', d, { byPlayer: a.fromPlayer, byMob: shooter(a) }) ? 'missed' : false
         const k = a.knockbackDir
         // v19：火矢先点着（没伤到再灭掉）；冲击：往箭飞的方向再推一下（原版 AbstractArrow.doKnockback）
         const fire = m.vitals.fireTicks
         if (a.burning) m.vitals.ignite(100)
-        if (!m.hurtBy('arrow', d, { from: { x: m.pos.x - k.x, z: m.pos.z - k.z }, by: a.ownerName ?? undefined, byPlayer: a.fromPlayer })) {
+        if (!m.hurtBy('arrow', d, { from: { x: m.pos.x - k.x, z: m.pos.z - k.z }, by: a.ownerName ?? undefined, byPlayer: a.fromPlayer, byMob: shooter(a) })) {
           m.vitals.fireTicks = fire
           return false
         }

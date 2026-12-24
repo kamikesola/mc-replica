@@ -198,6 +198,28 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - `items/builtinLoot.ts`：没有原版战利品表时庄稼、树叶、草掉什么
 - `worldgen/feature/tree.ts`：`setDirtAt` 走 `setLog`（泥土算进原木集合）；`updateLeaves` 按 Java HashSet 的顺序取（`JavaPosSet`），所以结果和绝对坐标有关
 
+### 大脑（v31）
+
+猪灵、猪灵蛮兵、疣猪兽、僵尸疣猪兽用的是原版的 `Brain`，不是 `Monster` 那套写死的 AI：
+
+| | 是什么 | 例子 |
+| --- | --- | --- |
+| 记忆 | 名字 → 值，可以带“还记多久” | `angry_at` 记 600 tick |
+| 感觉 | 每 20 tick 看一次周围，写进记忆 | `senseMobs`、`sensePiglin` |
+| 行为 | 看记忆决定做不做，做的时候改记忆 | `startAttacking`、`chase`、`melee` |
+| 活动 | 一组行为；`choose(['admire_item', 'fight', …])` 按顺序挑第一个有资格的 | `fight` 要记得 `attack_target` |
+
+- `brain.ts` 只管转，不认识任何一种生物。目标是 `Foe`：一只 `Mob`，或者 `'player'`
+- 写行为用这几个：`once` 做一下就完，`lasting` 做一阵子，`when` 加个条件，`oneOf` 随机挑一个，`rest` 发呆
+- `brainMob.ts` 是大脑要用的身体：`canTarget` 能不能当目标，`routeTo` 找路，`reaches` 够不够得着，`hit` 打。加一种新生物：继承 `BrainMob`，构造函数里装感觉和行为，写 `decide` 和 `attackedBy`
+- 每种感觉第一次什么时候跑是随机的，之后隔 20 tick。所以同一群猪灵不会在同一 tick 一起反应
+- `Mob.gear`：右手、左手、四件盔甲，`sure` 记哪些是捡来的（死了一定掉）。僵尸、骷髅还没有它，手里的在 `HOLDING`；`mainHand` 两种都管
+- `EntityManager.convert`：`mob.becoming` 有值就换，`gear` 带过去，`belongings` 掉出来。mod 的 `convert` 事件从 `mayConvert` 进来
+- `Monster.foe`：不用大脑的怪物也能把别的生物当目标。`quarry` 把它装成 `MobPlayer`，后面追、打的代码一行没改
+- 猪灵要的东西都在 `MobWorld` 里：`nearMobs`、`items`、`toss`、`barter`、`piglinSafe`（在不在下界）、`gameTime`。测试给个假的就能跑
+- 换东西的表 `gameplay/piglin_bartering` 放在 `items/chestLoot.json`，公开版也有；`LootTables.gift` 抽
+- 弩：`items/crossbow.ts` 只有数字，拉弦和射在 `Control` 的 `tickUsing`、`loadCrossbow`、`shootCrossbow`。上好的箭存在 `ItemStack.charged`
+
 ### 下界的四种怪（v30）
 
 | 怪 | 类 | 和父类不一样的 |
@@ -575,6 +597,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 | `tests/portals28.test.ts` | 108 个门框（点着、拆掉）、70 次点火、50 次造门、40 次找门、60 片不规则的门、180 次进出、10 串计时，和原版服务端对照；走一个来回、两个维度的存档、原版存档里的门、简化的下界（v28） |
 | `tests/fortress29.test.ts` | 60 座要塞怎么拼、4 座要塞的每一格、576 个格子里是要塞还是堡垒遗迹、8 个生成好的下界区块、46 个刷怪笼场景、烈焰人开火和飞、50 个战利品箱，和原版服务端对照；简化下界里的要塞、mod 改要塞、地牢、存档（v29） |
 | `tests/nether30.test.ts` | 36 个岩浆怪、46 个恶魂、15 个僵尸猪灵、15 颗大火球、13 次传送门刷怪、121 行方块规则、20 组电荷、雷劈猪、手里的东西，随机数换成“纸带”后和原版服务端对照；自己刷、刷怪笼、存档、掉落（v30） |
+| `tests/piglin31.test.ts` | 140 个场景里每一 tick 在想什么、拿着什么、射和扔出去的东西，40 只猪灵想不想捡 34 样东西，24 次疣猪兽顶人，40 只刚刷出来的穿什么，160 次以物易物，7 次僵尸化，方块规则，和原版服务端对照；存档、掉落、繁殖、怪物还手、弩、和平模式（v31） |
 | `tests/pistons.test.ts` | 462 个活塞场景逐 tick、实体的位置、每个状态推不推得动和原版服务端对照；掉落、推到一半存档、世界边界、mod 拦截（v24）。重放用的小世界在 `tests/circuitBench.ts`，和电路的测试共用 |
 | `tests/circuits.test.ts` | 150 个红石电路逐 tick、每个状态的信号和支撑、阳光探测器、标靶和原版服务端对照；零件掉落、红石线的点、陷阱箱（v23） |
 | `tests/weather.test.ts` | 天气循环、降水、天黑程度、积雪结冰、火、闪电和原版服务端对照；着火和下雨、雷暴刷怪、闪电苦力怕、避雷针的红石、存档、颜色（v20） |

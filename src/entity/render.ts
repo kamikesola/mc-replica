@@ -14,14 +14,16 @@ import type { ThrownItem } from './thrown'
 import type { Mob } from './mob'
 import { Monster } from './monster'
 import { trackAhead, trackPos, type CartKind, type Minecart } from './cart'
-import { GHAST_SHOOTING, MODEL_SCALE, blazeRod, CREEPER_ARMOR, cubeFaces, ENDERMAN_EYES, MINECART, MODELS, SHEEP_FUR, SLIME_OUTER, SPIDER_EYES, woolColor, type ModelDef } from './models'
+import { ARMOR_LAYERS, GHAST_SHOOTING, HOGLIN_HEAD, MODEL_SCALE, blazeRod, CREEPER_ARMOR, cubeFaces, ENDERMAN_EYES, MINECART, MODELS, SHEEP_FUR, SLIME_OUTER, SPIDER_EYES, woolColor, type ModelDef } from './models'
 import { Blaze } from './blaze'
 import { createMob } from './bestiary'
 import { Enderman } from './enderman'
 import { MagmaCube, Slime } from './slime'
 import { Ghast } from './ghast'
 import { spawnerActive } from './spawner'
-import { HOLDING, isMobKind } from './types'
+import { isMobKind } from './types'
+import { Hoglin, Zoglin } from './hoglin'
+import { Piglin, PiglinKin } from './piglins'
 import type { SpawnerEntity } from '../items/containers'
 import { Witch } from './witch'
 import { paintTexture } from './textures'
@@ -63,6 +65,8 @@ interface Built {
   flip: THREE.Group
   /** v29：身上的火 */
   fire?: THREE.Mesh
+  /** v31：拿着、穿着什么（变了就重新搭） */
+  gear: string
   /** v27：女巫嘴边的药瓶；末影人抱着的方块 */
   held?: THREE.Object3D
   carried?: { key: number; mesh: THREE.Mesh | null; at: THREE.Group }
@@ -194,20 +198,35 @@ export class MobRenderer {
     }
     // 骷髅右手拿着弓（原版 ItemInHandLayer）：一张弓的图片，竖着放在手里
     if (m.kind === 'skeleton') body.parts.get('right_arm')!.add(this.bow())
-    else if (HOLDING[m.kind]) b_materials.push(this.sword(body.parts.get('right_arm')!, HOLDING[m.kind]!, m.kind === 'wither_skeleton'))
+    else if (m.mainHand) b_materials.push(this.inHand(body.parts.get('right_arm')!, { ...m.gear?.main, item: m.mainHand, count: 1 }, m.mainHand === 'minecraft:crossbow' ? 'crossbow' : 'handheld', false, m.kind === 'wither_skeleton'))
+    // v31：左手的金子、身上的盔甲
+    if (m.gear?.off) b_materials.push(this.inHand(body.parts.get('left_arm')!, m.gear.off, 'item', true))
+    m.gear?.armor.forEach((st, i) => {
+      const name = st && armorTexture(st.item, i)
+      if (!name) return
+      const mat = overlayMaterial(this.texture({ texture: name, size: [64, 32], parts: ARMOR_LAYERS[i].parts }), overlay)
+      layers.push(mat)
+      const { parts } = this.buildModel({ texture: name, size: [64, 32], parts: ARMOR_LAYERS[i].parts }, mat)
+      for (const [part, o] of parts) body.parts.get(part)?.add(...o.children)
+    })
     outer.add(flip)
     this.group.add(outer)
-    return { root: outer, parts: body.parts, fur, materials: layers, extra: b_materials, furMaterial, overlay, flip }
+    return { root: outer, parts: body.parts, fur, materials: layers, extra: b_materials, furMaterial, overlay, flip, gear: gearKey(m) }
   }
 
-  /** 右手里的剑（v30，原版 ItemInHandLayer + item/handheld 的 thirdperson_righthand）；骷髅的手细，往外挪 1 像素。返回材质（要跟着受光照） */
-  private sword(arm: THREE.Object3D, item: string, thin: boolean): THREE.MeshBasicMaterial {
-    const mat = new THREE.MeshBasicMaterial({ map: stackTexture(this.textures, { item, count: 1 }, this.terrain), transparent: true, alphaTest: 0.1, side: THREE.DoubleSide })
+  /**
+   * 手里的东西（v30，原版 ItemInHandLayer + 物品模型的 thirdperson_righthand）：handheld 是剑、斧，item 是别的，弩有自己的摆法（v31）。
+   * 骷髅的手细，往外挪 1 像素。返回材质（要跟着受光照）
+   */
+  private inHand(arm: THREE.Object3D, st: ItemStack, how: keyof typeof IN_HAND, left: boolean, thin = false): THREE.MeshBasicMaterial {
+    const mat = new THREE.MeshBasicMaterial({ map: stackTexture(this.textures, st, this.terrain), transparent: true, alphaTest: 0.1, side: THREE.DoubleSide })
+    const { move, turn, size } = IN_HAND[how]
+    const side = left ? -1 : 1
     const deg = Math.PI / 180
     const at = new THREE.Matrix4().makeTranslation(thin ? 1 / 16 : 0, 0, 0)
     at.multiply(new THREE.Matrix4().makeRotationX(-90 * deg)).multiply(new THREE.Matrix4().makeRotationY(180 * deg))
-    at.multiply(new THREE.Matrix4().makeTranslation(1 / 16, 0.125, -0.625)).multiply(new THREE.Matrix4().makeTranslation(0, 0.25, 0.5 / 16))
-    at.multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, -90 * deg, 55 * deg, 'XYZ'))).multiply(new THREE.Matrix4().makeScale(0.85, 0.85, 0.85))
+    at.multiply(new THREE.Matrix4().makeTranslation(side / 16, 0.125, -0.625)).multiply(new THREE.Matrix4().makeTranslation((side * move[0]) / 16, move[1] / 16, move[2] / 16))
+    at.multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(turn[0] * deg, side * turn[1] * deg, side * turn[2] * deg, 'XYZ'))).multiply(new THREE.Matrix4().makeScale(size, size, size))
     // 两张贴在一起，侧面看也有一点厚度
     for (const z of [-0.5 / 16, 0.5 / 16]) {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, 0, z), mat)
@@ -270,6 +289,12 @@ export class MobRenderer {
     }
     for (const m of mobs) {
       let b = this.built.get(m)
+      // v31：捡了东西、换了装备
+      if (b && b.gear !== gearKey(m)) {
+        this.group.remove(b.root)
+        this.discard(b)
+        b = undefined
+      }
       if (!b) this.built.set(m, (b = this.build(m)))
       this.pose(m, b, t, lightmap)
     }
@@ -285,7 +310,9 @@ export class MobRenderer {
     const z = lerp(p.prevPos.z, p.pos.z)
     b.root.position.set(x, y, z)
     b.root.visible = !m.vitals.effects.has('invisibility') // v26：隐身的只看得见冒出来的颜色
-    const yaw = lerpDeg(m.prevYaw, m.yaw)
+    // v31：快要僵尸化的发抖（原版 LivingEntityRenderer.isShaking）
+    const shaking = (m instanceof PiglinKin || m instanceof Hoglin) && m.shaking
+    const yaw = lerpDeg(m.prevYaw, m.yaw) + (shaking ? Math.cos(m.vitals.tickCount * 3.25) * Math.PI * 0.4 : 0)
     b.root.rotation.set(0, 0, 0)
     b.root.rotateY(((180 - yaw) * Math.PI) / 180)
     if (m.dead) {
@@ -355,6 +382,20 @@ export class MobRenderer {
         for (const n of ['beak', 'red_thing']) parts.get(n)!.rotation.copy(head!.rotation)
       } else if (/^(zombie|skeleton|zombified_piglin|wither_skeleton)$/.test(m.kind)) {
         this.humanoid(parts, mon!, swing, pos, speed, age, t)
+      } else if (m instanceof PiglinKin) {
+        this.piglin(parts, m, swing, pos, speed, age, t)
+      } else if (m instanceof Hoglin || m instanceof Zoglin) {
+        // 原版 HoglinModel.setupAnim：平时低着头，撞人的时候往上一挑
+        const s = Math.sin(pos) * speed
+        parts.get('right_ear')!.rotation.z = -0.6981317 - s
+        parts.get('left_ear')!.rotation.z = 0.6981317 + s
+        const f = 1 - Math.abs(10 - 2 * m.ram) / 10
+        head!.rotation.x = HOGLIN_HEAD + (-0.34906584 - HOGLIN_HEAD) * f
+        const step = (phase: number) => Math.cos(pos + phase) * 1.2 * speed
+        parts.get('right_front_leg')!.rotation.x = step(0)
+        parts.get('left_front_leg')!.rotation.x = step(Math.PI)
+        parts.get('right_hind_leg')!.rotation.x = step(Math.PI)
+        parts.get('left_hind_leg')!.rotation.x = step(0)
       } else if (m.kind === 'spider') {
         this.spider(parts, pos, speed)
       } else if (m instanceof Witch) {
@@ -492,13 +533,7 @@ export class MobRenderer {
     // 走路时手前后摆（原版 cos(pos × 0.6662 + π) × 2 × speed × 0.5）
     ra.rotation.x = Math.cos(pos * 0.6662 + Math.PI) * speed
     la.rotation.x = Math.cos(pos * 0.6662) * speed
-    if (m.kind === 'zombified_piglin') {
-      // v30：耳朵一扇一扇（原版 AbstractPiglinModel.setupAnim）
-      const f = age * 0.1 + pos * 0.5
-      const k = 0.08 + speed * 0.4
-      parts.get('left_ear')!.rotation.z = -Math.PI / 6 - Math.cos(f * 1.2) * k
-      parts.get('right_ear')!.rotation.z = Math.PI / 6 + Math.cos(f) * k
-    }
+    if (m.kind === 'zombified_piglin') flapEars(parts, pos, speed, age)
     if (m.kind !== 'skeleton' && (m.kind !== 'wither_skeleton' || m.aggressive)) {
       // 原版 AnimationUtils.animateZombieArms
       const at = m.prevAttackAnim + (m.attackAnim - m.prevAttackAnim) * t
@@ -525,6 +560,52 @@ export class MobRenderer {
       ra.rotation.x = ra.rotation.x * 0.5 - Math.PI / 10
       bobArms(ra, la, age)
     }
+  }
+
+  /** 猪灵、蛮兵（v31，原版 PiglinModel.setupAnim） */
+  private piglin(parts: Map<string, THREE.Object3D>, m: PiglinKin, swing: (phase: number) => number, pos: number, speed: number, age: number, t: number): void {
+    const get = (n: string) => parts.get(n)!
+    const [head, body, ra, la] = [get('head'), get('body'), get('right_arm'), get('left_arm')]
+    flapEars(parts, pos, speed, age)
+    get('right_leg').rotation.x = swing(0)
+    get('left_leg').rotation.x = swing(Math.PI)
+    ra.rotation.x = Math.cos(pos * 0.6662 + Math.PI) * speed * (m.mainHand ? 0.5 : 1) - (m.mainHand ? Math.PI / 10 : 0)
+    la.rotation.x = Math.cos(pos * 0.6662) * speed
+    const pose = m instanceof Piglin ? m.pose : m.aggressive ? 'melee' : 'default'
+    const at = m.prevAttackAnim + ((m.attackAnim < m.prevAttackAnim ? 1 : m.attackAnim) - m.prevAttackAnim) * t
+    if (at > 0 && at < 1 && pose === 'melee') {
+      // 从上往下劈（原版 AnimationUtils.swingWeaponDown）
+      const f = Math.sin(at * Math.PI)
+      const f1 = Math.sin((1 - (1 - at) * (1 - at)) * Math.PI)
+      ra.rotation.set(-1.8849558 + Math.cos(age * 0.09) * 0.15 + f * 2.2 - f1 * 0.4, 0.15707964, 0)
+      la.rotation.set(Math.cos(age * 0.19) * 0.5 + f * 1.2 - f1 * 0.4, -0.15707964, 0)
+    } else if (pose === 'melee') ra.rotation.x = -1.8
+    else if (pose === 'crossbow_hold') {
+      ra.rotation.set(-Math.PI / 2 + head.rotation.x + 0.1, -0.3 + head.rotation.y, 0)
+      la.rotation.set(-1.5 + head.rotation.x, 0.6 + head.rotation.y, 0)
+      return
+    } else if (pose === 'crossbow_charge') {
+      const f = Math.min((m as Piglin).pulling + t, 25) / 25
+      ra.rotation.set(-0.97079635, -0.8, 0)
+      la.rotation.set(-0.97079635 + (-Math.PI / 2 + 0.97079635) * f, 0.4 + 0.45 * f, 0)
+      return
+    } else if (pose === 'admire') {
+      head.rotation.set(0.5, 0, 0)
+      la.rotation.set(-0.9, 0.5, 0)
+    } else if (pose === 'dance') {
+      const f = age / 60
+      const deg = Math.PI / 180
+      get('right_ear').rotation.z = Math.PI / 6 + deg * Math.sin(f * 30) * 10
+      get('left_ear').rotation.z = -Math.PI / 6 - deg * Math.cos(f * 30) * 10
+      head.position.x += Math.sin(f * 10) / 16
+      head.position.y += (Math.sin(f * 40) + 0.4) / 16
+      ra.rotation.z = deg * (70 + Math.cos(f * 40) * 10)
+      la.rotation.z = -ra.rotation.z
+      ra.position.y += (Math.sin(f * 40) * 0.5 - 0.5) / 16
+      la.position.y += (Math.sin(f * 40) * 0.5 + 0.5) / 16
+      body.position.y += (Math.sin(f * 40) * 0.35) / 16
+    }
+    bobArms(ra, la, age)
   }
 
   /** 女巫（v27，原版 WitchModel.setupAnim） */
@@ -641,6 +722,28 @@ function paintBow(): string {
     g.fillRect(1 + i - off, 14 - i - off, 1, 1)
   }
   return c.toDataURL()
+}
+
+/** 猪灵的耳朵一扇一扇（v30，原版 AbstractPiglinModel.setupAnim） */
+function flapEars(parts: Map<string, THREE.Object3D>, pos: number, speed: number, age: number): void {
+  const f = age * 0.1 + pos * 0.5
+  const k = 0.08 + speed * 0.4
+  parts.get('left_ear')!.rotation.z = -Math.PI / 6 - Math.cos(f * 1.2) * k
+  parts.get('right_ear')!.rotation.z = Math.PI / 6 + Math.cos(f) * k
+}
+
+/** 物品模型里的 display.thirdperson_righthand（1/16 格、度） */
+const IN_HAND = {
+  handheld: { move: [0, 4, 0.5], turn: [0, -90, 55], size: 0.85 },
+  item: { move: [0, 3, 1], turn: [0, 0, 0], size: 0.55 },
+  crossbow: { move: [2, 0.1, -3], turn: [-90, 0, -60], size: 0.9 }
+} as const
+/** 拿着、穿着什么（v31）：变了就重新搭模型 */
+const gearKey = (m: Mob): string => (m.gear ? [m.gear.main, m.gear.off, ...m.gear.armor].map((s) => (s ? iconKey(s) : '')).join() : '')
+/** 盔甲的贴图（原版 equipment/humanoid、humanoid_leggings）；头上戴的南瓜、头颅不画 */
+function armorTexture(item: string, slot: number): string | null {
+  const m = /^minecraft:(leather|chainmail|iron|golden|diamond|netherite|turtle)_(boots|leggings|chestplate|helmet)$/.exec(item)
+  return m && `entity/equipment/humanoid${slot === 1 ? '_leggings' : ''}/${{ golden: 'gold', turtle: 'turtle_scute' }[m[1]] ?? m[1]}`
 }
 
 /** 手臂随时间轻轻晃（原版 AnimationUtils.bobArms） */

@@ -28,7 +28,12 @@ const COLORS: Record<string, { base: RGB; parts?: Record<string, RGB> }> = {
   'entity/blaze': { base: [226, 140, 28] },
   // v30：僵尸猪灵：粉肉烂了一半、发绿，棕色的破衣服；凋灵骷髅：炭黑。岩浆怪、恶魂自己画
   'entity/piglin/zombified_piglin': { base: [222, 148, 136], parts: { body: [112, 78, 52], leg: [92, 64, 46] } },
-  'entity/skeleton/wither_skeleton': { base: [52, 52, 54] }
+  'entity/skeleton/wither_skeleton': { base: [52, 52, 54] },
+  // v31：猪灵：粉黄的皮肤，棕色的皮衣，腰上一圈金带子；蛮兵：黑皮衣。疣猪兽：粉褐色，背上灰黄的鬃毛；僵尸疣猪兽：发绿、露骨头
+  'entity/piglin/piglin': { base: [240, 178, 138], parts: { body: [126, 82, 48], leg: [92, 62, 44] } },
+  'entity/piglin/piglin_brute': { base: [226, 160, 122], parts: { body: [58, 46, 44], leg: [48, 40, 40] } },
+  'entity/hoglin/hoglin': { base: [192, 118, 92], parts: { mane: [214, 176, 112], right_horn: [232, 224, 196], left_horn: [232, 224, 196], leg: [150, 88, 72] } },
+  'entity/hoglin/zoglin': { base: [214, 142, 134], parts: { mane: [206, 170, 150], right_horn: [222, 214, 190], left_horn: [222, 214, 190], leg: [128, 146, 92] } }
 }
 
 /** 确定的杂色：同一个像素每次画出来一样 */
@@ -51,6 +56,13 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
         const k = Math.max(0, Math.min(1, a * 0.7))
         img.data.set([40 * k, 130 * k, 255 * k, 255], (y * w + x) * 4)
       }
+    g.putImageData(img, 0, 0)
+    return canvas as HTMLCanvasElement
+  }
+  // v31：盔甲
+  const armor = /^entity\/equipment\/humanoid(?:_leggings)?\/(\w+)$/.exec(def.texture)
+  if (armor) {
+    paintArmor(img, ARMOR_RGB[armor[1]] ?? [200, 200, 200], def.texture.includes('leggings'))
     g.putImageData(img, 0, 0)
     return canvas as HTMLCanvasElement
   }
@@ -102,9 +114,10 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
     for (const c of p.cubes) {
       const tiny = c[5] * c[6] * c[7] <= 3 // 角这种很小的块
       const color = tiny && style.parts?.horn ? style.parts.horn : pc
-      for (const f of cubeFaces(c)) rect(f.uvs[1][0], f.uvs[0][1], f.uvs[0][0], f.uvs[2][1], color, def.texture === 'entity/cow/cow' && !tiny ? [235, 235, 230] : def.texture === 'entity/piglin/zombified_piglin' && c[5] * c[6] * c[7] > 20 ? (pc === style.base ? [116, 150, 88] : [70, 52, 38]) : undefined)
+      for (const f of cubeFaces(c)) rect(f.uvs[1][0], f.uvs[0][1], f.uvs[0][0], f.uvs[2][1], color, def.texture === 'entity/cow/cow' && !tiny ? [235, 235, 230] : def.texture === 'entity/piglin/zombified_piglin' && c[5] * c[6] * c[7] > 20 ? (pc === style.base ? [116, 150, 88] : [70, 52, 38]) : def.texture === 'entity/hoglin/zoglin' && !tiny ? [126, 150, 92] : undefined)
     }
   }
+  if (/^entity\/piglin\/piglin/.test(def.texture)) goldBelt(set, def.texture.endsWith('brute'))
   if (def.texture === 'entity/blaze') blazeGlow(def, set)
   // v25：矿车：每块板四周一圈深色的边，中间两道横的凹槽
   if (def.texture === 'entity/minecart') minecartPlates(def, set)
@@ -198,6 +211,24 @@ function face(c: Cube, texture: string, set: (x: number, y: number, c: RGB, k?: 
     px([[8, 2]], [30, 24, 24])
     return
   }
+  if (texture.startsWith('entity/piglin/')) {
+    // 两只眼睛离得很开，眼白在外、眼珠在里
+    px([[0, 2], [9, 2]], [250, 250, 250])
+    px([[1, 2], [8, 2]], [30, 22, 20])
+    px([[0, 1], [1, 1], [8, 1], [9, 1]], [196, 132, 96])
+    if (texture.endsWith('brute')) px([[8, 0], [8, 1], [8, 3], [8, 4], [7, 4]], [168, 84, 72])
+    return
+  }
+  if (texture.startsWith('entity/hoglin/')) {
+    // 头是横着放的，眼睛在两侧靠后；正面是鼻子
+    px([[5, 2], [8, 2]], [70, 36, 32])
+    const [sx, sy] = [u, v + d]
+    for (const x of [sx + 13, u + d + w + 5]) {
+      set(x, sy + 1, [250, 250, 250])
+      set(x + 1, sy + 1, texture.endsWith('zoglin') ? [220, 60, 40] : [24, 18, 18])
+    }
+    return
+  }
   if (texture === 'entity/spider/spider') {
     spiderEyes(c, set)
     return
@@ -229,6 +260,44 @@ function face(c: Cube, texture: string, set: (x: number, y: number, c: RGB, k?: 
 }
 
 type Put = (x: number, y: number, c: RGB, k?: number) => void
+
+const ARMOR_RGB: Record<string, RGB> = { leather: [148, 92, 58], chainmail: [150, 150, 154], iron: [214, 214, 218], gold: [250, 214, 72], diamond: [92, 222, 210], netherite: [78, 70, 76], turtle_scute: [88, 176, 78] }
+/** 盔甲（v31）：头盔露出脸，胸甲、护腿、靴子各占身体贴图的一块；边上深一点。不该盖住的地方透明 */
+function paintArmor(img: ImageData, c: RGB, leggings: boolean): void {
+  const put = (x: number, y: number, k: number) => img.data.set([Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k), 255], (y * img.width + x) * 4)
+  const box = (x0: number, y0: number, x1: number, y1: number, skip: (x: number, y: number) => boolean = () => false) => {
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        if (skip(x, y)) continue
+        const edge = x === x0 || y === y0 || x === x1 - 1 || y === y1 - 1
+        put(x, y, (edge ? 0.72 : 1) * (0.9 + noise(x, y) * 0.16))
+      }
+  }
+  // 护腿那张：腰上一圈，整条腿
+  if (leggings) {
+    box(16, 27, 40, 32)
+    box(4, 16, 8, 20)
+    box(0, 20, 16, 29)
+    return
+  }
+  box(8, 0, 16, 8)
+  box(0, 8, 32, 13, (x, y) => x >= 9 && x < 15 && y >= 11)
+  box(0, 13, 32, 16, (x) => x >= 8 && x < 16)
+  box(20, 16, 28, 20)
+  box(16, 20, 40, 32, (x, y) => x > 21 && x < 26 && y < 21)
+  box(44, 16, 48, 20)
+  box(40, 20, 56, 26)
+  // 靴子只到小腿
+  box(0, 26, 16, 32)
+  box(8, 16, 12, 20)
+}
+/** 猪灵腰上的金带子、手腕上的金环 */
+function goldBelt(set: Put, brute: boolean): void {
+  const gold: RGB = [246, 206, 70]
+  for (let x = 16; x < 40; x++) for (const y of [28, 29]) set(x, y, gold, 0.85 + noise(x, y) * 0.25)
+  if (!brute) for (let i = 0; i < 6; i++) set(20 + i, 21 + i, gold)
+  else for (let x = 40; x < 56; x++) set(x, 28, gold)
+}
 
 /** 一个方块在贴图上的 6 个面：[左上角, 右下角] */
 function faceRects(c: Cube): [number, number, number, number][] {

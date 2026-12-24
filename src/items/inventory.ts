@@ -3,7 +3,7 @@ import { maxStack, type ItemStack } from './items'
 
 /** 两组东西能不能叠在一起：同一种物品，耐久也一样（v10.1：工具用过以后就不一样了）；v19：附魔、名字、修理费也要一样；v26：药水的种类也是 */
 export const sameItem = (a: ItemStack, b: ItemStack) =>
-  a.item === b.item && a.potion === b.potion && (a.damage ?? 0) === (b.damage ?? 0) && a.name === b.name && (a.repairCost ?? 0) === (b.repairCost ?? 0) && sameEnchants(a.ench, b.ench)
+  a.item === b.item && a.potion === b.potion && a.charged?.item === b.charged?.item && a.charged?.potion === b.charged?.potion && (a.damage ?? 0) === (b.damage ?? 0) && a.name === b.name && (a.repairCost ?? 0) === (b.repairCost ?? 0) && sameEnchants(a.ench, b.ench)
 
 function sameEnchants(a: ItemStack['ench'], b: ItemStack['ench']): boolean {
   if (a === b) return true
@@ -20,6 +20,7 @@ export function withCount(s: ItemStack, count: number): ItemStack {
   if (s.name !== undefined) out.name = s.name
   if (s.repairCost) out.repairCost = s.repairCost
   if (s.potion) out.potion = s.potion
+  if (s.charged) out.charged = s.charged
   return out
 }
 

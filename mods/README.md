@@ -221,7 +221,8 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `useCart` | 右键矿车，坐上去、打开箱子、加煤之前（v25） | `cart`（`type` `x` `y` `z`） `item` | 能：什么都不做 |
 | `spawn` | 要自己刷出一只怪物了（v27；刷怪蛋、`/summon`、存档里的不算） | `entity`（`'minecraft:slime'`……） `x y z` `spawner`（刷怪笼刷的是笼子的 `{ x, y, z }`，自己刷的是 `null`，v29） | 能：不刷 |
 | `teleport` | 要传送了：末影人躲东西、追人，紫颂果，末影珍珠（v27；`/tp` 不算） | `entity`（玩家是 `'minecraft:player'`） `from` `to`（各有 `x y z`） | 能：留在原地 |
-| `convert` | 一种生物要变成另一种：现在有猪被雷劈成僵尸猪灵（v30） | `from` `to`（`'minecraft:pig'`……） `x y z` | 能：不变，猪照常挨雷 |
+| `convert` | 一种生物要变成另一种：猪被雷劈成僵尸猪灵（v30），猪灵、蛮兵、疣猪兽离开下界 15 秒（v31） | `from` `to`（`'minecraft:pig'`……） `x y z` | 能：不变，猪照常挨雷；猪灵、疣猪兽要再待 15 秒才会又问一次 |
+| `barter` | 猪灵看完金锭，要扔东西回来了（v31） | `x y z`（猪灵在哪） `items`（扔什么，每个是 `{ id, count, potion }`，可以改、可以换掉） | 能：什么都不给 |
 | `deflect` | 恶魂的大火球要被打回去了（v30） | `x y z`（火球在哪） `by`（谁打的，`'minecraft:player'`……；发射器射的箭是 `null`） | 能：打不回去 |
 | `portal` | 门框里点着了火，要开传送门了（v28） | `x y z`（最小的角） `axis`（`'x'` 或 `'z'`） `width` `height` | 能：不开 |
 | `dimension` | 玩家、生物、掉落物要去另一个维度了（v28；死了回主世界重生不算） | `entity`（玩家是 `'minecraft:player'`，掉落物是 `'minecraft:item'`） `from` `to`（`'overworld'` `'nether'` `'end'`） | 能：留在这边 |
@@ -269,7 +270,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.world.weather`、`mc.world.setWeather(天气, tick 数?)` | 现在的天气，能写：`'clear'` `'rain'` `'thunder'`；时长不给就按原版的范围随机（v20） |
 | `mc.world.isRainingAt(x, y, z)` | 这一格淋不淋得到雨：在下雨、头顶没东西、不是下雪的地方（v20） |
 | `mc.world.strikeLightning(x, y, z, { visualOnly }?)` | 劈一道闪电；`visualOnly: true` 只有样子，不伤人不点火（v20） |
-| `mc.world.summon(生物, x, y, z, { size, carrying }?)` | 放一只生物：`pig` `cow` `sheep` `chicken` `zombie` `skeleton` `creeper` `spider`（v20），`slime` `witch` `enderman`（v27；`size` 是史莱姆多大，1..127；`carrying` 是末影人拿着的方块），`blaze`（v29），`zombified_piglin` `wither_skeleton` `magma_cube` `ghast`（v30；岩浆怪也能写 `size`），`tnt` 是点着的 TNT（v21），`minecart` `chest_minecart` `hopper_minecart` `furnace_minecart` `tnt_minecart` 是矿车（v25） |
+| `mc.world.summon(生物, x, y, z, { size, carrying }?)` | 放一只生物：`pig` `cow` `sheep` `chicken` `zombie` `skeleton` `creeper` `spider`（v20），`slime` `witch` `enderman`（v27；`size` 是史莱姆多大，1..127；`carrying` 是末影人拿着的方块），`blaze`（v29），`zombified_piglin` `wither_skeleton` `magma_cube` `ghast`（v30；岩浆怪也能写 `size`），`piglin` `piglin_brute` `hoglin` `zoglin`（v31），`tnt` 是点着的 TNT（v21），`minecart` `chest_minecart` `hopper_minecart` `furnace_minecart` `tnt_minecart` 是矿车（v25） |
 | `mc.world.explode(x, y, z, 威力?, { fire }?)` | 炸一下，威力默认 4（TNT），最大 32；`fire: true` 炸完点火（v21） |
 | `mc.world.fall(x, y, z)` | 让这一格往下掉，什么方块都行（箱子里的东西会没）；是空的、是水、没加载返回 `false`（v22） |
 | `mc.world.getItems(x, y, z)` | 箱子、熔炉、漏斗……里的东西：一格一个 `item` 或 `null`；大箱子是 54 格；不是容器返回 `null`（v22） |
@@ -305,6 +306,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | --- | --- |
 | `type`、`x y z`、`health`、`maxHealth` | 是什么、在哪、血量；读到的都是现在的 |
 | `baby`、`size` | 是不是小的；史莱姆、岩浆怪多大（别的是 `null`） |
+| `holding` | 右手拿着什么，空手是 `null`（v31） |
 | `hunting`、`removed` | 在不在追玩家；死了、不在了是 `true` |
 | `provoke()`、`calm()` | 惹它、让它算了。动物惹不起来，创造模式也惹不起来，返回 `false` |
 | `hurt(n)` | 掉 n 点血；刚挨过打的那半秒伤不到，返回 `false` |

@@ -284,6 +284,7 @@ export default class UI {
     const fx = potionLines(st)
     for (const l of fx) out.push(`<div class="fx ${EFFECTS[l.id]?.kind === 'bad' ? 'bad' : ''}">${esc(l.text)}</div>`)
     if (isPotionItem(st.item) && !fx.length) out.push('<div class="dim">没有效果</div>')
+    if (st.charged) out.push(`<div class="dim">上好弦了：${esc(stackName({ ...st.charged, count: 1 }))}</div>`) // v31
     const max = maxDamage(st.item)
     if (max && st.damage) out.push(`<div>耐久度 ${max - st.damage} / ${max}</div>`)
     return out.join('')
@@ -900,7 +901,7 @@ export default class UI {
 
     // v10：物品栏（背包的前 9 格）有变化时重画
     const inv = this.control.inventory.slots
-    const key = [...inv, ...this.control.inventory.armor].map((st) => (st ? `${st.item}*${st.count}*${st.damage ?? 0}*${st.name ?? ''}*${st.potion ?? ''}*${Object.entries(st.ench ?? {})}` : '')).join() + `|${this.control.cursor?.item}*${this.control.cursor?.count}|${this.control.slot}`
+    const key = [...inv, ...this.control.inventory.armor].map((st) => (st ? `${st.item}*${st.count}*${st.damage ?? 0}*${st.name ?? ''}*${st.potion ?? ''}*${st.charged?.item ?? ''}*${Object.entries(st.ench ?? {})}` : '')).join() + `|${this.control.cursor?.item}*${this.control.cursor?.count}|${this.control.slot}`
     if (key !== this.lastHotbar) {
       this.lastHotbar = key
       this.fillSlots(this.hotbar.querySelectorAll('.slot'), inv.slice(0, 9))

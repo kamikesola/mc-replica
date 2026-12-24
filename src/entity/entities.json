@@ -560,6 +560,103 @@
     "knockback_resistance": 0.0
    },
    "health": 10.0
+  },
+  "piglin": {
+   "width": 0.6,
+   "height": 1.95,
+   "eyeHeight": 1.79,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "piglin"
+   },
+   "attributes": {
+    "max_health": 16.0,
+    "movement_speed": 0.3499999940395355,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 5.0,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 16.0
+  },
+  "piglin_brute": {
+   "width": 0.6,
+   "height": 1.95,
+   "eyeHeight": 1.79,
+   "placement": "no_restrictions",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "any"
+   },
+   "attributes": {
+    "max_health": 50.0,
+    "movement_speed": 0.3499999940395355,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 7.0,
+    "armor": 0.0,
+    "follow_range": 12.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 50.0
+  },
+  "hoglin": {
+   "width": 1.3964844,
+   "height": 1.4,
+   "eyeHeight": 1.19,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "piglin"
+   },
+   "attributes": {
+    "max_health": 40.0,
+    "movement_speed": 0.30000001192092896,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 6.0,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 1.0,
+    "knockback_resistance": 0.6000000238418579
+   },
+   "health": 40.0
+  },
+  "zoglin": {
+   "width": 1.3964844,
+   "height": 1.4,
+   "eyeHeight": 1.19,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "any_light"
+   },
+   "fireImmune": true,
+   "attributes": {
+    "max_health": 40.0,
+    "movement_speed": 0.30000001192092896,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 6.0,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 1.0,
+    "knockback_resistance": 0.6000000238418579
+   },
+   "health": 40.0
   }
  },
  "arrow": {

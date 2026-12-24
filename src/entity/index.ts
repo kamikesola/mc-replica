@@ -6,6 +6,7 @@ import { maxDamage } from '../items/tools'
 import type { LootTables } from '../items/loot'
 import type { SpawnedMob } from './spawn'
 import { DYE, Mob, randomSheepColor, type MobSave, type MobWorld } from './mob'
+import { Piglin } from './piglins'
 import { Monster } from './monster'
 import { Arrow, type ArrowWorld } from './arrow'
 import { awardXp, ExperienceOrb, type OrbWorld } from './orb'
@@ -20,6 +21,7 @@ import { shouldDespawn, spawnMonsters, type NaturalWorld } from './natural'
 import { createMob, loadMob } from './bestiary'
 import { naturalSize, Slime } from './slime'
 import { HOLDING, isAnimalKind, type MobKind } from './types'
+import { Hoglin } from './hoglin'
 
 /**
  * 所有动物（v11）：生成、每 tick、按区块存取、掉东西。
@@ -80,6 +82,8 @@ export class EntityManager {
       cartWorld?(): Omit<CartWorld, 'carts' | 'bodies' | 'eject'> & { player(): CartBody | null; ejectPlayer(c: Minecart): void }
       /** v11.1：刷怪要的世界；返回 null 就不刷（比如还没出生） */
       natural?(): NaturalWorld | null
+      /** v31：一只生物要变成别的了（离开下界的猪灵、疣猪兽）；返回 false 就不变（mod 拦下了） */
+      mayConvert?(m: Mob, to: MobKind): boolean
     }
   ) {}
 
@@ -130,6 +134,7 @@ export class EntityManager {
     const m = createMob(kind, x, y, z, yaw)
     if (kind === 'sheep') m.color = randomSheepColor()
     if (m instanceof Slime) m.setSize(naturalSize(Math.random))
+    m.outfit(Math.random)
     this.mobs.push(m)
     return m
   }
@@ -139,8 +144,11 @@ export class EntityManager {
     this.touched.add(chunkKey(m.pos))
   }
 
-  /** v30：猪被雷劈成僵尸猪灵（原版 Mob.convertTo）：原地换一只，大小不变，不会自己消失 */
-  convert(m: Mob, kind: MobKind): Mob {
+  /**
+   * v30：猪被雷劈成僵尸猪灵（原版 Mob.convertTo）：原地换一只，大小不变；kept：以后不会自己消失。
+   * v31：手里、身上的东西带过去，背包里的掉在地上
+   */
+  convert(m: Mob, kind: MobKind, kept = true): Mob {
     const o = createMob(kind, m.pos.x, m.pos.y, m.pos.z, m.yaw)
     o.headYaw = o.prevHeadYaw = m.headYaw
     if (m.isBaby) {
@@ -149,7 +157,16 @@ export class EntityManager {
     }
     o.vitals.absorption = m.vitals.absorption
     for (const [k, e] of m.vitals.effects) o.vitals.effects.set(k, e)
-    o.kept = true
+    o.kept = kept
+    if (m.gear) {
+      o.gear = { ...m.gear }
+      // 正看着的金子掉在地上（原版 PiglinAi.cancelAdmiring）
+      if (m.gear.off && m instanceof Piglin && m.admiring) {
+        this.spawnAt(m.pos, m.gear.off)
+        o.gear.off = null
+      }
+    }
+    for (const st of m.belongings) this.spawnAt(m.pos, st)
     this.mobs = this.mobs.map((x) => (x === m ? o : x))
     this.touched.add(chunkKey(m.pos))
     return o
@@ -201,7 +218,7 @@ export class EntityManager {
         if (m.killedByPlayer) this.dropXp(m.pos.x, m.pos.y, m.pos.z, m.xpReward(world.random))
       }
       // 怪物离远了、和平模式：消失（v11.1）
-      if (m instanceof Monster && !m.dead && !m.removed && world.hostile && !(m.persistent && world.hostile.difficulty !== 'peaceful') && shouldDespawn(m, world.player, world.hostile.difficulty, world.random)) m.removed = true
+      if (m instanceof Monster && !m.dead && !m.removed && world.hostile && shouldDespawn(m, world.player, world.hostile.difficulty, world.random)) m.removed = true
       if (m.removed) {
         if (m.dead) {
           alive.push(...m.offspring(world.random)) // v27：史莱姆分裂
@@ -215,6 +232,16 @@ export class EntityManager {
       alive.push(m)
     }
     this.mobs = alive
+    // v31：离开下界的猪灵、疣猪兽变了；刚变过去有 10 秒反胃
+    for (const m of alive) {
+      if (!m.becoming || m.dead) continue
+      const to = m.becoming
+      if (this.env.mayConvert?.(m, to) === false) {
+        m.stay()
+        continue
+      }
+      this.convert(m, to, m.kept).vitals.addEffect('nausea', 0, 200)
+    }
     this.tickCarts()
 
     // v11.1：箭
@@ -472,7 +499,7 @@ export class EntityManager {
 
   /** 死了：按战利品表掉东西（没有战利品表时用一张最简单的表代替） */
   private async dropLoot(m: Mob): Promise<void> {
-    if (m.isBaby && !(m instanceof Monster)) return // 幼崽不掉东西（原版 Animal 的 shouldDropLoot；小僵尸照样掉）
+    if (m.isBaby && (!(m instanceof Monster) || m instanceof Hoglin)) return // 幼崽不掉东西（原版 Animal 的 shouldDropLoot；小僵尸照样掉）
     const ctx = { kind: m.kind, onFire: m.onFire, color: DYE[m.color], sheared: m.sheared, killedByPlayer: m.killedByPlayer, weapon: m.hitWith?.weapon, melee: m.hitWith?.melee, size: m instanceof Slime ? m.size : undefined }
     let stacks: ItemStack[] | null = null
     const loot = this.env.loot
@@ -481,8 +508,7 @@ export class EntityManager {
       stacks = loot.tables.entityDrops(`minecraft:entities/${m.kind}`, ctx)
     }
     stacks ??= fallbackDrops(m)
-    const held = heldDrop(m, Math.random)
-    if (held) stacks.push(held)
+    stacks.push(...gearDrops(m, Math.random))
     for (const st of stacks) this.spawnAt(m.pos, st)
   }
 
@@ -624,6 +650,9 @@ function fallbackDrops(m: Mob): ItemStack[] {
   }
   if (m.kind === 'magma_cube' && !(m as Slime).tiny) out.push({ item: 'minecraft:magma_cream', count: n(-2, 1) })
   if (m.kind === 'ghast') out.push({ item: 'minecraft:ghast_tear', count: n(0, 1) }, { item: 'minecraft:gunpowder', count: n(0, 2) })
+  // v31：猪灵只掉身上的（gearDrops）
+  if (m.kind === 'hoglin') out.push({ item: meat('minecraft:porkchop', 'minecraft:cooked_porkchop'), count: n(2, 4) }, { item: 'minecraft:leather', count: n(0, 1) })
+  if (m.kind === 'zoglin') out.push({ item: 'minecraft:rotten_flesh', count: n(1, 3) })
   return out.filter((s) => s.count > 0)
 }
 
@@ -631,12 +660,22 @@ function fallbackDrops(m: Mob): ItemStack[] {
  * 手里的东西（v30，原版 Mob.dropCustomDeathLoot）：被玩家打死的 8.5% 掉下来，抢夺每级多 1%；多半快坏了。
  * 损耗 = 耐久 − 随机(1 + 随机(耐久 − 3))
  */
-export function heldDrop(m: Pick<Mob, 'kind' | 'killedByPlayer' | 'hitWith'>, random: () => number): ItemStack | null {
-  const item = HOLDING[m.kind]
+export function heldDrop(m: Pick<Mob, 'kind' | 'killedByPlayer' | 'hitWith'>, random: () => number, held?: ItemStack): ItemStack | null {
+  const item = held?.item ?? HOLDING[m.kind]
   if (!item || !m.killedByPlayer || random() >= 0.085 + enchantLevel(m.hitWith?.weapon ?? null, 'looting') * 0.01) return null
   const max = maxDamage(item)
+  if (!max) return held ?? { item, count: 1 }
   const k = Math.floor(random() * Math.max(max - 3, 1))
-  return { item, count: 1, damage: max - Math.floor(random() * (1 + k)) }
+  return { ...held, item, count: 1, damage: max - Math.floor(random() * (1 + k)) }
+}
+/** v31：身上所有的：捡来的一定掉、原样掉；自己带的和 heldDrop 一样看运气；背包里的全掉 */
+export function gearDrops(m: Mob, random: () => number): ItemStack[] {
+  const g = m.gear
+  if (!g) return [heldDrop(m, random)].filter((s) => s !== null)
+  const out: (ItemStack | null)[] = []
+  const slots = [['main', g.main], ['off', g.off], ...g.armor.map((s, i) => [i, s] as const)] as [keyof typeof g.sure, ItemStack | null][]
+  for (const [k, st] of slots) if (st) out.push(g.sure[k] ? st : heldDrop(m, random, st))
+  return [...out.filter((s) => s !== null), ...m.belongings]
 }
 
 /** 射线和盒子求交（slab 法），返回距离；起点在盒子里返回 0 */

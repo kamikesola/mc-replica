@@ -177,6 +177,7 @@ function spawnInChunk(w: NaturalWorld, cx: number, cz: number, out: Monster[], f
         }
       }
       if (m instanceof Slime) m.setSize(naturalSize(w.random, specialMultiplier(w.hostile)))
+      m.outfit(w.random)
       if (w.allow?.(m) === false) continue
       out.push(m)
       w.mobs.push(m)
@@ -211,17 +212,17 @@ function validPosition(w: NaturalWorld, type: MonsterKind, x: number, y: number,
 }
 
 /** 要不要看“走路价值”（原版 PathfinderMob.checkSpawnRules）：史莱姆、岩浆怪、恶魂不是走路的，不看 */
-export const walks = (type: MobKind): boolean => type !== 'slime' && type !== 'magma_cube' && type !== 'ghast'
+export const walks = (type: MobKind): boolean => type !== 'slime' && type !== 'magma_cube' && type !== 'ghast' && type !== 'hoglin'
 
 /**
  * v30：不看亮度、自己有一条规矩的（原版各自的 checkXxxSpawnRules）；别的返回 null。below：脚下那一格
- *   岩浆怪：哪儿都行；恶魂：二十分之一；僵尸猪灵：脚下不是下界疣块（绯红森林的树顶）
+ *   岩浆怪：哪儿都行；恶魂：二十分之一；僵尸猪灵、猪灵、疣猪兽：脚下不是下界疣块（绯红森林的树顶）
  * 恶魂还要“脚下能站”，自然刷的时候前面查过了；刷怪笼不查
  */
 export function freeRule(rule: string, below: number, random: () => number): boolean | null {
   if (rule === 'any') return true
   if (rule === 'ghast') return Math.floor(random() * 20) === 0
-  if (rule === 'zombified_piglin') return NAME_BY_STATE[below] !== 'minecraft:nether_wart_block'
+  if (rule === 'zombified_piglin' || rule === 'piglin') return NAME_BY_STATE[below] !== 'minecraft:nether_wart_block'
   return null
 }
 
@@ -252,8 +253,8 @@ function obstructionFree(w: NaturalWorld, m: Monster): boolean {
 
 /** 原版 Mob.checkDespawn（只管怪物：动物不会消失）。返回 true 表示这只该消失了 */
 export function shouldDespawn(m: Monster, player: { x: number; y: number; z: number } | null, difficulty: Difficulty, random: () => number): boolean {
-  if (difficulty === 'peaceful') return true
-  if (!player) return false
+  if (difficulty === 'peaceful' && !m.peaceable) return true
+  if (m.persistent || !player) return false
   const d2 = (m.pos.x - player.x) ** 2 + (m.pos.y - player.y) ** 2 + (m.pos.z - player.z) ** 2
   if (d2 > 128 * 128) return true
   if (m.noActionTime > 600 && Math.floor(random() * 800) === 0 && d2 > 32 * 32) return true

@@ -914,6 +914,25 @@ const soulSand = (c: Canvas, r: () => number) => {
 }
 const basaltSide = (c: Canvas, r: () => number) => c.fill((x) => shade(hex(0x4a4a50), (x % 4 === 0 ? 0.75 : 1) * (0.9 + r() * 0.15)))
 const basaltTop = (c: Canvas, r: () => number) => c.fill((x, y) => shade(hex(0x5a5a60), (Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)) % 3 < 1 ? 0.8 : 1) * (0.92 + r() * 0.1)))
+/** 金属块、宝石块（v31）：四周一圈亮边、暗边，中间斜着几道反光 */
+const metalBlock = (light: number, base: number, dark: number) => (c: Canvas, r: () => number) =>
+  c.fill((x, y) => {
+    if (x === 0 || y === 0) return shade(hex(light), 0.98 + r() * 0.04)
+    if (x === 15 || y === 15) return shade(hex(dark), 0.95 + r() * 0.08)
+    const d = (x + y) % 11
+    return shade(mix(hex(base), hex(light), d < 2 ? 0.55 : d === 2 ? 0.25 : 0), 0.97 + r() * 0.05)
+  })
+/** 哭泣的黑曜石（v31）：黑曜石上一道道紫色的裂纹 */
+const cryingObsidian = (c: Canvas, r: () => number) => {
+  obsidian(c, r)
+  const { edge } = voronoi(6, r)
+  for (let y = 0; y < TEX; y++) for (let x = 0; x < TEX; x++) if (edge[y * TEX + x] < 0.8 && r() < 0.6) c.set(x, y, mix(hex(0x5a0ec8), hex(0xb45cff), r()))
+}
+/** 镶金黑石（v31） */
+const gildedBlackstone = (c: Canvas, r: () => number) => {
+  rocky(0x2a2428, 0.8, 1.25)(c, r)
+  blotches(c, () => shade(hex(0xeab838), 0.8 + r() * 0.35), 9, 4, r)
+}
 const netherOre = (color: number) => (c: Canvas, r: () => number) => {
   netherrack(c, r)
   for (let i = 0; i < 6; i++) {
@@ -1504,6 +1523,13 @@ export const PAINTERS = {
   bed_top_foot: bedTopFoot,
   bed_side: bedSide,
   ladder,
+  // v31
+  gold_block: metalBlock(0xfff39a, 0xf6cf3c, 0xc48a1e),
+  iron_block: metalBlock(0xf4f4f4, 0xdcdcdc, 0xa4a4a4),
+  diamond_block: metalBlock(0xc4fff6, 0x62e2d8, 0x2c9e9a),
+  raw_gold_block: rocky(0xdca032, 0.78, 1.25),
+  crying_obsidian: cryingObsidian,
+  gilded_blackstone: gildedBlackstone,
   // v25
   rail: rail(0xa8a8ac),
   rail_corner: railCorner,

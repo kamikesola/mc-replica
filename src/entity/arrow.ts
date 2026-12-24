@@ -76,6 +76,9 @@ export class Arrow {
   weapon: ItemStack | null = null
   /** 箭在着火（v19：火矢）：射中的也着火 5 秒 */
   burning = false
+  /** v31：穿透：还能打中几只（弩的附魔，等级 + 1）；已经打中过的不再打 */
+  pierce = 0
+  private readonly pierced = new Set<ArrowTarget>()
   /** v26：药箭（捡回来还是它；插在地里半分钟药就没了） */
   tip: ItemStack | null = null
 
@@ -150,12 +153,16 @@ export class Arrow {
     }
     const block = clipBlocks(world.shape, from, to)
     const end = block ? { x: block.x, y: block.y, z: block.z } : to
-    const hit = this.findTarget(world, from, end)
-
+    let hit = this.findTarget(world, from, end)
+    // v31：穿透的箭打中了接着飞，同一 tick 可能打中好几只
+    while (hit && this.pierce > 0 && !this.removed) {
+      this.hitTarget(hit.target)
+      hit = this.removed ? null : this.findTarget(world, hit.at, end)
+    }
     if (hit) {
       this.pos = hit.at
       this.hitTarget(hit.target)
-    } else {
+    } else if (!this.removed) {
       this.pos = end
       if (block) this.hitBlock(block.bx, block.by, block.bz, world.block(block.bx, block.by, block.bz), world)
     }
@@ -200,7 +207,7 @@ export class Arrow {
     let best: { target: ArrowTarget; at: Vec3 } | null = null
     let bestT = Infinity
     for (const t of world.targets()) {
-      if (t === this.owner && !this.leftOwner) continue
+      if ((t === this.owner && !this.leftOwner) || this.pierced.has(t)) continue
       const h = t.width / 2 + 0.3
       const box = new AABB(t.pos.x - h, t.pos.y - 0.3, t.pos.z - h, t.pos.x + h, t.pos.y + t.height + 0.3, t.pos.z + h)
       const k = boxContains(box, from) ? 0 : segmentBox(from, dx, dy, dz, box)
@@ -213,6 +220,13 @@ export class Arrow {
   }
 
   private hitTarget(t: ArrowTarget): void {
+    if (this.pierce > 0) {
+      if (this.pierced.size > this.pierce) {
+        this.removed = true
+        return
+      }
+      this.pierced.add(t)
+    }
     const v = this.velocity
     // 原版：速度的长度先变成 float，再乘基础伤害（double），向上取整
     const base = this.weapon ? enchantDamage(this.weapon, this.baseDamage, this.context(t.kind)) : this.baseDamage
@@ -222,7 +236,7 @@ export class Arrow {
     if (hurt === 'missed') return
     if (hurt) {
       if (this.tip && t.vitals) tipHit(t.vitals, this.tip)
-      this.removed = true
+      if (this.pierce <= 0) this.removed = true
       return
     }
     // 没伤到（原版 deflect：速度 × -0.1，转 180°）

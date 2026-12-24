@@ -161,9 +161,10 @@ export function enchantWithLevels(r: Omit<TableRandom, 'setSeed'>, st: ItemStack
   return applyTable(st, selectEnchantments(r, st, level, LOOT_POOL).map(([e, l]) => [e.id, l]))
 }
 
-/** 随便来一种附魔（v29，原版 EnchantRandomlyFunction，战利品箱里的附魔书）：书什么都行，别的只要用得上的 */
-export function enchantRandomly(r: Pick<TableRandom, 'nextInt'>, st: ItemStack): ItemStack {
-  const pool = LOOT_POOL.filter((e) => st.item === BOOK || e.supported.has(st.item))
+/** 随便来一种附魔（v29，原版 EnchantRandomlyFunction，战利品箱里的附魔书）：书什么都行，别的只要用得上的。options：只在这几种里挑（v31，猪灵换来的灵魂疾行） */
+export function enchantRandomly(r: Pick<TableRandom, 'nextInt'>, st: ItemStack, options?: string | string[]): ItemStack {
+  const from = options === undefined || String(options).startsWith('#') ? LOOT_POOL : [options].flat().map((id) => ENCHANTMENTS.get(ns(id))).filter((e): e is Enchantment => !!e)
+  const pool = from.filter((e) => st.item === BOOK || e.supported.has(st.item))
   if (!pool.length) return st
   const e = pool[r.nextInt(pool.length)]
   const level = e.maxLevel > 1 ? 1 + r.nextInt(e.maxLevel) : 1

@@ -19,6 +19,7 @@
  *   mc.on('useCart', ...)                            右键矿车，坐上去、打开箱子之前：cancel 就不做（v25）
  *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）；刷怪笼刷的 e.spawner 是笼子的位置（v29）
  *   mc.on('convert', ...)                            一种生物要变成另一种（猪被雷劈成僵尸猪灵）：e.from、e.to、e.x / y / z，cancel 就不变（v30）
+ *   mc.on('barter', ...)                             猪灵看完金锭，要扔东西回来了：e.x / y / z、e.items（能改），cancel 就什么都没有（v31）
  *   mc.on('deflect', ...)                            恶魂的大火球要被打回去了：e.x / y / z、e.by，cancel 就打不回去（v30）
  *   mc.on('teleport', ...)                           末影人、紫颂果、末影珍珠要传送了：e.entity、e.from、e.to，cancel 就不去（v27）
  *   mc.on('portal', ...)                             门框里点着了火、要开传送门：e.x / y / z / axis / width / height，cancel 就不开（v28）
@@ -97,6 +98,8 @@ export interface MobHandle {
   readonly baby: boolean
   /** 史莱姆、岩浆怪多大；别的是 null */
   readonly size: number | null
+  /** 右手拿着什么（v31）；空手是 null */
+  readonly holding: string | null
   /** 正在追玩家 */
   readonly hunting: boolean
   readonly removed: boolean
@@ -229,6 +232,7 @@ export interface ScriptEvents {
   /** v27：自然刷出来的怪物（刷怪蛋、/summon 不算）；v29：刷怪笼刷的也算，spawner 是笼子的位置，不是笼子刷的就是 null */
   spawn: Cancellable & { entity: string; x: number; y: number; z: number; spawner: { x: number; y: number; z: number } | null }
   /** v30：(x, y, z) 是它在哪；by 是谁打的（'minecraft:player'……），发射器射的箭是 null */
+  barter: Cancellable & { x: number; y: number; z: number; items: ItemInfo[] }
   convert: Cancellable & { from: string; to: string; x: number; y: number; z: number }
   deflect: Cancellable & { x: number; y: number; z: number; by: string | null }
   teleport: Cancellable & { entity: string; from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number } }
@@ -257,7 +261,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect']
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter']
 
 // ---------------------------------------------------------------- 工具
 

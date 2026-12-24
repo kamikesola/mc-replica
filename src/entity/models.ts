@@ -60,6 +60,27 @@ function humanoid(texture: string, size: [number, number], thin: boolean): Model
   }
 }
 
+/** 原版 PiglinModel（v30）：猪灵的头（鼻子、两颗獠牙、两只耳朵），身子和玩家一样；外面那层是衣服（没有资源包时不画）。三种猪灵只是贴图不一样（v31） */
+const piglin = (texture: string): ModelDef => ({
+  texture,
+  size: [64, 64],
+  parts: [
+    { name: 'head', pivot: [0, 0, 0], cubes: [[0, 0, -5, -8, -4, 10, 8, 8], [31, 1, -2, -4, -5, 4, 4, 1], [2, 4, 2, -2, -5, 1, 2, 1], [2, 0, -3, -2, -5, 1, 2, 1]] },
+    { name: 'left_ear', parent: 'head', pivot: [4.5, -6, 0], rot: [0, 0, -Math.PI / 6], cubes: [[51, 6, 0, 0, -2, 1, 5, 4]] },
+    { name: 'right_ear', parent: 'head', pivot: [-4.5, -6, 0], rot: [0, 0, Math.PI / 6], cubes: [[39, 6, -1, 0, -2, 1, 5, 4]] },
+    { name: 'body', pivot: [0, 0, 0], cubes: [[16, 16, -4, 0, -2, 8, 12, 4]] },
+    { name: 'jacket', parent: 'body', pivot: [0, 0, 0], cubes: [[16, 32, -4, 0, -2, 8, 12, 4, 0.25]] },
+    { name: 'right_arm', pivot: [-5, 2, 0], cubes: [[40, 16, -3, -2, -2, 4, 12, 4]] },
+    { name: 'right_sleeve', parent: 'right_arm', pivot: [0, 0, 0], cubes: [[40, 32, -3, -2, -2, 4, 12, 4, 0.25]] },
+    { name: 'left_arm', pivot: [5, 2, 0], cubes: [[32, 48, -1, -2, -2, 4, 12, 4]] },
+    { name: 'left_sleeve', parent: 'left_arm', pivot: [0, 0, 0], cubes: [[48, 48, -1, -2, -2, 4, 12, 4, 0.25]] },
+    { name: 'right_leg', pivot: [-1.9, 12, 0], cubes: [[0, 16, -2, 0, -2, 4, 12, 4]] },
+    { name: 'right_pants', parent: 'right_leg', pivot: [0, 0, 0], cubes: [[0, 32, -2, 0, -2, 4, 12, 4, 0.25]] },
+    { name: 'left_leg', pivot: [1.9, 12, 0], cubes: [[16, 48, -2, 0, -2, 4, 12, 4]] },
+    { name: 'left_pants', parent: 'left_leg', pivot: [0, 0, 0], cubes: [[0, 48, -2, 0, -2, 4, 12, 4, 0.25]] }
+  ]
+})
+
 const Q = Math.PI / 4
 const E = Math.PI / 8
 /** 原版 SpiderModel：8 条腿，每条 16×2×2，右边朝 -x 伸、左边朝 +x 伸（镜像），初始角度按位置张开 */
@@ -67,6 +88,26 @@ function spiderLeg(name: string, x: number, z: number, rz: number, ry: number): 
   const right = x < 0
   return { name, pivot: [x, 15, z], rot: [0, ry, rz], cubes: [right ? [18, 0, -15, -1, -1, 16, 2, 2] : [18, 0, -1, -1, -1, 16, 2, 2, 0, true]] }
 }
+
+/** 低着头的角度 */
+export const HOGLIN_HEAD = 0.87266463
+const hoglin = (texture: string): ModelDef => ({
+  texture,
+  size: [128, 64],
+  parts: [
+    { name: 'body', pivot: [0, 7, 0], cubes: [[1, 1, -8, -7, -13, 16, 14, 26]] },
+    { name: 'mane', parent: 'body', pivot: [0, -14, -5], cubes: [[90, 33, 0, 0, -9, 0, 10, 19, 0.001]] },
+    { name: 'head', pivot: [0, 2, -12], rot: [HOGLIN_HEAD, 0, 0], cubes: [[61, 1, -7, -3, -19, 14, 6, 19]] },
+    { name: 'right_ear', parent: 'head', pivot: [-6, -2, -3], rot: [0, 0, -0.6981317], cubes: [[1, 1, -6, -1, -2, 6, 1, 4]] },
+    { name: 'left_ear', parent: 'head', pivot: [6, -2, -3], rot: [0, 0, 0.6981317], cubes: [[1, 6, 0, -1, -2, 6, 1, 4]] },
+    { name: 'right_horn', parent: 'head', pivot: [-7, 2, -12], cubes: [[10, 13, -1, -11, -1, 2, 11, 2]] },
+    { name: 'left_horn', parent: 'head', pivot: [7, 2, -12], cubes: [[1, 13, -1, -11, -1, 2, 11, 2]] },
+    { name: 'right_front_leg', pivot: [-4, 10, -8.5], cubes: [[66, 42, -3, 0, -3, 6, 14, 6]] },
+    { name: 'left_front_leg', pivot: [4, 10, -8.5], cubes: [[41, 42, -3, 0, -3, 6, 14, 6]] },
+    { name: 'right_hind_leg', pivot: [-5, 13, 10], cubes: [[21, 45, -2.5, 0, -2.5, 5, 11, 5]] },
+    { name: 'left_hind_leg', pivot: [5, 13, 10], cubes: [[0, 45, -2.5, 0, -2.5, 5, 11, 5]] }
+  ]
+})
 
 export const MODELS: Record<MobKind, ModelDef> = {
   // 原版 PigModel：腿高 6，头上多一个鼻子
@@ -202,26 +243,12 @@ export const MODELS: Record<MobKind, ModelDef> = {
       ...Array.from({ length: 12 }, (_, i): PartDef => ({ name: `rod${i}`, pivot: [0, 0, 0], cubes: [[0, 16, 0, 0, 0, 2, 8, 2]] }))
     ]
   },
-  // v30：原版 PiglinModel：猪灵的头（鼻子、两颗獠牙、两只耳朵），身子和玩家一样；外面那层是衣服（没有资源包时不画）
-  zombified_piglin: {
-    texture: 'entity/piglin/zombified_piglin',
-    size: [64, 64],
-    parts: [
-      { name: 'head', pivot: [0, 0, 0], cubes: [[0, 0, -5, -8, -4, 10, 8, 8], [31, 1, -2, -4, -5, 4, 4, 1], [2, 4, 2, -2, -5, 1, 2, 1], [2, 0, -3, -2, -5, 1, 2, 1]] },
-      { name: 'left_ear', parent: 'head', pivot: [4.5, -6, 0], rot: [0, 0, -Math.PI / 6], cubes: [[51, 6, 0, 0, -2, 1, 5, 4]] },
-      { name: 'right_ear', parent: 'head', pivot: [-4.5, -6, 0], rot: [0, 0, Math.PI / 6], cubes: [[39, 6, -1, 0, -2, 1, 5, 4]] },
-      { name: 'body', pivot: [0, 0, 0], cubes: [[16, 16, -4, 0, -2, 8, 12, 4]] },
-      { name: 'jacket', parent: 'body', pivot: [0, 0, 0], cubes: [[16, 32, -4, 0, -2, 8, 12, 4, 0.25]] },
-      { name: 'right_arm', pivot: [-5, 2, 0], cubes: [[40, 16, -3, -2, -2, 4, 12, 4]] },
-      { name: 'right_sleeve', parent: 'right_arm', pivot: [0, 0, 0], cubes: [[40, 32, -3, -2, -2, 4, 12, 4, 0.25]] },
-      { name: 'left_arm', pivot: [5, 2, 0], cubes: [[32, 48, -1, -2, -2, 4, 12, 4]] },
-      { name: 'left_sleeve', parent: 'left_arm', pivot: [0, 0, 0], cubes: [[48, 48, -1, -2, -2, 4, 12, 4, 0.25]] },
-      { name: 'right_leg', pivot: [-1.9, 12, 0], cubes: [[0, 16, -2, 0, -2, 4, 12, 4]] },
-      { name: 'right_pants', parent: 'right_leg', pivot: [0, 0, 0], cubes: [[0, 32, -2, 0, -2, 4, 12, 4, 0.25]] },
-      { name: 'left_leg', pivot: [1.9, 12, 0], cubes: [[16, 48, -2, 0, -2, 4, 12, 4]] },
-      { name: 'left_pants', parent: 'left_leg', pivot: [0, 0, 0], cubes: [[0, 48, -2, 0, -2, 4, 12, 4, 0.25]] }
-    ]
-  },
+  zombified_piglin: piglin('entity/piglin/zombified_piglin'),
+  piglin: piglin('entity/piglin/piglin'),
+  piglin_brute: piglin('entity/piglin/piglin_brute'),
+  // v31：原版 HoglinModel：背上一片鬃毛，头往下低着，两只耳朵、两根獠牙；前腿比后腿粗
+  hoglin: hoglin('entity/hoglin/hoglin'),
+  zoglin: hoglin('entity/hoglin/zoglin'),
   // v30：和骷髅一个模型，画的时候大 1.2 倍
   wither_skeleton: humanoid('entity/skeleton/wither_skeleton', [64, 32], true),
   // v30：原版 LavaSlimeModel：8 片叠在一起，跳起来一片片分开，露出里面的芯
@@ -249,6 +276,23 @@ export const MODELS: Record<MobKind, ModelDef> = {
 
 /** 恶魂蓄力、开火时换的脸（v30） */
 export const GHAST_SHOOTING: ModelDef = { ...MODELS.ghast, texture: 'entity/ghast/ghast_shooting' }
+
+/**
+ * 穿在身上的盔甲（v31，原版 HumanoidArmorModel）：和身子一样的方块往外鼓。护腿在里层（0.5），别的在外层（1），两张贴图。
+ * 顺序和装备栏一样：脚、腿、胸、头
+ */
+export const ARMOR_LAYERS: { inner: boolean; parts: PartDef[] }[] = (() => {
+  const g = (inner: boolean) => (inner ? 0.5 : 1)
+  const leg = (left: boolean, i: boolean): PartDef => ({ name: left ? 'left_leg' : 'right_leg', pivot: [0, 0, 0], cubes: [[0, 16, -2, 0, -2, 4, 12, 4, g(i) - 0.1, left]] })
+  const body = (i: boolean): PartDef => ({ name: 'body', pivot: [0, 0, 0], cubes: [[16, 16, -4, 0, -2, 8, 12, 4, g(i)]] })
+  const arm = (left: boolean): PartDef => ({ name: left ? 'left_arm' : 'right_arm', pivot: [0, 0, 0], cubes: [[40, 16, left ? -1 : -3, -2, -2, 4, 12, 4, 1, left]] })
+  return [
+    { inner: false, parts: [leg(false, false), leg(true, false)] },
+    { inner: true, parts: [body(true), leg(false, true), leg(true, true)] },
+    { inner: false, parts: [body(false), arm(false), arm(true)] },
+    { inner: false, parts: [{ name: 'head', pivot: [0, 0, 0], cubes: [[0, 0, -4, -8, -4, 8, 8, 8, 1.1]] }] } // 猪灵的头宽 10 格，套 1 格的话正好贴在一起，会闪
+  ]
+})()
 
 /** 画的时候放大多少（v30，原版 WitherSkeletonRenderer 1.2、GhastModel 4.5）；碰撞箱在 entities.json 里，本来就是大的 */
 export const MODEL_SCALE: Partial<Record<MobKind, number>> = { wither_skeleton: 1.2, ghast: 4.5 }

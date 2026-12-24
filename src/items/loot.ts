@@ -150,6 +150,18 @@ export class LootTables {
     return out
   }
 
+  /** 摇一张普通的表（v31：和猪灵换东西）。没有表返回 null */
+  gift(table: string, rng?: LootRandom): ItemStack[] | null {
+    this.tool = undefined
+    this.enchanted = null
+    this.explosionRadius = undefined
+    this.entity = undefined
+    this.rng = rng ?? { nextInt: (n) => Math.floor(this.random() * n), nextFloat: () => this.random() }
+    const out = this.roll(table, -1)
+    this.rng = undefined
+    return out && out.filter((st) => st.count > 0)
+  }
+
   private roll(table: string, s: number): ItemStack[] | null {
     const t = this.tables.get(table)
     if (!t) return null
@@ -249,7 +261,10 @@ export class LootTables {
         } else if (name === 'enchant_randomly') {
           // v29：随便一种附魔、随便几级；书变成附魔书
           const rng = this.rng ?? { nextInt: (n: number) => Math.floor(this.random() * n), nextFloat: () => this.random() }
-          stacks[i] = enchantRandomly(rng, st)
+          stacks[i] = enchantRandomly(rng, st, f.options as string | string[] | undefined)
+        } else if (name === 'set_potion') {
+          // v31：是哪种药水
+          st.potion = String(f.id)
         } else if (name === 'set_count') {
           const n = this.int(f.count as NumberProvider)
           st.count = f.add ? st.count + n : n

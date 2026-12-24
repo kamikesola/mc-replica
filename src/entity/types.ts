@@ -10,6 +10,7 @@ import DATA from './entities.json'
  * v27：史莱姆（大小、属性写的是最小的那种，规则是 slime：沼泽、史莱姆区块）、女巫、末影人。
  * v29：烈焰人（规则是 any_light：不用等天黑）。
  * v30：僵尸猪灵、凋灵骷髅、岩浆怪、恶魂（除了凋灵骷髅都不看亮度，规则见 natural.ts 的 freeRule）。
+ * v31：猪灵、猪灵蛮兵、疣猪兽、僵尸疣猪兽（前两种的规则 piglin：脚下不是下界疣块）。
  */
 export interface EntityTypeInfo {
   width: number
@@ -17,7 +18,7 @@ export interface EntityTypeInfo {
   eyeHeight: number
   placement: string
   heightmap: string
-  rule: { kind: 'tag'; tag: string } | { kind: 'turtle' } | { kind: 'polar_bear'; biomeTag: string; tag: string } | { kind: 'monster' } | { kind: 'slime' } | { kind: 'any_light' } | { kind: 'any' } | { kind: 'ghast' } | { kind: 'zombified_piglin' } | { kind: 'unknown' }
+  rule: { kind: 'tag'; tag: string } | { kind: 'turtle' } | { kind: 'polar_bear'; biomeTag: string; tag: string } | { kind: 'monster' } | { kind: 'slime' } | { kind: 'any_light' } | { kind: 'any' } | { kind: 'ghast' } | { kind: 'zombified_piglin' } | { kind: 'piglin' } | { kind: 'unknown' }
   immune?: string[]
   /** v29：不怕火和岩浆（烈焰人） */
   fireImmune?: boolean
@@ -50,8 +51,8 @@ export const ARROW_SIZE = (DATA as unknown as { arrow: { width: number; height: 
 
 /** 我们做了的动物（v11）：能看见、能打、会走 */
 export const ANIMAL_KINDS = ['pig', 'cow', 'sheep', 'chicken'] as const
-/** 我们做了的怪物（v11.1；v27 加了史莱姆、女巫、末影人，v29 加了烈焰人；v30 加了下界的四种）：晚上、暗处自己生成，会打玩家 */
-export const MONSTER_KINDS = ['zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast'] as const
+/** 我们做了的怪物（v11.1；v27 加了史莱姆、女巫、末影人，v29 加了烈焰人；v30 加了下界的四种，v31 加了猪灵和疣猪兽）：晚上、暗处自己生成，会打玩家 */
+export const MONSTER_KINDS = ['zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin'] as const
 export const MOB_KINDS = [...ANIMAL_KINDS, ...MONSTER_KINDS] as const
 export type AnimalKind = (typeof ANIMAL_KINDS)[number]
 export type MonsterKind = (typeof MONSTER_KINDS)[number]
@@ -77,8 +78,15 @@ export const MOB_NAMES: Record<MobKind, string> = {
   zombified_piglin: '僵尸猪灵',
   wither_skeleton: '凋灵骷髅',
   magma_cube: '岩浆怪',
-  ghast: '恶魂'
+  ghast: '恶魂',
+  piglin: '猪灵',
+  piglin_brute: '猪灵蛮兵',
+  hoglin: '疣猪兽',
+  zoglin: '僵尸疣猪兽'
 }
+
+/** 小的眼睛多高：这几种原版单独写了，别的是大的一半（v31） */
+export const BABY_EYE: Partial<Record<MobKind, number>> = { zombie: 0.93, zombified_piglin: 0.97, piglin: 0.97 }
 
 /** 手里拿着什么（v30）：打人的伤害加上它的；被玩家打死有 8.5% 的概率掉下来 */
 export const HOLDING: Partial<Record<MobKind, string>> = { skeleton: 'minecraft:bow', zombified_piglin: 'minecraft:golden_sword', wither_skeleton: 'minecraft:stone_sword' }

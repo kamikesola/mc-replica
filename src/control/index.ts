@@ -10,7 +10,7 @@ import { destroyProgress } from '../items/mining'
 import { canBreakInCreative, damageOnAttack, damageTool, isCorrectTool, miningSpeed, wear } from '../items/tools'
 import { blockOfItem, isItem, itemOfBlock, maxStack, type ItemStack } from '../items/items'
 import { builtinLoot } from '../items/builtinLoot'
-import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
+import { BARTER, hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
 import { facingOf, fitsHead, isMovingState, movingShape, PISTON_HEAD, type PushBody } from '../terrain/piston'
 import { chestPartnerDir, DIR_NAMES, DIR_VEC, type Dir, dirOf, inTag, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
 import { bestNeighborSignal, isConductor, targetPower, toggleWire, TOUCHABLE, useRedstone } from '../terrain/redstone'
@@ -23,6 +23,7 @@ import type { Mob, MobWorld } from '../entity/mob'
 import { mobTarget, Monster, withinCall, type HostileWorld } from '../entity/monster'
 import { Enderman } from '../entity/enderman'
 import { ZombifiedPiglin } from '../entity/piglin'
+import { BrainMob } from '../entity/brainMob'
 import { makeSlime, naturalSize, oozeCount, Slime } from '../entity/slime'
 import { spawnerActive, spawnerTick } from '../entity/spawner'
 import { FastLegacyRandom } from '../terrain/worldgen/random/FastLegacyRandom'
@@ -32,6 +33,8 @@ import { landing } from '../entity/teleport'
 import { Arrow, type ArrowTarget, type ArrowWorld } from '../entity/arrow'
 import { armorSlotOf, armorStats, hurtArmor } from '../items/armor'
 import { bowFov, bowPower } from '../items/bow'
+import { chargeTicks, CROSSBOW, CROSSBOW_SPEED, pierceLevel, shotAngles } from '../items/crossbow'
+import { angerNearby, guarded, Piglin, SAFE_ARMOR } from '../entity/piglins'
 import { Experience } from '../player/xp'
 import { blockXp, ExperienceOrb } from '../entity/orb'
 import { fireState, ignitable, isFire } from '../terrain/fire'
@@ -64,7 +67,7 @@ import type { Sight } from '../sky'
 import { cos as mthCos } from '../terrain/worldgen/math/Mth'
 import { blockLootTable } from '../mod/content'
 import { RANDOM_TICKING } from '../terrain/growth'
-import { blockInfo, itemInfo, type CartHandle, type MobHandle, type Face, type GameBridge, type ScriptHost } from '../mod/script'
+import { blockInfo, itemInfo, type ItemInfo, type CartHandle, type MobHandle, type Face, type GameBridge, type ScriptHost } from '../mod/script'
 import {
   bedAt,
   bedWorks,
@@ -112,6 +115,13 @@ const BASE_FOV = 70
  *
  * 位置约定：player.pos 是脚底中心，相机在脚底 + 眼高。
  */
+/** 脚本改过 items 就按改过的；没动过的保留磨损、附魔（v21 钓鱼，v31 和猪灵换东西） */
+function fromScript(items: ItemInfo[], was: ItemStack[]): ItemStack[] {
+  return items
+    .filter((i) => isItem(i.id))
+    .map((i) => was.find((st) => st.item === i.id && st.count === i.count) ?? { item: i.id, count: Math.max(1, Math.min(Math.floor(i.count), maxStack(i.id))), ...(i.potion && { potion: i.potion }) })
+}
+
 export default class Control {
   scene: THREE.Scene
   camera: THREE.PerspectiveCamera
@@ -175,7 +185,7 @@ export default class Control {
    * 正在用的东西（按住右键）：吃（v10.4）、拉弓（v12）。remaining / total 给 HUD 画进度；
    * 弓没有用完的时候，ticks 是拉了多少 tick（原版 getTicksUsingItem），total 是 20（拉满）
    */
-  using: { slot: number; item: string; remaining: number; total: number; kind?: 'eat' | 'bow'; ticks?: number } | null = null
+  using: { slot: number; item: string; remaining: number; total: number; kind?: 'eat' | 'bow' | 'crossbow'; ticks?: number } | null = null
   /** 死了（v10.4）：UI 显示死亡界面 */
   onDeath: ((message: string) => void) | null = null
   private rightDown = false
@@ -258,6 +268,7 @@ export default class Control {
       explodeTnt: (t) => this.explodeTnt(t),
       fallingWorld: () => this.fallingWorld(),
       natural: () => this.naturalWorld(),
+      mayConvert: (m, to) => this.mayConvert(m, to),
       cartWorld: () => this.cartEnv()
     })
     this.world = {
@@ -620,9 +631,17 @@ export default class Control {
   /** v30：猪被劈了变成僵尸猪灵（原版 Pig.thunderHit），不疼也不着火；和平模式不变 */
   private zap(m: Mob): void {
     if (m.kind !== 'pig' || this.difficulty === 'peaceful') return m.thunderHit()
-    const { x, y, z } = m.pos
-    if (this.scripts?.listens('convert') && this.scripts.emit('convert', { from: 'minecraft:pig', to: 'minecraft:zombified_piglin', x, y, z }).cancelled) return m.thunderHit()
+    if (!this.mayConvert(m, 'zombified_piglin')) return m.thunderHit()
     this.entities.convert(m, 'zombified_piglin')
+  }
+
+  private mayConvert(m: Mob, to: string): boolean {
+    return !this.scripts?.listens('convert') || !this.scripts.emit('convert', { from: `minecraft:${m.kind}`, to: `minecraft:${to}`, x: m.pos.x, y: m.pos.y, z: m.pos.z }).cancelled
+  }
+
+  /** v31：惹了附近的猪灵：开箱子要被看见，挖金子不用（原版 PiglinAi.angerNearbyPiglins） */
+  private annoyPiglins(seen: boolean): void {
+    if (this.entities.mobs.some((m) => m instanceof Piglin)) angerNearby(this.mobWorld(), this.entities.mobs, seen)
   }
 
   /** v30：主世界的传送门里走出一只僵尸猪灵 */
@@ -796,6 +815,7 @@ export default class Control {
     if (this.scripts?.listens('breakBlock') && this.scripts.emit('breakBlock', { x: t.x, y: t.y, z: t.z, block: blockInfo(type), item: this.heldInfo() }).cancelled) return
     // v21：unstable 的 TNT（只有命令放得出来）一挖就着
     if (NAME_BY_STATE[type] === 'minecraft:tnt' && propOf(type, 'unstable') === 'true' && this.mode === 'survival') return this.primeAt(t.x, t.y, t.z)
+    if (guarded(NAME_BY_STATE[type])) this.annoyPiglins(false) // v31
     // v10.3：箱子、熔炉里的东西撒出来（创造模式也撒，原版 Containers.dropContents 不看游戏模式）
     const be = this.terrain.blockEntities.remove(t.x, t.y, t.z)
     if (be) for (const st of be.items) if (st) this.drops.push(...dropContents(t.x, t.y, t.z, st))
@@ -970,7 +990,10 @@ export default class Control {
       }
       // v10.3：箱子、木桶、熔炉打开界面（箱子上面压着能导电的方块打不开，原版 ChestBlock.isChestBlockedAt；大箱子两半都要看）
       if (s !== null && isContainer(NAME_BY_BLOCK[BLOCK_OF[s]]) && this.onOpenScreen) {
-        if (!this.chestBlocked(t.x, t.y, t.z, s)) this.onOpenScreen({ kind: 'container', x: t.x, y: t.y, z: t.z })
+        if (!this.chestBlocked(t.x, t.y, t.z, s)) {
+          this.onOpenScreen({ kind: 'container', x: t.x, y: t.y, z: t.z })
+          if (/chest$|barrel$|shulker_box$/.test(NAME_BY_STATE[s])) this.annoyPiglins(true) // v31
+        }
         return true
       }
       // v21：炼药锅
@@ -1135,6 +1158,12 @@ export default class Control {
       this.using = { slot: this.slot, item: held.item, remaining: 20, total: 20, kind: 'bow', ticks: 0 }
       return
     }
+    // v31：弩：上好弦了就射，不然开始拉（要有箭）
+    if (held?.item === CROSSBOW && !this.using && this.useDelay <= 0) {
+      if (held.charged) this.shootCrossbow(held)
+      else if (this.mode === 'creative' || this.arrowSlot() >= 0) this.using = { slot: this.slot, item: held.item, remaining: chargeTicks(held), total: chargeTicks(held), kind: 'crossbow', ticks: 0 }
+      return
+    }
     // v18：鸡蛋、雪球、附魔之瓶
     if (this.throwHeld()) return
     const food = edible(held)
@@ -1152,7 +1181,7 @@ export default class Control {
       else this.cooldowns.set(k, n - 1)
     const u = this.using
     if (!u) {
-      if (this.rightDown && this.control.isLocked && !this.vitals.dead && (!this.target || this.held?.item && (edible(this.held) || this.held.item === 'minecraft:bow' || thrownKind(this.held.item)))) this.startUsing(false)
+      if (this.rightDown && this.control.isLocked && !this.vitals.dead && (!this.target || this.held?.item && (edible(this.held) || this.held.item === 'minecraft:bow' || this.held.item === CROSSBOW || thrownKind(this.held.item)))) this.startUsing(false)
       return
     }
     // v12：弓：按着就一直拉（拉满 20 tick 以后不再变）；松开右键射出去（原版 releaseUsing）；换了格子就放下不射
@@ -1168,6 +1197,18 @@ export default class Control {
       }
       u.ticks!++
       u.remaining = Math.max(0, 20 - u.ticks!)
+      return
+    }
+    // v31：弩：拉满了松开才算上好弦
+    if (u.kind === 'crossbow') {
+      const same = !this.vitals.dead && this.slot === u.slot && this.held?.item === u.item
+      if (!same || !this.rightDown || !this.control.isLocked) {
+        this.using = null
+        if (same && u.ticks! >= u.total) this.loadCrossbow()
+        return
+      }
+      u.ticks!++
+      u.remaining = Math.max(0, u.total - u.ticks!)
       return
     }
     if (!this.rightDown || !this.control.isLocked || this.vitals.dead || this.slot !== u.slot || this.held?.item !== u.item) {
@@ -2082,6 +2123,11 @@ export default class Control {
     const held = this.held
     if (!held || m.dead) return false
     // v18：喂爱吃的：大的求爱，小的长大一点
+    // v31：给猪灵金锭
+    if (m instanceof Piglin && m.offer(this.mobWorld(), held)) {
+      if (this.mode === 'survival') this.inventory.take(this.slot, 1)
+      return true
+    }
     if (m.likes(held.item) && m.feed(this.mobWorld())) {
       if (this.mode === 'survival') this.inventory.take(this.slot, 1)
       return true
@@ -2119,7 +2165,7 @@ export default class Control {
         held: this.held?.item ?? null,
         alive: !this.vitals.dead,
         // v11.1：怪物只打生存模式的玩家；潜行时发现距离 × 0.8
-        targetable: this.mode === 'survival' && !this.vitals.dead,
+        targetable: this.mode === 'survival' && !this.vitals.dead && this.difficulty !== 'peaceful',
         sneaking: this.player.pose === 'crouching',
         invisible: this.vitals.effects.has('invisibility'),
         armorPieces: this.inventory.armor.filter(Boolean).length,
@@ -2130,8 +2176,18 @@ export default class Control {
         look: this.lookDirection,
         health: this.vitals.health,
         velocity: this.player.velocity,
-        hasEffect: (id) => this.vitals.effects.has(id)
+        hasEffect: (id) => this.vitals.effects.has(id),
+        gold: this.inventory.armor.some((s) => !!s && SAFE_ARMOR.has(s.item)),
+        knockbackResistance: this.knockbackResistance
       },
+      // v31
+      nearMobs: (box) => this.entities.mobs.filter((m) => !m.dead && box.intersects(AABB.body(m.pos, m.body.body.width, m.body.body.height))),
+      items: (box) => this.drops.filter((d) => !d.removed && box.intersects(d.box)),
+      piglinSafe: this.terrain.dimension === 'nether',
+      gameTime: this.terrain.gameTick,
+      toss: (st, from, v) => void this.drops.push(new ItemEntity(st, from, v, 10)),
+      spill: (st, at) => void this.drops.push(new ItemEntity(st, at, { x: Math.random() * 0.2 - 0.1, y: 0.2, z: Math.random() * 0.2 - 0.1 }, 10)),
+      barter: (m) => this.barter(m),
       hostile: this.hostileWorld(),
       griefing: this.mobGriefing,
       crowded: (box, except) =>
@@ -2156,6 +2212,16 @@ export default class Control {
         return best?.pos ?? null
       }
     }
+  }
+
+  /** 猪灵看完金锭了，扔回来什么（v31）；mod 能改 */
+  private barter(m: Mob): ItemStack[] {
+    let items = lootTables.gift(BARTER) ?? []
+    if (this.scripts?.listens('barter')) {
+      const e = this.scripts.emit('barter', { x: m.pos.x, y: m.pos.y, z: m.pos.z, items: items.map((st) => itemInfo(st)!) })
+      items = e.cancelled ? [] : fromScript(e.items, items)
+    }
+    return items
   }
 
   // ---------------------------------------------------------------- 经验、繁殖、扔东西（v18）
@@ -2533,8 +2599,11 @@ export default class Control {
       get size() {
         return m instanceof Slime ? m.size : null
       },
+      get holding() {
+        return m.mainHand
+      },
       get hunting() {
-        return m instanceof Monster && m.hasTarget
+        return m instanceof Monster && m.hasTarget && !m.foe && (!(m instanceof BrainMob) || m.brain.get('attack_target') === 'player')
       },
       get removed() {
         return !alive()
@@ -2542,11 +2611,13 @@ export default class Control {
       provoke: () => {
         if (!alive() || !(m instanceof Monster) || this.mode !== 'survival') return false
         if (m instanceof ZombifiedPiglin) m.provoke()
+        else if (m instanceof BrainMob) m.provoke(this.mobWorld())
         else m.join()
         return true
       },
       calm: () => {
         if (m instanceof ZombifiedPiglin) m.forgive()
+        else if (m instanceof BrainMob) m.calm()
         else if (m instanceof Monster) m.hasTarget = false
       },
       hurt: (n: number) => alive() && m.hurtBy('generic', n),
@@ -2617,6 +2688,7 @@ export default class Control {
     }
     if (c.items.length) {
       this.onOpenCart?.(c)
+      if (c.kind === 'chest_minecart') this.annoyPiglins(true)
       return true
     }
     if (c.kind !== 'furnace_minecart') return false
@@ -2894,7 +2966,7 @@ export default class Control {
   private useSpawnEgg(item: string, x: number, y: number, z: number): boolean {
     const kind = /^minecraft:(\w+)_spawn_egg$/.exec(item)?.[1]
     if (!kind || (!isAnimalKind(kind) && !isMonsterKind(kind))) return false
-    if (isMonsterKind(kind) && this.difficulty === 'peaceful') return true
+    if (isMonsterKind(kind) && this.difficulty === 'peaceful' && kind !== 'piglin' && kind !== 'hoglin') return true
     this.entities.summon(kind, x + 0.5, y, z + 0.5, Math.random() * 360)
     return true
   }
@@ -3020,11 +3092,7 @@ export default class Control {
     if (this.scripts?.listens('fish')) {
       const e = this.scripts.emit('fish', { x: h.pos.x, y: h.pos.y, z: h.pos.z, items: stacks.map((st) => itemInfo(st)!), rod: itemInfo(rod)!, openWater: h.open })
       if (e.cancelled) return
-      // 脚本改过 items 就按改过的；没动过的保留磨损
-      stacks = e.items.filter((i) => isItem(i.id)).map((i) => {
-        const same = stacks.find((st) => st.item === i.id && st.count === i.count)
-        return same ?? { item: i.id, count: Math.max(1, Math.min(Math.floor(i.count), maxStack(i.id))) }
-      })
+      stacks = fromScript(e.items, stacks)
     }
     const p = this.player.pos
     for (const st of stacks) {
@@ -3131,6 +3199,42 @@ export default class Control {
     }
   }
 
+  /** 弩上好弦（v31）：用掉一支箭，多重射击也只要一支 */
+  private loadCrossbow(): void {
+    const held = this.held
+    const i = this.arrowSlot()
+    const ammo = i < 0 ? null : this.inventory.slots[i]!
+    if (!held || (!ammo && this.mode !== 'creative')) return
+    held.charged = { item: ammo?.item ?? 'minecraft:arrow', ...(ammo?.potion && { potion: ammo.potion }) }
+    if (this.mode === 'survival') this.inventory.take(i, 1)
+    this.useDelay = 4
+  }
+
+  /** 射（v31，原版 CrossbowItem.performShooting）：朝着视线；多重射击的另外两支往左右偏，绕着头顶的方向转 */
+  private shootCrossbow(held: ItemStack): void {
+    const p = this.player
+    const ammo = held.charged!
+    delete held.charged
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.head.quaternion)
+    const weapon = withCount(held, 1)
+    shotAngles(held).forEach((deg, i) => {
+      const a = new Arrow(p.pos.x, p.pos.y + this.eye - 0.1, p.pos.z, this.playerArrowTarget(), 2, '玩家')
+      const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.head.quaternion).applyAxisAngle(up, (deg * Math.PI) / 180)
+      a.shoot(dir.x, dir.y, dir.z, CROSSBOW_SPEED, 1, Math.random)
+      a.velocity.x += p.velocity.x
+      a.velocity.z += p.velocity.z
+      if (!p.onGround) a.velocity.y += p.velocity.y
+      a.crit = a.fromPlayer = true
+      a.pierce = pierceLevel(held)
+      if (ammo.item === TIPPED_ARROW) a.tip = { ...ammo, count: 1 }
+      a.pickup = i === 0 && this.mode === 'survival' ? 'allowed' : 'creative'
+      a.weapon = weapon
+      this.entities.arrows.push(a)
+    })
+    this.useDelay = 4
+    if (this.mode === 'survival' && !damageOnAttack(held, shotAngles(held).length)) this.inventory.slots[this.slot] = null
+  }
+
   /** 玩家作为箭的目标（射手自己刚射出的箭射不到自己；别人的箭能射中他） */
   private playerTargetCache: ArrowTarget | null = null
   private playerArrowTarget(): ArrowTarget {
@@ -3231,6 +3335,13 @@ export default class Control {
       attackPlayer: (m, damage) => this.hurtByMob(m, 'mob_attack', damage, m.pos),
       ignitePlayer: (ticks) => {
         if (this.mode === 'survival') this.vitals.ignite(ticks)
+      },
+      push: (v) => {
+        if (this.mode !== 'survival') return
+        const w = this.player.velocity
+        w.x += v.x
+        w.y += v.y
+        w.z += v.z
       },
       afflict: (id, amp, ticks) => {
         if (this.mode === 'survival') this.vitals.addEffect(id, amp, ticks)

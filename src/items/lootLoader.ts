@@ -26,12 +26,15 @@ for (const [path, load] of Object.entries(files)) byName.set(`minecraft:${path.s
 // v14：mod 的战利品表（data/<命名空间>/loot_table/…，已经读进来了），名字是 <命名空间>:blocks/…；也能覆盖原版的表
 for (const [id, json] of modData('loot_table')) byName.set(id, () => Promise.resolve(json))
 
+/** v31：和猪灵换东西的表；自己带了一份 */
+export const BARTER = 'minecraft:gameplay/piglin_bartering'
+
 const tables = new Map<string, Record<string, unknown>>()
 export const lootTables = new LootTables(tables)
 
 // v29：箱子一打开就要摇，来不及等：自己带的先放好，数据包、mod 的开始读
 for (const [name, t] of Object.entries(CHESTS)) if (!byName.has(name)) tables.set(name, t as Record<string, unknown>)
-for (const name of byName.keys()) if (name.includes(':chests/')) void loadLootTable(name)
+for (const name of byName.keys()) if (name.includes(':chests/') || name === BARTER) void loadLootTable(name)
 
 /** 有没有战利品表可用 */
 export const hasLootTables = () => byName.size > 0

@@ -59,6 +59,9 @@ const SHAPES: Record<string, string[]> = {
   loaf: ['................', '................', '................', '..........kkkk..', '........kkllllk.', '......kkllmcmmk.', '....kkllmcmmmdk.', '...kllmcmmmmdk..', '..kllcmmmmmdk...', '.kllmmmmmddk....', '.klmmmmmddk.....', '.kmmmmddkk......', '.kdddddk........', '..kkkkk.........', '................', '................'],
   sheaf: ['................', '...........k.k..', '.........kklkmk.', '........kllmkmk.', '.......kllmkmdk.', '......kklmkmmk..', '.....klkkmmdk...', '....kllmmkdk....', '.....kkmmdk.....', '....ksskkk......', '....kssk........', '...kssk.........', '..kssk..........', '.ksk............', '.kk.............', '................'],
   seeds: ['................', '................', '................', '.....kk.........', '....klmk...kk...', '....kmdk..klmk..', '.....kk...kmdk..', '..kk.......kk...', '.klmk...kk......', '.kmdk..klmk.....', '..kk...kmdk.kk..', '........kk.klmk.', '....kk.....kmdk.', '...klmk.....kk..', '...kmdk.........', '....kk..........'],
+  // v30
+  nugget: ['................', '................', '................', '................', '......kkk.......', '.....kllmk......', '....kllmmmk.....', '....klmmmmdk....', '...klmmmmmdk....', '...kmmmmmddk....', '...kmmmmddk.....', '....kmdddk......', '.....kkkk.......', '................', '................', '................'],
+  skull: ['................', '................', '...kkkkkkkkkk...', '...kllllllllk...', '...klmmmmmmdk...', '...klmmmmmmdk...', '...klmmmmmmdk...', '...kwwmmmmwwk...', '...kwwmmmmwwk...', '...kmmmyymmdk...', '...kmmmmmmmdk...', '...kyyyyyyyyk...', '...kmdmdmdmdk...', '...kkkkkkkkkk...', '................', '................'],
   // v22
   hopper: ['................', '................', '.kkkkkkkkkkkkkk.', '.klllllllllllmk.', '.klyyyyyyyyyymk.', '.klyyyyyyyyyymk.', '.klmmmmmmmmmmdk.', '.kmmmmmmmmmmddk.', '..kkkkmmmmkkkk..', '.....kmmmdk.....', '.....kmmmdk.....', '.....kkmdkk.....', '......kmdk......', '......kmdk......', '......kkkk......', '................'],
   anvil: ['................', '................', '.kkkkkkkkkkkkkk.', 'kllllllllllllmmk', 'klmmmmmmmmmmmmdk', 'kmmmmmmmmmmmmddk', '.kkkmmmmmmddkkk.', '....kkmmmdkk....', '.....kmmmdk.....', '.....kmmmdk.....', '....kklmmdkk....', '...kllmmmmddk...', '..kllmmmmmmddk..', '..kmmmmmmmmddk..', '..kkkkkkkkkkkk..', '................'],
@@ -181,6 +184,17 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   witch_spawn_egg: egg('#340000', '#51a03e'),
   enderman_spawn_egg: egg('#161616', '#cc4ff0'),
   blaze_spawn_egg: egg('#f6b201', '#fff87e'),
+  // v30
+  zombified_piglin_spawn_egg: egg('#ea9393', '#4c7129'),
+  wither_skeleton_spawn_egg: egg('#141414', '#474d4d'),
+  magma_cube_spawn_egg: egg('#340000', '#fcfc00'),
+  ghast_spawn_egg: egg('#f9f9f9', '#bcbcbc'),
+  gold_nugget: ['nugget', MATERIAL.golden],
+  iron_nugget: ['nugget', MATERIAL.iron],
+  wither_skeleton_skull: ['skull', ['#5a5a5c', '#3c3c3e', '#262628', '#0e0e10'], { w: '#0a0a0a', y: '#0a0a0a' }],
+  skeleton_skull: ['skull', ['#e4e4e4', '#c4c4c4', '#969696', '#3e3e3e'], { w: '#2a2a2a', y: '#4a4a4a' }],
+  zombie_head: ['skull', ['#78a85c', '#5c8c48', '#446a34', '#1e3416'], { w: '#101010', y: '#33502a' }],
+  creeper_head: ['skull', ['#86d070', '#58a848', '#3c7c30', '#183c12'], { w: '#101010', y: '#101010' }],
   ender_pearl: ['pearl', ['#9ff0dc', '#2f8a7c', '#14504a', '#062522']],
   bone: ['bone', ['#f4f1e2', '#d2ccb4', '#a8a288', '#5e5a48']],
   string: ['string', ['#e8e8e8', '#c8c8c8', '#a0a0a0', '#606060']],

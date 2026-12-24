@@ -198,6 +198,24 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - `items/builtinLoot.ts`：没有原版战利品表时庄稼、树叶、草掉什么
 - `worldgen/feature/tree.ts`：`setDirtAt` 走 `setLog`（泥土算进原木集合）；`updateLeaves` 按 Java HashSet 的顺序取（`JavaPosSet`），所以结果和绝对坐标有关
 
+### 下界的四种怪（v30）
+
+| 怪 | 类 | 和父类不一样的 |
+| --- | --- | --- |
+| 恶魂 | `Ghast extends Monster` | `ai` 整个换掉，不寻路；`body.drifting` |
+| 僵尸猪灵 | `ZombifiedPiglin extends Monster` | `notices` 只认惹过它的；`resent` 记仇、喊人 |
+| 岩浆怪 | `MagmaCube extends Slime` | `hurts`、`sting`、`jumpWait`、`spring`、`setSize` |
+| 凋灵骷髅 | `Monster` | 几个 `kind === 'wither_skeleton'` |
+
+- `Player.drifting`：没有重力，每 tick 速度 × 0.91（原版 `FlyingMob.travel`）。会飞的怪物都可以用它
+- 大火球是 `ThrownItem('fireball')`：`power` 是炸多大，`deflect(方向, 谁)` 打回去并换主人。`Control.ballTarget` 是准星对着的那颗，`ballTargets` 让箭和雪球也能打到它。打中以后的事在 `Control.bigFireballHit`
+- 被自己的火球打回来，伤害 1000，写在 `Ghast.hurtBy`，要先绕过 `fireImmune`
+- 每种怪在哪能刷：`natural.ts` 的 `freeRule`（不看亮度的那几种）、`walks`（要不要看“走路价值”），刷怪笼也用。规则的名字在 `entities.json` 的 `rule.kind`
+- `SpawnField`：原版的 `PotentialCalculator`。群系的 `spawn_costs` 由 Worker 的 `monsterSpawners` 带回主线程（`costs`），`NaturalWorld.cost` 查
+- `Mob.kept`：不会自己消失，也不占刷怪上限（原版 `setPersistenceRequired`）。`EntityManager.convert` 把一只生物原地换成另一种
+- 传送门自己刷怪：`growth.ts` 把 `nether_portal` 算进随机刻 → `terrain.hooks.portalMob` → `Control.portalMob`，规则是 `portal.ts` 的 `portalSpawn`
+- 手里拿什么、加多少伤害：`types.ts` 的 `HOLDING`、`WEAPONS`；掉不掉：`heldDrop`
+
 ### 结构、刷怪笼、战利品箱（v29）
 
 结构在“装饰”那一步放，和地物一起走原来的三段任务，调度器一行没改：
@@ -556,6 +574,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 | `tests/monsters27.test.ts` | 2352 个史莱姆区块、69 个史莱姆场景、24 次分裂、90 个女巫场景、120 次传送、220 个对视角度、64 个翻脸过程、42 次挨打、300 次拿放方块，随机数换成同一条“纸带”后和原版服务端对照；刷怪规则、存档、掉落（v27） |
 | `tests/portals28.test.ts` | 108 个门框（点着、拆掉）、70 次点火、50 次造门、40 次找门、60 片不规则的门、180 次进出、10 串计时，和原版服务端对照；走一个来回、两个维度的存档、原版存档里的门、简化的下界（v28） |
 | `tests/fortress29.test.ts` | 60 座要塞怎么拼、4 座要塞的每一格、576 个格子里是要塞还是堡垒遗迹、8 个生成好的下界区块、46 个刷怪笼场景、烈焰人开火和飞、50 个战利品箱，和原版服务端对照；简化下界里的要塞、mod 改要塞、地牢、存档（v29） |
+| `tests/nether30.test.ts` | 36 个岩浆怪、46 个恶魂、15 个僵尸猪灵、15 颗大火球、13 次传送门刷怪、121 行方块规则、20 组电荷、雷劈猪、手里的东西，随机数换成“纸带”后和原版服务端对照；自己刷、刷怪笼、存档、掉落（v30） |
 | `tests/pistons.test.ts` | 462 个活塞场景逐 tick、实体的位置、每个状态推不推得动和原版服务端对照；掉落、推到一半存档、世界边界、mod 拦截（v24）。重放用的小世界在 `tests/circuitBench.ts`，和电路的测试共用 |
 | `tests/circuits.test.ts` | 150 个红石电路逐 tick、每个状态的信号和支撑、阳光探测器、标靶和原版服务端对照；零件掉落、红石线的点、陷阱箱（v23） |
 | `tests/weather.test.ts` | 天气循环、降水、天黑程度、积雪结冰、火、闪电和原版服务端对照；着火和下雨、雷暴刷怪、闪电苦力怕、避雷针的红石、存档、颜色（v20） |

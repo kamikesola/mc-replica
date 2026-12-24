@@ -116,6 +116,7 @@ async function start() {
       terrain.weather.snowLayers = meta!.rules.snowLayers
       terrain.fire.enabled = meta!.rules.fireTick
       control.mobGriefing = meta!.rules.mobGriefing ?? true // v27
+      control.doMobSpawning = meta!.rules.mobSpawning ?? true // v30
       if (meta!.rules.portalDelay) control.portalDelay = { ...meta!.rules.portalDelay } // v28
     }
     // v11：动物

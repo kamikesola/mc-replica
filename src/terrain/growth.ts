@@ -39,6 +39,8 @@ export interface GrowthWorld {
   drop(x: number, y: number, z: number, s: number): void
   /** 耕地变成完整的泥土：站在上面的往上抬 1/16 格（原版 pushEntitiesUp） */
   pushUp?(x: number, y: number, z: number): void
+  /** v30：传送门的一格被挑中了：可能走出一只僵尸猪灵 */
+  portal?(x: number, y: number, z: number, r: RandomSource): void
 }
 
 const block = (n: string) => BLOCK_BY_NAME[`minecraft:${n}`]
@@ -49,12 +51,12 @@ const num = (s: number, p: string) => Number(propOf(s, p))
 const f32 = Math.fround
 
 /** 每种会随机刻的方块怎么变 */
-type Kind = 'crop' | 'stem' | 'wart' | 'cane' | 'berry' | 'cocoa' | 'sapling' | 'farmland' | 'grass' | 'leaves' | 'ice' | 'snow'
+type Kind = 'crop' | 'stem' | 'wart' | 'cane' | 'berry' | 'cocoa' | 'sapling' | 'farmland' | 'grass' | 'leaves' | 'ice' | 'snow' | 'portal'
 const KIND: Record<string, Kind> = {
   wheat: 'crop', carrots: 'crop', potatoes: 'crop', beetroots: 'crop',
   melon_stem: 'stem', pumpkin_stem: 'stem',
   nether_wart: 'wart', sugar_cane: 'cane', cactus: 'cane', sweet_berry_bush: 'berry', cocoa: 'cocoa',
-  farmland: 'farmland', grass_block: 'grass', mycelium: 'grass', ice: 'ice', snow: 'snow'
+  farmland: 'farmland', grass_block: 'grass', mycelium: 'grass', ice: 'ice', snow: 'snow', nether_portal: 'portal'
 }
 const MAX_AGE: Record<string, number> = { wheat: 7, carrots: 7, potatoes: 7, beetroots: 3, nether_wart: 3, sweet_berry_bush: 3, cocoa: 2 }
 
@@ -129,6 +131,8 @@ export class Growth {
         return this.farmland(x, y, z, s)
       case 'grass':
         return this.spread(x, y, z, s, r)
+      case 'portal':
+        return w.portal?.(x, y, z, r)
       case 'leaves':
         w.drop(x, y, z, s)
         w.set(x, y, z, AIR)

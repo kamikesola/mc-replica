@@ -62,6 +62,12 @@ export const POSES = {
 export type Pose = keyof typeof POSES
 
 export default class Player {
+  /** v30：恶魂那样飘着的（原版 FlyingMob）：没有重力，速度每 tick × 0.91 */
+  drifting = false
+  /** v30：岩浆怪：跳得比别人高多少；在岩浆里一蹦有多快（null：和大家一样慢慢往上游） */
+  jumpExtra = 0
+  lavaJump: number | null = null
+
   /** 脚底中心的位置（tick 结束时的值） */
   pos: Vec3 = { x: 0.5, y: 120, z: 0.5 }
   /** 上一个 tick 的位置：渲染时在 prevPos 和 pos 之间插值，画面才平滑 */

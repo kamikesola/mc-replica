@@ -73,7 +73,7 @@ export interface WorldMeta {
   difficulty?: 'peaceful' | 'easy' | 'normal' | 'hard'
   /** 天气（v20；旧存档没有，按晴天、下一 tick 抽时间）和几个游戏规则 */
   weather?: WeatherSave
-  rules?: { weatherCycle: boolean; fireTick: boolean; snowLayers: number; mobGriefing?: boolean; portalDelay?: { survival: number; creative: number } }
+  rules?: { weatherCycle: boolean; fireTick: boolean; snowLayers: number; mobGriefing?: boolean; mobSpawning?: boolean; portalDelay?: { survival: number; creative: number } }
   /** 导入的原版存档：level.dat 里的出生点、数据版本、导入时换掉的方块 */
   vanilla?: { spawn: { x: number; y: number; z: number }; dataVersion: number; substituted: Record<string, number>; unknown: Record<string, number> }
 }

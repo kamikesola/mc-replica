@@ -201,8 +201,57 @@ export const MODELS: Record<MobKind, ModelDef> = {
       { name: 'head', pivot: [0, 0, 0], cubes: [[0, 0, -4, -4, -4, 8, 8, 8]] },
       ...Array.from({ length: 12 }, (_, i): PartDef => ({ name: `rod${i}`, pivot: [0, 0, 0], cubes: [[0, 16, 0, 0, 0, 2, 8, 2]] }))
     ]
+  },
+  // v30：原版 PiglinModel：猪灵的头（鼻子、两颗獠牙、两只耳朵），身子和玩家一样；外面那层是衣服（没有资源包时不画）
+  zombified_piglin: {
+    texture: 'entity/piglin/zombified_piglin',
+    size: [64, 64],
+    parts: [
+      { name: 'head', pivot: [0, 0, 0], cubes: [[0, 0, -5, -8, -4, 10, 8, 8], [31, 1, -2, -4, -5, 4, 4, 1], [2, 4, 2, -2, -5, 1, 2, 1], [2, 0, -3, -2, -5, 1, 2, 1]] },
+      { name: 'left_ear', parent: 'head', pivot: [4.5, -6, 0], rot: [0, 0, -Math.PI / 6], cubes: [[51, 6, 0, 0, -2, 1, 5, 4]] },
+      { name: 'right_ear', parent: 'head', pivot: [-4.5, -6, 0], rot: [0, 0, Math.PI / 6], cubes: [[39, 6, -1, 0, -2, 1, 5, 4]] },
+      { name: 'body', pivot: [0, 0, 0], cubes: [[16, 16, -4, 0, -2, 8, 12, 4]] },
+      { name: 'jacket', parent: 'body', pivot: [0, 0, 0], cubes: [[16, 32, -4, 0, -2, 8, 12, 4, 0.25]] },
+      { name: 'right_arm', pivot: [-5, 2, 0], cubes: [[40, 16, -3, -2, -2, 4, 12, 4]] },
+      { name: 'right_sleeve', parent: 'right_arm', pivot: [0, 0, 0], cubes: [[40, 32, -3, -2, -2, 4, 12, 4, 0.25]] },
+      { name: 'left_arm', pivot: [5, 2, 0], cubes: [[32, 48, -1, -2, -2, 4, 12, 4]] },
+      { name: 'left_sleeve', parent: 'left_arm', pivot: [0, 0, 0], cubes: [[48, 48, -1, -2, -2, 4, 12, 4, 0.25]] },
+      { name: 'right_leg', pivot: [-1.9, 12, 0], cubes: [[0, 16, -2, 0, -2, 4, 12, 4]] },
+      { name: 'right_pants', parent: 'right_leg', pivot: [0, 0, 0], cubes: [[0, 32, -2, 0, -2, 4, 12, 4, 0.25]] },
+      { name: 'left_leg', pivot: [1.9, 12, 0], cubes: [[16, 48, -2, 0, -2, 4, 12, 4]] },
+      { name: 'left_pants', parent: 'left_leg', pivot: [0, 0, 0], cubes: [[0, 48, -2, 0, -2, 4, 12, 4, 0.25]] }
+    ]
+  },
+  // v30：和骷髅一个模型，画的时候大 1.2 倍
+  wither_skeleton: humanoid('entity/skeleton/wither_skeleton', [64, 32], true),
+  // v30：原版 LavaSlimeModel：8 片叠在一起，跳起来一片片分开，露出里面的芯
+  magma_cube: {
+    texture: 'entity/slime/magmacube',
+    size: [64, 32],
+    parts: [
+      ...Array.from({ length: 8 }, (_, i): PartDef => ({ name: `cube${i}`, pivot: [0, 0, 0], cubes: [[i === 2 || i === 3 ? 24 : 0, i === 2 ? 10 : i === 3 ? 19 : i, -4, 16 + i, -4, 8, 1, 8]] })),
+      { name: 'inside', pivot: [0, 0, 0], cubes: [[0, 16, -2, 18, -2, 4, 4, 4]] }
+    ]
+  },
+  // v30：原版 GhastModel：大方块身子，9 条长短不一的触手（长度是用种子 1660 抽的，写死在这里）。画的时候大 4.5 倍
+  ghast: {
+    texture: 'entity/ghast/ghast',
+    size: [64, 32],
+    parts: [
+      { name: 'body', pivot: [0, 17.6, 0], cubes: [[0, 0, -8, -8, -8, 16, 16, 16]] },
+      ...[8, 13, 9, 11, 11, 10, 12, 9, 12].map((len, i): PartDef => {
+        const row = Math.floor(i / 3)
+        return { name: `tentacle${i}`, pivot: [(((i % 3) - (row % 2) * 0.5 + 0.25) / 2) * 10 - 5, 24.6, (row / 2) * 10 - 5], cubes: [[0, 0, -1, 0, -1, 2, len, 2]] }
+      })
+    ]
   }
 }
+
+/** 恶魂蓄力、开火时换的脸（v30） */
+export const GHAST_SHOOTING: ModelDef = { ...MODELS.ghast, texture: 'entity/ghast/ghast_shooting' }
+
+/** 画的时候放大多少（v30，原版 WitherSkeletonRenderer 1.2、GhastModel 4.5）；碰撞箱在 entities.json 里，本来就是大的 */
+export const MODEL_SCALE: Partial<Record<MobKind, number>> = { wither_skeleton: 1.2, ghast: 4.5 }
 
 /**
  * 烈焰人的 12 根烟杆在哪（v29，原版 BlazeModel.setupAnim），单位 1/16 格。

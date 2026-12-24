@@ -25,7 +25,10 @@ const COLORS: Record<string, { base: RGB; parts?: Record<string, RGB> }> = {
   'entity/enderman/enderman': { base: [20, 19, 22] },
   'entity/enderman/enderman_eyes': { base: [0, 0, 0] },
   // v29：烈焰人：橙黄的头，深一点的烟杆
-  'entity/blaze': { base: [226, 140, 28] }
+  'entity/blaze': { base: [226, 140, 28] },
+  // v30：僵尸猪灵：粉肉烂了一半、发绿，棕色的破衣服；凋灵骷髅：炭黑。岩浆怪、恶魂自己画
+  'entity/piglin/zombified_piglin': { base: [222, 148, 136], parts: { body: [112, 78, 52], leg: [92, 64, 46] } },
+  'entity/skeleton/wither_skeleton': { base: [52, 52, 54] }
 }
 
 /** 确定的杂色：同一个像素每次画出来一样 */
@@ -69,6 +72,13 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
         set(x, y, spot ? spots : c, mottled)
       }
   }
+  // v30
+  if (def.texture === 'entity/slime/magmacube' || def.texture.startsWith('entity/ghast/')) {
+    if (def.texture.startsWith('entity/ghast/')) paintGhast(def, set, def.texture.endsWith('shooting'))
+    else paintMagmaCube(def, set)
+    g.putImageData(img, 0, 0)
+    return canvas as HTMLCanvasElement
+  }
   if (def.texture === 'entity/slime/slime') {
     paintSlime(img)
     g.putImageData(img, 0, 0)
@@ -87,12 +97,12 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
     return canvas as HTMLCanvasElement
   }
   for (const p of def.parts) {
-    if (p.name === 'hat') continue // 帽子那一层透明（原版僵尸的贴图上也是空的）
+    if (/^(hat|jacket|(left|right)_(sleeve|pants))$/.test(p.name)) continue // 帽子那一层透明（原版僵尸的贴图上也是空的）
     const pc: RGB = style.parts?.[p.name] ?? (p.name.endsWith('leg') && style.parts?.leg ? style.parts.leg : style.base)
     for (const c of p.cubes) {
       const tiny = c[5] * c[6] * c[7] <= 3 // 角这种很小的块
       const color = tiny && style.parts?.horn ? style.parts.horn : pc
-      for (const f of cubeFaces(c)) rect(f.uvs[1][0], f.uvs[0][1], f.uvs[0][0], f.uvs[2][1], color, def.texture === 'entity/cow/cow' && !tiny ? [235, 235, 230] : undefined)
+      for (const f of cubeFaces(c)) rect(f.uvs[1][0], f.uvs[0][1], f.uvs[0][0], f.uvs[2][1], color, def.texture === 'entity/cow/cow' && !tiny ? [235, 235, 230] : def.texture === 'entity/piglin/zombified_piglin' && c[5] * c[6] * c[7] > 20 ? (pc === style.base ? [116, 150, 88] : [70, 52, 38]) : undefined)
     }
   }
   if (def.texture === 'entity/blaze') blazeGlow(def, set)
@@ -175,6 +185,19 @@ function face(c: Cube, texture: string, set: (x: number, y: number, c: RGB, k?: 
     px([[1, 6], [2, 6], [3, 6], [4, 6], [5, 6], [6, 6]], [90, 90, 90])
     return
   }
+  if (texture === 'entity/skeleton/wither_skeleton') {
+    px([[1, 3], [2, 3], [1, 4], [2, 4], [5, 3], [6, 3], [5, 4], [6, 4], [3, 5], [4, 5]], [14, 14, 14])
+    px([[1, 6], [2, 6], [3, 6], [4, 6], [5, 6], [6, 6]], [28, 28, 28])
+    return
+  }
+  if (texture === 'entity/piglin/zombified_piglin') {
+    // 右半边脸露着骨头，眼窝是黑的；左边还有只眼睛
+    px([[0, 1], [1, 1], [2, 1], [0, 2], [3, 2], [0, 3], [1, 3], [2, 3], [3, 3], [1, 4], [2, 4]], [214, 206, 182])
+    px([[1, 2], [2, 2]], [24, 18, 18])
+    px([[7, 2]], [240, 240, 240])
+    px([[8, 2]], [30, 24, 24])
+    return
+  }
   if (texture === 'entity/spider/spider') {
     spiderEyes(c, set)
     return
@@ -203,6 +226,63 @@ function face(c: Cube, texture: string, set: (x: number, y: number, c: RGB, k?: 
   eye(w - 2, Math.floor(h / 2) - 1)
   if (texture === 'entity/cow/cow') for (let x = 2; x < w - 2; x++) for (let y = h - 3; y < h; y++) set(fx + x, fy + y, [200, 170, 150])
   if (texture === 'entity/sheep/sheep') for (let x = 2; x < w - 2; x++) set(fx + x, fy + h - 2, [150, 110, 100])
+}
+
+type Put = (x: number, y: number, c: RGB, k?: number) => void
+
+/** 一个方块在贴图上的 6 个面：[左上角, 右下角] */
+function faceRects(c: Cube): [number, number, number, number][] {
+  return cubeFaces(c).map((f) => {
+    const [x0, x1] = [f.uvs[1][0], f.uvs[0][0]].sort((a, b) => a - b)
+    const [y0, y1] = [f.uvs[0][1], f.uvs[2][1]].sort((a, b) => a - b)
+    return [x0, y0, x1, y1]
+  })
+}
+
+/** 岩浆怪（v30）：黑红的硬壳，缝里透着橙光；里面的芯是亮黄的，两只眼睛 */
+function paintMagmaCube(def: ModelDef, set: Put): void {
+  for (const p of def.parts) {
+    const c = p.cubes[0]
+    const core = p.name === 'inside'
+    for (const [x0, y0, x1, y1] of faceRects(c))
+      for (let y = y0; y < y1; y++)
+        for (let x = x0; x < x1; x++) {
+          const n = noise(x, y)
+          if (core) set(x, y, n > 0.5 ? [255, 214, 96] : [246, 150, 32])
+          else set(x, y, n > 0.8 ? [236, 112, 20] : n > 0.66 ? [150, 48, 12] : [58, 20, 14], 0.85 + noise(y, x) * 0.3)
+        }
+  }
+  // 眼睛在第 2、3 片的正面（原版也是这两片单独占一块贴图）
+  for (const i of [2, 3]) {
+    const [u, v, , , , , , d] = def.parts[i].cubes[0]
+    for (const x of [1, 2, 5, 6]) set(u + d + x, v + d, i === 2 ? [255, 200, 60] : [255, 120, 20])
+  }
+}
+
+/** 恶魂（v30）：灰白的身子，闭着眼、嘴角往下，脸上两道泪痕；开火时睁开红眼睛、张大嘴 */
+function paintGhast(def: ModelDef, set: Put, shooting: boolean): void {
+  for (const p of def.parts)
+    for (const [x0, y0, x1, y1] of faceRects(p.cubes[0]))
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) set(x, y, noise(x >> 1, y >> 1) > 0.78 ? [214, 214, 218] : [240, 240, 242], 0.95 + noise(x, y) * 0.06)
+  const [fx, fy] = [16, 16]
+  const box = (x: number, y: number, w: number, h: number, c: RGB) => {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) set(fx + x + i, fy + y + j, c)
+  }
+  const tear: RGB = [176, 178, 186]
+  for (const x of [3, 11]) box(x, 8, 2, 4, tear)
+  if (shooting) {
+    for (const x of [2, 10]) {
+      box(x, 5, 4, 3, [56, 20, 20])
+      box(x + 1, 6, 2, 2, [220, 36, 24])
+    }
+    box(5, 10, 6, 5, [70, 24, 24])
+    box(6, 11, 4, 3, [30, 8, 8])
+  } else {
+    for (const x of [2, 10]) box(x, 7, 4, 1, [64, 62, 66])
+    box(6, 11, 4, 1, [70, 66, 70])
+    set(fx + 5, fy + 12, [70, 66, 70])
+    set(fx + 10, fy + 12, [70, 66, 70])
+  }
 }
 
 /** 蜘蛛头正面的 8 只红眼睛（两只大的、六只小的） */

@@ -1,3 +1,4 @@
+import type { RandomSource } from './worldgen/random/RandomSource'
 import * as THREE from 'three'
 import { BLOCK_BY_NAME, BLOCK_OF, BlockType, COLLISION, FLUID_KIND, FluidKind, FLUIDS, isSolid, NAME_BY_STATE, propOf, withState } from './blocks'
 import Chunk, { CHUNK_SIZE } from './chunk/Chunk'
@@ -293,7 +294,8 @@ export default class Terrain {
       skyDarken: () => t.skyDarken(),
       drop: (x, y, z, s) => t.onDrop?.(x, y, z, s),
       pushUp: (x, y, z) => t.onPushUp?.(x, y, z),
-      rainingAt: (x, y, z) => t.weather.rainingAt(x, y, z)
+      rainingAt: (x, y, z) => t.weather.rainingAt(x, y, z),
+      portal: (x, y, z, r) => t.hooks.portalMob?.(x, y, z, r)
     }))(this)
   )
 
@@ -340,6 +342,8 @@ export default class Terrain {
     /** v29：刷怪笼的一个 tick（生物在 Control 那边）；第一次打开战利品箱 */
     cage: null as ((x: number, y: number, z: number, be: SpawnerEntity) => void) | null,
     unpack: null as ((be: ChestEntity) => void) | null,
+    /** v30：随机刻挑中了传送门的一格（主世界里会走出僵尸猪灵） */
+    portalMob: null as ((x: number, y: number, z: number, r: RandomSource) => void) | null,
     /** v28：门框里点着了，要开门；返回 false 就不开（mod） */
     beforePortal: null as ((f: PortalFrame) => boolean) | null,
     beforePiston: null as ((x: number, y: number, z: number, facing: Dir, extending: boolean, cells: Cell[]) => boolean) | null

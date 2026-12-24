@@ -12,6 +12,7 @@
   v11.1：加上我们做了的怪物（僵尸、骷髅、苦力怕、蜘蛛：大小、放置类型、攻击力 / 护甲 / 跟踪距离）和箭的大小
   v27：加上史莱姆（写的是最小的那种，大的按倍数算，见 entity/slime.ts）、女巫、末影人
   v29：加上烈焰人（多亮都能刷：规则 any_light；不怕火：fireImmune）
+  v30：加上僵尸猪灵、凋灵骷髅、岩浆怪、恶魂（除了凋灵骷髅都不看亮度，各有各的规则）
 """
 import json, os, queue, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
 
@@ -133,13 +134,14 @@ for name in sorted(creatures):
         OUT[name]['immune'] = ['minecraft:' + BLOCK_FIELD[f] for f in t['immune']]
 
 # v11.1：怪物。生成规则都是 Monster.checkMonsterSpawnRules（够暗、不是和平、脚下能站），不看方块标签；只有史莱姆自己一套（v27）
-MONSTERS = ('zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze')
-assert len({PLACEMENT[m][3] for m in MONSTERS if m not in ('slime', 'blaze')}) == 1 and PLACEMENT['blaze'][3] == PLACEMENT['breeze'][3] != PLACEMENT['zombie'][3], '怪物的生成规则不一样了'
+MONSTERS = ('zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast')
+RULES = {'slime': 'slime', 'blaze': 'any_light', 'zombified_piglin': 'zombified_piglin', 'magma_cube': 'any', 'ghast': 'ghast'}
+assert len({PLACEMENT[m][3] for m in MONSTERS if m not in RULES}) == 1 and PLACEMENT['blaze'][3] == PLACEMENT['breeze'][3] != PLACEMENT['zombie'][3], '怪物的生成规则不一样了'
 for name in MONSTERS:
     t, p = TYPES[name], PLACEMENT[name]
     OUT[name] = {
         'width': t['width'], 'height': t['height'], 'eyeHeight': t.get('eyeHeight', round(t['height'] * 0.85, 6)),
-        'placement': 'on_ground' if p[1] == on_ground else 'other:' + p[1], 'heightmap': p[2], 'rule': {'kind': {'slime': 'slime', 'blaze': 'any_light'}.get(name, 'monster')},
+        'placement': 'on_ground' if p[1] == on_ground else 'other:' + p[1], 'heightmap': p[2], 'rule': {'kind': RULES.get(name, 'monster')},
     }
     if t.get('fireImmune'): OUT[name]['fireImmune'] = True
 # 箭（骷髅射的）：只要大小
@@ -179,16 +181,17 @@ def cmd(c, pat):
 wait_for(r'Done \(')
 cmd('tick freeze', r'(frozen|freeze)')
 for name in ('pig', 'cow', 'sheep', 'chicken') + MONSTERS:
-    cmd(f'summon {name} 0 -60 0 {{Tags:["a"],NoAI:1b{",Size:0" if name == "slime" else ""}}}', 'Summoned')
+    cmd(f'summon {name} 0 -60 0 {{Tags:["a"],NoAI:1b{",Size:0" if name in ("slime", "magma_cube") else ""}}}', 'Summoned')
     # 召唤出来没走过 tick 的生物，NBT 里的 attributes 是空的，所以一个个问
     OUT[name]['attributes'] = {}
     extra = ('attack_damage', 'armor', 'follow_range', 'attack_knockback', 'knockback_resistance') if name in MONSTERS else ()
     for a in ('max_health', 'movement_speed', 'step_height', 'safe_fall_distance', 'jump_strength', 'gravity') + extra:
-        v = cmd(f'attribute @e[tag=a,limit=1] minecraft:{a} base get', r'(?:is|为) (-?[\d.E-]+)')
-        OUT[name]['attributes'][a] = float(v.group(1))
+        v = cmd(f'attribute @e[tag=a,limit=1] minecraft:{a} base get', r'(?:is|为) (-?[\d.E-]+)|has no attribute')
+        if v.group(1): OUT[name]['attributes'][a] = float(v.group(1)) # 恶魂没有攻击力
+        
     OUT[name]['health'] = float(cmd('data get entity @e[tag=a,limit=1] Health', r'entity data: ([\d.]+)f').group(1))
     # 用 Size 指定大小召唤出来的史莱姆血量不会跟着改（还是 20）；自己刷出来的都是满的
-    if name == 'slime': OUT[name]['health'] = OUT[name]['attributes']['max_health']
+    if name in ('slime', 'magma_cube'): OUT[name]['health'] = OUT[name]['attributes']['max_health']
     cmd('kill @e[tag=a]', r'(Killed|No entity)')
 cmd('stop', r'(Stopping|Saving)')
 proc.wait(timeout=120)

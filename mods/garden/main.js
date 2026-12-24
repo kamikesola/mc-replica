@@ -126,6 +126,17 @@ mc.command(
   { description: '最近的下界要塞在哪' }
 )
 
+// 不小心惹了一群僵尸猪灵：/sorry 让 40 格以内的都消气（v30）
+mc.command(
+  'sorry',
+  () => {
+    const mad = mc.world.getMobs(mc.player.x, mc.player.y, mc.player.z, 40).filter((m) => m.type === 'minecraft:zombified_piglin' && m.hunting)
+    mad.forEach((m) => m.calm())
+    return mad.length ? `${mad.length} 只僵尸猪灵消气了` : '附近没有在生气的'
+  },
+  { description: '让附近的僵尸猪灵消气' }
+)
+
 mc.command(
   'grow',
   (args) => {

@@ -61,6 +61,9 @@ export interface MobSave {
   /** v27：史莱姆多大（1、2、4）；末影人手里的方块 */
   size?: number
   carried?: string
+  /** v30：不会自己消失（雷劈出来的僵尸猪灵）；僵尸猪灵还记仇多少 tick */
+  kept?: boolean
+  anger?: number
 }
 
 /** 羊毛的 16 种颜色（原版 DyeColor 的顺序） */
@@ -235,12 +238,13 @@ export class Mob {
     this.vitals.isPlayer = false
     this.vitals.fireImmuneTicks = 1
     // 鸡摔不伤（原版 Chicken.causeFallDamage 直接返回 false）
-    this.vitals.fallDamageImmune = kind === 'chicken' || kind === 'blaze'
+    this.vitals.fallDamageImmune = /^(chicken|blaze|magma_cube|ghast)$/.test(kind)
     this.vitals.fireImmune = t.fireImmune ?? false // v29
     this.vitals.fireTicks = -1
     // v26：治疗药水打亡灵会疼；蜘蛛不怕中毒
-    this.vitals.undead = kind === 'zombie' || kind === 'skeleton'
+    this.vitals.undead = /^(zombie|skeleton|zombified_piglin|wither_skeleton)$/.test(kind)
     if (kind === 'spider') this.vitals.immuneTo = ['poison']
+    if (kind === 'wither_skeleton') this.vitals.immuneTo = ['wither'] // v30
     this.vitals.maxHealth = t.attributes!.max_health
     this.vitals.health = t.health ?? this.vitals.maxHealth
     this.yaw = this.prevYaw = this.headYaw = this.prevHeadYaw = yaw
@@ -683,8 +687,10 @@ export class Mob {
 
   /** v27：不会自己消失（原版 requiresCustomPersistence：手里拿着方块的末影人） */
   get persistent(): boolean {
-    return false
+    return this.kept
   }
+  /** v30：原版 setPersistenceRequired */
+  kept = false
 
   /** v27：射不中、砸不中（末影人） */
   get dodges(): boolean {
@@ -733,6 +739,7 @@ export class Mob {
     if (this.kind === 'sheep') Object.assign(out, { color: this.color, sheared: this.sheared })
     if (this.kind === 'chicken') out.eggTime = this.eggTime
     if (this.powered) out.powered = true
+    if (this.kept) out.kept = true
     if (this.vitals.effects.size) out.effects = saveEffects(this.vitals.effects)
     if (this.vitals.absorption > 0) out.absorption = this.vitals.absorption
     return out
@@ -757,6 +764,7 @@ export class Mob {
     m.sheared = s.sheared ?? false
     if (s.eggTime) m.eggTime = s.eggTime
     m.powered = s.powered ?? false
+    m.kept = s.kept ?? false
     m.syncBody()
     return m
   }

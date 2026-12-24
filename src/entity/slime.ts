@@ -41,7 +41,7 @@ export class Slime extends Monster {
 
   constructor(kind: MonsterKind, x: number, y: number, z: number, yaw = 0) {
     super(kind, x, y, z, yaw)
-    this.vitals.immuneTo = ['oozing']
+    if (kind === 'slime') this.vitals.immuneTo = ['oozing']
     this.setSize(1)
   }
 
@@ -69,6 +69,21 @@ export class Slime extends Monster {
     return this.size
   }
 
+  /** 碰到人会不会疼（原版 isDealsDamage）：最小的史莱姆不会 */
+  protected get hurts(): boolean {
+    return !this.tiny
+  }
+  /** 碰一下多疼（原版 getAttackDamage） */
+  protected get sting(): number {
+    return Math.max(0, attributeValue(this.vitals.effectMods, 'attack_damage', this.size))
+  }
+  /** 在地上等多久跳一次（原版 getJumpDelay） */
+  protected jumpWait(r: () => number): number {
+    return Math.floor(r() * 20) + 10
+  }
+  /** 压扁以后多快弹回来（原版 decreaseSquish） */
+  protected readonly spring: number = 0.6
+
   protected override notices(p: MobPlayer): boolean {
     return Math.abs(p.y - this.pos.y) <= 4
   }
@@ -80,7 +95,7 @@ export class Slime extends Monster {
     const g = this.body.onGround
     if (g !== this.wasOnGround) this.targetSquish = g ? -0.5 : 1
     this.wasOnGround = g
-    this.targetSquish *= 0.6
+    this.targetSquish *= this.spring
   }
 
   protected override ai(world: MobWorld, input: MoveInput): void {
@@ -109,7 +124,7 @@ export class Slime extends Monster {
     if (this.chasing && target) {
       this.faceTarget(target)
       this.heading = this.yaw
-      this.angry = !this.tiny
+      this.angry = this.hurts
     }
     if (this.turning && full) {
       if (--this.turnIn <= 0) {
@@ -127,7 +142,7 @@ export class Slime extends Monster {
       this.speed = f32(want * this.movementSpeed)
       if (b.onGround) {
         if (this.jumpDelay-- <= 0) {
-          this.jumpDelay = Math.floor(r() * 20) + 10
+          this.jumpDelay = this.jumpWait(r)
           if (this.angry) this.jumpDelay = Math.trunc(this.jumpDelay / 3)
           jump = true
         } else this.speed = 0
@@ -151,12 +166,12 @@ export class Slime extends Monster {
     super.afterTick(world)
     const p = world.player
     const h = world.hostile
-    if (!h || !p || !p.alive || p.targetable === false || this.tiny || this.dead) return
+    if (!h || !p || !p.alive || p.targetable === false || !this.hurts || this.dead) return
     const b = this.body
     const w = (p.width ?? 0.6) / 2 + 1
     const box = new AABB(p.x - w, p.y - 0.5, p.z - w, p.x + w, p.y + (p.height ?? 1.8) + 0.5, p.z + w)
     if (!box.intersects(AABB.body(b.pos, b.body.width, b.body.height)) || !this.inReach(p) || !this.sees(world, h, p)) return
-    h.attackPlayer(this, Math.max(0, attributeValue(this.vitals.effectMods, 'attack_damage', this.size)))
+    h.attackPlayer(this, this.sting)
   }
 
   /** 分裂（原版 Slime.remove）：2..4 只一半大的，摆成 2×2 */
@@ -179,8 +194,34 @@ export class Slime extends Monster {
   }
 }
 
+/**
+ * 岩浆怪（v30，原版 MagmaCube）：就是史莱姆，不一样的地方：
+ *   护甲 = 大小 × 3，不怕火、摔不死；跳得高（多 0.1 × 大小），但是等 4 倍的时间才跳一次；
+ *   最小的也伤人，每下多 2 点；在岩浆里照样蹦。大小 2 以上的才掉岩浆膏。
+ * 和原版对过（tests/fixtures/nether30.json 的 cube）。
+ */
+export class MagmaCube extends Slime {
+  protected override readonly spring = 0.9
+
+  override setSize(n: number, heal = true): void {
+    super.setSize(n, heal)
+    this.vitals.armor = this.size * 3
+    this.body.jumpExtra = f32(this.size * f32(0.1))
+    this.body.lavaJump = f32(f32(0.22) + f32(this.size * f32(0.05)))
+  }
+  protected override get hurts(): boolean {
+    return true
+  }
+  protected override get sting(): number {
+    return super.sting + 2
+  }
+  protected override jumpWait(r: () => number): number {
+    return super.jumpWait(r) * 4
+  }
+}
+
 export function makeSlime(size: number, x: number, y: number, z: number, yaw: number, kind: MonsterKind = 'slime'): Slime {
-  const s = new Slime(kind, x, y, z, yaw)
+  const s = new (kind === 'magma_cube' ? MagmaCube : Slime)(kind, x, y, z, yaw)
   s.setSize(size)
   return s
 }

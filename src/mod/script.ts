@@ -18,6 +18,8 @@
  *   mc.on('splash', ...)                             喷溅药水、滞留药水砸碎：e.item.potion 是哪种，cancel 就什么都没有（v26）
  *   mc.on('useCart', ...)                            右键矿车，坐上去、打开箱子之前：cancel 就不做（v25）
  *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）；刷怪笼刷的 e.spawner 是笼子的位置（v29）
+ *   mc.on('convert', ...)                            一种生物要变成另一种（猪被雷劈成僵尸猪灵）：e.from、e.to、e.x / y / z，cancel 就不变（v30）
+ *   mc.on('deflect', ...)                            恶魂的大火球要被打回去了：e.x / y / z、e.by，cancel 就打不回去（v30）
  *   mc.on('teleport', ...)                           末影人、紫颂果、末影珍珠要传送了：e.entity、e.from、e.to，cancel 就不去（v27）
  *   mc.on('portal', ...)                             门框里点着了火、要开传送门：e.x / y / z / axis / width / height，cancel 就不开（v28）
  *   mc.on('dimension', ...)                          玩家、生物、掉落物要去另一个维度：e.entity、e.from、e.to，cancel 就不去（v28）
@@ -25,7 +27,7 @@
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.onSignal('mymod:lamp', (e) => ...)            这种方块收到的红石信号变了：e.power 是 0..15（v23）
  *   mc.command('grow', (args, ctx) => '回复', { usage, description })   v29 起也能返回 Promise（等 Worker 的结果）
- *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'；v27 能写史莱姆多大、末影人拿着什么）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ splashPotion（v26）/ dimension（v28）/ getSpawner / setSpawner / findStructure（v29）
+ *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'；v27 能写史莱姆多大、末影人拿着什么）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ splashPotion（v26）/ dimension（v28）/ getSpawner / setSpawner / findStructure（v29）/ getMobs / shootFireball（v30）
  *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / effects / addEffect / removeEffect / clearEffects（v26）/ heal / consumeHeld / teleport / changeDimension（v28）/ message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
@@ -84,6 +86,31 @@ export interface EffectHandle {
   duration: number
 }
 
+/** 一只生物（v30）：读到的都是现在的；死了、不在了以后 removed 是 true */
+export interface MobHandle {
+  readonly type: string
+  readonly x: number
+  readonly y: number
+  readonly z: number
+  readonly health: number
+  readonly maxHealth: number
+  readonly baby: boolean
+  /** 史莱姆、岩浆怪多大；别的是 null */
+  readonly size: number | null
+  /** 正在追玩家 */
+  readonly hunting: boolean
+  readonly removed: boolean
+  /** 惹它：盯上玩家（僵尸猪灵还会喊同伴）。不会打人的动物、创造模式返回 false */
+  provoke(): boolean
+  /** 让它算了 */
+  calm(): void
+  /** 掉几点血；无敌时间里伤不到，返回 false */
+  hurt(amount: number): boolean
+  setVelocity(x: number, y: number, z: number): void
+  /** 拿走，不掉东西 */
+  remove(): void
+}
+
 /** 一辆矿车（v25）：读到的都是现在的；车没了以后 removed 是 true，再推也没用 */
 export interface CartHandle {
   readonly type: string
@@ -140,6 +167,9 @@ export interface GameBridge {
   /** v29：这一格的刷怪笼；不是刷怪笼返回 null。setSpawner：改成刷这种，不行返回 false */
   spawner(x: number, y: number, z: number): { mob: string; delay: number } | null
   setSpawner(x: number, y: number, z: number, kind: string): boolean
+  /** v30：这一点周围的生物，近的在前；吐一颗火球（power 是 null 就是小的） */
+  mobs(x: number, y: number, z: number, radius: number): MobHandle[]
+  fireball(x: number, y: number, z: number, dir: { x: number; y: number; z: number }, power: number | null): void
   /** v21：炸一下；fire：炸完点火 */
   explode(x: number, y: number, z: number, power: number, fire: boolean): void
   /** v22：让这一格的方块往下掉；是空的、流体、没加载返回 false */
@@ -198,6 +228,9 @@ export interface ScriptEvents {
   splash: Cancellable & { x: number; y: number; z: number; item: ItemInfo }
   /** v27：自然刷出来的怪物（刷怪蛋、/summon 不算）；v29：刷怪笼刷的也算，spawner 是笼子的位置，不是笼子刷的就是 null */
   spawn: Cancellable & { entity: string; x: number; y: number; z: number; spawner: { x: number; y: number; z: number } | null }
+  /** v30：(x, y, z) 是它在哪；by 是谁打的（'minecraft:player'……），发射器射的箭是 null */
+  convert: Cancellable & { from: string; to: string; x: number; y: number; z: number }
+  deflect: Cancellable & { x: number; y: number; z: number; by: string | null }
   teleport: Cancellable & { entity: string; from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number } }
   /** v28：(x, y, z) 是最小的角；axis 是门朝哪个方向摆 */
   portal: Cancellable & { x: number; y: number; z: number; axis: 'x' | 'z'; width: number; height: number }
@@ -224,7 +257,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'spawn', 'teleport', 'portal', 'dimension']
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect']
 
 // ---------------------------------------------------------------- 工具
 
@@ -680,16 +713,16 @@ export class ScriptHost {
       'summon',
       (args) => {
         const kind = (args[0] ?? '').replace('minecraft:', '')
-        if (!kind || ![1, 4, 5].includes(args.length)) throw new Error('用法：/summon <生物|矿车|tnt|lightning_bolt> [x y z] [史莱姆多大|末影人拿着的方块]')
+        if (!kind || ![1, 4, 5].includes(args.length)) throw new Error('用法：/summon <生物|矿车|tnt|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]')
         const p = g.player()
-        const more = args.length < 5 ? {} : kind === 'slime' ? { size: slimeSize(args[4]) } : kind === 'enderman' ? { carrying: stateFrom(args[4]) } : null
+        const more = args.length < 5 ? {} : kind === 'slime' || kind === 'magma_cube' ? { size: slimeSize(args[4]) } : kind === 'enderman' ? { carrying: stateFrom(args[4]) } : null
         if (!more) throw new Error(`${kind} 后面没有别的可写`)
         const [x, y, z] = args.length >= 4 ? coords(args.slice(1, 4), p) : [p.x, p.y, p.z]
         if (kind === 'lightning_bolt') return g.strikeLightning(x, y, z, false) ? '劈了一道闪电' : '闪电被拦住了'
         if (!g.summon(kind, x, y, z, more)) throw new Error(`没有这种生物：${args[0]}`)
         return kind === 'tnt' ? '放了一个点着的 TNT' : `放了一只 ${kind}`
       },
-      { usage: '<生物|tnt|lightning_bolt> [x y z] [史莱姆多大|末影人拿着的方块]', description: '放生物、点着的 TNT，劈闪电' }
+      { usage: '<生物|tnt|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]', description: '放生物、点着的 TNT，劈闪电' }
     )
   }
 
@@ -887,6 +920,17 @@ export class ScriptHost {
       // v25
       getCarts(x: number, y: number, z: number, radius = 1): CartHandle[] {
         return g.carts(num(x, 'x'), num(y, 'y'), num(z, 'z'), Math.max(0, num(radius, '半径')))
+      },
+      // v30
+      getMobs(x: number, y: number, z: number, radius = 16): MobHandle[] {
+        return g.mobs(num(x, 'x'), num(y, 'y'), num(z, 'z'), Math.max(0, num(radius, '半径')))
+      },
+      shootFireball(x: number, y: number, z: number, dir: { x: number; y: number; z: number }, opts: { power?: number; small?: boolean } = {}) {
+        const d = { x: num(dir?.x, '方向'), y: num(dir?.y, '方向'), z: num(dir?.z, '方向') }
+        if (!Math.hypot(d.x, d.y, d.z)) throw new Error('方向不能是 0')
+        const power = num(opts.power ?? 1, '威力')
+        if (power < 0 || power > 32) throw new Error(`威力要在 0 到 32 之间：${power}`)
+        g.fireball(num(x, 'x'), num(y, 'y'), num(z, 'z'), d, opts.small ? null : power)
       },
       get randomTickSpeed() {
         return host.ticker.speed

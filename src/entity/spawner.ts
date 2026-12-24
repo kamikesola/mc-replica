@@ -6,6 +6,7 @@ import type { Difficulty } from '../player/vitals'
 import { createMob } from './bestiary'
 import type { Mob } from './mob'
 import { darkEnoughToSpawn, monsterWalkValue, rawBrightness, type HostileWorld } from './monster'
+import { freeRule, walks } from './natural'
 import { anyLiquid, noCollision } from './spawn'
 import { ENTITY_TYPES, isMobKind, isMonsterKind, type MobKind } from './types'
 
@@ -82,7 +83,7 @@ export function spawnerTick(w: SpawnerWorld, x: number, y: number, z: number, be
     const m = createMob(kind, px, py, pz, Math.fround(r() * 360))
     m.headYaw = m.prevHeadYaw = m.yaw
     // 原版 PathfinderMob.checkSpawnRules：那一格“适不适合待” ≥ 0
-    if (isMonsterKind(kind) && kind !== 'slime' && monsterWalkValue(w.hostile, Math.floor(px), py, Math.floor(pz)) < 0) continue
+    if (isMonsterKind(kind) && walks(kind) && monsterWalkValue(w.hostile, Math.floor(px), py, Math.floor(pz)) < 0) continue
     if (!roomFor(w, m)) continue
     w.finish?.(m)
     if (w.allow?.(m) === false) continue
@@ -97,6 +98,8 @@ export function spawnerTick(w: SpawnerWorld, x: number, y: number, z: number, be
 function rulesOk(w: SpawnerWorld, kind: MobKind, x: number, y: number, z: number): boolean {
   const rule = ENTITY_TYPES[kind].rule
   if (isMonsterKind(kind) && w.difficulty === 'peaceful') return false
+  const free = freeRule(rule.kind, w.state(x, y - 1, z), w.random)
+  if (free !== null) return free
   if (rule.kind === 'monster') return darkEnoughToSpawn(w.hostile, x, y, z, (n) => int(w.random, n))
   if (rule.kind === 'tag') return inTag(NAME_BY_STATE[w.state(x, y - 1, z)], `minecraft:${rule.tag}`) && rawBrightness(w.hostile, x, y, z) > 8
   return true

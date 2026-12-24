@@ -2,6 +2,7 @@ import { AABB, type Vec3 } from '../control/physics'
 import { ItemEntity } from '../items/entities'
 import { enchantLevel } from '../items/enchant'
 import type { ItemStack } from '../items/items'
+import { maxDamage } from '../items/tools'
 import type { LootTables } from '../items/loot'
 import type { SpawnedMob } from './spawn'
 import { DYE, Mob, randomSheepColor, type MobSave, type MobWorld } from './mob'
@@ -18,7 +19,7 @@ import { dismountSpot, Minecart, type CartBody, type CartSave, type CartWorld } 
 import { shouldDespawn, spawnMonsters, type NaturalWorld } from './natural'
 import { createMob, loadMob } from './bestiary'
 import { naturalSize, Slime } from './slime'
-import { isAnimalKind, type MobKind } from './types'
+import { HOLDING, isAnimalKind, type MobKind } from './types'
 
 /**
  * 所有动物（v11）：生成、每 tick、按区块存取、掉东西。
@@ -138,6 +139,22 @@ export class EntityManager {
     this.touched.add(chunkKey(m.pos))
   }
 
+  /** v30：猪被雷劈成僵尸猪灵（原版 Mob.convertTo）：原地换一只，大小不变，不会自己消失 */
+  convert(m: Mob, kind: MobKind): Mob {
+    const o = createMob(kind, m.pos.x, m.pos.y, m.pos.z, m.yaw)
+    o.headYaw = o.prevHeadYaw = m.headYaw
+    if (m.isBaby) {
+      o.age = -1
+      o.syncBody()
+    }
+    o.vitals.absorption = m.vitals.absorption
+    for (const [k, e] of m.vitals.effects) o.vitals.effects.set(k, e)
+    o.kept = true
+    this.mobs = this.mobs.map((x) => (x === m ? o : x))
+    this.touched.add(chunkKey(m.pos))
+    return o
+  }
+
   /** v28：走进传送门了：从这个世界拿走（不算死，不掉东西） */
   take(m: Mob): void {
     this.mobs = this.mobs.filter((o) => o !== m)
@@ -209,7 +226,11 @@ export class EntityManager {
     // v18：扔出去的东西、经验球
     if (this.thrown.length && this.env.thrownWorld) {
       const tw = this.env.thrownWorld()
-      for (const t of this.thrown) t.tick(tw)
+      for (const t of this.thrown) {
+        // v30：火球没有重力，飞到没加载的地方就算了（原版也是直接去掉）
+        if (t.isFire && !this.env.ready(Math.floor(t.pos.x / 16), Math.floor(t.pos.z / 16))) t.removed = true
+        else t.tick(tw)
+      }
       this.thrown = this.thrown.filter((t) => !t.removed)
     }
     // v26：药水云
@@ -460,6 +481,8 @@ export class EntityManager {
       stacks = loot.tables.entityDrops(`minecraft:entities/${m.kind}`, ctx)
     }
     stacks ??= fallbackDrops(m)
+    const held = heldDrop(m, Math.random)
+    if (held) stacks.push(held)
     for (const st of stacks) this.spawnAt(m.pos, st)
   }
 
@@ -505,6 +528,18 @@ export class EntityManager {
       const box = AABB.body(m.pos, b.width, b.height)
       const t = rayBox(eye, dir, box)
       if (t !== null && t <= maxDist && (!best || t < best.dist)) best = { mob: m, dist: t }
+    }
+    return best
+  }
+
+  /** v30：准星对着的大火球：碰撞箱四面各放宽 1 格（原版 getPickRadius），所以不用打得很准 */
+  pickBall(eye: Vec3, dir: Vec3, maxDist: number): { ball: ThrownItem; dist: number } | null {
+    let best: { ball: ThrownItem; dist: number } | null = null
+    for (const t of this.thrown) {
+      if (t.removed || t.kind !== 'fireball') continue
+      const { x, y, z } = t.pos
+      const d = rayBox(eye, dir, new AABB(x - 1.5, y - 1, z - 1.5, x + 1.5, y + 2, z + 1.5))
+      if (d !== null && d <= maxDist && (!best || d < best.dist)) best = { ball: t, dist: d }
     }
     return best
   }
@@ -569,7 +604,7 @@ function fallbackDrops(m: Mob): ItemStack[] {
     if (m.killedByPlayer) out.push({ item: 'minecraft:spider_eye', count: n(-1, 1) })
   }
   // v27：只有最小的史莱姆掉黏液球；女巫随机 1..3 样（木棍的机会是别的两倍），外加 4..8 个红石粉
-  if (m instanceof Slime && m.tiny) out.push({ item: 'minecraft:slime_ball', count: n(0, 2) })
+  if (m.kind === 'slime' && (m as Slime).tiny) out.push({ item: 'minecraft:slime_ball', count: n(0, 2) })
   if (m.kind === 'witch') {
     const list = ['glowstone_dust', 'sugar', 'spider_eye', 'glass_bottle', 'gunpowder', 'stick', 'stick']
     for (let k = 1 + Math.floor(Math.random() * 3); k > 0; k--) out.push({ item: `minecraft:${list[Math.floor(Math.random() * list.length)]}`, count: n(0, 2) })
@@ -577,7 +612,31 @@ function fallbackDrops(m: Mob): ItemStack[] {
   }
   if (m.kind === 'enderman') out.push({ item: 'minecraft:ender_pearl', count: n(0, 1) })
   if (m.kind === 'blaze' && m.killedByPlayer) out.push({ item: 'minecraft:blaze_rod', count: n(0, 1) }) // v29：别的怎么死都不掉
+  // v30
+  const rare = () => m.killedByPlayer && Math.random() < 0.025 + looting * 0.01
+  if (m.kind === 'zombified_piglin') {
+    out.push({ item: 'minecraft:rotten_flesh', count: n(0, 1) }, { item: 'minecraft:gold_nugget', count: n(0, 1) })
+    if (rare()) out.push({ item: 'minecraft:gold_ingot', count: 1 })
+  }
+  if (m.kind === 'wither_skeleton') {
+    out.push({ item: 'minecraft:coal', count: n(-1, 1) }, { item: 'minecraft:bone', count: n(0, 2) })
+    if (rare()) out.push({ item: 'minecraft:wither_skeleton_skull', count: 1 })
+  }
+  if (m.kind === 'magma_cube' && !(m as Slime).tiny) out.push({ item: 'minecraft:magma_cream', count: n(-2, 1) })
+  if (m.kind === 'ghast') out.push({ item: 'minecraft:ghast_tear', count: n(0, 1) }, { item: 'minecraft:gunpowder', count: n(0, 2) })
   return out.filter((s) => s.count > 0)
+}
+
+/**
+ * 手里的东西（v30，原版 Mob.dropCustomDeathLoot）：被玩家打死的 8.5% 掉下来，抢夺每级多 1%；多半快坏了。
+ * 损耗 = 耐久 − 随机(1 + 随机(耐久 − 3))
+ */
+export function heldDrop(m: Pick<Mob, 'kind' | 'killedByPlayer' | 'hitWith'>, random: () => number): ItemStack | null {
+  const item = HOLDING[m.kind]
+  if (!item || !m.killedByPlayer || random() >= 0.085 + enchantLevel(m.hitWith?.weapon ?? null, 'looting') * 0.01) return null
+  const max = maxDamage(item)
+  const k = Math.floor(random() * Math.max(max - 3, 1))
+  return { item, count: 1, damage: max - Math.floor(random() * (1 + k)) }
 }
 
 /** 射线和盒子求交（slab 法），返回距离；起点在盒子里返回 0 */

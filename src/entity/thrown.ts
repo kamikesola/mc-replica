@@ -13,11 +13,13 @@ import { boxContains, clipBlocks, type ClipHit, segmentBox } from './clip'
  * v22：发射器喷的火焰弹也是它（原版 SmallFireball）：没有重力，反而每 tick 沿着飞的方向加速 0.1，所以越飞越快，最后停在 1.9 左右。
  * 对照在 tests/fixtures/machines22.json 的 ball。
  *
+ * v30：恶魂的大火球（原版 LargeFireball）：和小的一样飞，1 格见方；能打回去（deflect），打中了炸一下。
+ *
  * v26：喷溅药水、滞留药水：砸碎以后的事在 entity/splash.ts。
  * v27：末影珍珠：和雪球一样飞，砸到哪人就到哪（control/index.ts 的 pearlHit）。
  */
 
-export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball' | 'splash_potion' | 'lingering_potion' | 'ender_pearl'
+export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball' | 'fireball' | 'splash_potion' | 'lingering_potion' | 'ender_pearl'
 
 /** 扔的力度、往上抬多少度、重力（原版 EggItem / SnowballItem / ExperienceBottleItem 和各自的 getDefaultGravity） */
 export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: number; size?: number }> = {
@@ -25,6 +27,7 @@ export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: 
   snowball: { speed: 1.5, lift: 0, gravity: 0.03 },
   experience_bottle: { speed: 0.7, lift: 20, gravity: 0.07 },
   small_fireball: { speed: 1, lift: 0, gravity: 0, size: 0.3125 },
+  fireball: { speed: 1, lift: 0, gravity: 0, size: 1 },
   splash_potion: { speed: 0.5, lift: 20, gravity: 0.05 },
   lingering_potion: { speed: 0.5, lift: 20, gravity: 0.05 },
   ender_pearl: { speed: 1.5, lift: 0, gravity: 0.03 }
@@ -32,7 +35,7 @@ export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: 
 
 export const thrownKind = (item: string | undefined): ThrownKind | null => {
   const n = item?.replace('minecraft:', '')
-  return n && n !== 'small_fireball' && n in THROWN ? (n as ThrownKind) : null
+  return n && !n.endsWith('fireball') && n in THROWN ? (n as ThrownKind) : null
 }
 
 export interface ThrownTarget {
@@ -47,7 +50,8 @@ export interface ThrownWorld {
   shape: ShapeFn
   /** 这一点在水里吗 */
   inWater(x: number, y: number, z: number): boolean
-  targets(): ThrownTarget[]
+  /** t：哪一个在问（v30：火球不撞火球） */
+  targets(t?: ThrownItem): ThrownTarget[]
   /** 砸到东西了（在 t.pos） */
   onHit(t: ThrownItem, hit: ThrownHit): void
 }
@@ -65,13 +69,15 @@ export class ThrownItem {
   removed = false
   private leftOwner = false
   private wet = false
+  /** v30：大火球炸多大（原版 ExplosionPower） */
+  power = 1
 
   constructor(
     readonly kind: ThrownKind,
     x: number,
     y: number,
     z: number,
-    readonly owner: ThrownTarget | null,
+    public owner: ThrownTarget | null,
     /** v26：扔的是哪瓶药水 */
     readonly stack: ItemStack | null = null
   ) {
@@ -80,7 +86,21 @@ export class ThrownItem {
   }
 
   get item(): string {
-    return this.kind === 'small_fireball' ? 'minecraft:fire_charge' : `minecraft:${this.kind}`
+    return this.isFire ? 'minecraft:fire_charge' : `minecraft:${this.kind}`
+  }
+
+  /** 火球：没有重力，越飞越快 */
+  get isFire(): boolean {
+    return this.kind === 'small_fireball' || this.kind === 'fireball'
+  }
+
+  /** v30：打回去（原版 ProjectileDeflection.AIM_DEFLECT）：朝着打它的人看的方向飞，从此算他的；速度从 1 重新加起 */
+  deflect(look: Vec3 | null, by: ThrownTarget | null): void {
+    if (look) {
+      const l = Math.hypot(look.x, look.y, look.z) || 1
+      this.velocity = { x: look.x / l, y: look.y / l, z: look.z / l }
+    }
+    this.owner = by
   }
 
   /** 原版 Projectile.shoot：和箭一样，方向归一化 + 一点散布，乘速度 */
@@ -95,10 +115,18 @@ export class ThrownItem {
     return AABB.body(this.pos, s, s)
   }
 
+  /** 碰撞箱碰到水面以下就算（原版 updateFluidHeightAndDoFluidPushing）；v30 以前只看底面中间那一点，大火球差得多 */
+  private touchesWater(w: ThrownWorld): boolean {
+    const b = this.box().deflate(0.001)
+    for (let x = Math.floor(b.minX); x < Math.ceil(b.maxX); x++)
+      for (let y = Math.floor(b.minY); y < Math.ceil(b.maxY); y++) for (let z = Math.floor(b.minZ); z < Math.ceil(b.maxZ); z++) if (w.inWater(x + 0.5, Math.max(y, b.minY), z + 0.5)) return true
+    return false
+  }
+
   tick(w: ThrownWorld): void {
     this.prevPos = { ...this.pos }
     const v = this.velocity
-    const ball = this.kind === 'small_fireball'
+    const ball = this.isFire
     const drag = f32(this.wet ? 0.8 : ball ? 0.95 : 0.99)
     // 火焰弹：沿着飞的方向加速
     const push = ball ? 0.1 / (Math.hypot(v.x, v.y, v.z) || 1) : 0
@@ -111,7 +139,7 @@ export class ThrownItem {
     const end = block ? { x: block.x, y: block.y, z: block.z } : to
     const hit = this.findTarget(w, from, end)
     this.pos = hit ? hit.at : end
-    this.wet = w.inWater(this.pos.x, this.pos.y, this.pos.z)
+    this.wet = this.touchesWater(w)
     if (!this.leftOwner && this.owner) {
       const o = this.owner
       const a = this.box().expandTowards(v.x, v.y, v.z)
@@ -131,7 +159,7 @@ export class ThrownItem {
     const dz = to.z - from.z
     let best: { target: ThrownTarget; at: Vec3 } | null = null
     let bestT = Infinity
-    for (const t of w.targets()) {
+    for (const t of w.targets(this)) {
       if (t === this.owner && !this.leftOwner) continue
       const h = t.width / 2 + 0.3
       const box = new AABB(t.pos.x - h, t.pos.y - 0.3, t.pos.z - h, t.pos.x + h, t.pos.y + t.height + 0.3, t.pos.z + h)

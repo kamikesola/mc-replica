@@ -461,6 +461,105 @@
     "knockback_resistance": 0.0
    },
    "health": 20.0
+  },
+  "zombified_piglin": {
+   "width": 0.6,
+   "height": 1.95,
+   "eyeHeight": 1.79,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "zombified_piglin"
+   },
+   "fireImmune": true,
+   "attributes": {
+    "max_health": 20.0,
+    "movement_speed": 0.23000000417232513,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 5.0,
+    "armor": 2.0,
+    "follow_range": 35.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 20.0
+  },
+  "wither_skeleton": {
+   "width": 0.7,
+   "height": 2.4,
+   "eyeHeight": 2.1,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "monster"
+   },
+   "fireImmune": true,
+   "attributes": {
+    "max_health": 20.0,
+    "movement_speed": 0.25,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 2.0,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 20.0
+  },
+  "magma_cube": {
+   "width": 0.52,
+   "height": 0.52,
+   "eyeHeight": 0.325,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "any"
+   },
+   "fireImmune": true,
+   "attributes": {
+    "max_health": 1.0,
+    "movement_speed": 0.30000001192092896,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 1.0,
+    "armor": 3.0,
+    "follow_range": 16.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 1.0
+  },
+  "ghast": {
+   "width": 4.0,
+   "height": 4.0,
+   "eyeHeight": 2.6,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "ghast"
+   },
+   "fireImmune": true,
+   "attributes": {
+    "max_health": 10.0,
+    "movement_speed": 0.7,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "armor": 0.0,
+    "follow_range": 100.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 10.0
   }
  },
  "arrow": {

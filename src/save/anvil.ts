@@ -143,7 +143,7 @@ export interface LevelInfo {
   dataVersion: number
   /** 天气（v20）和几个游戏规则 */
   weather: WeatherSave
-  rules: { weatherCycle: boolean; fireTick: boolean; snowLayers: number; mobGriefing: boolean }
+  rules: { weatherCycle: boolean; fireTick: boolean; snowLayers: number; mobGriefing: boolean; mobSpawning: boolean }
 }
 
 export async function readLevelDat(bytes: Uint8Array): Promise<LevelInfo> {
@@ -186,7 +186,7 @@ export async function readLevelDat(bytes: Uint8Array): Promise<LevelInfo> {
     difficulty: d.Difficulty === undefined ? 2 : num(d.Difficulty),
     dataVersion: num(d.DataVersion),
     weather: { clearTime: num(d.clearWeatherTime), rainTime: num(d.rainTime), thunderTime: num(d.thunderTime), raining: num(d.raining) === 1, thundering: num(d.thundering) === 1 },
-    rules: { weatherCycle: rule.doWeatherCycle !== 'false', fireTick: rule.doFireTick !== 'false', snowLayers: Number(rule.snowAccumulationHeight ?? 1), mobGriefing: rule.mobGriefing !== 'false' }
+    rules: { weatherCycle: rule.doWeatherCycle !== 'false', fireTick: rule.doFireTick !== 'false', snowLayers: Number(rule.snowAccumulationHeight ?? 1), mobGriefing: rule.mobGriefing !== 'false', mobSpawning: rule.doMobSpawning !== 'false' }
   }
 }
 

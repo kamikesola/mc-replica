@@ -14,13 +14,14 @@ import type { ThrownItem } from './thrown'
 import type { Mob } from './mob'
 import { Monster } from './monster'
 import { trackAhead, trackPos, type CartKind, type Minecart } from './cart'
-import { blazeRod, CREEPER_ARMOR, cubeFaces, ENDERMAN_EYES, MINECART, MODELS, SHEEP_FUR, SLIME_OUTER, SPIDER_EYES, woolColor, type ModelDef } from './models'
+import { GHAST_SHOOTING, MODEL_SCALE, blazeRod, CREEPER_ARMOR, cubeFaces, ENDERMAN_EYES, MINECART, MODELS, SHEEP_FUR, SLIME_OUTER, SPIDER_EYES, woolColor, type ModelDef } from './models'
 import { Blaze } from './blaze'
 import { createMob } from './bestiary'
 import { Enderman } from './enderman'
-import { Slime } from './slime'
+import { MagmaCube, Slime } from './slime'
+import { Ghast } from './ghast'
 import { spawnerActive } from './spawner'
-import { isMobKind } from './types'
+import { HOLDING, isMobKind } from './types'
 import type { SpawnerEntity } from '../items/containers'
 import { Witch } from './witch'
 import { paintTexture } from './textures'
@@ -193,9 +194,29 @@ export class MobRenderer {
     }
     // 骷髅右手拿着弓（原版 ItemInHandLayer）：一张弓的图片，竖着放在手里
     if (m.kind === 'skeleton') body.parts.get('right_arm')!.add(this.bow())
+    else if (HOLDING[m.kind]) b_materials.push(this.sword(body.parts.get('right_arm')!, HOLDING[m.kind]!, m.kind === 'wither_skeleton'))
     outer.add(flip)
     this.group.add(outer)
     return { root: outer, parts: body.parts, fur, materials: layers, extra: b_materials, furMaterial, overlay, flip }
+  }
+
+  /** 右手里的剑（v30，原版 ItemInHandLayer + item/handheld 的 thirdperson_righthand）；骷髅的手细，往外挪 1 像素。返回材质（要跟着受光照） */
+  private sword(arm: THREE.Object3D, item: string, thin: boolean): THREE.MeshBasicMaterial {
+    const mat = new THREE.MeshBasicMaterial({ map: stackTexture(this.textures, { item, count: 1 }, this.terrain), transparent: true, alphaTest: 0.1, side: THREE.DoubleSide })
+    const deg = Math.PI / 180
+    const at = new THREE.Matrix4().makeTranslation(thin ? 1 / 16 : 0, 0, 0)
+    at.multiply(new THREE.Matrix4().makeRotationX(-90 * deg)).multiply(new THREE.Matrix4().makeRotationY(180 * deg))
+    at.multiply(new THREE.Matrix4().makeTranslation(1 / 16, 0.125, -0.625)).multiply(new THREE.Matrix4().makeTranslation(0, 0.25, 0.5 / 16))
+    at.multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, -90 * deg, 55 * deg, 'XYZ'))).multiply(new THREE.Matrix4().makeScale(0.85, 0.85, 0.85))
+    // 两张贴在一起，侧面看也有一点厚度
+    for (const z of [-0.5 / 16, 0.5 / 16]) {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, 0, z), mat)
+      mesh.matrixAutoUpdate = false
+      mesh.matrix.copy(at)
+      arm.add(mesh)
+    }
+    mat.userData.held = true
+    return mat
   }
 
   private bow(): THREE.Object3D {
@@ -271,7 +292,7 @@ export class MobRenderer {
       const f = Math.min(Math.sqrt(((m.deathTime + t - 1) / 20) * 1.6), 1)
       b.root.rotateZ((f * (m.kind === 'spider' ? 180 : 90) * Math.PI) / 180)
     }
-    b.root.scale.setScalar(m.scale)
+    b.root.scale.setScalar(m.scale * (MODEL_SCALE[m.kind] ?? 1))
     if (m instanceof Slime) {
       // 原版 SlimeRenderer.scale
       const k = 1 / (lerp(m.prevSquish, m.squish) / (m.size * 0.5 + 1) + 1)
@@ -332,7 +353,7 @@ export class MobRenderer {
         parts.get('right_wing')!.rotation.z = flap
         parts.get('left_wing')!.rotation.z = -flap
         for (const n of ['beak', 'red_thing']) parts.get(n)!.rotation.copy(head!.rotation)
-      } else if (m.kind === 'zombie' || m.kind === 'skeleton') {
+      } else if (/^(zombie|skeleton|zombified_piglin|wither_skeleton)$/.test(m.kind)) {
         this.humanoid(parts, mon!, swing, pos, speed, age, t)
       } else if (m.kind === 'spider') {
         this.spider(parts, pos, speed)
@@ -347,6 +368,13 @@ export class MobRenderer {
         }
       } else if (m.kind === 'slime') {
         // 没有手脚
+      } else if (m instanceof MagmaCube) {
+        // 原版 LavaSlimeModel.setupAnim：跳起来的时候 8 片往两头散开
+        const f = Math.max(0, lerp(m.prevSquish, m.squish))
+        for (let i = 0; i < 8; i++) parts.get(`cube${i}`)!.position.y = (-(4 - i) * f * 1.7) / 16
+      } else if (m instanceof Ghast) {
+        for (let i = 0; i < 9; i++) parts.get(`tentacle${i}`)!.rotation.x = 0.2 * Math.sin(age * 0.3 + i) + 0.4
+        b.materials[0].map = this.texture(m.charging ? GHAST_SHOOTING : MODELS.ghast)
       } else {
         parts.get('right_hind_leg')!.rotation.x = swing(0)
         parts.get('left_hind_leg')!.rotation.x = swing(Math.PI)
@@ -370,10 +398,11 @@ export class MobRenderer {
     // 亮度 + 受伤变红 / 苦力怕闪白
     const l = at ? this.terrain.lightAt(...at) : this.terrain.lightAt(Math.floor(x), Math.floor(y + p.body.eye), Math.floor(z))
     // v29：烈焰人自己是亮的（原版 BlazeRenderer.getBlockLightLevel）
-    const i = ((l?.sky ?? 15) * 16 + (m.kind === 'blaze' ? 15 : (l?.block ?? 0))) * 3
+    const i = ((l?.sky ?? 15) * 16 + (m.kind === 'blaze' || m.kind === 'magma_cube' ? 15 : (l?.block ?? 0))) * 3
     this.flames(b, m, at !== undefined)
     const rgb = [lightmap[i] / 255, lightmap[i + 1] / 255, lightmap[i + 2] / 255]
     for (const mat of b.materials) mat.color.setRGB(rgb[0], rgb[1], rgb[2])
+    for (const mat of b.extra) if (mat.userData.held) mat.color.setRGB(rgb[0], rgb[1], rgb[2]) // v30：手里的剑
     if (b.furMaterial) {
       const w = woolColor(m.color)
       b.furMaterial.color.setRGB(rgb[0] * w[0], rgb[1] * w[1], rgb[2] * w[2])
@@ -463,7 +492,14 @@ export class MobRenderer {
     // 走路时手前后摆（原版 cos(pos × 0.6662 + π) × 2 × speed × 0.5）
     ra.rotation.x = Math.cos(pos * 0.6662 + Math.PI) * speed
     la.rotation.x = Math.cos(pos * 0.6662) * speed
-    if (m.kind === 'zombie') {
+    if (m.kind === 'zombified_piglin') {
+      // v30：耳朵一扇一扇（原版 AbstractPiglinModel.setupAnim）
+      const f = age * 0.1 + pos * 0.5
+      const k = 0.08 + speed * 0.4
+      parts.get('left_ear')!.rotation.z = -Math.PI / 6 - Math.cos(f * 1.2) * k
+      parts.get('right_ear')!.rotation.z = Math.PI / 6 + Math.cos(f) * k
+    }
+    if (m.kind !== 'skeleton' && (m.kind !== 'wither_skeleton' || m.aggressive)) {
       // 原版 AnimationUtils.animateZombieArms
       const at = m.prevAttackAnim + (m.attackAnim - m.prevAttackAnim) * t
       const f = Math.sin(at * Math.PI)
@@ -472,9 +508,11 @@ export class MobRenderer {
       la.rotation.z = 0
       ra.rotation.y = -(0.1 - f * 0.6)
       la.rotation.y = 0.1 - f * 0.6
-      const f2 = -Math.PI / (m.aggressive ? 1.5 : 2.25)
-      ra.rotation.x = f2 + f * 1.2 - f1 * 0.4
-      la.rotation.x = f2 + f * 1.2 - f1 * 0.4
+      // 凋灵骷髅举着剑往前伸（原版 SkeletonModel）
+      const f2 = m.kind === 'wither_skeleton' ? -Math.PI / 2 : -Math.PI / (m.aggressive ? 1.5 : 2.25)
+      const s = m.kind === 'wither_skeleton' ? -1 : 1
+      ra.rotation.x = f2 + s * (f * 1.2 - f1 * 0.4)
+      la.rotation.x = f2 + s * (f * 1.2 - f1 * 0.4)
       bobArms(ra, la, age)
     } else if (m.aggressive) {
       // 骷髅拉弓（原版 HumanoidModel.ArmPose.BOW_AND_ARROW）：两只手平举，跟着头转
@@ -891,15 +929,15 @@ export class ThrownRenderer {
       let sp = this.sprites.get(o)
       if (!sp) {
         sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.texture(o), transparent: true, alphaTest: 0.1 }))
-        // 火焰弹画得大一点（原版 0.75）
-        sp.scale.setScalar(o.kind === 'small_fireball' ? 0.75 : 0.5)
+        // 原版 ThrownItemRenderer：小火球 0.75 倍、大火球 3 倍，再乘上物品放在地上的 0.5 倍（v30：小火球以前漏乘了）
+        sp.scale.setScalar(o.kind === 'fireball' ? 1.5 : o.kind === 'small_fireball' ? 0.375 : 0.5)
         this.sprites.set(o, sp)
         this.group.add(sp)
       }
       const lp = (a: number, b: number) => a + (b - a) * t
-      sp.position.set(lp(o.prevPos.x, o.pos.x), lp(o.prevPos.y, o.pos.y) + 0.125, lp(o.prevPos.z, o.pos.z))
+      sp.position.set(lp(o.prevPos.x, o.pos.x), lp(o.prevPos.y, o.pos.y) + (o.kind === 'fireball' ? 0.375 : 0.125), lp(o.prevPos.z, o.pos.z))
       const l = this.terrain.lightAt(Math.floor(sp.position.x), Math.floor(sp.position.y), Math.floor(sp.position.z))
-      sp.material.color.setRGB(...lightColor(lightmap, l?.sky ?? 15, o.kind === 'small_fireball' ? 15 : (l?.block ?? 0)))
+      sp.material.color.setRGB(...lightColor(lightmap, l?.sky ?? 15, o.isFire ? 15 : (l?.block ?? 0)))
     }
   }
 }
@@ -916,6 +954,12 @@ function paintThrown(item: string): HTMLCanvasElement {
       if (d > 1) continue
       g.fillStyle = (d > 0.8 ? edge : fill) as string
       g.fillRect(x, y, 1, 1)
+    }
+  // v30：火球上一块块暗的、亮的，大火球放大了也不是一片纯色
+  if (item === 'minecraft:fire_charge')
+    for (const [x, y, w, h, c] of [[5, 4, 3, 2, '#ffd86a'], [9, 7, 2, 3, '#c8501a'], [4, 8, 2, 2, '#c8501a'], [7, 9, 2, 2, '#ffe9a0'], [8, 4, 2, 1, '#8c2f12'], [6, 6, 2, 2, '#fff2c0']] as [number, number, number, number, string][]) {
+      g.fillStyle = c
+      g.fillRect(x, y, w, h)
     }
   if (item === 'minecraft:experience_bottle') {
     g.fillStyle = '#8fa8a8'

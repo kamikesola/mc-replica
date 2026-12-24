@@ -7,6 +7,7 @@
  *
  * 启动时读一次数据包、建一个 Worldgen；之后每条消息都在它上面求值。
  */
+import type { BiomeData } from '../worldgen/biome/Biome'
 import { type NoiseSettingsInfo, Worldgen } from '../worldgen'
 import { peaksAndValleys } from '../worldgen/density/peaksAndValleys'
 import { loadPacks } from './datapacks'
@@ -176,6 +177,7 @@ const handlers: { [M in Method]: Handler<M> } = {
     const cells = new Uint8Array(qh * 16)
     const lists: CreatureSpawner[][] = []
     const slimy: boolean[] = [] // v27：标签 allows_surface_slime_spawns
+    const costs: BiomeData['spawnCosts'][] = [] // v30
     const index = new Map<string, number>()
     for (let qy = 0; qy < qh; qy++)
       for (let qz = 0; qz < 4; qz++)
@@ -186,6 +188,7 @@ const handlers: { [M in Method]: Handler<M> } = {
             i = lists.length
             index.set(id, i)
             lists.push(wg.biome(id).monsters)
+            costs.push(wg.biome(id).spawnCosts)
             slimy.push(/^minecraft:(mangrove_)?swamp$/.test(id))
           }
           cells[(qy * 4 + qz) * 4 + qx] = i
@@ -194,7 +197,7 @@ const handlers: { [M in Method]: Handler<M> } = {
     const src = chunkSource(wg, settingsId, settings)
     const near = src.structures.touching(p.cx, p.cz)
     const fortress = near.length ? { ...structureBoxes(near, p.cx, p.cz), monsters: src.structures.monstersOf(near[0].id) } : undefined
-    return [{ lists, cells, slimy, fortress }, [cells.buffer]]
+    return [{ lists, cells, slimy, costs, fortress }, [cells.buffer]]
   },
 
   locate(wg, p) {

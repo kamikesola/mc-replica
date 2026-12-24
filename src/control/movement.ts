@@ -134,10 +134,10 @@ export function moveTick(p: Player, input: MoveInput, world: MoveWorld): void {
   if (Math.abs(v.y) < P.MIN_VELOCITY) v.y = 0
   if (Math.abs(v.z) < P.MIN_VELOCITY) v.z = 0
 
-  if (input.jump && !p.flying) {
+  if (input.jump && !p.flying && !p.drifting) {
     const k = p.inLava ? p.lavaHeight : p.waterHeight
     const inWater = p.inWater && k > 0
-    const l = P.WATER_JUMP_THRESHOLD
+    const l = shallow(p)
     if (!inWater || (p.onGround && k <= l)) {
       if (!p.inLava || (p.onGround && k <= l)) {
         // 在陆地上，或者在很浅的水 / 岩浆里站着：正常起跳
@@ -145,7 +145,8 @@ export function moveTick(p: Player, input: MoveInput, world: MoveWorld): void {
           jumpFromGround(p, input.yaw, world)
           p.noJumpDelay = P.JUMP_DELAY
         }
-      } else v.y += P.WATER_JUMP // 在岩浆里往上游
+      } else if (p.lavaJump !== null) v.y = p.lavaJump // v30：岩浆怪在岩浆里也是蹦着走
+      else v.y += P.WATER_JUMP // 在岩浆里往上游
     } else {
       v.y += P.WATER_JUMP // 在水里往上游
     }
@@ -174,7 +175,7 @@ function jumpFromGround(p: Player, yaw: number, world: MoveWorld): void {
   p.jumped = true
   // v24：蜂蜜块上跳不高
   // v26：跳跃提升每级 +0.1
-  p.velocity.y = P.JUMP_POWER * jumpFactor(blockAt(p, world), world.block(...onPos(p, world, BELOW))) + p.jumpBoost
+  p.velocity.y = P.JUMP_POWER * jumpFactor(blockAt(p, world), world.block(...onPos(p, world, BELOW))) + p.jumpBoost + p.jumpExtra
   if (p.sprinting) {
     p.velocity.x += -Math.sin(yaw) * P.SPRINT_JUMP_BOOST
     p.velocity.z += -Math.cos(yaw) * P.SPRINT_JUMP_BOOST
@@ -201,8 +202,21 @@ function moveRelative(p: Player, speed: number, left: number, forward: number, y
 /** 现在的重力（原版 getEffectiveGravity）：v26：缓降时往下掉只有 0.01 */
 const gravityOf = (p: Player): number => (p.slowFalling && p.velocity.y <= 0 ? 0.01 : P.GRAVITY)
 
+/** 多浅算“站在水里、岩浆里”（原版 getFluidJumpThreshold）；v30：眼睛不到 0.4 格高的（最小的史莱姆、岩浆怪）是 0 */
+const shallow = (p: Player): number => (p.body.eye < 0.4 ? 0 : P.WATER_JUMP_THRESHOLD)
+
 function travel(p: Player, left: number, forward: number, input: MoveInput, world: MoveWorld): void {
   const v = p.velocity
+
+  if (p.drifting) {
+    // ---- v30：飘着（原版 FlyingMob.travel）：没有重力，也不管梯子
+    const drag = p.inWater ? f32(0.8) : p.inLava ? 0.5 : p.onGround ? f32(frictionOf(world.block(...onPos(p, world, BELOW))) * f32(P.AIR_FRICTION)) : f32(P.AIR_FRICTION)
+    move(p, input, world)
+    v.x *= drag
+    v.y *= drag
+    v.z *= drag
+    return
+  }
 
   if (p.inWater && !p.flying) {
     // ---- 水里（LivingEntity.travel 的水分支）
@@ -234,7 +248,7 @@ function travel(p: Player, left: number, forward: number, input: MoveInput, worl
     const gravity = gravityOf(p)
     moveRelative(p, P.WATER_SPEED, left, forward, input.yaw)
     move(p, input, world)
-    if (p.lavaHeight <= P.WATER_JUMP_THRESHOLD) {
+    if (p.lavaHeight <= shallow(p)) {
       v.x *= 0.5
       v.y *= 0.8
       v.z *= 0.5

@@ -127,6 +127,8 @@ function fakeWorld() {
     insert: (_x, _y, _z, st) => Math.max(0, st.count - 10),
     signalAt: (x) => x,
     carts: (x, y, z, r) => (r >= 1 ? [{ type: 'minecraft:minecart', x, y, z, vx: 0, vy: 0, vz: 0, rider: null, removed: false, setVelocity: (a, b, c) => void falls.push(['推', a, b, c]), eject: () => {} }] : []),
+    mobs: (x, y, z, r) => (r >= 5 ? [{ type: 'minecraft:zombified_piglin', x, y, z, health: 20, maxHealth: 20, baby: false, size: null, hunting: true, removed: false, provoke: () => !!falls.push(['惹']), calm: () => void falls.push(['消气']), hurt: (n) => !!falls.push(['打', n]), setVelocity: () => {}, remove: () => void falls.push(['拿走']) }] : []),
+    fireball: (x, y, z, d, power) => void weather.booms.push([x, y, z, [d.x, d.y, d.z], power] as never),
     listenSignal: (b) => void falls.push(['听', b]),
     splash: (x, y, z, potion, lingering) => void weather.booms.push([x, y, z, potion, lingering] as never),
     explode: (x, y, z, power, fire) => void weather.booms.push([x, y, z, power, fire]),
@@ -508,6 +510,35 @@ test('脚本出错：事件里抛错只报一次、别的 mod 照常；加载时
   host.load([scriptMod('e_api', `mc.command('boom', () => mc.world.setBlock(0, 5, 0, 'minecraft:nope'))`)])
   assert.deepEqual(host.input('/boom'), [])
   assert.match(errors.at(-1)!, /^e_api\|\/boom\|不认识的方块：minecraft:nope/)
+})
+
+test('生物、火球的接口（v30）：getMobs、shootFireball，convert、deflect 事件能拦', () => {
+  const w = fakeWorld()
+  const errors: string[] = []
+  const host = new ScriptHost(w.bridge)
+  host.onError = (_m, where, e) => void errors.push(`${where}|${e}`)
+  host.load([scriptMod('mobby', `
+    mc.on('convert', (e) => { if (e.y > 100) e.cancel() })
+    mc.on('deflect', (e) => { if (e.by === null) e.cancel() })
+    mc.command('mobs', (a) => { const l = mc.world.getMobs(1, 2, 3, Number(a[0])); l.forEach((m) => { m.provoke(); m.calm(); m.hurt(2); m.remove() }); return l.map((m) => m.type + m.hunting + m.size).join() || '没有' })
+    mc.command('all', () => String(mc.world.getMobs(0, 0, 0).length))
+    mc.command('ball', () => { mc.world.shootFireball(1, 2, 3, { x: 0, y: 1, z: 0 }); mc.world.shootFireball(1, 2, 3, { x: 0, y: 1, z: 0 }, { power: 3 }); mc.world.shootFireball(1, 2, 3, { x: 0, y: 0, z: 2 }, { small: true }) })
+    mc.command('zero', () => mc.world.shootFireball(1, 2, 3, { x: 0, y: 0, z: 0 }))
+    mc.command('huge', () => mc.world.shootFireball(1, 2, 3, { x: 0, y: 1, z: 0 }, { power: 99 }))
+  `)])
+  assert.equal(host.emit('convert', { from: 'minecraft:pig', to: 'minecraft:zombified_piglin', x: 0, y: 64, z: 0 }).cancelled, false)
+  assert.equal(host.emit('convert', { from: 'minecraft:pig', to: 'minecraft:zombified_piglin', x: 0, y: 164, z: 0 }).cancelled, true)
+  assert.equal(host.emit('deflect', { x: 0, y: 0, z: 0, by: 'minecraft:player' }).cancelled, false)
+  assert.equal(host.emit('deflect', { x: 0, y: 0, z: 0, by: null }).cancelled, true)
+  assert.deepEqual(host.input('/mobs 16'), ['minecraft:zombified_piglintruenull'])
+  assert.deepEqual(w.falls.slice(-4), [['惹'], ['消气'], ['打', 2], ['拿走']])
+  assert.deepEqual(host.input('/mobs 1'), ['没有'])
+  assert.deepEqual(host.input('/all'), ['1']) // 不写半径是 16
+  host.input('/ball')
+  assert.deepEqual(w.weather.booms.map((b) => b.slice(3)), [[[0, 1, 0], 1], [[0, 1, 0], 3], [[0, 0, 2], null]])
+  host.input('/zero')
+  host.input('/huge')
+  assert.match(errors.join('\n'), /方向不能是 0[^]*威力要在 0 到 32 之间：99/)
 })
 
 test('矿车的接口（v25）：useCart 事件能拦；getCarts 拿到附近的车、推一把', () => {

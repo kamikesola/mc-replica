@@ -532,9 +532,9 @@ test('下界刷怪看亮度的规矩：方块光不拦，总亮度 7 以下就�
     random: Math.random
   }
   for (let i = 0; i < 400; i++) spawnMonsters(w)
-  // 亮度 9：骷髅过不了（> 7），烈焰人可以
-  assert.ok(mobs.length > 3)
-  assert.ok(mobs.every((m) => m.kind === 'blaze'))
+  // 亮度 9：骷髅、凋灵骷髅过不了（> 7），烈焰人可以；v30 起猪灵、岩浆怪也刷，它们不看亮度
+  assert.ok(mobs.filter((m) => m.kind === 'blaze').length > 3)
+  assert.ok(mobs.every((m) => /^(blaze|zombified_piglin|magma_cube)$/.test(m.kind)))
 })
 
 test('烈焰人挨了打，旁边的一起上；雪球打它 3 点；火烧不着；存档', () => {

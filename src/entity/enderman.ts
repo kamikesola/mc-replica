@@ -354,7 +354,7 @@ export class Enderman extends Monster {
   }
 
   override get persistent(): boolean {
-    return this.carried !== null
+    return this.kept || this.carried !== null
   }
 
   override toJSON(): MobSave {

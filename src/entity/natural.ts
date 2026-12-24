@@ -6,7 +6,7 @@ import { darkEnoughToSpawn, monsterWalkValue, rawBrightness, type HostileWorld, 
 import { anyLiquid, noCollision, positionOk, validSpawnOn, type CreatureSpawner } from './spawn'
 import { createMob } from './bestiary'
 import { MOON_BRIGHTNESS, naturalSize, Slime, slimeChunk, specialMultiplier } from './slime'
-import { ENTITY_TYPES, isMonsterKind, type MonsterKind } from './types'
+import { ENTITY_TYPES, isMonsterKind, type MobKind, type MonsterKind } from './types'
 
 /**
  * 晚上、暗处刷怪（v11.1，原版 NaturalSpawner.spawnForChunk 的 MONSTER 类别，每 tick 一次）。
@@ -27,6 +27,8 @@ import { ENTITY_TYPES, isMonsterKind, type MonsterKind } from './types'
  *     沼泽、红树林沼泽：y 51..69，一半的概率，再过“月亮有多圆”这一关（新月一只都没有），亮度 ≤ 随机(0..7)
  *     史莱姆区块（种子算出来的，十个里有一个）：y < 40，十分之一的概率，多亮都行
  *   v29：下界要塞里刷的是另一张表（Control.spawnersAt）；下界看亮度的规矩也不一样（monster.ts 的 darkEnoughToSpawn）。
+ *   v30：下界的四种，除了凋灵骷髅都不等天黑（见 freeRule）；恶魂一次只刷一只。
+ *     灵魂沙峡谷、诡异森林里刷得少：每只怪算一个“电荷”，离得近了互相排斥，超过预算就不刷（见 SpawnField）。
  *   僵尸：一群里要么全是小僵尸（5%）要么全是大的（原版 ZombieGroupData）。
  *
  * 消失（原版 Mob.checkDespawn，每只每 tick）：
@@ -52,6 +54,8 @@ export interface NaturalWorld {
   slimy?(x: number, y: number, z: number): boolean
   seed?: bigint
   moonPhase?: number
+  /** v30：这一格的群系里，刷这种怪要多少“电荷”、预算多少；没有规定返回 undefined */
+  cost?(x: number, y: number, z: number, type: string): SpawnCost | undefined
   /** v27：要刷一只了，返回 false 就不刷（mod） */
   allow?(m: Monster): boolean
   /** 能刷怪的区块（加载并点亮了） */
@@ -62,6 +66,29 @@ export interface NaturalWorld {
   /** 所有生物（算数量、看挡不挡）：新刷的怪物直接加进这个数组 */
   mobs: Mob[]
   random(): number
+}
+
+/** 原版 biome 的 spawn_costs */
+export interface SpawnCost {
+  charge: number
+  energy_budget: number
+}
+
+/** 原版 PotentialCalculator：每只怪是一个点电荷，新来的那只要付 电荷 × Σ(别人的电荷 ÷ 距离) */
+export class SpawnField {
+  private readonly points: [number, number, number, number][] = []
+  add(x: number, y: number, z: number, charge: number): void {
+    if (charge !== 0) this.points.push([x, y, z, charge])
+  }
+  at(x: number, y: number, z: number, charge: number): number {
+    if (charge === 0) return 0
+    let sum = 0
+    for (const [a, b, c, q] of this.points) {
+      const d2 = (a - x) ** 2 + (b - y) ** 2 + (c - z) ** 2
+      sum += d2 === 0 ? Infinity : q / Math.sqrt(d2)
+    }
+    return sum * charge
+  }
 }
 
 const MAX_PER_CHUNK = 70
@@ -82,18 +109,27 @@ export function spawnMonsters(w: NaturalWorld): Monster[] {
   const chunks = w.chunks().filter(([cx, cz]) => (cx * 16 + 8 - p.x) ** 2 + (cz * 16 + 8 - p.z) ** 2 < 16384)
   const cap = Math.floor((MAX_PER_CHUNK * chunks.length) / MAGIC)
   let count = 0
-  for (const m of w.mobs) if (!m.dead && isMonsterKind(m.kind)) count++
+  for (const m of w.mobs) if (!m.dead && isMonsterKind(m.kind) && !m.persistent) count++
   if (count >= cap) return out
+  // v30：附近已经有的，各在各的群系里算多少电荷
+  const field = new SpawnField()
+  if (w.cost)
+    for (const m of w.mobs) {
+      if (m.dead || m.persistent) continue
+      const [x, y, z] = [Math.floor(m.pos.x), Math.floor(m.pos.y), Math.floor(m.pos.z)]
+      const c = w.cost(x, y, z, m.kind)
+      if (c) field.add(x, y, z, c.charge)
+    }
   // 打乱顺序（原版 Util.shuffle）
   for (let i = chunks.length - 1; i > 0; i--) {
     const j = Math.floor(w.random() * (i + 1))
     ;[chunks[i], chunks[j]] = [chunks[j], chunks[i]]
   }
-  for (const [cx, cz] of chunks) spawnInChunk(w, cx, cz, out)
+  for (const [cx, cz] of chunks) spawnInChunk(w, cx, cz, out, field)
   return out
 }
 
-function spawnInChunk(w: NaturalWorld, cx: number, cz: number, out: Monster[]): void {
+function spawnInChunk(w: NaturalWorld, cx: number, cz: number, out: Monster[], field: SpawnField): void {
   const ni = nextInt(w.random)
   const x0 = cx * 16 + ni(16)
   const z0 = cz * 16 + ni(16)
@@ -128,10 +164,12 @@ function spawnInChunk(w: NaturalWorld, cx: number, cz: number, out: Monster[]): 
       }
       if (!type || d2 > 16384) continue
       if (!validPosition(w, type, x, y, z)) continue
+      const cost = w.cost?.(x, y, z, type)
+      if (cost && field.at(x, y, z, cost.charge) > cost.energy_budget) continue
       const m = createMob(type, x + 0.5, y, z + 0.5, Math.fround(w.random() * 360)) as Monster
       m.headYaw = m.prevHeadYaw = m.yaw
       if (!obstructionFree(w, m)) continue
-      if (type === 'zombie') {
+      if (type === 'zombie' || type === 'zombified_piglin') {
         baby ??= w.random() < 0.05
         if (baby) {
           m.age = -1
@@ -142,7 +180,8 @@ function spawnInChunk(w: NaturalWorld, cx: number, cz: number, out: Monster[]): 
       if (w.allow?.(m) === false) continue
       out.push(m)
       w.mobs.push(m)
-      if (++spawned >= 4) return
+      if (cost) field.add(x, y, z, cost.charge)
+      if (++spawned >= (type === 'ghast' ? 1 : 4)) return
     }
   }
 }
@@ -162,12 +201,28 @@ function validPosition(w: NaturalWorld, type: MonsterKind, x: number, y: number,
   const level = { state: w.state }
   if (!positionOk(level, t, type, x, y, z)) return false
   const slime = t.rule.kind === 'slime'
+  const free = freeRule(t.rule.kind, w.state(x, y - 1, z), w.random)
   // v29：烈焰人不等天黑（原版 checkAnyLightMonsterSpawnRules），只看下面的走路价值
-  if (slime ? !slimeOk(w, x, y, z) : t.rule.kind !== 'any_light' && !darkEnoughToSpawn(w.hostile, x, y, z, nextInt(w.random))) return false
+  if (free !== null ? !free : slime ? !slimeOk(w, x, y, z) : t.rule.kind !== 'any_light' && !darkEnoughToSpawn(w.hostile, x, y, z, nextInt(w.random))) return false
   if (!validSpawnOn(w.state(x, y - 1, z), type)) return false
   const box = spawnBox(type, x + 0.5, y, z + 0.5)
   if (!noCollision(level, box)) return false
-  return slime || monsterWalkValue(w.hostile, x, y, z) >= 0
+  return !walks(type) || monsterWalkValue(w.hostile, x, y, z) >= 0
+}
+
+/** 要不要看“走路价值”（原版 PathfinderMob.checkSpawnRules）：史莱姆、岩浆怪、恶魂不是走路的，不看 */
+export const walks = (type: MobKind): boolean => type !== 'slime' && type !== 'magma_cube' && type !== 'ghast'
+
+/**
+ * v30：不看亮度、自己有一条规矩的（原版各自的 checkXxxSpawnRules）；别的返回 null。below：脚下那一格
+ *   岩浆怪：哪儿都行；恶魂：二十分之一；僵尸猪灵：脚下不是下界疣块（绯红森林的树顶）
+ * 恶魂还要“脚下能站”，自然刷的时候前面查过了；刷怪笼不查
+ */
+export function freeRule(rule: string, below: number, random: () => number): boolean | null {
+  if (rule === 'any') return true
+  if (rule === 'ghast') return Math.floor(random() * 20) === 0
+  if (rule === 'zombified_piglin') return NAME_BY_STATE[below] !== 'minecraft:nether_wart_block'
+  return null
 }
 
 /** 原版 Slime.checkSlimeSpawnRules */

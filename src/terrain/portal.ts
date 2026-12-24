@@ -443,3 +443,15 @@ export class PortalTimer {
     return false
   }
 }
+
+/**
+ * v30：传送门自己会走出僵尸猪灵（原版 NetherPortalBlock.randomTick，只在主世界）：门的一格被随机刻挑中，
+ * 难度 / 2000 的概率（简单 1、普通 2、困难 3；和平没有）→ 从这一格往下找到门底，底下能站就放在门的最下面一格。
+ * nextInt 只抽一次。返回放在哪一格，不放返回 null。standable：这种方块上面能刷它吗
+ */
+export function portalSpawn(w: Get, x: number, y: number, z: number, difficulty: number, nextInt: (n: number) => number, standable: (s: number) => boolean): Pos | null {
+  if (nextInt(2000) >= difficulty) return null
+  while (isPortal(w.get(x, y, z))) y--
+  const s = w.get(x, y, z)
+  return s !== null && standable(s) ? [x, y + 1, z] : null
+}

@@ -7,11 +7,11 @@ import { attributeValue, enchantKnockback } from '../items/enchant'
 import { approachDeg, Mob, visibility, type MobPlayer, type MobWorld } from './mob'
 import { standable } from './path'
 import { inRain } from '../player/living'
-import { MOB_NAMES, type MonsterKind } from './types'
+import { HOLDING, MOB_NAMES, WEAPONS, type MonsterKind } from './types'
 
 /**
  * 怪物（v11.1）：僵尸、骷髅、苦力怕、蜘蛛。身体、受伤、走路和动物共用（mob.ts），这里是它们的 AI 和特有的东西。
- * v27：史莱姆、女巫、末影人各有各的文件（slime.ts、witch.ts、enderman.ts），v29 的烈焰人在 blaze.ts，都继承这里的 Monster；哪一种用哪个类在 bestiary.ts。
+ * v27：史莱姆、女巫、末影人各有各的文件（slime.ts、witch.ts、enderman.ts），v29 的烈焰人在 blaze.ts，v30 的僵尸猪灵在 piglin.ts、恶魂在 ghast.ts、岩浆怪在 slime.ts，都继承这里的 Monster；哪一种用哪个类在 bestiary.ts。
  *
  * 找目标（原版 NearestAttackableTargetGoal / HurtByTargetGoal / TargetGoal）：
  *   每 2 tick 有 1/5 的概率找一次：跟踪距离以内（僵尸 35 格、别的 16 格；玩家潜行时 × 0.8）、看得见（眼睛到眼睛没有方块挡着）、
@@ -32,6 +32,7 @@ import { MOB_NAMES, type MonsterKind } from './types'
  *       目标跑到 7 格外或者看不见了就慢慢缩回去
  * 蜘蛛：撞墙就往上爬（Spider.tick：horizontalCollision → climbing）；离目标 2~4 格、在地上时扑过去（LeapAtTargetGoal：
  *       水平 0.4 + 竖直 0.4）
+ * 凋灵骷髅（v30）：拿石剑追着砍（1.2 倍速），伤害 4 + 4，砍中了凋零 10 秒
  *
  * 亮度值（原版 getLightLevelDependentMagicValue）：眼睛那一格的 max(天空光 - 天黑程度, 方块光)，按主世界的曲线
  * l/15 ÷ (4 - 3·l/15) 换成 0..1。白天外面是 1，晚上外面（天空光 15 - 11 = 4）是 0.08，所以晚上不会晒着火、蜘蛛会打人。
@@ -69,11 +70,19 @@ export interface HostileWorld {
   dropBlock?(state: number, at: Vec3): void
   /** v27：女巫头上冒紫色的星星（只管画） */
   sparkle?(m: Monster): void
-  /** v29：身边（水平 r 格、上下 10 格）的同类，挨了打一起上（烈焰人） */
+  /** v30：给玩家加一个效果（凋灵骷髅砍中了） */
+  afflict?(effect: string, amplifier: number, ticks: number): void
+  /** v29：身边（水平 r 格、上下 10 格，见 withinCall）的同类，挨了打一起上（烈焰人） */
   friends?(m: Monster, r: number): Monster[]
 }
 
 const f32 = Math.fround
+
+/** 听得见喊（原版 HurtByTargetGoal.alertOthers：AABB.unitCubeFromLowerCorner(自己).inflate(r, 10, r)，碰到就算）：东、南、上三边多一格 */
+export function withinCall(m: Mob, o: Mob, r: number): boolean {
+  const { x, y, z } = m.pos
+  return new AABB(x - r, y - 10, z - r, x + 1 + r, y + 11, z + 1 + r).intersects(AABB.body(o.pos, o.body.body.width, o.body.body.height))
+}
 
 /** 亮度曲线（原版 DimensionType.fillBrightnessRamp）；ambient：主世界 0，下界 0.1（v29） */
 export function brightnessCurve(l: number, ambient = 0): number {
@@ -121,6 +130,8 @@ export class Monster extends Mob {
   /** 目标是玩家（我们的怪物只打玩家） */
   hasTarget = false
   protected unseen = 0
+  /** 多久看不见就算了：自己看见的 60 tick，被打了去报仇的 300（原版 TargetGoal.unseenMemoryTicks） */
+  private memory = 60
   /** 多久没“做事”了（原版 noActionTime：亮的地方涨得快；离玩家 32 格外、超过 600 就可能消失） */
   noActionTime = 0
   /** 在攻击（原版 isAggressive）：僵尸手举高、骷髅拉弓的姿势 */
@@ -259,7 +270,7 @@ export class Monster extends Mob {
       looked = true
     } else if (target) {
       if (this.kind === 'creeper') this.swellDir = -1
-      this.meleeTick(world, h, target, 1.0)
+      this.meleeTick(world, h, target, this.kind === 'wither_skeleton' ? 1.2 : 1.0)
       looked = true
     } else {
       if (this.kind === 'creeper') this.swellDir = -1
@@ -306,7 +317,7 @@ export class Monster extends Mob {
       let keep = ok && dist2(this.body.pos, p!) <= range * range
       if (keep) {
         if (this.sees(world, h, p!)) this.unseen = 0
-        else if (++this.unseen > 60) keep = false
+        else if (++this.unseen > this.memory) keep = false
       }
       // 蜘蛛在亮处：每 2 tick 有 1% 的概率不追了
       if (keep && this.kind === 'spider' && this.ticks % 2 === 0 && this.magic(world) >= 0.5 && world.random() < 0.01) keep = false
@@ -324,6 +335,7 @@ export class Monster extends Mob {
     if (dist2(this.body.pos, p!) > vis * vis || !this.sees(world, h, p!)) return
     this.hasTarget = true
     this.unseen = 0
+    this.memory = 60
   }
 
   /** v29：同伴叫它一起上 */
@@ -349,6 +361,7 @@ export class Monster extends Mob {
     if (byPlayer && !this.hasTarget) {
       this.hasTarget = true
       this.unseen = 0
+      this.memory = 300
     }
   }
 
@@ -373,7 +386,7 @@ export class Monster extends Mob {
     }
     this.attackCooldown = Math.max(this.attackCooldown - 1, 0)
     // 僵尸举手（原版 ZombieAttackGoal：开始 5 tick 后、冷却过半时举高）
-    if (this.kind === 'zombie') {
+    if (this.kind === 'zombie' || this.kind === 'zombified_piglin') {
       this.raiseArmTicks++
       this.aggressive = this.raiseArmTicks >= 5 && this.attackCooldown < 10
     }
@@ -405,8 +418,11 @@ export class Monster extends Mob {
    */
   protected doHurtTarget(world: MobWorld, h: HostileWorld): void {
     // v26：力量每级 +3，虚弱每级 −4
-    const damage = Math.max(0, attributeValue(this.vitals.effectMods, 'attack_damage', this.type.attributes?.attack_damage ?? 2))
+    // v30：再加上手里的剑；凋灵骷髅刷出来时基础攻击力改成 4
+    const base = this.kind === 'wither_skeleton' ? 4 : (this.type.attributes?.attack_damage ?? 2)
+    const damage = Math.max(0, attributeValue(this.vitals.effectMods, 'attack_damage', base + (WEAPONS[HOLDING[this.kind] ?? '']?.[0] ?? 0)))
     if (!h.attackPlayer(this, damage)) return
+    if (this.kind === 'wither_skeleton') h.afflict?.('wither', 0, 200)
     if (this.kind === 'zombie' && this.vitals.onFire) {
       const f = { peaceful: 0, easy: 0.75, normal: 1.5, hard: 2.25 }[h.difficulty]
       if (world.random() < f * 0.3) h.ignitePlayer(2 * Math.floor(f) * 20)
@@ -632,7 +648,7 @@ export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; k
       },
       // v18：鸡蛋、雪球：伤害 0，但算“被玩家打的”，会往后退、会吓跑
       hurtByThrown(p: ThrownItem): void {
-        if (m.dead) return
+        if (m.dead || p.isFire) return // 火球的伤害在 control 的 fireballHit 里
         const v = p.velocity
         const l = Math.hypot(v.x, v.z) || 1
         // v29：雪球打烈焰人 3 点

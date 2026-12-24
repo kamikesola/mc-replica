@@ -33,6 +33,8 @@ export interface BiomeData {
   creatureProbability: number
   /** 会刷的怪物（v11.1） */
   monsters: { type: string; weight: number; minCount: number; maxCount: number }[]
+  /** 刷得密不密（v30，spawn_costs）：怪物 → 电荷、预算；灵魂沙峡谷、诡异森林才有 */
+  spawnCosts?: Record<string, { charge: number; energy_budget: number }>
 }
 
 /**
@@ -63,7 +65,7 @@ const NETHER_WASTES_MONSTERS: BiomeData['monsters'] = (
 /** 没有原版群系数据时的默认值（温度 0.8、湿度 0.4，和平原一样） */
 export function defaultBiome(id: string): BiomeData {
   // v28：公开版的简化下界：雾是暗红色的，不下雨。
-  // v29：刷怪表照原版写全（以前只写了末影人，下界的刷怪规矩改对以后会刷得满地都是）；末影人以外的还没做，抽到了那一群就不刷
+  // v29：刷怪表照原版写全（以前只写了末影人，下界的刷怪规矩改对以后会刷得满地都是）；猪灵还没做，抽到了那一群就不刷
   if (id === 'minecraft:nether_wastes')
     return { ...defaultBiome(''), id, temperature: 2, downfall: 0, precipitation: false, skyColor: 0x6eb1ff, fogColor: 0x330808, monsters: NETHER_WASTES_MONSTERS }
   return { id, temperature: 0.8, downfall: 0.4, temperatureModifier: 'none', precipitation: true, waterColor: 0x3f76e4, grassColorModifier: 'none', skyColor: 0x78a7ff, fogColor: 0xc0d8ff, creatures: [], creatureProbability: 0.1, monsters: DEFAULT_MONSTERS }
@@ -96,7 +98,8 @@ export function parseBiome(id: string, json: unknown): BiomeData {
       weight: c.weight,
       minCount: c.minCount,
       maxCount: c.maxCount
-    }))
+    })),
+    spawnCosts: Object.keys((o.spawn_costs ?? {}) as object).length ? (o.spawn_costs as BiomeData['spawnCosts']) : undefined
   }
 }
 

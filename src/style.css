@@ -661,6 +661,43 @@ canvas {
   color: #eee;
   pointer-events: none;
 }
+/* v33：锻造台、人像 */
+#smithArea:not(.hidden) {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+  justify-content: space-between;
+}
+#smithArea .row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+#smithArea .row .arrow {
+  font-size: 26px;
+  color: #8b8b8b;
+}
+#smithHint {
+  margin: 12px 0 0;
+  min-height: 1.5em;
+}
+#smithArea .slot img[src] ~ span {
+  display: none;
+}
+#inventory .dollbox {
+  width: 104px;
+  height: 148px;
+  margin-right: 24px;
+  background: #1b1b1f;
+  border: 2px solid;
+  border-color: #373737 #fff #fff #373737;
+}
+#inventory .dollbox.hidden {
+  display: none;
+}
+#inventory .doll {
+  display: block;
+}
 #enchantOptions {
   flex: 1;
   display: flex;

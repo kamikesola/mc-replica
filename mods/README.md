@@ -27,8 +27,11 @@ mods/<id>/
     <id>/structure/**/*.json 或 *.nbt          零件（v32）
     <id>/worldgen/structure_set/*.json         结构隔多远一座（v29）
     <id>/loot_table/chests/*.json              战利品箱里有什么（v29）
+    <id>/trim_pattern/*.json、trim_material/*.json   盔甲纹饰的样式、材料（v33）
     minecraft/tags/block/*.json                往原版标签里加方块（用镐挖、要铁镐……）
+    minecraft/tags/item/*.json                 往原版标签里加物品（v33，比如能镶纹饰的盔甲）
   assets/<id>/textures/block|item/*.png        PNG 纹理（v15）
+  assets/<id>/textures/trims/entity/humanoid/*.png      纹饰的图案（v33，还有 humanoid_leggings/，只在 zip 里认）
   main.js                                      脚本（v16，mod.json 里写 "script": "main.js"）
 ```
 
@@ -123,12 +126,21 @@ gems/
 
 都是原版 1.21.4 的格式：
 
-- **配方** `recipe/`：`minecraft:crafting_shaped`、`crafting_shapeless`、`crafting_transmute`、`smelting`、`blasting`、`smoking`。原料写物品 id、id 的列表或 `#物品标签`
+- **配方** `recipe/`：`minecraft:crafting_shaped`、`crafting_shapeless`、`crafting_transmute`、`smelting`、`blasting`、`smoking`、`smithing_transform`、`smithing_trim`（v33）。原料写物品 id、id 的列表或 `#物品标签`
 - **战利品表** `loot_table/blocks/<方块名>.json`：方块 `<ns>:<名字>` 用 `<ns>:blocks/<名字>`。没有表时挖掉的方块掉它自己。
   钓鱼用原版的四张表（`minecraft:gameplay/fishing`，以及它引用的 `fishing/fish`、`junk`、`treasure`），放 `data/minecraft/loot_table/gameplay/fishing/fish.json` 就能换掉（v21）
 - **方块标签** `tags/block/`：`{ "values": [...] }`，和原版的标签合并（不覆盖）。挖掘用到的：
   `minecraft:mineable/pickaxe`（axe、shovel、hoe）决定用什么工具挖得快；
   `minecraft:needs_stone_tool` / `needs_iron_tool` / `needs_diamond_tool` 决定至少要什么等级（配合 `requiresTool`）
+- **物品标签** `tags/item/`（v33）：和方块标签一样合并。`#别的标签` 会展开
+- **盔甲纹饰**（v33）：完整的例子是 [rubies](rubies/data/rubies) 的“棱面”样式和红宝石材料
+  - 材料 `trim_material/ruby.json`：`{ "asset_name": "ruby", "ingredient": "rubies:ruby", "description": { "text": "红宝石质", "color": "#d8283c" } }`。
+    图案按 `color` 上色。还要在 `minecraft/tags/item/trim_materials.json` 里加上 `rubies:ruby`，锻造台才收
+  - 样式 `trim_pattern/facet.json`：`asset_id`、`template_item`（模板是哪种物品）、`description`，和原版一样
+  - 图案两种给法。`"art"`（我们的扩展）写几行字符画，画在盔甲每一面的正中间：`#` 普通，`+` 亮，`-` 暗，`.` 不画。
+    或者在 zip 里放原版格式的灰度 PNG（64×32）：`assets/<id>/textures/trims/entity/humanoid/facet.png`，护腿在 `humanoid_leggings/`
+  - 配方 `recipe/….json`：`{ "type": "minecraft:smithing_trim", "template": "rubies:facet_armor_trim_smithing_template", "base": "#minecraft:trimmable_armor", "addition": "#minecraft:trim_materials" }`
+- **升级配方**（v33）：`{ "type": "minecraft:smithing_transform", "template": …, "base": …, "addition": …, "result": { "id": … } }`。`template`、`addition` 可以不写，那一格就得空着。附魔、耐久、名字、纹饰都会留到新东西上
 - **附魔** `enchantment/<名字>.json`（v19）：和原版数据包一样的格式，例子见 [rubies/…/insight.json](rubies/data/rubies/enchantment/insight.json)（挖矿经验翻几倍）。
   `description` 写显示的名字。认识的效果：`damage`、`knockback`、`damage_protection`、`damage_immunity`、`item_damage`、`attributes`、`post_attack`（`ignite`、`apply_mob_effect`、`damage_entity`、`change_item_damage`）、
   `ammo_use`、`projectile_spawned`（`ignite`）、`block_experience`、`repair_with_xp`、`prevent_equipment_drop`、`prevent_armor_change`。
@@ -250,6 +262,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `dispense` | 发射器、投掷器要喷了，已经挑好了是哪个东西（v22） | `x y z` `face`（朝哪） `block` `item` `consume` | 能：不喷。想自己做别的反应就 cancel，`e.consume = 1` 用掉一个 |
 | `piston` | 活塞要推、粘性活塞要拉方块了（v24） | `x y z`（活塞） `face`（朝哪） `extending`（推还是收） `blocks`（一起动的方块，每个有 `x y z id props`） | 能：不推；收的时候 cancel 是空着手收回来 |
 | `brew` | 酿造台酿好了一次（v26） | `x y z` `bottles`（三个瓶子，每个是 `item` 或 `null`） | 不能 |
+| `smith` | 锻造台做好了一件，东西已经拿走了（v33） | `x y z`（锻造台在哪） `items`（用掉的模板、装备、材料，没有的是 `null`） `result` | 不能 |
 | `splash` | 喷溅药水、滞留药水砸碎了，还没起作用（v26） | `x y z`（碎在哪） `item`（`item.potion` 是哪种） | 能：没有效果，也没有药水云 |
 | `useCart` | 右键矿车，坐上去、打开箱子、加煤之前（v25） | `cart`（`type` `x` `y` `z`） `item` | 能：什么都不做 |
 | `spawn` | 要自己刷出一只怪物了（v27；刷怪蛋、`/summon`、存档里的不算） | `entity`（`'minecraft:slime'`……） `x y z` `spawner`（刷怪笼刷的是笼子的 `{ x, y, z }`，自己刷的是 `null`，v29） | 能：不刷 |
@@ -262,7 +275,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `lightning` | 要落雷了（v20） | `x y z`（落在哪） | 能：不落 |
 
 `block` 是 `{ id: 'minecraft:oak_stairs', props: { facing: 'east', … }, state: 'minecraft:oak_stairs[facing=east,…]' }`，
-`item` 是 `{ id, count }`，药水和药箭还有 `potion`（v26）（快照，改它没用；要改背包用 `mc.player` 的方法）。几个 mod 听同一个事件时按 mod id 的顺序调，
+`item` 是 `{ id, count }`，药水和药箭还有 `potion`（v26），镶了纹饰的盔甲还有 `trim: { pattern, material }`（v33）（快照，改它没用；要改背包用 `mc.player` 的方法）。几个 mod 听同一个事件时按 mod id 的顺序调，
 前面的 cancel 了后面的照样会被调，能从 `e.cancelled` 看到。
 
 ### 随机刻：`mc.onRandomTick(方块, (e) => …)`
@@ -282,7 +295,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
 也可以 `ctx.reply(文字)` 回好几行。v29 起也能写成 `async` 函数，等结果出来了再显示。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
-你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`（药水写成 `potion[potion_contents=swiftness]`）、`/effect give <效果> [秒数或 infinite] [等级]`、`/effect clear [效果]`（v26）、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、`/dimension [overworld|nether|end] [x y z]`（v28；不写坐标就去对应的地方）、
+你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`（药水写成 `potion[potion_contents=swiftness]`，带纹饰的盔甲写成 `iron_helmet[trim={pattern:rib,material:gold}]`，中间别有空格）、`/effect give <效果> [秒数或 infinite] [等级]`、`/effect clear [效果]`（v26）、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、`/dimension [overworld|nether|end] [x y z]`（v28；不写坐标就去对应的地方）、
 `/locate structure <结构>`（v29；`fortress`、`bastion_remnant`、`demo:outpost`，还有 mod 的）、`/place <structure|template> <名字> [x y z] [none|clockwise_90|180|counterclockwise_90]`（v32）、`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]`、
 `/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`、`tntExplosionDropDecay`、`mobGriefing`（v27：关了以后生物不改方块）、`doMobSpawning`（v30：关了以后不自己刷怪，刷怪笼照刷）、`playersNetherPortalDefaultDelay`、`playersNetherPortalCreativeDelay`（v28：站在传送门里多少 tick 才走））。
 
@@ -365,7 +378,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 
 ## 还不能做的
 
-- 新的生物、新的方块形状、新的界面
+- 新的生物、新的方块形状、新的界面、新的盔甲
 - 脚本里改原版方块、物品已有的行为以外的东西（比如怪物的 AI）
 - 有资源包时 mod 方块也用 mod 自己的纹理（资源包里没有它的模型）
 - 方块模型（`assets/<id>/models/`）：形状只能用上面那几种

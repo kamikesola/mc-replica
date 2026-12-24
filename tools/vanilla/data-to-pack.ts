@@ -19,7 +19,7 @@ for (const f of walk(join(src, ns))) {
   const rel = relative(src, f)
   const json = JSON.parse(readFileSync(f, 'utf8')) as unknown
   if (!rel.includes('/structure/') || rel.includes('/worldgen/')) {
-    if (/worldgen.(template_pool|processor_list|structure|structure_set)\W/.test(rel)) put(join(out, 'data', rel), JSON.stringify(json))
+    if (/(worldgen.(template_pool|processor_list|structure|structure_set)|recipe|trim_material|trim_pattern)[\\/]/.test(rel)) put(join(out, 'data', rel), JSON.stringify(json))
     continue
   }
   const t = 'layers' in (json as object) ? packDrawn(json as DrawnTemplate, rel) : (json as PackedTemplate)

@@ -1269,6 +1269,30 @@ function lampFace(grid: number, cell: number) {
     })
 }
 
+/** 按字画一张图：每个字一种颜色，每个像素亮暗差一点 */
+function drawn(rows: string[], colors: Record<string, number>) {
+  return (c: Canvas, r: () => number) => c.fill((x, y) => shade(hex(colors[rows[y][x]]), 0.94 + r() * 0.12))
+}
+
+/** 工作台（v33）：台面画着九宫格，侧面木框里挂着锤子和锯 */
+const craftTop = drawn(
+  ['dddddddddddddddd', 'dwwwwwwwwwwwwwwd', 'dwllllllllllllwd', 'dwlwwwlwwwlwwlwd', 'dwlwwwlwwwlwwlwd', 'dwlwwwlwwwlwwlwd', 'dwllllllllllllwd', 'dwlwwwlwwwlwwlwd', 'dwlwwwlwwwlwwlwd', 'dwlwwwlwwwlwwlwd', 'dwllllllllllllwd', 'dwlwwwlwwwlwwlwd', 'dwlwwwlwwwlwwlwd', 'dwllllllllllllwd', 'dwwwwwwwwwwwwwwd', 'dddddddddddddddd'],
+  { d: 0x5e4526, w: 0xb08a54, l: 0x7a5a32 }
+)
+const craftSide = drawn(
+  ['tttttttttttttttt', 'dddddddddddddddd', 'dwwwwwwdwwwwwwwd', 'dwmmmwwdwhhwwwwd', 'dwmmmwwdwhhwwwwd', 'dwwhwwwdwwmmwwwd', 'dwwhwwwdwwmmmwwd', 'dwwhwwwdwwwmmmwd', 'dwwhwwwdwwwwmmwd', 'dwwhwwwdwwwwwwwd', 'dwwwwwwdwwwwwwwd', 'dddddddddddddddd', 'dwwwwwwwwwwwwwwd', 'dwwwwwwwwwwwwwwd', 'dwwwwwwwwwwwwwwd', 'dddddddddddddddd'],
+  { t: 0xb08a54, d: 0x5e4526, w: 0x9c7845, m: 0xa9adb2, h: 0x3f2c17 }
+)
+/** 锻造台（v33）：铁台面，四角铆钉，中间磨得发亮；下面是深色木架子，正面钉着一块铁皮 */
+const smithTop = drawn(
+  ['eeeeeeeeeeeeeeee', 'enffffffffffffne', 'efffffffffffffse', 'effbbbbbbbbbbfse', 'effbffffffffbfse', 'effbfpppffffbfse', 'effbfppppfffbfse', 'effbffppppffbfse', 'effbfffppppfbfse', 'effbffffpppfbfse', 'effbffffffffbfse', 'effbbbbbbbbbbfse', 'efffffffffffffse', 'enssssssssssssne', 'eeeeeeeeeeeeeeee', 'eeeeeeeeeeeeeeee'],
+  { e: 0x26282e, f: 0x4a4e58, s: 0x3a3d46, b: 0x32353d, n: 0x8b909c, p: 0x6a707d }
+)
+const smithSide = drawn(
+  ['ffffffffffffffff', 'fnffffffffffffnf', 'eeeeeeeeeeeeeeee', 'dwwwwwwwwwwwwwwd', 'dwddddddddddddwd', 'dwdwwwwwwwwwwdwd', 'dwdwffffffffwdwd', 'dwdwfnffffnfwdwd', 'dwdwffffffffwdwd', 'dwdwfnffffnfwdwd', 'dwdwffffffffwdwd', 'dwdwwwwwwwwwwdwd', 'dwddddddddddddwd', 'dwwwwwwwwwwwwwwd', 'dwwwwwwwwwwwwwwd', 'dddddddddddddddd'],
+  { f: 0x4a4e58, n: 0x8b909c, e: 0x26282e, d: 0x2a1a16, w: 0x4b2f28 }
+)
+
 /** 铁砧顶面：越破裂纹越多 */
 function anvilTop(cracks: number) {
   return (c: Canvas, r: () => number) => {
@@ -1604,6 +1628,10 @@ export const PAINTERS = {
   // v19
   enchanting_table_top: enchantTop,
   enchanting_table_side: enchantSide,
+  crafting_table_top: craftTop,
+  crafting_table_side: craftSide,
+  smithing_table_top: smithTop,
+  smithing_table_side: smithSide,
   bookshelf: bookshelfSide,
   // v20：铜的四级氧化、避雷针
   copper: rocky(0xc06b4d, 0.88, 1.1),

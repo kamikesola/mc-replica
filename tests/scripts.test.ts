@@ -17,7 +17,7 @@ setMods([garden])
 const { parseState, fullStateName } = await import('../src/terrain/blocks')
 const { default: Chunk } = await import('../src/terrain/chunk/Chunk')
 const { RandomTicker } = await import('../src/terrain/randomTick')
-const { ScriptHost, blockInfo } = await import('../src/mod/script')
+const { ScriptHost, blockInfo, itemInfo } = await import('../src/mod/script')
 const { Experience } = await import('../src/player/xp')
 const { Vitals } = await import('../src/player/vitals')
 type Bridge = import('../src/mod/script').GameBridge
@@ -462,7 +462,7 @@ test('内置命令：/give、/tp（~ 相对坐标）、/time、/gamerule randomT
     { item: 'minecraft:diamond', count: 6 }
   ])
   assert.deepEqual(host.input('/give minecraft:nope'), ['没有这个物品：minecraft:nope'])
-  assert.deepEqual(host.input('/give'), ['用法：/give <物品> [数量]，药水写成 /give potion[potion_contents=swiftness]'])
+  assert.deepEqual(host.input('/give'), ['用法：/give <物品> [数量]，药水写成 /give potion[potion_contents=swiftness]，纹饰写成 /give iron_helmet[trim={pattern:rib,material:gold}]'])
   host.input('/tp ~ ~10 -3.5')
   assert.deepEqual([state.x, state.y, state.z], [0.5, 15, -3.5])
   host.input('/tp ~-0.5 ~ ~')
@@ -826,4 +826,24 @@ test('v28：portal、dimension 事件能拦；/dimension 和 mc.player.changeDim
   assert.equal(host.emit('portal', { ...f, width: 2 }).cancelled, false)
   assert.equal(host.emit('dimension', { entity: 'minecraft:pig', from: 'overworld', to: 'nether' }).cancelled, true)
   assert.equal(host.emit('dimension', { entity: 'minecraft:player', from: 'overworld', to: 'nether' }).cancelled, false)
+})
+
+test('v33：/give 带纹饰的盔甲、setItem 和 getItems 带着纹饰、smith 事件', () => {
+  const g = fakeWorld()
+  const host = new ScriptHost(g.bridge)
+  const rib = { pattern: 'minecraft:rib', material: 'minecraft:gold' }
+  assert.deepEqual(host.input('/give diamond_chestplate[trim={pattern:rib,material:gold}]'), ['给了 1 个 minecraft:diamond_chestplate（肋骨盔甲纹饰，金质）'])
+  // 原版的写法：键的先后随便、带引号、带命名空间
+  host.input('/give diamond_chestplate[minecraft:trim={material:"minecraft:gold","pattern":\'rib\'}] 2')
+  assert.deepEqual(g.inventory, [1, 2, 3].map(() => ({ item: 'minecraft:diamond_chestplate', count: 1, trim: rib })))
+  for (const bad of ['trim={pattern:rib}', 'trim={material:gold}', 'trim={pattern:nope,material:gold}', 'trim={pattern:rib,material:stone}', 'trim=rib', 'trim={xpattern:rib,material:gold}']) assert.match(host.input(`/give iron_boots[${bad}]`)[0], /看不懂/, bad)
+  assert.match(host.input('/give stone[trim={pattern:rib,material:gold}]')[0], /镶不了纹饰/)
+  assert.equal(g.inventory.length, 3)
+
+  assert.deepEqual(itemInfo({ item: 'minecraft:iron_boots', count: 1, trim: rib }), { id: 'minecraft:iron_boots', count: 1, trim: rib })
+  g.messages.length = 0
+  host.load([scriptMod('x', `mc.on('smith', (e) => mc.player.message([e.x, e.items[0].id, e.result.trim.material].join()))`)])
+  assert.equal(host.listens('smith'), true)
+  host.emit('smith', { x: 5, y: 6, z: 7, items: [itemInfo({ item: 'minecraft:rib_armor_trim_smithing_template', count: 1 }), null, null], result: itemInfo({ item: 'minecraft:iron_boots', count: 1, trim: rib })! })
+  assert.deepEqual(g.messages, [['chat', '5,minecraft:rib_armor_trim_smithing_template,minecraft:gold']])
 })

@@ -59,6 +59,12 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
     g.putImageData(img, 0, 0)
     return canvas as HTMLCanvasElement
   }
+  // v33：玩家
+  if (def.texture === 'entity/player/skin') {
+    paintPlayer(img)
+    g.putImageData(img, 0, 0)
+    return canvas as HTMLCanvasElement
+  }
   // v31：盔甲
   const armor = /^entity\/equipment\/humanoid(?:_leggings)?\/(\w+)$/.exec(def.texture)
   if (armor) {
@@ -290,6 +296,65 @@ function paintArmor(img: ImageData, c: RGB, leggings: boolean): void {
   // 靴子只到小腿
   box(0, 26, 16, 32)
   box(8, 16, 12, 20)
+}
+/**
+ * 玩家（v33）：自己设计的一个人：黑头发扎着一条橙色头带，芥末黄的连帽衫，深灰的裤子，棕色靴子。
+ * 里面一层是身体，外面一层只画头发、帽子边和袖口，别的地方透明
+ */
+function paintPlayer(img: ImageData): void {
+  const box = (x0: number, y0: number, x1: number, y1: number, c: RGB, rough = 0.12) => {
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        const k = 1 - rough / 2 + noise(x, y) * rough
+        img.data.set([Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k), 255], (y * img.width + x) * 4)
+      }
+  }
+  const dot = (x: number, y: number, c: RGB) => box(x, y, x + 1, y + 1, c, 0)
+  const [skin, hair, band, coat, coat2, grey, boot]: RGB[] = [[214, 160, 124], [44, 36, 46], [226, 112, 44], [206, 160, 52], [170, 126, 36], [70, 74, 88], [98, 64, 42]]
+  // 头：上面和后面是头发，正面是脸
+  box(0, 0, 32, 16, hair, 0.25)
+  box(8, 9, 16, 16, skin)
+  box(0, 12, 8, 16, skin)
+  box(16, 12, 24, 16, skin)
+  box(0, 10, 32, 11, band)
+  for (const x of [9, 13]) {
+    dot(x, 12, [250, 250, 250])
+    dot(x + 1, 12, [60, 110, 72])
+  }
+  dot(11, 13, [190, 134, 100])
+  dot(12, 13, [190, 134, 100])
+  for (const x of [11, 12]) dot(x, 15, [150, 84, 72])
+  // 下巴底下
+  box(16, 0, 24, 8, skin)
+  // 外面一层：刘海，后脑勺长一点
+  for (let x = 40; x < 48; x++) box(x, 8, x + 1, 9 + ((x * 3) % 2), hair, 0.25)
+  box(32, 8, 40, 11, hair, 0.25)
+  box(48, 8, 56, 11, hair, 0.25)
+  box(56, 8, 64, 15, hair, 0.25)
+  box(40, 0, 48, 8, hair, 0.25)
+  // 身子：连帽衫，中间一条拉链，两根帽绳，肚子上一个口袋
+  box(16, 16, 40, 32, coat)
+  box(20, 16, 28, 20, coat2)
+  for (let y = 21; y < 32; y++) dot(23 + (y & 1), y, [120, 88, 28])
+  for (const x of [22, 25]) box(x, 20, x + 1, 23, [240, 232, 210])
+  box(21, 27, 27, 30, coat2)
+  // 帽子搭在背后
+  box(32, 32, 40, 38, [0, 0, 0])
+  box(33, 36, 39, 40, coat2)
+  for (let y = 32; y < 36; y++) for (let x = 32; x < 40; x++) img.data[(y * img.width + x) * 4 + 3] = 0
+  for (const [x, y] of [[32, 36], [32, 37], [39, 36], [39, 37]]) img.data[(y * img.width + x) * 4 + 3] = 0
+  // 手、脚：左右各一份
+  for (const [ax, ay, sx, sy] of [[40, 16, 40, 32], [32, 48, 48, 48]]) {
+    box(ax, ay, ax + 16, ay + 16, coat)
+    box(ax, ay + 13, ax + 16, ay + 16, skin)
+    box(ax + 8, ay, ax + 12, ay + 4, skin)
+    box(sx, sy + 11, sx + 16, sy + 13, coat2) // 袖口鼓一圈
+  }
+  for (const [x, y] of [[0, 16], [16, 48]]) {
+    box(x, y, x + 16, y + 16, grey)
+    box(x, y + 12, x + 16, y + 16, boot)
+    box(x + 8, y, x + 12, y + 4, [60, 38, 26])
+  }
 }
 /** 猪灵腰上的金带子、手腕上的金环 */
 function goldBelt(set: Put, brute: boolean): void {

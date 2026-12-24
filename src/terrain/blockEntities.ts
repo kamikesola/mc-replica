@@ -1,5 +1,6 @@
 import { createBlockEntity, type BlockEntity, type ChestEntity, type FurnaceEntity } from '../items/containers'
 import type { ItemStack } from '../items/items'
+import { parseTrim } from '../items/trims'
 import { isPotionItem, potionStack } from '../items/potions'
 import type { NbtCompound } from '../save/nbt'
 import { BlockType, parseState } from './blocks'
@@ -136,6 +137,10 @@ export function itemFromNbt(n: NbtCompound): ItemStack | null {
   if (typeof potion === 'string' && isPotionItem(item)) Object.assign(out, potionStack(item, potion, count))
   const cost = Number(comps?.['minecraft:repair_cost'] ?? 0)
   if (cost > 0) out.repairCost = cost
+  // v33：盔甲纹饰
+  const tr = comps?.['minecraft:trim'] as NbtCompound | undefined
+  const trim = tr && parseTrim(tr.pattern, tr.material)
+  if (trim) out.trim = trim
   return out
 }
 

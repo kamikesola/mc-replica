@@ -25,6 +25,7 @@ import { LightningRenderer, RainRenderer } from './weather/render'
 import { IdbStore, MemoryStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
 import { ArrowRenderer, CartRenderer, ExplosionFx, FallingRenderer, HookRenderer, MobRenderer, OrbRenderer, PistonRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
+import { PlayerRenderer } from './entity/playerRender'
 import { WorldSave } from './save/WorldSave'
 import { type Dimension, dimensionOf } from './save/dimension'
 import { fullStateName, parseState } from './terrain/blocks'
@@ -196,6 +197,9 @@ const crack = new CrackOverlay(core.scene, terrain)
 // v11：动物；v11.1：怪物、箭、爆炸的烟
 const mobs = new MobRenderer(core.scene, terrain)
 const arrows = new ArrowRenderer(core.scene, terrain)
+// v33：第三人称的自己；背包里的人像也用 mobs 的贴图
+const self = new PlayerRenderer(core.scene, terrain, mobs)
+ui.mobs = mobs
 const explosions = new ExplosionFx(core.scene)
 control.onExplode = (x, y, z, r) => explosions.add(x, y, z, r)
 // v18：经验球、扔出去的东西、小心心
@@ -239,7 +243,7 @@ const clock = new THREE.Clock()
 
   control.update(dt)
   terrain.update()
-  ui.update()
+  ui.update(dt)
 
   // 天空、光照贴图、雾（v6）
   refreshBiomeColors(performance.now())
@@ -249,6 +253,7 @@ const clock = new THREE.Clock()
   items.update(control.drops, control.partialTick, f.lightmap)
   mobs.update(control.entities.mobs, control.partialTick, f.lightmap)
   mobs.updateCages(terrain.cages, control.feet, terrain.gameTick, control.partialTick, f.lightmap)
+  self.update(control, control.partialTick, f.lightmap)
   arrows.update(control.entities.arrows, control.partialTick, f.lightmap)
   explosions.update(dt * 20)
   orbs.update(control.entities.orbs, control.partialTick, f.lightmap)
@@ -259,7 +264,7 @@ const clock = new THREE.Clock()
   falling.update(control.entities.falling, control.partialTick)
   carts.update(control.entities.carts, control.partialTick, f.lightmap)
   pistons.update(control.partialTick)
-  hook.update(control.hook, control.partialTick, camera, f.lightmap)
+  hook.update(control.hook, control.partialTick, camera, f.lightmap, self.hand())
   puffs.update(dt * 20)
   swirls.update(dt * 20)
   motes.update(dt * 20)

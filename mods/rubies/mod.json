@@ -1,8 +1,8 @@
 {
   "id": "rubies",
   "name": "红宝石",
-  "version": "1.0.0",
-  "description": "示例 mod：红宝石矿石（主世界地下生成）、红宝石块、会发光的红宝石灯、红宝石，合成和烧炼配方，还能用它酿勇气药水。",
+  "version": "1.1.0",
+  "description": "示例 mod：红宝石矿石（主世界地下生成）、红宝石块、会发光的红宝石灯、红宝石，合成和烧炼配方，还能用它酿勇气药水、当盔甲纹饰的材料，神龛的箱子里有一种新的纹饰。",
   "blocks": [
     {
       "id": "rubies:ruby_ore",
@@ -46,6 +46,10 @@
     {
       "id": "rubies:ruby",
       "name": "红宝石"
+    },
+    {
+      "id": "rubies:facet_armor_trim_smithing_template",
+      "name": "棱面盔甲纹饰锻造模板"
     }
   ],
   "potions": [
@@ -200,6 +204,35 @@
         "................",
         "................",
         "................",
+        "................"
+      ]
+    },
+    "rubies:facet_armor_trim_smithing_template": {
+      "palette": {
+        "k": "#2a2226",
+        "s": "#5a4a50",
+        "g": "#8a6a1c",
+        "G": "#d9b23a",
+        "d": "#6e0c16",
+        "r": "#c4232f",
+        "R": "#f2606c"
+      },
+      "rows": [
+        "................",
+        "..kkkkkkkkkkkk..",
+        "..kssssssssssk..",
+        "..ksssssrssssk..",
+        "..kssssrRrsssk..",
+        "..ksssrRrdrssk..",
+        "..kssrRrrddrsk..",
+        "..ksssrrrdrssk..",
+        "..kssssrdrsssk..",
+        "..ksssssrssssk..",
+        "..kssssssssssk..",
+        "..kgkgkgkgkgkk..",
+        "..kGGGGGGGGGGk..",
+        "..kgggggggggGk..",
+        "..kkkkkkkkkkkk..",
         "................"
       ]
     }

@@ -281,6 +281,21 @@ python3 tools/vanilla/make-portal-fixture.py server-extract/META-INF/versions/1.
 半分钟左右。写出 `tests/fixtures/portals28.json`。造门用的地形不存在夹具里：`PortalDump.terrain` 和测试里各有一份一样的公式，按种子现算。
 找门的场景要分两步：先 `poi` 摆门，再 `near` 去找。原版登记兴趣点是排队的，同一个任务里查不到。
 
+## 锻造台和盔甲纹饰（v33）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/{WeatherDump,FishDump,MachineDump,CircuitDump,BrewDump,MonsterDump,PortalDump,FortressDump,NetherDump,PiglinDump,BastionDump,SmithDump}.java
+python3 tools/vanilla/make-smith-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+python3 tools/vanilla/gen-smithing.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar    # 配方、样式、材料 → src/items/smithing.json
+```
+
+一分钟左右。写出 `tests/fixtures/smith33.json`。环境变量 `SEED` 换一批，`OUT` 写到别的文件，测试用 `F33=<文件>` 读它。
+服务端会装上 `tests/fixtures/pack33`：几个专门刁难人的配方（和原版抢同样的材料、不要模板、一次出三个），一种自己的样式和材料。
+
+- 菜单是服务端的：直接 `new SmithingMenu`，往格子里放东西，调 `clicked`，每点一下把所有格子写出来。附魔台、铁砧、砂轮也这么点
+- 铁砧的名字框由客户端填，服务端这里没有，所以铁砧不试改过名的东西
+- 身子往哪转（`turn33`）：`tickHeadTurn` 是原版跑的；要转向哪是照 `LivingEntity.tick` 抄的那几行，不是原版跑的
+
 ## 堡垒遗迹和拼零件的结构（v32）
 
 ```bash

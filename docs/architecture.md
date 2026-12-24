@@ -238,6 +238,28 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 传送门自己刷怪：`growth.ts` 把 `nether_portal` 算进随机刻 → `terrain.hooks.portalMob` → `Control.portalMob`，规则是 `portal.ts` 的 `portalSpawn`
 - 手里拿什么、加多少伤害：`types.ts` 的 `HOLDING`、`WEAPONS`；掉不掉：`heldDrop`
 
+### 锻造台、纹饰、玩家的样子（v33）
+
+```text
+smithing.json   27 个配方、18 种样式、11 种材料、用到的物品标签      gen-smithing.py 从 jar 里取
+smithing.ts     三样东西 → 做出什么                                  纯函数，mod 的配方也在这里合进来
+trims.ts        样式表、材料表、说明里的字、这件盔甲用什么颜色
+trimArt.ts      图案：每种样式一个函数，算出 64×32 的一张深浅图
+station.ts      格子和点法：四种台子共用一个 StationMenu
+```
+
+- 纹饰记在 `ItemStack.trim`，和附魔一样跟着东西走：存档、`sameItem`、升级都带着
+- 上色：深浅图 0 是不画，1 到 8 从亮到暗，`trimShades` 给出 8 种颜色。材料和盔甲是同一种时压暗一点
+- `MobRenderer.wear`：盔甲一层，纹饰用同样的盒子再画一层。位置一模一样，后画（`renderOrder` 1）就盖在上面
+- 加一种样式：`trimArt.ts` 的 `MOTIFS` 里加一个 `(u, v, w, h) => 画不画`
+
+玩家：
+
+- `player/figure.ts` 的 `Figure`：身子朝哪、腿走到哪一步、手挥到哪。每 tick 一次，不碰画面，所以能单独测
+- `entity/playerRender.ts`：`PlayerModel` 搭模型、摆姿势；`PlayerRenderer` 是第三人称看见的自己；`Doll` 是界面里的人像，有自己的一小块画布
+- 镜头：`Control.cameraRoom` 往后退 4 格，镜头四周八个角都不能进墙
+- 准星选方块、打东西还是从眼睛出发，和镜头在哪没关系
+
 ### 拼零件的结构（v32）
 
 要塞是代码画的，堡垒遗迹是数据拼的。三层：
@@ -405,7 +427,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
   游戏里只通过这几个函数问它：`enchantDamage`、`enchantKnockback`、`damageProtection`、`durabilityLoss`、`enchantAttributes` + `attributeValue`、`postAttack`、`ammoUse`、`enchantBlockXp`、`xpRepair`、`hasEnchantEffect`
 - `ItemStack` 多了 `ench`、`name`、`repairCost`。拆分、复制都走 `withCount`，能不能叠看 `sameItem`；掉耐久只走 `tools.ts` 的 `wear`（耐久附魔在这里）
 - 附魔台：`tableOptions(随机数, 种子, 物品, 书架数)`。玩家有一个 `enchantSeed`（存档），附一次换一个，所以没附之前选项不会变。
-  铁砧、砂轮：`anvilResult`、`grindResult`，纯函数。`items/station.ts` 的 `StationMenu` 是三个界面共用的格子和花费，东西关掉界面就还
+  铁砧、砂轮：`anvilResult`、`grindResult`，纯函数。`items/station.ts` 的 `StationMenu` 是四种台子共用的格子和花费（v33 加了锻造台），东西关掉界面就还
 - 谁用：`Control.attack`（锋利、击退、横扫、火焰附加）、`hurtByMob`（荆棘）、`releaseBow` 和 `Arrow.weapon`（力量、冲击、火矢、无限）、`updateArmor`（每 tick 把属性写到 `Player.sneakMultiplier / waterEfficiency`、`Vitals.oxygenBonus / burningTime`）、
   `Vitals.equipment`（保护类、免疫）、`mend`（经验修补）、`die`（消失诅咒）、`Inventory.stuckOn`（绑定诅咒）、`LootTables` 和 `builtinLoot`（时运、精准采集、抢夺：传整组物品进去）
 
@@ -620,6 +642,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 | `tests/nether30.test.ts` | 36 个岩浆怪、46 个恶魂、15 个僵尸猪灵、15 颗大火球、13 次传送门刷怪、121 行方块规则、20 组电荷、雷劈猪、手里的东西，随机数换成“纸带”后和原版服务端对照；自己刷、刷怪笼、存档、掉落（v30） |
 | `tests/piglin31.test.ts` | 140 个场景里每一 tick 在想什么、拿着什么、射和扔出去的东西，40 只猪灵想不想捡 34 样东西，24 次疣猪兽顶人，40 只刚刷出来的穿什么，160 次以物易物，7 次僵尸化，方块规则，和原版服务端对照；存档、掉落、繁殖、怪物还手、弩、和平模式（v31） |
 | `tests/bastion32.test.ts` | 40 座堡垒遗迹、40 座哨站、24 座随机零件怎么拼，20 座的每一格、86 个箱子的种子、307 只生物，全部方块的全部状态转三次，100 个战利品箱，和原版服务端对照。堡垒遗迹的要有原版零件才跑 |
+| `tests/smithing33.test.ts` | 每种物品放得进哪一格、482 组材料做出什么、四种台子乱点 103 段、身子往哪转 12 段，和原版服务端对照；纹饰的图案和颜色，纹饰跟着盔甲走，方块侧面的贴图 |
 | `tests/structures32.test.ts` | 手画的模板、mod 包里的 `.nbt`、让开要塞、还不会的不造、神坛贴着地面、生物只放一次、存档、`/place` |
 | `tests/pistons.test.ts` | 462 个活塞场景逐 tick、实体的位置、每个状态推不推得动和原版服务端对照；掉落、推到一半存档、世界边界、mod 拦截（v24）。重放用的小世界在 `tests/circuitBench.ts`，和电路的测试共用 |
 | `tests/circuits.test.ts` | 150 个红石电路逐 tick、每个状态的信号和支撑、阳光探测器、标靶和原版服务端对照；零件掉落、红石线的点、陷阱箱（v23） |

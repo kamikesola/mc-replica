@@ -1,0 +1,17 @@
+{
+  "asset_id": "rubies:facet",
+  "template_item": "rubies:facet_armor_trim_smithing_template",
+  "description": {
+    "text": "棱面盔甲纹饰"
+  },
+  "decal": false,
+  "art": [
+    "...++...",
+    "..+##+..",
+    ".+#..##.",
+    "+#....#-",
+    ".##..#-.",
+    "..##--..",
+    "...--..."
+  ]
+}

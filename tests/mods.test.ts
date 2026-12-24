@@ -289,3 +289,30 @@ test('mod 药水和酿造配方（v26）：酿得出来、叫得出名字、写�
   assert.throws(() => validateMod(potion({ effects: undefined })), /effects/)
   assert.throws(() => validateMod({ id: 'foo', name: 'foo', version: '1', brewing: [{ potion: 'awkward', ingredient: 'stone' }] } as never), /potion、ingredient、result/)
 })
+
+test('mod 的盔甲纹饰（v33）：材料、样式、模板、配方，图案画在盔甲上', async () => {
+  const { TRIM_MATERIALS, TRIM_PATTERNS, trimLines, trimPalette } = await import('../src/items/trims')
+  const { smithingAccepts, smithingResult } = await import('../src/items/smithing')
+  const { MASK_W, trimMask, trimShades } = await import('../src/entity/trimArt')
+  const { ITEM_TAGS } = await import('../src/items/recipes')
+  const FACET = 'rubies:facet_armor_trim_smithing_template'
+  const one = (item: string) => ({ item, count: 1 })
+  assert.equal(TRIM_PATTERNS.size, 19)
+  assert.equal(TRIM_MATERIALS.size, 12)
+  // 标签是加进去的，原版的 11 种还在
+  assert.equal(ITEM_TAGS['minecraft:trim_materials'].length, 12)
+  assert.ok(smithingAccepts(0, FACET) && smithingAccepts(2, 'rubies:ruby') && !smithingAccepts(1, 'rubies:ruby'))
+  // 自己的样式 × 原版的材料、原版的样式 × 自己的材料都行
+  const a = smithingResult(one(FACET), one('minecraft:iron_helmet'), one('minecraft:gold_ingot'))!
+  assert.deepEqual(a.trim, { pattern: 'rubies:facet', material: 'minecraft:gold' })
+  const b = smithingResult(one('minecraft:rib_armor_trim_smithing_template'), a, one('rubies:ruby'))!
+  assert.deepEqual(b.trim, { pattern: 'minecraft:rib', material: 'rubies:ruby' })
+  assert.deepEqual(trimLines({ pattern: 'rubies:facet', material: 'rubies:ruby' }), [{ text: '棱面盔甲纹饰', color: '#d8283c' }, { text: '红宝石质', color: '#d8283c' }])
+  assert.deepEqual(trimPalette(b), { asset: 'ruby', color: '#d8283c', dark: false })
+  assert.equal(trimShades('#d8283c', false).length, 8)
+  // 字符画在胸前（20..28 × 21..32）的正中间
+  const mask = trimMask('rubies:facet', false)
+  const rows = [23, 24, 25, 26, 27, 28, 29].map((y) => [...mask.slice(y * MASK_W + 20, y * MASK_W + 28)].map((v) => ({ 0: '.', 1: '+', 3: '#', 6: '-' })[v]).join(''))
+  assert.deepEqual(rows, ['...++...', '..+##+..', '.+#..##.', '+#....#-', '.##..#-.', '..##--..', '...--...'])
+  assert.notDeepEqual(trimMask('rubies:facet', true), trimMask('minecraft:rib', true))
+})

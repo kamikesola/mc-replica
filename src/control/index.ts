@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import type { PlayerSave, RespawnPoint } from '../save/store'
+import { Figure } from '../player/figure'
+import { clipBlocks } from '../entity/clip'
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js'
 import Player, { PHYSICS, POSES } from '../player'
 import type Terrain from '../terrain'
@@ -156,7 +158,7 @@ export default class Control {
    * 打开界面（v10.1）：右键工作台时调用，UI 那边打开 3×3 的合成界面
    */
   /** 右键打开界面（v10.1 工作台；v10.3 箱子、木桶、熔炉：带方块的位置） */
-  onOpenScreen: ((screen: { kind: 'crafting_table' } | { kind: 'container' | 'enchanting_table' | 'anvil' | 'grindstone'; x: number; y: number; z: number }) => void) | null = null
+  onOpenScreen: ((screen: { kind: 'crafting_table' } | { kind: 'container' | 'enchanting_table' | 'anvil' | 'grindstone' | 'smithing_table'; x: number; y: number; z: number }) => void) | null = null
   /** 生命值、饥饿、氧气、着火、药水效果（v10.4） */
   vitals = new Vitals()
   /** 经验（v18） */
@@ -199,6 +201,10 @@ export default class Control {
   get held(): ItemStack | null {
     return this.inventory.slots[this.slot]
   }
+  /** v33：自己的身子（第三人称、背包里的人像） */
+  readonly figure = new Figure()
+  /** v33：F5：0 第一人称，1 从背后看，2 从前面看 */
+  perspective: 0 | 1 | 2 = 0
   /** 准星对准的方块 */
   target: RayHit | null = null
   /** 最远能够到 5 格（原版生存模式 4.5，这里放宽一点） */
@@ -716,8 +722,9 @@ export default class Control {
   initKeyboard = () => {
     document.addEventListener('keydown', (e) => {
       if (!this.control.isLocked) return
-      if (e.code === 'F3' || e.code === 'Tab') e.preventDefault()
+      if (e.code === 'F3' || e.code === 'F5' || e.code === 'Tab') e.preventDefault()
       if (e.repeat) return
+      if (e.code === 'F5') this.perspective = ((this.perspective + 1) % 3) as 0 | 1 | 2 // v33
       this.keys.add(e.code)
       const now = performance.now()
       // 原版双击判定是 7 tick = 0.35 秒
@@ -746,10 +753,11 @@ export default class Control {
       if (e.button === 0) this.leftDown = true
       if (e.button === 2) this.rightDown = true
       if (this.vitals.dead || this.sleeping) return
+      if (e.button === 0 && this.control.isLocked) this.figure.swing() // v33：左键总要挥一下
       // v11：准星对着动物：左键打，右键用手上的东西（剪刀剪毛、桶挤奶）；没用上的话接着走下面（比如拿着食物就吃）
       if (this.control.isLocked && this.mobTarget) {
         if (e.button === 0) return this.attack(this.mobTarget)
-        if (e.button === 2 && this.interactMob(this.mobTarget)) return
+        if (e.button === 2 && this.interactMob(this.mobTarget)) return this.figure.swing()
       }
       if (this.control.isLocked && this.cartTarget) {
         if (e.button === 0) return this.attackCart(this.cartTarget)
@@ -758,7 +766,10 @@ export default class Control {
       if (this.control.isLocked && this.ballTarget && e.button === 0) return this.returnBall(this.ballTarget)
       // v10.4：右键先“用”准星对着的方块（开门、开箱子、放方块）；什么都没发生（手上是食物，或者对着空气）就开始吃
       // v16：mod 脚本的 useItem 事件在吃、拉弓之前，cancel 就什么都不做
-      if (e.button === 2 && this.control.isLocked && (!this.target || !this.placeBlock()) && !this.scriptUseItem()) this.startUsing()
+      if (e.button === 2 && this.control.isLocked) {
+        if (this.target && this.placeBlock()) this.figure.swing()
+        else if (!this.scriptUseItem()) this.startUsing()
+      }
       if (!this.control.isLocked || !this.target) return
       // 创造模式点一下就挖掉；生存模式按住左键慢慢挖（在 tick 里）
       // v10.1：创造模式拿着剑挖不动（原版 SwordItem.canAttackBlock）
@@ -919,6 +930,7 @@ export default class Control {
     // v10.1：手上的工具决定挖得多快、能不能掉东西（items/tools.ts）
     const tool = this.held?.item
     const noDrops = NEEDS_TOOL[s] === 1 && !isCorrectTool(tool, s)
+    this.figure.swing()
     this.mining!.progress += destroyProgress(HARDNESS[s], noDrops, this.player.onGround, this.player.underWater, miningSpeed(tool, s), attributeValue(this.enchantMods, 'mining_efficiency', 0), attributeValue(this.enchantMods, 'submerged_mining_speed', 0.2)) * digFactor(this.vitals.effects)
     if (this.mining!.progress >= 1) {
       this.breakBlock()
@@ -988,7 +1000,7 @@ export default class Control {
         return true
       }
       // v19：附魔台、铁砧、砂轮
-      const screen = s === null ? undefined : ({ 'minecraft:enchanting_table': 'enchanting_table', 'minecraft:anvil': 'anvil', 'minecraft:chipped_anvil': 'anvil', 'minecraft:damaged_anvil': 'anvil', 'minecraft:grindstone': 'grindstone' } as const)[NAME_BY_BLOCK[BLOCK_OF[s]]]
+      const screen = s === null ? undefined : ({ 'minecraft:enchanting_table': 'enchanting_table', 'minecraft:anvil': 'anvil', 'minecraft:chipped_anvil': 'anvil', 'minecraft:damaged_anvil': 'anvil', 'minecraft:grindstone': 'grindstone', 'minecraft:smithing_table': 'smithing_table' } as const)[NAME_BY_BLOCK[BLOCK_OF[s]]]
       if (screen && this.onOpenScreen) {
         this.onOpenScreen({ kind: screen, x: t.x, y: t.y, z: t.z })
         return true
@@ -1879,6 +1891,7 @@ export default class Control {
     this.tickHook()
     for (const t of this.entities.tnts) this.onPuff?.(t.pos.x, t.pos.y + 1, t.pos.z, 'smoke')
     this.tickSwirls()
+    this.figure.tick(p.prevPos, p.pos, 180 - (this.head.rotation.y * 180) / Math.PI, (-this.head.rotation.x * 180) / Math.PI, p.flying, p.riding)
     this.pickUpArrows()
     this.pickUpXp()
     this.tickDrops()
@@ -1939,6 +1952,12 @@ export default class Control {
       return
     }
 
+    // v33：第三人称（原版 Camera.setup）：往后退 4 格，撞着墙就停；从前面看是转过身来
+    if (this.perspective && !this.sleeping) {
+      if (this.perspective === 2) this.camera.quaternion.setFromEuler(new THREE.Euler(-this.head.rotation.x, this.head.rotation.y + Math.PI, 0, 'YXZ'))
+      this.camera.position.addScaledVector(new THREE.Vector3(0, 0, 1).applyQuaternion(this.camera.quaternion), this.cameraRoom())
+    }
+
     // 视角摇晃（原版 GameRenderer.bobView）：随走过的距离左右晃、上下颠，幅度是 bob
     if (this.bobbing) {
       const g = p.walkDist - p.prevWalkDist
@@ -1980,6 +1999,25 @@ export default class Control {
         this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert()
       }
     }
+  }
+
+  /** v33：锻造台做好了一件（ui 调） */
+  smithed(x: number, y: number, z: number, used: (ItemStack | null)[], result: ItemStack): void {
+    if (this.scripts?.listens('smith')) this.scripts.emit('smith', { x, y, z, items: used.map((st) => itemInfo(st && { ...st, count: 1 })), result: itemInfo(result)! })
+  }
+
+  /** 镜头能退多远（原版 Camera.getMaxZoom）：镜头四周 0.1 格的八个角都不能进墙里 */
+  private cameraRoom(): number {
+    const from = this.camera.position
+    const back = new THREE.Vector3(0, 0, 1).applyQuaternion(this.camera.quaternion)
+    let room = 4
+    for (let i = 0; i < 8; i++) {
+      const [x, y, z] = [0, 1, 2].map((b) => ((i >> b) & 1 ? 0.1 : -0.1))
+      const a = { x: from.x + x, y: from.y + y, z: from.z + z }
+      const hit = clipBlocks(this.world.shape, a, { x: a.x + back.x * room, y: a.y + back.y * room, z: a.z + back.z * room })
+      if (hit) room = Math.min(room, Math.hypot(hit.x - from.x, hit.y - from.y, hit.z - from.z))
+    }
+    return room
   }
 
   /** 射线从眼睛出发（不带摇晃），方向是头的朝向 */

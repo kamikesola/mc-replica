@@ -14,6 +14,7 @@ import { packNbt } from '../terrain/worldgen/structure/templateFile'
  * 读哪些文件：
  *   data/**\/*.json                              原样读进 files（配方、战利品表、标签、世界生成……）
  *   data/<ns>/structure/**\/*.nbt（v32）          → 原版的结构模板，转成 JSON（同名的 .json 优先）
+ *   assets/<ns>/textures/trims/entity/humanoid/<名字>.png（v33，还有 humanoid_leggings/）→ 盔甲纹饰的样子
  *   assets/<ns>/textures/{block,item}/<名字>.png → 纹理 "<ns>:<名字>"（mod.json 里同名的纹理优先）
  *   mod.json 的 script（v16）→ 脚本的源代码
  *
@@ -100,6 +101,20 @@ export function to16(img: { width: number; height: number; data: Uint8Array }): 
   return out
 }
 
+/** 灰度的纹饰贴图 → 深浅图。原版的 8 种灰是 224、192……32、0；大一号的图按最近的像素缩小 */
+export function toMask(img: { width: number; height: number; data: Uint8Array }): Uint8Array {
+  const k = img.width / 64
+  if (!Number.isInteger(k) || img.height !== img.width / 2) throw new Error(`纹饰贴图要是 64×32（或者它的整数倍），这张是 ${img.width}×${img.height}`)
+  const out = new Uint8Array(64 * 32)
+  for (let y = 0; y < 32; y++)
+    for (let x = 0; x < 64; x++) {
+      const i = (y * k * img.width + x * k) * 4
+      const gray = (img.data[i] + img.data[i + 1] + img.data[i + 2]) / 3
+      out[y * 64 + x] = img.data[i + 3] < 128 ? 0 : 1 + Math.min(7, Math.max(0, Math.round((224 - gray) / 32)))
+    }
+  return out
+}
+
 const TEXTURE = /^assets\/([a-z0-9_.-]+)\/textures\/(block|item)\/(.+)\.png$/
 
 export async function packageFromFiles(input: Map<string, Uint8Array>, fileName: string): Promise<PackageResult> {
@@ -130,6 +145,17 @@ export async function packageFromFiles(input: Map<string, Uint8Array>, fileName:
       data[`${m[1]}structure/${m[2]}.json`] ??= packNbt(readNbt(b[0] === 0x1f && b[1] === 0x8b ? await inflate(b, 'gzip') : b))
     } catch (e) {
       warnings.push(`${path}：读不了（${e instanceof Error ? e.message : String(e)}）`)
+    }
+  }
+
+  // v33：盔甲纹饰的贴图（原版资源包的格式），变成一张深浅图：0 没有，1（亮）到 8（暗）
+  for (const [path, b] of files) {
+    const m = /^assets\/([^/]+)\/textures\/trims\/entity\/(humanoid(?:_leggings)?)\/(.+)\.png$/.exec(path)
+    if (!m) continue
+    try {
+      data[`assets/${m[1]}/trims/${m[2]}/${m[3]}`] = toBase64(toMask(await decodePng(b)))
+    } catch (e) {
+      warnings.push(`${path}：${(e as Error).message}，跳过`)
     }
   }
 

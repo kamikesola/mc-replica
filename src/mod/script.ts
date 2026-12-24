@@ -15,6 +15,7 @@
  *   mc.on('dispense', ...)                           发射器、投掷器要喷了：cancel 就不喷，e.consume 写用掉几个（v22）
  *   mc.on('piston', ...)                             活塞要推、要拉方块了：e.blocks 是一起动的那些，cancel 就不动（v24）
  *   mc.on('brew', ...)                               酿造台酿好了：e.bottles 是三个瓶子（v26）
+ *   mc.on('smith', ...)                              锻造台做好了一件：e.result 是做出来的，e.items 是用掉的三样（v33）
  *   mc.on('splash', ...)                             喷溅药水、滞留药水砸碎：e.item.potion 是哪种，cancel 就什么都没有（v26）
  *   mc.on('useCart', ...)                            右键矿车，坐上去、打开箱子之前：cancel 就不做（v25）
  *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）；刷怪笼刷的 e.spawner 是笼子的位置（v29）
@@ -37,6 +38,8 @@
  *
  * 游戏这边只通过 GameBridge 和脚本打交道（control/index.ts 实现），测试里用一个假的世界。
  */
+import { ITEM_TAGS } from '../items/recipes'
+import { parseTrim, trimLines } from '../items/trims'
 import type Chunk from '../terrain/chunk/Chunk'
 import { BLOCK_BY_NAME, BLOCK_OF, fullStateName, NAME_BY_BLOCK, parseState, STATE_COUNT } from '../terrain/blocks'
 import { compatible, ENCHANTED_BOOK, enchantName, ENCHANTMENTS, enchantsOf, setEnchants } from '../items/enchant'
@@ -211,6 +214,8 @@ export interface ItemInfo {
   name?: string
   /** v26：药水、药箭是哪种（"minecraft:swiftness"；水瓶是 "minecraft:water"） */
   potion?: string
+  /** v33：盔甲上的纹饰 */
+  trim?: { pattern: string; material: string }
 }
 
 interface Cancellable {
@@ -232,6 +237,8 @@ export interface ScriptEvents {
   weather: { weather: WeatherKind }
   brew: { x: number; y: number; z: number; bottles: (ItemInfo | null)[] }
   splash: Cancellable & { x: number; y: number; z: number; item: ItemInfo }
+  /** v33：锻造台做好了一件；items 是用掉的模板、装备、材料（各一个） */
+  smith: { x: number; y: number; z: number; items: (ItemInfo | null)[]; result: ItemInfo }
   /** v27：自然刷出来的怪物（刷怪蛋、/summon 不算）；v29：刷怪笼刷的也算，spawner 是笼子的位置，不是笼子刷的就是 null */
   spawn: Cancellable & { entity: string; x: number; y: number; z: number; spawner: { x: number; y: number; z: number } | null }
   /** v30：(x, y, z) 是它在哪；by 是谁打的（'minecraft:player'……），发射器射的箭是 null */
@@ -264,7 +271,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter']
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'smith', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter']
 
 // ---------------------------------------------------------------- 工具
 
@@ -286,6 +293,7 @@ export function itemInfo(st: ItemStack | null): ItemInfo | null {
   if (st.ench) out.enchantments = { ...st.ench }
   if (st.name) out.name = st.name
   if (isPotionItem(st.item)) out.potion = st.potion ?? (st.item === 'minecraft:tipped_arrow' ? undefined : 'minecraft:water')
+  if (st.trim) out.trim = { ...st.trim }
   return out
 }
 
@@ -332,14 +340,25 @@ function stateFrom(block: string, props?: Record<string, string | number | boole
 /**
  * 物品的写法 → 一个（v26）。药水照原版的写法带上种类：
  *   potion[potion_contents=swiftness]、potion[potion_contents="minecraft:swiftness"]、potion[potion_contents={potion:"swiftness"}]
+ * v33：盔甲带上纹饰：diamond_chestplate[trim={pattern:rib,material:gold}]
  */
 export function parseItem(text: string): ItemStack {
   const m = /^([^[\]]+)(?:\[(.*)\])?$/.exec(String(text))
   const id = withNs(m?.[1] ?? String(text))
   if (!isItem(id)) throw new Error(`没有这个物品：${id}`)
   if (m?.[2] === undefined) return { item: id, count: 1 }
+  // v33：镶了纹饰的盔甲
+  const t = /^(?:minecraft:)?trim=\{(.*)\}$/.exec(m[2])
+  if (t) {
+    const part = (k: string) => new RegExp(`(?:^|,)\\s*"?${k}"?\\s*:\\s*["']?([a-z0-9_.:/-]+)["']?\\s*(?=,|$)`).exec(t[1])?.[1]
+    const [pattern, material] = [part('pattern'), part('material')]
+    const trim = pattern && material ? parseTrim(pattern, material) : null
+    if (!trim) throw new Error(`看不懂 [${m[2]}]：写成 [trim={pattern:rib,material:gold}]，样式和材料都要有`)
+    if (!ITEM_TAGS['minecraft:trimmable_armor'].includes(id)) throw new Error(`${id} 镶不了纹饰`)
+    return { item: id, count: 1, trim }
+  }
   const p = /^(?:minecraft:)?potion_contents=(?:\{potion:)?["']?([a-z0-9_.:/-]+)["']?\}?$/.exec(m[2])
-  if (!p || !isPotionItem(id)) throw new Error(`看不懂 [${m[2]}]：现在只认药水、药箭的 [potion_contents=swiftness]`)
+  if (!p || !isPotionItem(id)) throw new Error(`看不懂 [${m[2]}]：现在只认药水、药箭的 [potion_contents=swiftness]，盔甲的 [trim={pattern:rib,material:gold}]`)
   return potionStack(id, potionId(p[1]))
 }
 
@@ -575,12 +594,12 @@ export class ScriptHost {
       null,
       'give',
       (args) => {
-        if (!args[0]) throw new Error('用法：/give <物品> [数量]，药水写成 /give potion[potion_contents=swiftness]')
+        if (!args[0]) throw new Error('用法：/give <物品> [数量]，药水写成 /give potion[potion_contents=swiftness]，纹饰写成 /give iron_helmet[trim={pattern:rib,material:gold}]')
         const st = parseItem(args[0])
         const count = args[1] === undefined ? 1 : Math.floor(num(args[1], '数量'))
         if (count < 1) throw new Error('数量要大于 0')
         giveMany(g, st, count)
-        return `给了 ${count} 个 ${st.item}${st.potion ? `（${st.potion}）` : ''}`
+        return `给了 ${count} 个 ${st.item}${st.potion ? `（${st.potion}）` : st.trim ? `（${trimLines(st.trim).map((l) => l.text).join('，')}）` : ''}`
       },
       { usage: '<物品> [数量]', description: '给自己物品' }
     )

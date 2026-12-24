@@ -9,6 +9,10 @@ import { iconKey, itemIcon, portalImage, stackIcon } from './icons'
 import { itemName, stackName, type ItemStack } from '../items/items'
 import { CraftingGrid } from '../items/crafting'
 import { countBookshelves, enchantName, ENCHANTMENTS, isEnchanted, sortedEnchants } from '../items/enchant'
+import { armorSlotOf } from '../items/armor'
+import { materialOf, patternOf, sameTrim, trimLines } from '../items/trims'
+import { Doll } from '../entity/playerRender'
+import type { MobRenderer } from '../entity/render'
 import { wornAnvil } from '../items/anvil'
 import { StationMenu, type StationKind } from '../items/station'
 import { LegacyRandomSource } from '../terrain/worldgen/random/LegacyRandomSource'
@@ -284,6 +288,7 @@ export default class UI {
     const fx = potionLines(st)
     for (const l of fx) out.push(`<div class="fx ${EFFECTS[l.id]?.kind === 'bad' ? 'bad' : ''}">${esc(l.text)}</div>`)
     if (isPotionItem(st.item) && !fx.length) out.push('<div class="dim">没有效果</div>')
+    if (st.trim) out.push('<div class="dim">升级：</div>', ...trimLines(st.trim).map((l) => `<div style="color:${l.color}">&nbsp;${esc(l.text)}</div>`)) // v33
     if (st.charged) out.push(`<div class="dim">上好弦了：${esc(stackName({ ...st.charged, count: 1 }))}</div>`) // v31
     const max = maxDamage(st.item)
     if (max && st.damage) out.push(`<div>耐久度 ${max - st.damage} / ${max}</div>`)
@@ -389,6 +394,7 @@ export default class UI {
       this.renderInventory()
     })
     this.invEl.addEventListener('mousemove', (e) => {
+      if (this.doll) this.doll.mouse = { x: e.clientX, y: e.clientY }
       const c = $('invCursor')
       c.style.left = `${e.clientX - 24}px`
       c.style.top = `${e.clientY - 24}px`
@@ -420,6 +426,38 @@ export default class UI {
       this.container.rename((e.target as HTMLInputElement).value)
       this.renderInventory()
     })
+  }
+
+  // ---------------------------------------------------------------- 人像（v33）
+
+  /** 画生物的（game.ts 给的）：人像用它的模型和贴图 */
+  mobs: MobRenderer | null = null
+  private doll: Doll | null = null
+  private dollFailed = false
+
+  /** 人像放在哪个框里；null = 这个界面没有 */
+  private placeDoll(id: 'dollBox' | 'smithDoll' | null) {
+    for (const b of ['dollBox', 'smithDoll']) $(b).classList.toggle('hidden', b !== id)
+    if (!id || !this.mobs || this.dollFailed) return void this.doll?.canvas.remove()
+    try {
+      this.doll ??= new Doll(this.mobs)
+    } catch (e) {
+      console.warn('画不了人像', e)
+      this.dollFailed = true
+      return
+    }
+    $(id).append(this.doll.canvas)
+  }
+
+  /** 背包里是自己；锻造台里试穿做出来的那件（原版是一个盔甲架） */
+  private drawDoll(dt: number) {
+    if (!this.doll?.canvas.isConnected) return
+    const m = this.container
+    if (m instanceof StationMenu && m.kind === 'smithing_table') {
+      const st = m.items[3] ?? m.items[1]
+      const slot = armorSlotOf(st?.item)
+      this.doll.draw({ hand: slot < 0 ? st : null, armor: [0, 1, 2, 3].map((i) => (i === slot ? st : null)) }, dt)
+    } else this.doll.draw({ hand: this.control.held, armor: this.control.inventory.armor }, dt)
   }
 
   // ---------------------------------------------------------------- 箱子、熔炉（v10.3）
@@ -454,11 +492,12 @@ export default class UI {
           const to = next && parseState(next)
           t.updateBlock(x, y, z, to ? withState(to, { facing: String(propOf(s, 'facing')) }) : 0)
         },
-        dropXp: (n) => c.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, n)
+        dropXp: (n) => c.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, n),
+        smithed: (used, result) => c.smithed(x, y, z, used, result)
       },
       new LegacyRandomSource(0n)
     )
-    this.openInventory(2, { enchanting_table: '附魔', anvil: '铁砧：修理和命名', grindstone: '砂轮：修理和去除附魔' }[kind])
+    this.openInventory(2, { enchanting_table: '附魔', anvil: '铁砧：修理和命名', grindstone: '砂轮：修理和去除附魔', smithing_table: '锻造台：升级和纹饰' }[kind])
     this.syncAnvilName()
   }
 
@@ -482,6 +521,10 @@ export default class UI {
           return `<button ${m.canChoose(i) ? '' : 'disabled'} data-o="${i}" title="花 ${i + 1} 级、${i + 1} 个青金石"><span class="lapis">${i + 1}</span><span>${o.clue ? `${enchantName(...o.clue)} ……？` : '……？'}</span><span class="level">${o.cost} 级</span></button>`
         })
         .join('')
+      return
+    }
+    if (m.kind === 'smithing_table') {
+      $('smithHint').textContent = smithHint(m.items)
       return
     }
     const p = $('anvilCost')
@@ -607,6 +650,8 @@ export default class UI {
     $('brewingArea').classList.toggle('hidden', menu?.kind !== 'brewing')
     $('enchantArea').classList.toggle('hidden', menu?.kind !== 'enchanting_table')
     $('combineArea').classList.toggle('hidden', menu?.kind !== 'anvil' && menu?.kind !== 'grindstone')
+    $('smithArea').classList.toggle('hidden', menu?.kind !== 'smithing_table')
+    this.placeDoll(menu?.kind === 'smithing_table' ? 'smithDoll' : width === 2 && !menu ? 'dollBox' : null)
     $('anvilName').classList.toggle('hidden', menu?.kind !== 'anvil')
     // v22：发射器 3×3，漏斗一排 5 个
     if (menu?.kind === 'chest') $('containerGrid').style.gridTemplateColumns = `repeat(${{ 5: 5, 9: 3 }[menu.size] ?? 9}, 44px)`
@@ -649,7 +694,7 @@ export default class UI {
     if (menu) {
       const items = menu.slots.slice(0, menu.size).map((s) => s.items[s.index])
       // 按格子的编号排（酿造台的燃料画在最左边，却是第 4 格）
-      const els = [...document.querySelectorAll<HTMLElement>({ chest: '#containerGrid .slot', furnace: '#furnaceArea .slot', brewing: '#brewingArea .slot', enchanting_table: '#enchantArea .slot', anvil: '#combineArea .slot', grindstone: '#combineArea .slot' }[menu.kind])].sort((a, b) => Number(a.dataset.m) - Number(b.dataset.m))
+      const els = [...document.querySelectorAll<HTMLElement>({ chest: '#containerGrid .slot', furnace: '#furnaceArea .slot', brewing: '#brewingArea .slot', enchanting_table: '#enchantArea .slot', anvil: '#combineArea .slot', grindstone: '#combineArea .slot', smithing_table: '#smithArea .slot' }[menu.kind])].sort((a, b) => Number(a.dataset.m) - Number(b.dataset.m))
       this.fillSlots(els, items)
       if (menu instanceof StationMenu) this.renderStation(menu)
       if (menu.kind === 'brewing') {
@@ -889,7 +934,8 @@ export default class UI {
     setTimeout(() => line.remove(), 10000)
   }
 
-  update = () => {
+  /** dt：上一帧到现在几秒 */
+  update = (dt: number) => {
     // 帧率：每秒统计一次
     this.frames++
     const now = performance.now()
@@ -901,7 +947,7 @@ export default class UI {
 
     // v10：物品栏（背包的前 9 格）有变化时重画
     const inv = this.control.inventory.slots
-    const key = [...inv, ...this.control.inventory.armor].map((st) => (st ? `${st.item}*${st.count}*${st.damage ?? 0}*${st.name ?? ''}*${st.potion ?? ''}*${st.charged?.item ?? ''}*${Object.entries(st.ench ?? {})}` : '')).join() + `|${this.control.cursor?.item}*${this.control.cursor?.count}|${this.control.slot}`
+    const key = [...inv, ...this.control.inventory.armor].map((st) => (st ? `${st.item}*${st.count}*${st.damage ?? 0}*${st.name ?? ''}*${st.potion ?? ''}*${st.charged?.item ?? ''}*${st.trim ? `${st.trim.pattern}/${st.trim.material}` : ''}*${Object.entries(st.ench ?? {})}` : '')).join() + `|${this.control.cursor?.item}*${this.control.cursor?.count}|${this.control.slot}`
     if (key !== this.lastHotbar) {
       this.lastHotbar = key
       this.fillSlots(this.hotbar.querySelectorAll('.slot'), inv.slice(0, 9))
@@ -936,6 +982,8 @@ export default class UI {
       this.playButton.disabled = false
     }
 
+    if (this.inventoryOpen) this.drawDoll(dt) // v33
+    $('crosshair').style.display = this.control.perspective ? 'none' : ''
     this.updatePortal()
     this.core.setMedium(this.control.medium)
     // 菜单里的时间滑块跟着走（菜单打开时才看得见）
@@ -952,6 +1000,15 @@ export default class UI {
     this.f3.update(this.fps)
     this.noiseMap.update()
   }
+}
+
+/** 锻造台下面的提示（v33）：做出来是什么、还差什么。原版没有，图标上看不出是哪种纹饰 */
+function smithHint([template, base, addition, result]: (ItemStack | null)[]): string {
+  if (result) return result.trim && !sameTrim(result.trim, base?.trim) ? `镶上${trimLines(result.trim).map((l) => l.text).join('，')}` : `升级成 ${stackName({ ...result, name: undefined })}，附魔和纹饰都留着`
+  if (!template) return base || addition ? '还差锻造模板' : '放上锻造模板、装备和材料'
+  if (!base) return '还差要改的装备'
+  if (!addition) return patternOf(template.item) ? '还差材料：金属锭、宝石、红石这些' : '还差材料'
+  return base.trim && sameTrim(base.trim, { pattern: patternOf(template.item) ?? '', material: materialOf(addition.item) ?? '' }) ? '已经是这种纹饰了' : '这几样配不出东西'
 }
 
 /** 酿造台界面右边的提示（v26）：会酿出什么、还差什么。原版没有，配方得自己记 */

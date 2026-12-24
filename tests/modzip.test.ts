@@ -175,7 +175,9 @@ test('用压缩包里的 mod 启动：方块的纹理就是 PNG 的像素，透�
   const { pkg } = await packageFromFiles(await readZip(gemZip()), 'gems.zip')
   const pack = makeZip([
     { name: 'pack.mcmeta', data: json({ pack: { pack_format: 61, description: '木棍' } }) },
-    { name: 'data/morerecipes/recipe/sticks.json', data: json({ type: 'minecraft:crafting_shapeless', ingredients: ['minecraft:dirt', 'minecraft:dirt'], result: { id: 'minecraft:stick', count: 4 } }) }
+    { name: 'data/morerecipes/recipe/sticks.json', data: json({ type: 'minecraft:crafting_shapeless', ingredients: ['minecraft:dirt', 'minecraft:dirt'], result: { id: 'minecraft:stick', count: 4 } }) },
+    // v33：换掉原版的一个锻造配方，换成别的种类
+    { name: 'data/minecraft/recipe/netherite_hoe_smithing.json', data: json({ type: 'minecraft:crafting_shapeless', ingredients: ['minecraft:gravel', 'minecraft:gravel'], result: { id: 'minecraft:flint' } }) }
   ])
   const { pkg: datapack } = await packageFromFiles(await readZip(pack), 'sticks.zip')
   setMods([pkg, datapack])
@@ -197,4 +199,33 @@ test('用压缩包里的 mod 启动：方块的纹理就是 PNG 的像素，透�
   // 数据包的配方：两块泥土 → 4 根木棍（原版没有这个配方）
   const D = { item: 'minecraft:dirt', count: 1 }
   assert.deepEqual(recipeBook.find([D, D, null, null], 2)?.result, { item: 'minecraft:stick', count: 4 })
+  const { smithingResult } = await import('../src/items/smithing')
+  const upgrade = (tool: string) => smithingResult({ item: 'minecraft:netherite_upgrade_smithing_template', count: 1 }, { item: `minecraft:diamond_${tool}`, count: 1 }, { item: 'minecraft:netherite_ingot', count: 1 })?.item
+  assert.deepEqual([upgrade('hoe'), upgrade('axe')], [undefined, 'minecraft:netherite_axe'])
+})
+
+test('压缩包里的纹饰贴图（v33）：灰度图变成深浅图，大一号的缩小，尺寸不对的跳过', async () => {
+  const img = (w: number, h: number, at: (x: number, y: number) => number[]) => rgbaPng(w, h, Uint8Array.from(Array.from({ length: w * h }, (_, i) => at(i % w, Math.floor(i / w))).flat()))
+  const { pkg, warnings } = await packageFromFiles(
+    await readZip(
+      makeZip([
+        { name: 'mod.json', data: json({ id: 'waves', name: '浪花', version: '1' }) },
+        // 第一行放原版的 8 种灰，其余透明
+        { name: 'assets/waves/textures/trims/entity/humanoid/wave.png', data: img(64, 32, (x, y) => (y === 0 && x < 8 ? [...Array(3).fill(x === 7 ? 0 : 224 - x * 32), 255] : [255, 255, 255, 0])) },
+        { name: 'assets/waves/textures/trims/entity/humanoid_leggings/wave.png', data: img(128, 64, (x, y) => (x >= 2 && x < 4 && y < 2 ? [0, 0, 0, 255] : [0, 0, 0, 0])) },
+        { name: 'assets/waves/textures/trims/entity/humanoid/bad.png', data: img(16, 16, () => [0, 0, 0, 255]) },
+        { name: 'assets/waves/textures/trims/entity/humanoid/tall.png', data: img(64, 64, () => [0, 0, 0, 255]) }
+      ])
+    ),
+    'waves.zip'
+  )
+  const mask = (path: string) => Buffer.from(pkg.files[path] as string, 'base64')
+  const outer = mask('assets/waves/trims/humanoid/wave')
+  assert.equal(outer.length, 64 * 32)
+  assert.deepEqual([...outer.subarray(0, 9)], [1, 2, 3, 4, 5, 6, 7, 8, 0])
+  const inner = mask('assets/waves/trims/humanoid_leggings/wave')
+  assert.deepEqual([[...inner.subarray(0, 3)], inner.reduce((a, b) => a + (b ? 1 : 0), 0)], [[0, 8, 0], 1])
+  assert.equal(pkg.files['assets/waves/trims/humanoid/bad'], undefined)
+  assert.equal(pkg.files['assets/waves/trims/humanoid/tall'], undefined)
+  assert.ok(warnings.some((w) => /bad\.png.*64×32/.test(w)), String(warnings))
 })

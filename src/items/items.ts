@@ -27,6 +27,8 @@ export interface ItemStack {
   potion?: string
   /** v31：弩里上好的箭（药箭还记着是哪种） */
   charged?: { item: string; potion?: string }
+  /** v33：盔甲上的纹饰（items/trims.ts） */
+  trim?: { pattern: string; material: string }
 }
 
 /** 原版全部物品 → 最大堆叠数（tools/vanilla/gen-items.py，来自数据报告） */

@@ -1,5 +1,6 @@
 import RECIPE_DATA from './recipes.json'
-import { modData } from '../mod/content'
+import SMITHING from './smithing.json'
+import { mergeModItemTags, modData } from '../mod/content'
 import type { ItemStack } from './items'
 
 /**
@@ -15,7 +16,7 @@ import type { ItemStack } from './items'
  *
  * 原料可以是一种物品（"minecraft:stick"）、一个物品标签（"#minecraft:planks"：所有木板都行）或几种物品的列表。
  *
- * 熔炉、切石机、锻造台的配方和特殊配方（烟花、地图复制、修理……）还没有。
+ * 熔炉的配方在 smelting.ts，锻造台的在 smithing.ts。切石机的配方和特殊配方（烟花、地图复制、修理……）还没有。
  */
 
 type RawIngredient = string | string[]
@@ -209,8 +210,11 @@ export function modCraftingRecipes(): Record<string, RawRecipe> {
 
 const RAW_RECIPES = RECIPE_DATA as unknown as ConstructorParameters<typeof RecipeBook>[0]
 
+/** 物品标签 → 物品：配方里用到的那些，加上 mod 的（v33） */
+export const ITEM_TAGS = mergeModItemTags({ ...RAW_RECIPES.itemTags, ...(SMITHING.itemTags as Record<string, string[]>) })
+
 /** 原版的配方表（v14 起加上 mod 的） */
-export const recipeBook = new RecipeBook({ ...RAW_RECIPES, recipes: { ...RAW_RECIPES.recipes, ...modCraftingRecipes() } })
+export const recipeBook = new RecipeBook({ itemTags: ITEM_TAGS, recipes: { ...RAW_RECIPES.recipes, ...modCraftingRecipes() } })
 
 /** 物品标签里有没有这个物品（战利品表的 match_tool 用） */
 export const inItemTag = (tag: string, item: string) => recipeBook.itemTags[tag]?.includes(item) ?? false

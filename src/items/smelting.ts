@@ -1,5 +1,5 @@
 import SMELTING from './smelting.json'
-import RECIPE_DATA from './recipes.json'
+import { ITEM_TAGS } from './recipes'
 import { modData } from '../mod/content'
 
 /**
@@ -37,7 +37,6 @@ const DATA = SMELTING as unknown as SmeltingData
  * v14：mod 的烧炼配方（data/<命名空间>/recipe/*.json，type 是 minecraft:smelting / blasting / smoking），
  * 换成和 smelting.json 一样的一行：原料是物品、物品列表或者 #物品标签（展开成物品）
  */
-const ITEM_TAGS = (RECIPE_DATA as unknown as { itemTags: Record<string, string[]> }).itemTags
 for (const [id, json] of modData('recipe')) {
   const r = json as { type?: string; ingredient?: string | string[]; result?: { id: string; count?: number }; cookingtime?: number; experience?: number }
   const kind = String(r.type ?? '').replace('minecraft:', '') as CookingKind

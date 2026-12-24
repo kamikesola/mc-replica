@@ -7,6 +7,8 @@ import { resourceName } from '../terrain/models/bakery'
 import type { LoadedPack } from '../terrain/models/pack'
 import { paintAll, TEX, TEXTURE_LAYER, TINT_BY_LAYER, type TextureName } from '../terrain/textures/painters'
 import { modItems, splitId } from '../mod/content'
+import { trimPalette } from '../items/trims'
+import { ICON_TRIM, trimShades } from '../entity/trimArt'
 
 /** 物品栏里的默认颜色（原版物品图标用的也是固定颜色）：草、树叶、水 */
 const ICON_TINT = [0, 0x91bd59, 0x48b518, 0x3f76e4]
@@ -133,15 +135,46 @@ export function blockIcon(type: BlockType): string {
 const itemCache = new Map<string, Promise<string>>()
 
 /** 一样的图标用一样的 key：药水、药箭按颜色分（v26） */
-export const iconKey = (st: ItemStack): string => (st.charged ? 'minecraft:crossbow_arrow' : isPotionItem(st.item) ? `${st.item}#${potionColor(st)}` : st.item)
+export const iconKey = (st: ItemStack): string => (st.charged ? 'minecraft:crossbow_arrow' : isPotionItem(st.item) ? `${st.item}#${potionColor(st)}` : st.trim && trimPalette(st) ? `${st.item}~${st.trim.pattern}~${st.trim.material}` : st.item)
 
 /** 一组东西的图标（v26）：药水按里面的颜色画 */
 export function stackIcon(st: ItemStack, pack: LoadedPack | null): Promise<string> {
   if (st.charged) return itemIcon('minecraft:crossbow_arrow', pack) // v31：上好弦的弩
+  if (st.trim && trimPalette(st)) return trimmedIcon(st, pack) // v33
   if (!isPotionItem(st.item)) return itemIcon(st.item, pack)
   const key = iconKey(st)
   let r = itemCache.get(key)
   if (!r) itemCache.set(key, (r = makeItemIcon(st.item, pack, potionColor(st)).catch(() => letterIcon(st.item))))
+  return r
+}
+
+/** 镶了纹饰的盔甲（v33）：在原来的图标上点几下材料的颜色。和原版一样，图标看得出材料，看不出样式 */
+function trimmedIcon(st: ItemStack, pack: LoadedPack | null): Promise<string> {
+  const p = trimPalette(st)!
+  const key = `${st.item}~${p.color}~${p.dark}`
+  let r = itemCache.get(key)
+  if (r) return r
+  const dots = ICON_TRIM[/_(\w+)$/.exec(st.item)?.[1] ?? ''] ?? []
+  r = itemIcon(st.item, pack).then(
+    (url) =>
+      new Promise<string>((done) => {
+        const img = new Image()
+        img.onerror = () => done(url)
+        img.onload = () => {
+          const c = Object.assign(document.createElement('canvas'), { width: TEX, height: TEX })
+          const g = c.getContext('2d')!
+          g.imageSmoothingEnabled = false
+          g.drawImage(img, 0, 0, TEX, TEX)
+          const d = g.getImageData(0, 0, TEX, TEX)
+          const shades = trimShades(p.color, p.dark)
+          for (const [x, y, k] of dots) if (d.data[(y * TEX + x) * 4 + 3] > 127) d.data.set(shades[k - 1], (y * TEX + x) * 4)
+          g.putImageData(d, 0, 0)
+          done(c.toDataURL())
+        }
+        img.src = url
+      })
+  )
+  itemCache.set(key, r)
   return r
 }
 

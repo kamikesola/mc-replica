@@ -27,6 +27,8 @@ import { Piglin, PiglinKin } from './piglins'
 import type { SpawnerEntity } from '../items/containers'
 import { Witch } from './witch'
 import { paintTexture } from './textures'
+import { MASK_H, MASK_W, trimMask, trimShades } from './trimArt'
+import { armorAsset, trimPalette } from '../items/trims'
 
 /**
  * 画生物（v11 动物，v11.1 怪物）：每只一个 THREE.Group，部件按原版 ModelPart 的层次摆好，每帧更新姿势。
@@ -73,7 +75,7 @@ interface Built {
 }
 
 /** 带“覆盖色”的材质：在光照之后混一点颜色（受伤的红、苦力怕的白） */
-function overlayMaterial(map: THREE.Texture, overlay: THREE.Vector4): THREE.MeshBasicMaterial {
+export function overlayMaterial(map: THREE.Texture, overlay: THREE.Vector4): THREE.MeshBasicMaterial {
   const mat = new THREE.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.1, side: THREE.DoubleSide })
   mat.onBeforeCompile = (shader: { uniforms: Record<string, THREE.IUniform>; fragmentShader: string }) => {
     shader.uniforms.uOverlay = { value: overlay }
@@ -91,7 +93,7 @@ export class MobRenderer {
 
   constructor(
     scene: THREE.Scene,
-    private readonly terrain: Terrain
+    readonly terrain: Terrain
   ) {
     scene.add(this.group)
   }
@@ -201,32 +203,62 @@ export class MobRenderer {
     else if (m.mainHand) b_materials.push(this.inHand(body.parts.get('right_arm')!, { ...m.gear?.main, item: m.mainHand, count: 1 }, m.mainHand === 'minecraft:crossbow' ? 'crossbow' : 'handheld', false, m.kind === 'wither_skeleton'))
     // v31：左手的金子、身上的盔甲
     if (m.gear?.off) b_materials.push(this.inHand(body.parts.get('left_arm')!, m.gear.off, 'item', true))
-    m.gear?.armor.forEach((st, i) => {
-      const name = st && armorTexture(st.item, i)
-      if (!name) return
-      const mat = overlayMaterial(this.texture({ texture: name, size: [64, 32], parts: ARMOR_LAYERS[i].parts }), overlay)
-      layers.push(mat)
-      const { parts } = this.buildModel({ texture: name, size: [64, 32], parts: ARMOR_LAYERS[i].parts }, mat)
-      for (const [part, o] of parts) body.parts.get(part)?.add(...o.children)
-    })
+    if (m.gear) layers.push(...this.wear(body.parts, m.gear.armor, overlay))
     outer.add(flip)
     this.group.add(outer)
     return { root: outer, parts: body.parts, fur, materials: layers, extra: b_materials, furMaterial, overlay, flip, gear: gearKey(m) }
+  }
+
+  /** 身上的盔甲（v31），上面的纹饰（v33，原版 HumanoidArmorLayer.renderTrim：同样的模型再画一层）。返回材质 */
+  wear(on: Map<string, THREE.Object3D>, armor: readonly (ItemStack | null)[], overlay: THREE.Vector4): THREE.MeshBasicMaterial[] {
+    const out: THREE.MeshBasicMaterial[] = []
+    armor.forEach((st, i) => {
+      const name = st && armorTexture(st.item, i)
+      if (!name) return
+      const def = { texture: name, size: [64, 32] as [number, number], parts: ARMOR_LAYERS[i].parts }
+      const add = (mat: THREE.MeshBasicMaterial, order: number) => {
+        out.push(mat)
+        for (const [part, o] of this.buildModel(def, mat).parts) {
+          o.traverse((m) => (m.renderOrder = order))
+          on.get(part)?.add(...o.children)
+        }
+      }
+      add(overlayMaterial(this.texture(def), overlay), 0)
+      const trim = this.trimTexture(st, i === 1)
+      if (trim) add(overlayMaterial(trim, overlay), 1) // 和盔甲一模一样的位置，后画就盖在上面（深度相等也算通过）
+    })
+    return out
+  }
+
+  /** 纹饰的贴图：深浅图 + 材料的颜色 */
+  private trimTexture(st: ItemStack, leggings: boolean): THREE.Texture | null {
+    const palette = trimPalette(st)
+    if (!palette) return null
+    const key = `trim|${st.trim!.pattern}|${palette.color}|${palette.dark}|${leggings}`
+    let t = this.textures.get(key)
+    if (!t) {
+      const canvas = Object.assign(document.createElement('canvas'), { width: MASK_W, height: MASK_H })
+      const g = canvas.getContext('2d')!
+      const img = g.createImageData(MASK_W, MASK_H)
+      const shades = trimShades(palette.color, palette.dark)
+      trimMask(st.trim!.pattern, leggings).forEach((v, i) => v && img.data.set([...shades[v - 1], 255], i * 4))
+      g.putImageData(img, 0, 0)
+      t = new THREE.CanvasTexture(canvas)
+      t.magFilter = t.minFilter = THREE.NearestFilter
+      t.colorSpace = THREE.NoColorSpace
+      t.flipY = false
+      this.textures.set(key, t)
+    }
+    return t
   }
 
   /**
    * 手里的东西（v30，原版 ItemInHandLayer + 物品模型的 thirdperson_righthand）：handheld 是剑、斧，item 是别的，弩有自己的摆法（v31）。
    * 骷髅的手细，往外挪 1 像素。返回材质（要跟着受光照）
    */
-  private inHand(arm: THREE.Object3D, st: ItemStack, how: keyof typeof IN_HAND, left: boolean, thin = false): THREE.MeshBasicMaterial {
+  inHand(arm: THREE.Object3D, st: ItemStack, how: keyof typeof IN_HAND, left: boolean, thin = false): THREE.MeshBasicMaterial {
     const mat = new THREE.MeshBasicMaterial({ map: stackTexture(this.textures, st, this.terrain), transparent: true, alphaTest: 0.1, side: THREE.DoubleSide })
-    const { move, turn, size } = IN_HAND[how]
-    const side = left ? -1 : 1
-    const deg = Math.PI / 180
-    const at = new THREE.Matrix4().makeTranslation(thin ? 1 / 16 : 0, 0, 0)
-    at.multiply(new THREE.Matrix4().makeRotationX(-90 * deg)).multiply(new THREE.Matrix4().makeRotationY(180 * deg))
-    at.multiply(new THREE.Matrix4().makeTranslation(side / 16, 0.125, -0.625)).multiply(new THREE.Matrix4().makeTranslation((side * move[0]) / 16, move[1] / 16, move[2] / 16))
-    at.multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(turn[0] * deg, side * turn[1] * deg, side * turn[2] * deg, 'XYZ'))).multiply(new THREE.Matrix4().makeScale(size, size, size))
+    const at = handMatrix(how, left, thin)
     // 两张贴在一起，侧面看也有一点厚度
     for (const z of [-0.5 / 16, 0.5 / 16]) {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, 0, z), mat)
@@ -736,18 +768,30 @@ function flapEars(parts: Map<string, THREE.Object3D>, pos: number, speed: number
 const IN_HAND = {
   handheld: { move: [0, 4, 0.5], turn: [0, -90, 55], size: 0.85 },
   item: { move: [0, 3, 1], turn: [0, 0, 0], size: 0.55 },
+  /** v33：方块（原版 block/block 模型） */
+  block: { move: [0, 2.5, 0], turn: [75, 45, 0], size: 0.375 },
   crossbow: { move: [2, 0.1, -3], turn: [-90, 0, -60], size: 0.9 }
 } as const
+/** 手里的东西摆在手臂的哪里 */
+export function handMatrix(how: keyof typeof IN_HAND, left: boolean, thin: boolean): THREE.Matrix4 {
+  const { move, turn, size } = IN_HAND[how]
+  const side = left ? -1 : 1
+  const deg = Math.PI / 180
+  const at = new THREE.Matrix4().makeTranslation(thin ? 1 / 16 : 0, 0, 0)
+  at.multiply(new THREE.Matrix4().makeRotationX(-90 * deg)).multiply(new THREE.Matrix4().makeRotationY(180 * deg))
+  at.multiply(new THREE.Matrix4().makeTranslation(side / 16, 0.125, -0.625)).multiply(new THREE.Matrix4().makeTranslation((side * move[0]) / 16, move[1] / 16, move[2] / 16))
+  return at.multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(turn[0] * deg, side * turn[1] * deg, side * turn[2] * deg, 'XYZ'))).multiply(new THREE.Matrix4().makeScale(size, size, size))
+}
 /** 拿着、穿着什么（v31）：变了就重新搭模型 */
 const gearKey = (m: Mob): string => (m.gear ? [m.gear.main, m.gear.off, ...m.gear.armor].map((s) => (s ? iconKey(s) : '')).join() : '')
 /** 盔甲的贴图（原版 equipment/humanoid、humanoid_leggings）；头上戴的南瓜、头颅不画 */
 function armorTexture(item: string, slot: number): string | null {
-  const m = /^minecraft:(leather|chainmail|iron|golden|diamond|netherite|turtle)_(boots|leggings|chestplate|helmet)$/.exec(item)
-  return m && `entity/equipment/humanoid${slot === 1 ? '_leggings' : ''}/${{ golden: 'gold', turtle: 'turtle_scute' }[m[1]] ?? m[1]}`
+  const a = armorAsset(item)
+  return a && `entity/equipment/humanoid${slot === 1 ? '_leggings' : ''}/${a.replace('minecraft:', '')}`
 }
 
 /** 手臂随时间轻轻晃（原版 AnimationUtils.bobArms） */
-function bobArms(ra: THREE.Object3D, la: THREE.Object3D, age: number): void {
+export function bobArms(ra: THREE.Object3D, la: THREE.Object3D, age: number): void {
   ra.rotation.z += Math.cos(age * 0.09) * 0.05 + 0.05
   la.rotation.z -= Math.cos(age * 0.09) * 0.05 + 0.05
   ra.rotation.x += Math.sin(age * 0.067) * 0.05
@@ -1474,7 +1518,8 @@ export class HookRenderer {
     scene.add(this.sprite, this.line)
   }
 
-  update(h: FishingHook | null, t: number, camera: THREE.Camera, lightmap: Uint8Array): void {
+  /** held：第三人称时手在哪（v33）；第一人称在屏幕右下角 */
+  update(h: FishingHook | null, t: number, camera: THREE.Camera, lightmap: Uint8Array, held: THREE.Vector3 | null = null): void {
     this.sprite.visible = this.line.visible = !!h
     if (!h) return
     const lp = (a: number, b: number) => a + (b - a) * t
@@ -1483,7 +1528,7 @@ export class HookRenderer {
     const l = this.terrain.lightAt(Math.floor(x), Math.floor(y + 0.1), Math.floor(z))
     ;(this.sprite.material as THREE.SpriteMaterial).color.setRGB(...lightColor(lightmap, l?.sky ?? 15, l?.block ?? 0))
     // 线的另一头在屏幕右下角（第一人称手拿鱼竿的地方）
-    const hand = new THREE.Vector3(0.42, -0.24, -0.6).applyQuaternion(camera.quaternion).add(camera.position)
+    const hand = held ?? new THREE.Vector3(0.42, -0.24, -0.6).applyQuaternion(camera.quaternion).add(camera.position)
     const [dx, dy, dz] = [hand.x - x, hand.y - y - 0.25, hand.z - z]
     for (let i = 0; i <= 16; i++) {
       const f = i / 16

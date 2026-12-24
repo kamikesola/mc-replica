@@ -352,6 +352,26 @@ export function modBlockTags(): Map<string, string[]> {
   return out
 }
 
+/** v33：物品标签 data/<ns>/tags/item/<路径>.json，合到 table 里（标签 → 物品）；#标签 展开 */
+export function mergeModItemTags(table: Record<string, string[]>): Record<string, string[]> {
+  const mod = new Map<string, string[]>()
+  for (const [id, json] of modData('tags/item')) {
+    const values = ((json as { values?: (string | { id: string })[] }).values ?? []).map((v) => (typeof v === 'string' ? v : v.id))
+    mod.set(id, [...(mod.get(id) ?? []), ...values])
+  }
+  const expand = (values: string[], seen: Set<string>): string[] =>
+    values.flatMap((v) => {
+      if (!v.startsWith('#')) return [v]
+      const t = v.slice(1)
+      if (seen.has(t)) return []
+      seen.add(t)
+      return [...(table[t] ?? []), ...expand(mod.get(t) ?? [], seen)]
+    })
+  const out = { ...table }
+  for (const [id, values] of mod) out[id] = [...new Set([...(table[id] ?? []), ...expand(values, new Set([id]))])]
+  return out
+}
+
 /** 原版 1.21.4 里“哪些标签包含别的标签”：mod 往被包含的标签里加了方块，包含它的标签也要有 */
 export const VANILLA_TAG_INCLUDES: Record<string, string[]> = {
   'minecraft:incorrect_for_wooden_tool': ['minecraft:needs_stone_tool', 'minecraft:needs_iron_tool', 'minecraft:needs_diamond_tool'],

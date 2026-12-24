@@ -146,12 +146,12 @@ export default class Hud {
     this.canvas.classList.toggle('hidden', !survival || !c.spawned)
     // 吃东西的进度、身上着火（屏幕下面一层火光）
     const u = c.using
-    this.useBar.classList.toggle('hidden', !u)
+    this.useBar.classList.toggle('hidden', !u || c.perspective > 0)
     if (u) (this.useBar.firstElementChild as HTMLElement).style.width = `${((u.total - u.remaining) / u.total) * 100}%`
     this.fire.classList.toggle('hidden', !v.onFire || c.mode === 'creative' || v.effects.has('fire_resistance'))
     // v11：攻击冷却没好时，准星下面一条小进度（原版 attackIndicator：对着生物、或者冷却没满时显示）
     const s = c.attackStrength
-    this.attackBar.classList.toggle('hidden', !!u || s >= 1)
+    this.attackBar.classList.toggle('hidden', !!u || s >= 1 || c.perspective > 0)
     if (s < 1) (this.attackBar.firstElementChild as HTMLElement).style.width = `${s * 100}%`
     if (!survival) return
 

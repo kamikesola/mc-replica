@@ -294,6 +294,29 @@ export const ARMOR_LAYERS: { inner: boolean; parts: PartDef[] }[] = (() => {
   ]
 })()
 
+/**
+ * 玩家（v33，原版 PlayerModel，手臂宽 4 格的那种）：里面一层身体，外面一层大一圈的衣服，贴图 64×64。
+ * 和僵尸不一样，左手左脚有自己的贴图，不用镜像
+ */
+export const PLAYER_MODEL: ModelDef = {
+  texture: 'entity/player/skin',
+  size: [64, 64],
+  parts: [
+    { name: 'head', pivot: [0, 0, 0], cubes: [[0, 0, -4, -8, -4, 8, 8, 8]] },
+    { name: 'hat', parent: 'head', pivot: [0, 0, 0], cubes: [[32, 0, -4, -8, -4, 8, 8, 8, 0.5]] },
+    { name: 'body', pivot: [0, 0, 0], cubes: [[16, 16, -4, 0, -2, 8, 12, 4]] },
+    { name: 'jacket', parent: 'body', pivot: [0, 0, 0], cubes: [[16, 32, -4, 0, -2, 8, 12, 4, 0.25]] },
+    { name: 'right_arm', pivot: [-5, 2, 0], cubes: [[40, 16, -3, -2, -2, 4, 12, 4]] },
+    { name: 'right_sleeve', parent: 'right_arm', pivot: [0, 0, 0], cubes: [[40, 32, -3, -2, -2, 4, 12, 4, 0.25]] },
+    { name: 'left_arm', pivot: [5, 2, 0], cubes: [[32, 48, -1, -2, -2, 4, 12, 4]] },
+    { name: 'left_sleeve', parent: 'left_arm', pivot: [0, 0, 0], cubes: [[48, 48, -1, -2, -2, 4, 12, 4, 0.25]] },
+    { name: 'right_leg', pivot: [-1.9, 12, 0], cubes: [[0, 16, -2, 0, -2, 4, 12, 4]] },
+    { name: 'right_pants', parent: 'right_leg', pivot: [0, 0, 0], cubes: [[0, 32, -2, 0, -2, 4, 12, 4, 0.25]] },
+    { name: 'left_leg', pivot: [1.9, 12, 0], cubes: [[16, 48, -2, 0, -2, 4, 12, 4]] },
+    { name: 'left_pants', parent: 'left_leg', pivot: [0, 0, 0], cubes: [[0, 48, -2, 0, -2, 4, 12, 4, 0.25]] }
+  ]
+}
+
 /** 画的时候放大多少（v30，原版 WitherSkeletonRenderer 1.2、GhastModel 4.5）；碰撞箱在 entities.json 里，本来就是大的 */
 export const MODEL_SCALE: Partial<Record<MobKind, number>> = { wither_skeleton: 1.2, ghast: 4.5 }
 
@@ -409,7 +432,7 @@ export function cubeFaces(c: Cube): { verts: [number, number, number][]; uvs: [n
     face([2, 3, 7, 6], l, q, m, p, 0.5),
     face([0, 4, 7, 3], j, q, k, r, 0.6),
     face([1, 0, 3, 2], k, q, l, r, 0.8),
-    face([6, 5, 1, 2], l, q, n, r, 0.6),
+    face([5, 1, 2, 6], l, q, n, r, 0.6),
     face([4, 5, 6, 7], n, q, o, r, 0.8)
   ]
 }

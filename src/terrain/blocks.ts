@@ -484,6 +484,9 @@ const PROC_TEXTURES: [RegExp, TextureName, TextureName?][] = [
   [/^gilded_blackstone$/, 'gilded_blackstone'],
   [/^iron_block$/, 'iron_block'],
   [/^diamond_block$/, 'diamond_block'],
+  // v33：工作台、锻造台以前画成一整块木板
+  [/^crafting_table$/, 'crafting_table_top', 'crafting_table_side'],
+  [/^smithing_table$/, 'smithing_table_top', 'smithing_table_side'],
   [/^enchanting_table$/, 'enchanting_table_top', 'enchanting_table_side'],
   [/^redstone_block$/, 'redstone_on'],
   // v29

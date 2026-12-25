@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { createBlockTextures } from '../textures'
 import { POSITION_SCALE, UV_SCALE } from './mesher'
 import { TINT_COLORS } from '../models'
+import { TEXTURE_LAYER } from '../textures/painters'
 
 /**
  * 方块材质（对应原项目的 terrain/mesh/materials.ts）。
@@ -51,6 +52,8 @@ varying vec3 vLight;
 varying vec2 vColumn; // 世界坐标 (x, z)，取生物群系颜色用
 varying float vTint;
 varying float vFogDist;
+varying vec3 vRay; // 从镜头到这一点（v34，末地传送门）
+flat varying int vFace;
 
 const vec3 FACE_NORMAL[8] = vec3[8](vec3(-1, 0, 0), vec3(1, 0, 0), vec3(0, -1, 0), vec3(0, 1, 0), vec3(0, 0, -1), vec3(0, 0, 1), vec3(0), vec3(0));
 
@@ -82,6 +85,8 @@ void main() {
   // 原版 FogShape.CYLINDER：max(水平距离, 竖直距离)
   vec3 d = (modelMatrix * vec4(p, 1.0)).xyz - cameraPosition;
   vFogDist = max(length(d.xz), abs(d.y));
+  vRay = d;
+  vFace = face;
 }
 `
 
@@ -104,6 +109,46 @@ varying vec3 vLight;
 varying vec2 vColumn;
 varying float vTint;
 varying float vFogDist;
+varying vec3 vRay;
+flat varying int vFace;
+
+/** 末地传送门、折跃门用的是第几层纹理（v34） */
+uniform vec2 endLayers;
+uniform float time;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+/**
+ * 门里的星空（v34）：不是贴在门上的一张图，而是看进去很深。
+ * 从镜头出发的视线穿过门，继续往里走，在 10 个不同的深度各有一层星星：走动的时候近的动得快、远的动得慢。
+ * 原版也是十几层叠起来，不过用的是屏幕坐标和一张贴图；这里是自己写的。
+ */
+vec3 starfield() {
+  vec3 p = vRay + mod(cameraPosition, 256.0);
+  int axis = vFace >> 1;
+  vec2 at = axis == 0 ? p.zy : axis == 1 ? p.xz : p.xy;
+  vec2 way = axis == 0 ? vRay.zy / max(abs(vRay.x), 0.02) : axis == 1 ? vRay.xz / max(abs(vRay.y), 0.02) : vRay.xy / max(abs(vRay.z), 0.02);
+  vec3 c = vec3(0.012, 0.03, 0.036);
+  for (int i = 0; i < 10; i++) {
+    float f = float(i);
+    float a = f * 0.7;
+    vec2 q = mat2(cos(a), sin(a), -sin(a), cos(a)) * (at + way * (0.6 + f * f * 0.22));
+    q = q * (3.2 - f * 0.18) + vec2(f * 17.0, time * (0.04 + f * 0.006));
+    vec2 cell = floor(q);
+    vec2 pix = floor(fract(q) * 5.0);
+    float h = hash21(cell + f * 31.0);
+    if (h < 0.7) continue;
+    vec2 star = floor(vec2(hash21(cell + 7.1), hash21(cell + 3.7)) * 5.0);
+    if (pix != star) continue;
+    vec3 tint = mix(vec3(0.16, 0.62, 0.56), mix(vec3(0.42, 0.3, 0.7), vec3(0.75, 0.9, 0.85), hash21(cell + 9.0)), hash21(cell + 5.0));
+    c += tint * (1.0 - f * 0.07) * (0.55 + 0.45 * sin(time * 0.8 + h * 40.0));
+  }
+  return c;
+}
 
 void main() {
 #ifdef WIRE
@@ -123,6 +168,8 @@ void main() {
     c.rgb = (t & 64) != 0 ? mix(c.rgb, c.rgb * tint, 1.0 - c.a) : c.rgb * tint; // alpha 越小染得越多（mipmap 时会是中间值）
   }
   gl_FragColor = vec4(c.rgb * vLight, (t & 128) != 0 ? c.a : opacity);
+  float layer = floor(vLayer + 0.5);
+  if (layer == endLayers.x || layer == endLayers.y) gl_FragColor = vec4(starfield(), 1.0);
 #endif
   // 原版 linear_fog：fogNear 之前没有雾，fogFar 之后全是雾色
   float fog = clamp((vFogDist - fogNear) / (fogFar - fogNear), 0.0, 1.0);
@@ -145,7 +192,9 @@ function blockMaterial(opacity: number): THREE.ShaderMaterial {
         constantAmbient: { value: false },
         // 直接用 0..1 的原始值（THREE.Color 会把十六进制颜色从 sRGB 换算成线性，这里不要）
         tintColors: { value: TINT_COLORS.map((c) => new THREE.Vector3(((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255)) },
-        opacity: { value: opacity }
+        opacity: { value: opacity },
+        endLayers: { value: new THREE.Vector2(TEXTURE_LAYER.end_portal, TEXTURE_LAYER.end_gateway) },
+        time: { value: 0 }
       }
     ]),
     fog: true // 让 three 每帧把场景的雾参数填进 uniforms
@@ -226,7 +275,10 @@ export default class Materials {
       data[i * 4 + 2] = rgb[i * 3 + 2]
     }
     this.lightMap.needsUpdate = true
-    for (const m of [this.opaque, this.water, this.wire]) m.uniforms.constantAmbient.value = constantAmbient
+    for (const m of [this.opaque, this.water, this.wire]) {
+      m.uniforms.constantAmbient.value = constantAmbient
+      m.uniforms.time.value = (performance.now() / 1000) % 3600
+    }
   }
 
   /** 每帧最多上传一次颜色图 */

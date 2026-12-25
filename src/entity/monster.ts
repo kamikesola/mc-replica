@@ -74,6 +74,8 @@ export interface HostileWorld {
   afflict?(effect: string, amplifier: number, ticks: number): void
   /** v31：推玩家一把（疣猪兽顶飞） */
   push?(v: Vec3): void
+  /** v34：弄碎一格，照常掉东西（蠹虫叫醒同伴） */
+  breakAt?(x: number, y: number, z: number): void
   /** v29：身边（水平 r 格、上下 10 格，见 withinCall）的同类，挨了打一起上（烈焰人） */
   friends?(m: Monster, r: number): Monster[]
 }

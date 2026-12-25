@@ -432,9 +432,8 @@ test('数据包、mod 能改要塞：隔多远一座、长在哪个群系、里�
     'data/test/worldgen/structure/keep.json': { type: 'minecraft:fortress', biomes: ['minecraft:plains', 'minecraft:desert', 'minecraft:forest', 'minecraft:ocean'], step: 'surface_structures', spawn_overrides: { monster: { bounding_box: 'piece', spawns: [{ type: 'minecraft:witch', weight: 1, minCount: 1, maxCount: 1 }] } } },
     'data/test/worldgen/structure_set/keeps.json': { structures: [{ structure: 'test:keep', weight: 1 }], placement: { type: 'minecraft:random_spread', spacing: 12, separation: 4, salt: 99 } }
   }
-  assert.equal(at({}, 'demo:overworld_lite').any, false)
+  assert.equal(at({}, 'demo:overworld_lite').nearest(0, 0, 'test:keep'), null)
   const keeps = at(plains, 'demo:overworld_lite')
-  assert.ok(keeps.any)
   const k = keeps.nearest(0, 0, 'test:keep')!
   assert.equal(k.id, 'test:keep')
   assert.deepEqual([...keeps.stepsAt(k.x / 16, k.z / 16).keys()], [4])

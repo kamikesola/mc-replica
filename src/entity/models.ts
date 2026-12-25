@@ -109,6 +109,15 @@ const hoglin = (texture: string): ModelDef => ({
   ]
 })
 
+/** 蠹虫的 7 节：宽、高、长、贴图位置（v34） */
+const SILVERFISH = [[3, 2, 2, 0, 0], [4, 3, 2, 0, 4], [6, 4, 3, 0, 9], [3, 3, 3, 0, 16], [2, 2, 3, 0, 22], [2, 1, 2, 11, 18], [1, 1, 2, 13, 4]] as const
+/** 第 i 节的中间在哪：一节挨着一节往后排 */
+const silverfishZ = (i: number): number => {
+  let z = -3.5
+  for (let k = 0; k < i; k++) z += (SILVERFISH[k][2] + SILVERFISH[k + 1][2]) / 2
+  return z
+}
+
 export const MODELS: Record<MobKind, ModelDef> = {
   // 原版 PigModel：腿高 6，头上多一个鼻子
   pig: {
@@ -249,6 +258,17 @@ export const MODELS: Record<MobKind, ModelDef> = {
   // v31：原版 HoglinModel：背上一片鬃毛，头往下低着，两只耳朵、两根獠牙；前腿比后腿粗
   hoglin: hoglin('entity/hoglin/hoglin'),
   zoglin: hoglin('entity/hoglin/zoglin'),
+  // v34：原版 SilverfishModel：7 节身子排成一排，背上三片刺；爬的时候一节一节地扭（render.ts）
+  silverfish: {
+    texture: 'entity/silverfish',
+    size: [64, 32],
+    parts: [
+      ...SILVERFISH.map(([w, h, d, u, v], i): PartDef => ({ name: `segment${i}`, pivot: [0, 24 - h, silverfishZ(i)], cubes: [[u, v, -w / 2, 0, -d / 2, w, h, d]] })),
+      { name: 'layer0', pivot: [0, 16, silverfishZ(2)], cubes: [[20, 0, -5, 0, -1.5, 10, 8, 3]] },
+      { name: 'layer1', pivot: [0, 20, silverfishZ(4)], cubes: [[20, 11, -3, 0, -1.5, 6, 4, 3]] },
+      { name: 'layer2', pivot: [0, 19, silverfishZ(1)], cubes: [[20, 18, -3, 0, -1, 6, 5, 2]] }
+    ]
+  },
   // v30：和骷髅一个模型，画的时候大 1.2 倍
   wither_skeleton: humanoid('entity/skeleton/wither_skeleton', [64, 32], true),
   // v30：原版 LavaSlimeModel：8 片叠在一起，跳起来一片片分开，露出里面的芯

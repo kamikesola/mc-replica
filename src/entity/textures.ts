@@ -17,6 +17,7 @@ const COLORS: Record<string, { base: RGB; parts?: Record<string, RGB> }> = {
   'entity/zombie/zombie': { base: [92, 140, 72], parts: { body: [40, 150, 160], leg: [70, 60, 160] } },
   'entity/skeleton/skeleton': { base: [196, 196, 196] },
   'entity/creeper/creeper': { base: [94, 170, 74] },
+  'entity/silverfish': { base: [120, 124, 132], parts: { segment0: [96, 98, 106], segment5: [146, 148, 154], segment6: [146, 148, 154], layer0: [158, 160, 166], layer1: [158, 160, 166], layer2: [158, 160, 166] } }, // v34
   'entity/spider/spider': { base: [56, 46, 40], parts: { body1: [48, 40, 34] } },
   'entity/spider_eyes': { base: [0, 0, 0] },
   'entity/minecart': { base: [112, 112, 118] },

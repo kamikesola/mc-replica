@@ -6,6 +6,7 @@ import { Ghast } from './ghast'
 import { Hoglin, Zoglin } from './hoglin'
 import { ZombifiedPiglin } from './piglin'
 import { Piglin, PiglinBrute } from './piglins'
+import { Silverfish } from './silverfish'
 import { MagmaCube, Slime } from './slime'
 import { Witch } from './witch'
 import { isMonsterKind, type MobKind, type MonsterKind } from './types'
@@ -14,7 +15,7 @@ import { isMonsterKind, type MobKind, type MonsterKind } from './types'
  * 每种生物用哪个类（v27）。新加一种怪物：types.ts 的 MONSTER_KINDS 加上名字，AI 不一样的在这里登记自己的类；没登记的就是普通的 Monster。
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const CLASSES: Partial<Record<MonsterKind, any>> = { slime: Slime, witch: Witch, enderman: Enderman, blaze: Blaze, zombified_piglin: ZombifiedPiglin, magma_cube: MagmaCube, ghast: Ghast, piglin: Piglin, piglin_brute: PiglinBrute, hoglin: Hoglin, zoglin: Zoglin }
+const CLASSES: Partial<Record<MonsterKind, any>> = { slime: Slime, witch: Witch, enderman: Enderman, blaze: Blaze, zombified_piglin: ZombifiedPiglin, magma_cube: MagmaCube, ghast: Ghast, piglin: Piglin, piglin_brute: PiglinBrute, hoglin: Hoglin, zoglin: Zoglin, silverfish: Silverfish }
 
 const classOf = (kind: MobKind): typeof Mob => (isMonsterKind(kind) ? ((CLASSES[kind] ?? Monster) as unknown as typeof Mob) : Mob)
 

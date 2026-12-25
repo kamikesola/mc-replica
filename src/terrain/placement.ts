@@ -121,7 +121,7 @@ function wallConnects(n: number, d: Dir): boolean {
   return inTag('walls', n) || (!isConnectionException(n) && sturdyToward(n, d) === 1) || isPane(n) || gateConnects(n, d)
 }
 /** 原版 IronBarsBlock.attachsTo */
-function paneConnects(n: number, d: Dir): boolean {
+export function paneConnects(n: number, d: Dir): boolean {
   return (!isConnectionException(n) && sturdyToward(n, d) === 1) || isPane(n) || inTag('walls', n)
 }
 

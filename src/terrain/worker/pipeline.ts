@@ -13,6 +13,10 @@
  * 区域里按“先 z 后 x”依次装饰，后面的看得到前面的；不同区域之间只看原型。
  * 这样结果和加载顺序无关，多个 Worker 各算各的也能拼上（同一个区域固定交给同一个 Worker，缓存才能复用）。
  */
+import { endSpike } from '../worldgen/feature/end'
+import { LegacyRandomSource } from '../worldgen/random/LegacyRandomSource'
+import type { Beard } from '../worldgen/structure/beard'
+import { modTags } from '../../mod/content'
 import { applyBiomeModifiers, type BiomeModifier } from '../worldgen/feature/biomeModifier'
 import { BLOCK_OF, BlockType, FLUID_KIND, FluidKind, fullStateName, NAME_BY_STATE, parseState, stateOf } from '../blocks'
 import type { NoiseSettingsInfo, Worldgen } from '../worldgen'
@@ -55,7 +59,14 @@ export interface Proto extends ProtoChunk {
 }
 
 /** 一个区块的装饰结果：对周围 3×3 每个区块，改了哪些格子、改成什么；v29：放下的刷怪笼、箱子（下标 → 里面是什么）；v32：结构里自带的生物 */
-export type Decoration = { idx: Int32Array; ids: Uint16Array; entities?: [number, BlockEntity][]; mobs?: MadeMob[] }[]
+export type Decoration = {
+  idx: Int32Array
+  ids: Uint16Array
+  entities?: [number, BlockEntity][]
+  mobs?: MadeMob[]
+  /** v34：结构占着的格子（房间里的空气也算）：看不见它们的区域放的矿脉、石头不能盖上来 */
+  made?: Int32Array
+}[]
 
 const NAMES = NAME_BY_STATE
 /** 按方块 ID 预先算好的性质（高度图用） */
@@ -114,7 +125,7 @@ export class ChunkSource {
     this.features = hasData ? new FeatureRegistry(reg) : null
     // demo: 开头的（我们自己画的哨站）只在公开版的简化世界里有，原版的世界不能多出东西来
     // 下界、末地的地形只有 128 格高，可是维度有 256 格：结构拼多高看的是维度
-    this.structures = new Structures(wg.seed, biomes.possible, (qx, qy, qz) => biomes.noiseBiome(qx, qy, qz), { defs: reg.structureDef, sets: [...reg.structureSet].filter(([id]) => !id.startsWith('demo:') || settingsId.startsWith('demo:')), pools: reg.templatePool, templates: reg.structure, processors: reg.processorList, minY: s.minY, height: Math.max(s.height, 256), ground: s.height, surface: (x, z) => this.proto(x >> 4, z >> 4).worldSurfaceWG[(z & 15) * 16 + (x & 15)] + s.minY }, settingsId === 'demo:nether_lite')
+    this.structures = new Structures(wg.seed, biomes.possible, (qx, qy, qz) => biomes.noiseBiome(qx, qy, qz), { defs: reg.structureDef, sets: [...reg.structureSet].filter(([id]) => !id.startsWith('demo:') || settingsId.startsWith('demo:')), pools: reg.templatePool, templates: reg.structure, processors: reg.processorList, tags: modTags('worldgen/structure'), scanBiomes: () => biomes.scanner(), minY: s.minY, height: Math.max(s.height, 256), ground: s.height, seaLevel: s.seaLevel, surface: (x, z) => this.bare(x >> 4, z >> 4).worldSurfaceWG[(z & 15) * 16 + (x & 15)] + s.minY }, settingsId === 'demo:nether_lite')
     if (this.features) {
       // v14：群系修改器按 id 排序依次用上（mod 往群系里加的地物）
       const modifiers = [...reg.biomeModifier].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, m]) => m as BiomeModifier)
@@ -144,12 +155,13 @@ export class ChunkSource {
   /** 清空缓存（Worker 每个任务前后各清一次，不在 Worker 里攒内存） */
   clear(): void {
     this.protos.clear()
+    this.bares.clear()
     this.decorations.clear()
   }
 
   /** 有没有要“装饰”的：地物，或者结构（v29） */
   get hasFeatures(): boolean {
-    return this.features !== null || this.structures.any
+    return this.features !== null || this.structures.any || this.settingsId === 'demo:end_lite'
   }
 
   /** 没实现的地物类型 → 遇到的次数（调试） */
@@ -161,22 +173,39 @@ export class ChunkSource {
     const k = `${cx},${cz}`
     let p = this.protos.get(k)
     if (!p) {
-      const base = protoChunk(this.wg, this.settingsId, this.s, cx, cz)
-      const H = this.s.height
-      const ws = new Int16Array(256)
-      const of = new Int16Array(256)
-      for (let i = 0; i < 256; i++) {
-        let y = H - 1
-        while (y >= 0 && base.blocks[y * 256 + i] === BlockType.air) y--
-        ws[i] = y + 1
-        y = H - 1
-        while (y >= 0 && !MOTION[base.blocks[y * 256 + i]]) y--
-        of[i] = y + 1
-      }
-      p = { ...base, worldSurfaceWG: ws, oceanFloorWG: of }
+      const beard = this.structures.beardAt(cx, cz)
+      p = beard ? this.shape(cx, cz, beard) : this.bare(cx, cz)
       this.protos.set(k, p)
     }
     return p
+  }
+
+  /**
+   * 还没给结构让位置的地形（v34）。贴着地面的结构拼的时候要问地面多高，这时候还不知道周围有哪些结构，
+   * 所以问的是这个（原版也是按没有结构的地形算的）——不然就成了“地形要先知道结构，结构要先知道地形”
+   */
+  private bare(cx: number, cz: number): Proto {
+    const k = `${cx},${cz}`
+    let p = this.bares.get(k)
+    if (!p) this.bares.set(k, (p = this.shape(cx, cz, null)))
+    return p
+  }
+  private readonly bares = new Lru<Proto>(60)
+
+  private shape(cx: number, cz: number, beard: Beard | null): Proto {
+    const base = protoChunk(this.wg, this.settingsId, this.s, cx, cz, undefined, beard)
+    const H = this.s.height
+    const ws = new Int16Array(256)
+    const of = new Int16Array(256)
+    for (let i = 0; i < 256; i++) {
+      let y = H - 1
+      while (y >= 0 && base.blocks[y * 256 + i] === BlockType.air) y--
+      ws[i] = y + 1
+      y = H - 1
+      while (y >= 0 && !MOTION[base.blocks[y * 256 + i]]) y--
+      of[i] = y + 1
+    }
+    return { ...base, worldSurfaceWG: ws, oceanFloorWG: of }
   }
 
   /** 在 (cx, cz) 为中心的 3×3 原型上放 (cx, cz) 的地物和结构 */
@@ -287,6 +316,7 @@ export class ChunkSource {
       temperature: (b, x, y, z) => biomes.temperature(b, x, y, z),
       notes
     }
+    const made = new Set<number>()
     const starts: Map<number, StructureStart[]> = this.structures.any ? this.structures.stepsAt(cx, cz) : new Map()
     if (this.features || starts.size) {
       applyBiomeDecoration({
@@ -308,12 +338,15 @@ export class ChunkSource {
             },
             set: (x: number, y: number, z: number, id: number) => {
               blocks[slot(x, z)][index(x, y, z)] = id
+              made.add(index(x, y, z)) // 结构只写自己这个区块
             }
           }
           this.structures.place(list, cx, cz, H, raw, random, seed, notes)
         }
       })
     }
+    // v34：公开版的简化末地没有地物数据，黑曜石柱直接放（和原版同一个算法）
+    if (this.settingsId === 'demo:end_lite') endSpike()(level, new LegacyRandomSource(this.wg.seed), cx * 16, 0, cz * 16)
     // 只记下变化的格子
     d = protos.map((_p, i) => {
       const idx: number[] = []
@@ -328,6 +361,7 @@ export class ChunkSource {
       const out: Decoration[number] = { idx: Int32Array.from(idx), ids: Uint16Array.from(ids) }
       if (entities[i].size) out.entities = [...entities[i]]
       if (i === 4 && mobs.length) out.mobs = mobs // 结构只往自己这个区块里放
+      if (i === 4 && made.size) out.made = Int32Array.from(made)
       return out
     })
     this.decorations.set(k, d)
@@ -341,7 +375,14 @@ export class ChunkSource {
    */
   withDecorations(cx: number, cz: number, ox = cx, oz = cz): Uint16Array {
     const out = this.proto(cx, cz).blocks.slice()
-    for (const part of this.partsOf(cx, cz, ox, oz)) for (let j = 0; j < part.idx.length; j++) out[part.idx[j]] = part.ids[j]
+    const made = this.isolated ? undefined : this.decoration(cx, cz)[4].made
+    const taken = made && new Uint8Array(out.length)
+    if (made) for (const i of made) taken![i] = 1
+    for (const { part, foreign } of this.partsOf(cx, cz, ox, oz)) {
+      // 别的区域的装饰是对着没有结构的地形放的：结构占着的格子不让它盖
+      const keep = foreign ? taken : undefined
+      for (let j = 0; j < part.idx.length; j++) if (!keep || !keep[part.idx[j]]) out[part.idx[j]] = part.ids[j]
+    }
     bubbleColumns(out)
     return out
   }
@@ -349,7 +390,7 @@ export class ChunkSource {
   /** v29：区块 (cx, cz) 里结构、地牢放下的刷怪笼和箱子；blocks 是最终的方块（后来被别的盖掉的不算） */
   blockEntities(cx: number, cz: number, blocks: Uint16Array): [number, number, number, BlockEntity][] {
     const all = new Map<number, BlockEntity>()
-    for (const part of this.partsOf(cx, cz, cx, cz)) for (const [i, be] of part.entities ?? []) all.set(i, be)
+    for (const { part } of this.partsOf(cx, cz, cx, cz)) for (const [i, be] of part.entities ?? []) all.set(i, be)
     return [...all]
       .filter(([i, be]) => createBlockEntity(NAMES[blocks[i]])?.kind === be.kind)
       .map(([i, be]) => [cx * 16 + (i & 15), (i >> 8) + this.s.minY, cz * 16 + ((i >> 4) & 15), be])
@@ -357,12 +398,13 @@ export class ChunkSource {
 
   /** v32：结构里自带的生物（堡垒遗迹里的猪灵） */
   madeMobs(cx: number, cz: number): MadeMob[] {
-    return this.partsOf(cx, cz, cx, cz).flatMap((p) => p.mobs ?? [])
+    return this.partsOf(cx, cz, cx, cz).flatMap(({ part }) => part.mobs ?? [])
   }
 
-  /** 周围 3×3 个区块的装饰里，落在 (cx, cz) 的那些，按叠的顺序 */
-  private partsOf(cx: number, cz: number, ox: number, oz: number): Decoration {
-    const out: Decoration = []
+  /** 周围 3×3 个区块的装饰里，落在 (cx, cz) 的那些，按叠的顺序。foreign：是别的区域放过来的 */
+  private partsOf(cx: number, cz: number, ox: number, oz: number): { part: Decoration[number]; foreign: boolean }[] {
+    const out: { part: Decoration[number]; foreign: boolean }[] = []
+    const region = (x: number, z: number) => `${Math.floor(x / REGION)},${Math.floor(z / REGION)}`
     // 叠的顺序：先按区域、再按区域里的先后（和装饰时“谁先放”的顺序一致）
     const key = ([dx, dz]: [number, number]) => {
       const x = cx + dx
@@ -381,7 +423,7 @@ export class ChunkSource {
         if (this.isolated && (dx !== 0 || dz !== 0)) continue
         const d = this.decoration(sx, sz)
         // 这个装饰里，(cx, cz) 在它的 3×3 的哪一格
-        out.push(d[(cz - sz + 1) * 3 + (cx - sx + 1)])
+        out.push({ part: d[(cz - sz + 1) * 3 + (cx - sx + 1)], foreign: region(sx, sz) !== region(cx, cz) })
       }
     return out
   }

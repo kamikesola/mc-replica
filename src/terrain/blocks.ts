@@ -466,6 +466,16 @@ const perVanillaState = <T>(v: T | T[], i: number): T => (Array.isArray(v) ? v[i
 
 /** 没有资源包时用哪张程序纹理 */
 const PROC_TEXTURES: [RegExp, TextureName, TextureName?][] = [
+  // v34：要塞的砖；虫蛀的看着和普通的一样
+  [/^(infested_)?mossy_stone_brick/, 'mossy_stone_bricks'],
+  [/^(infested_)?cracked_stone_bricks$/, 'cracked_stone_bricks'],
+  [/^(infested_)?chiseled_stone_bricks$/, 'chiseled_stone_bricks'],
+  [/^(infested_)?stone_brick/, 'stone_bricks'],
+  [/^infested_cobblestone$/, 'cobblestone'],
+  [/^smooth_stone/, 'smooth_stone'],
+  [/^cobweb$/, 'cobweb'],
+  [/^iron_door$/, 'iron_door'],
+  [/_door$/, 'wood_door'],
   // v32：堡垒遗迹的砖
   [/^cracked_polished_blackstone_bricks$/, 'cracked_polished_blackstone_bricks'],
   [/^chiseled_polished_blackstone$/, 'chiseled_polished_blackstone'],
@@ -578,7 +588,7 @@ for (const d of modBlocks()) {
 
 const CROP_TEXTURE = /^minecraft:(wheat|carrots|potatoes|beetroots|nether_wart|(?:attached_)?(?:melon|pumpkin)_stem)$/
 /** v22：用小盒子拼出来的方块（mesh/boxes.ts） */
-const BOXES = /^minecraft:((soul_)?lantern|chain|\w+_(stairs|fence|fence_gate|wall|pane)|iron_bars|spawner|hopper|brewing_stand|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block|nether_portal)$/
+const BOXES = /^minecraft:((soul_)?lantern|chain|\w+_(stairs|fence|fence_gate|wall|pane)|iron_bars|spawner|hopper|brewing_stand|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block|nether_portal|\w+_door|end_portal_frame|end_portal)$/
 // v13：没有资源包时床和梯子的画法（原版的床是方块实体，没有方块模型；梯子原来画成了十字）
 BLOCKS.forEach((info, b) => {
   const name = NAME_BY_BLOCK[b] ?? ''
@@ -601,6 +611,8 @@ BLOCKS.forEach((info, b) => {
   if (name === 'minecraft:hopper') Object.assign(info, { textures: { top: 'hopper_inside', side: 'hopper_outside', bottom: 'hopper_outside' } })
   if (/^minecraft:(chipped_|damaged_)?anvil$/.test(name)) Object.assign(info, { textures: { top: `${name.slice(10)}_top`, side: 'anvil', bottom: 'anvil' } })
   if (name === 'minecraft:nether_portal') Object.assign(info, { name: '下界传送门', textures: { top: 'nether_portal', side: 'nether_portal', bottom: 'nether_portal' } }) // v28
+  if (name === 'minecraft:end_portal_frame') Object.assign(info, { name: '末地传送门框架', textures: { top: 'end_portal_frame_top', side: 'end_portal_frame_side', bottom: 'end_stone' } }) // v34
+  if (name === 'minecraft:end_portal') Object.assign(info, { name: '末地传送门', textures: { top: 'end_portal', side: 'end_portal', bottom: 'end_portal' } })
   if (BOXES.test(name)) info.shape = 'boxes'
   // v24：正在被活塞推着走的方块，样子由 PistonRenderer 画
   if (name === 'minecraft:moving_piston') info.shape = 'none'

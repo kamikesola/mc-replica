@@ -281,6 +281,19 @@ python3 tools/vanilla/make-portal-fixture.py server-extract/META-INF/versions/1.
 半分钟左右。写出 `tests/fixtures/portals28.json`。造门用的地形不存在夹具里：`PortalDump.terrain` 和测试里各有一份一样的公式，按种子现算。
 找门的场景要分两步：先 `poi` 摆门，再 `near` 去找。原版登记兴趣点是排队的，同一个任务里查不到。
 
+## 要塞、末影之眼、末地传送门、蠹虫（v34）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/{WeatherDump,FishDump,MachineDump,CircuitDump,BrewDump,MonsterDump,PortalDump,FortressDump,NetherDump,PiglinDump,BastionDump,SmithDump,EndDump}.java
+python3 tools/vanilla/make-end-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+两到四分钟。写出 `tests/fixtures/end34.json`。开两次服务端：一次平坦世界，一次真的主世界（装一个数据包，把要塞以外的结构都关掉）。
+环境变量 `SEED` 换一批，`WORLD` 换真的主世界的种子，`REAL='[[cx,cz],…]'` 换比哪些区块（换了 `WORLD` 就要一起换，先从输出的 `rings` 里挑一座要塞），`ONLY` 只跑几种，`OUT` 写到别的文件，测试用 `F34=<文件>` 读它。
+
+- 每一格：先用同一个算式造一片有洞的石头，再让原版往里盖，因为要塞的墙遇到空气不砌
+- 蠹虫钻不钻、叫醒几块，每次都给一个新的种子，记下结果
+
 ## 锻造台和盔甲纹饰（v33）
 
 ```bash

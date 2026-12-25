@@ -657,6 +657,30 @@
     "knockback_resistance": 0.6000000238418579
    },
    "health": 40.0
+  },
+  "silverfish": {
+   "width": 0.4,
+   "height": 0.3,
+   "eyeHeight": 0.13,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "any_light"
+   },
+   "attributes": {
+    "max_health": 8.0,
+    "movement_speed": 0.25,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 1.0,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 8.0
   }
  },
  "arrow": {

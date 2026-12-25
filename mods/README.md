@@ -21,14 +21,15 @@ mods/<id>/
     <id>/worldgen/configured_feature/*.json    地物
     <id>/worldgen/placed_feature/*.json        地物放在哪
     <id>/worldgen/biome_modifier/*.json        把地物加进已有的群系（我们的扩展，原版没有）
-    <id>/worldgen/structure/*.json             结构：要塞（v29）、自己拼的（v32）
+    <id>/worldgen/structure/*.json             结构：下界要塞（v29）、自己拼的（v32）、要塞（v34）
     <id>/worldgen/template_pool/**/*.json      零件池（v32）
     <id>/worldgen/processor_list/*.json        放零件的时候换掉一些方块（v32）
     <id>/structure/**/*.json 或 *.nbt          零件（v32）
-    <id>/worldgen/structure_set/*.json         结构隔多远一座（v29）
+    <id>/worldgen/structure_set/*.json         结构隔多远一座（v29），或者一圈一圈地放（v34）
     <id>/loot_table/chests/*.json              战利品箱里有什么（v29）
     <id>/trim_pattern/*.json、trim_material/*.json   盔甲纹饰的样式、材料（v33）
     minecraft/tags/block/*.json                往原版标签里加方块（用镐挖、要铁镐……）
+    minecraft/tags/worldgen/structure/*.json   往原版的结构标签里加结构（v34，末影之眼找哪些）
     minecraft/tags/item/*.json                 往原版标签里加物品（v33，比如能镶纹饰的盔甲）
   assets/<id>/textures/block|item/*.png        PNG 纹理（v15）
   assets/<id>/textures/trims/entity/humanoid/*.png      纹饰的图案（v33，还有 humanoid_leggings/，只在 zip 里认）
@@ -146,7 +147,7 @@ gems/
   `ammo_use`、`projectile_spawned`（`ignite`）、`block_experience`、`repair_with_xp`、`prevent_equipment_drop`、`prevent_armor_change`。
   想让附魔台能出，在 `minecraft/tags/enchantment/in_enchanting_table.json` 里加上它；不加的话只能 `/enchant <id> [等级]` 或者用附魔书
 - **世界生成** `worldgen/configured_feature/`、`worldgen/placed_feature/`：和原版数据包一样
-- **结构**（v29）`worldgen/structure/`、`worldgen/structure_set/`：格式和原版一样。会造两种：下界要塞（`type` 写 `minecraft:fortress`），
+- **结构**（v29）`worldgen/structure/`、`worldgen/structure_set/`：格式和原版一样。会造三种：下界要塞（`type` 写 `minecraft:fortress`）、有传送门的要塞（`minecraft:stronghold`，v34），
   和自己拼的（`minecraft:jigsaw`，v32，见下面“自己画结构”）。要塞能换地方、换疏密、换里面刷的怪。比如让沙漠里长出要塞：
 
   ```json
@@ -165,7 +166,15 @@ gems/
   ```
 
   想让下界的要塞密一点，就写一份 `data/minecraft/worldgen/structure_set/nether_complexes.json` 盖掉原来的。
-  `biomes` 写群系的列表，或者 `#minecraft:is_nether`；`placement` 只认 `random_spread`；`salt` 随便写一个，别和其他结构集一样；`exclusion_zone` 能让它离别的结构远一点（v32）。要塞总在 y 48 到 70 之间。
+  `biomes` 写群系的列表，或者 `#minecraft:is_nether`；`placement` 认 `random_spread` 和 `concentric_rings`（v34，见下面）；`salt` 随便写一个，别和其他结构集一样；`exclusion_zone` 能让它离别的结构远一点（v32）。要塞总在 y 48 到 70 之间。
+- **一圈一圈地放、末影之眼找谁**（v34）：`placement` 写成这样，就绕着原点放 12 座，第一圈 3 座：
+
+  ```json
+  { "type": "minecraft:concentric_rings", "distance": 8, "spread": 3, "count": 12, "preferred_biomes": ["minecraft:plains"], "salt": 0 }
+  ```
+
+  `distance` 是第一圈有多远（乘 4 是大概的区块数），`preferred_biomes` 是放好以后往附近哪些群系挪，写 `#minecraft:stronghold_biased_to` 就是陆地。
+  想让末影之眼也去找它，写 `data/minecraft/tags/worldgen/structure/eye_of_ender_located.json`：`{ "values": ["mymod:lighthouse"] }`。它飞向最近的一座，可能是你的，也可能是要塞。
 - **自己画结构**（v32）：完整的例子是 [rubies](rubies/data/rubies) 的神坛。四种文件：
 
   零件 `structure/shrine/altar.json`，一层层从下往上画。每层是几行，行是 z，列是 x：
@@ -263,6 +272,8 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `piston` | 活塞要推、粘性活塞要拉方块了（v24） | `x y z`（活塞） `face`（朝哪） `extending`（推还是收） `blocks`（一起动的方块，每个有 `x y z id props`） | 能：不推；收的时候 cancel 是空着手收回来 |
 | `brew` | 酿造台酿好了一次（v26） | `x y z` `bottles`（三个瓶子，每个是 `item` 或 `null`） | 不能 |
 | `smith` | 锻造台做好了一件，东西已经拿走了（v33） | `x y z`（锻造台在哪） `items`（用掉的模板、装备、材料，没有的是 `null`） `result` | 不能 |
+| `enderEye` | 扔末影之眼，已经找到了，还没飞出去（v34） | `x y z`（往哪飞，能改） `structure`（找到的是哪种结构） | 能：不扔，也不用掉 |
+| `endPortal` | 十二只眼睛齐了，要开末地传送门了（v34） | `x y z`（正中间） | 能：不开，眼睛还在上面 |
 | `splash` | 喷溅药水、滞留药水砸碎了，还没起作用（v26） | `x y z`（碎在哪） `item`（`item.potion` 是哪种） | 能：没有效果，也没有药水云 |
 | `useCart` | 右键矿车，坐上去、打开箱子、加煤之前（v25） | `cart`（`type` `x` `y` `z`） `item` | 能：什么都不做 |
 | `spawn` | 要自己刷出一只怪物了（v27；刷怪蛋、`/summon`、存档里的不算） | `entity`（`'minecraft:slime'`……） `x y z` `spawner`（刷怪笼刷的是笼子的 `{ x, y, z }`，自己刷的是 `null`，v29） | 能：不刷 |
@@ -296,7 +307,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
 也可以 `ctx.reply(文字)` 回好几行。v29 起也能写成 `async` 函数，等结果出来了再显示。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
 你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`（药水写成 `potion[potion_contents=swiftness]`，带纹饰的盔甲写成 `iron_helmet[trim={pattern:rib,material:gold}]`，中间别有空格）、`/effect give <效果> [秒数或 infinite] [等级]`、`/effect clear [效果]`（v26）、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、`/dimension [overworld|nether|end] [x y z]`（v28；不写坐标就去对应的地方）、
-`/locate structure <结构>`（v29；`fortress`、`bastion_remnant`、`demo:outpost`，还有 mod 的）、`/place <structure|template> <名字> [x y z] [none|clockwise_90|180|counterclockwise_90]`（v32）、`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]`、
+`/locate structure <结构>`（v29；`stronghold`（v34）、`fortress`、`bastion_remnant`、`demo:outpost`，还有 mod 的）、`/place <structure|template> <名字> [x y z] [none|clockwise_90|180|counterclockwise_90]`（v32）、`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]`、
 `/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`、`tntExplosionDropDecay`、`mobGriefing`（v27：关了以后生物不改方块）、`doMobSpawning`（v30：关了以后不自己刷怪，刷怪笼照刷）、`playersNetherPortalDefaultDelay`、`playersNetherPortalCreativeDelay`（v28：站在传送门里多少 tick 才走））。
 
 ### 世界和玩家

@@ -21,14 +21,14 @@ const HORIZONTAL: [number, number][] = [[0, -1], [1, 0], [0, 1], [-1, 0]]
 /**
  * 原版 StructurePiece.reorient（v7）：箱子背靠唯一的那面墙；不止一面就从默认的朝北开始，挡住了就转
  */
-export function reorientChest(l: Pick<WorldGenLevel, 'getBlock'>, x: number, y: number, z: number): string {
+export function reorientChest(l: Pick<WorldGenLevel, 'getBlock'>, x: number, y: number, z: number, isSolid = isSolidRender): string {
   const names = ['north', 'east', 'south', 'west']
-  const solid = (d: number) => isSolidRender(l.getBlock(x + HORIZONTAL[d][0], y, z + HORIZONTAL[d][1]))
+  const solid = (d: number) => isSolid(l.getBlock(x + HORIZONTAL[d][0], y, z + HORIZONTAL[d][1]))
   let dir = -1
   for (let d = 0; d < 4; d++) {
     const b = l.getBlock(x + HORIZONTAL[d][0], y, z + HORIZONTAL[d][1])
     if (b === 'minecraft:chest') return 'north'
-    if (isSolidRender(b)) {
+    if (isSolid(b)) {
       if (dir >= 0) {
         dir = -1
         break

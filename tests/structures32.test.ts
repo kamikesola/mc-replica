@@ -14,7 +14,9 @@ import { builtinPack } from './loadDatapack'
 import { makeZip } from './helpers/fileFormats'
 
 const rubies = loadModFromDisk('rubies')
-setMods([rubies])
+// v34：标签跟着 mod 走，方块表建好以后不能再换，所以一开始就装上；它说的那种结构只有最后一个测试的世界里有
+const lighthouse = { manifest: { id: 'lights', name: 'lights', version: '1' }, files: { 'data/minecraft/tags/worldgen/structure/eye_of_ender_located.json': { values: ['lights:lighthouse'] } } }
+setMods([rubies, lighthouse as never])
 
 const { packDrawn, listCells } = await import('../src/terrain/worldgen/structure/templateFile')
 const { templateNbt } = await import('../tools/vanilla/templateNbt')
@@ -22,7 +24,7 @@ const { packageFromFiles } = await import('../src/mod/package')
 const { readZip } = await import('../src/mod/zip')
 const { Worldgen } = await import('../src/terrain/worldgen/Worldgen')
 const { chunkSource } = await import('../src/terrain/worker/surface')
-const { Structures } = await import('../src/terrain/worldgen/structure/structures')
+const { EYE_TARGETS, Structures } = await import('../src/terrain/worldgen/structure/structures')
 const { EntityManager } = await import('../src/entity')
 const { fullStateName, NAME_BY_STATE, parseState } = await import('../src/terrain/blocks')
 const { Piglin } = await import('../src/entity/piglins')
@@ -114,7 +116,7 @@ test('哨站：只在简化下界有；离要塞那张网的格子 7 个区块�
   const lite = Object.keys(base.files).find((f) => f.endsWith('noise_settings/nether_lite.json'))!
   const same = new Worldgen([base, { name: 'my', files: { 'data/my/worldgen/noise_settings/nether.json': base.files[lite] } } as never])
   same.setSeed(42n)
-  const sets = (id: string) => (chunkSource(same, id, same.getSettings(id)).structures as unknown as { sets: { def: { structures: { structure: string }[] } }[] }).sets.flatMap((x) => x.def.structures.map((y) => y.structure))
+  const sets = (id: string) => (chunkSource(same, id, same.getSettings(id)).structures as unknown as { sets: { structures: { structure: string }[] }[] }).sets.flatMap((x) => x.structures.map((y) => y.structure))
   assert.ok(sets('demo:nether_lite').includes('demo:outpost'))
   assert.ok(!sets('my:nether').includes('demo:outpost'))
 })
@@ -259,4 +261,44 @@ test('/place：模板转着放；要塞的桥墩单独给出来；没有的名�
   assert.ok(f.cells.includes(parseState('minecraft:nether_bricks')!))
   assert.equal(S.buildAt('structure', 'my:nothing', 0, 0, 0), null)
   assert.equal(S.buildAt('template', 'my:nothing', 0, 0, 0), null)
+})
+
+// ---------------------------------------------------------------- v34
+
+test('v34：地面上的结构和埋着的要塞在一个世界里：要塞周围的区块生成得出来，要塞、神坛都在', () => {
+  // 要塞要改地形，神坛要问地形多高：以前互相等，调用栈溢出，整个世界一个区块都出不来
+  const at = over.structures.nearest(0, 0, 'minecraft:stronghold')!
+  assert.ok(at)
+  const count = (cx: number, cz: number, re: RegExp) => over.withDecorations(cx, cz).reduce((n, s) => n + (re.test(NAME_BY_STATE[s]) ? 1 : 0), 0)
+  let bricks = 0
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) bricks += count((at.x >> 4) + dx, (at.z >> 4) + dz, /stone_bricks$/)
+  assert.ok(bricks > 1000, `石砖 ${bricks}`)
+  // 地形给要塞让位置，别处不动
+  assert.ok(over.structures.beardAt(at.x >> 4, at.z >> 4))
+  assert.equal(over.structures.beardAt((at.x >> 4) + 40, (at.z >> 4) + 40), null)
+  const shrine = find(over.structures, 'rubies:shrine', 1)[0]
+  assert.ok(count(shrine.cx, shrine.cz, /stone_brick/) > 0)
+})
+
+test('v34：mod 能让末影之眼去找别的结构（标签），也能一圈一圈地放结构（concentric_rings）', () => {
+  const files = {
+    'data/lights/worldgen/structure/lighthouse.json': rubies.files['data/rubies/worldgen/structure/shrine.json'],
+    'data/lights/worldgen/structure_set/lighthouses.json': {
+      structures: [{ structure: 'lights:lighthouse', weight: 1 }],
+      placement: { type: 'minecraft:concentric_rings', distance: 3, spread: 3, count: 12, preferred_biomes: ['minecraft:plains'], salt: 0 }
+    }
+  }
+  const wg = new Worldgen([builtinPack(), { name: 'mod', files: { ...rubies.files, ...files } } as never])
+  wg.setSeed(42n)
+  const s = chunkSource(wg, 'demo:overworld_lite', wg.getSettings('demo:overworld_lite')).structures
+  const spots = s.allSpots('lights:lighthouses')
+  assert.equal(spots.length, 12)
+  // 间距 3：第一圈离中心 3×4 = 12 个区块上下，再差几个，再挪 7 格去找喜欢的群系
+  for (const [x, z] of spots.slice(0, 3)) assert.ok(Math.abs(Math.hypot(x, z) - 12) < 4 + 11, `${x},${z}`)
+  const near = s.nearest(0, 0, EYE_TARGETS)!
+  assert.equal(near.id, 'lights:lighthouse')
+  assert.ok(spots.some(([x, z]) => x * 16 === near.x && z * 16 === near.z))
+  // 没有灯塔的世界：只找要塞（神坛近得多，但是不在标签里）
+  assert.equal(over.structures.nearest(0, 0, EYE_TARGETS)!.id, 'minecraft:stronghold')
+  assert.equal(over.structures.nearest(0, 0, '#minecraft:nope'), null)
 })

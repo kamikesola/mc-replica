@@ -148,7 +148,8 @@ export function setModels(m: BakedModels | null): void {
   for (let s = 0; s < STATE_COUNT; s++) {
     const name = blockName(s)
     const parts = m?.states[s] ?? null
-    USE_MODEL[s] = parts ? 1 : 0
+    // v34：末地传送门、折跃门的模型文件是空的（原版单独画星空），一直用我们自己的盒子
+    USE_MODEL[s] = parts && !/^end_(portal|gateway)$/.test(name) ? 1 : 0
     SKIPS_SAME[s] = m && SKIP_SAME.test(name) ? 1 : 0
     OFFSET_TYPE[s] = m ? (OFFSET_XYZ.test(name) ? 2 : OFFSET_XZ.test(name) ? 1 : 0) : 0
     OFFSET_MAX[s] = /^(pointed_dripstone|bamboo)$/.test(name) ? 0.125 : 0.25

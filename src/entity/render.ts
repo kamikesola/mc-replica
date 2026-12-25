@@ -349,7 +349,7 @@ export class MobRenderer {
     b.root.rotateY(((180 - yaw) * Math.PI) / 180)
     if (m.dead) {
       const f = Math.min(Math.sqrt(((m.deathTime + t - 1) / 20) * 1.6), 1)
-      b.root.rotateZ((f * (m.kind === 'spider' ? 180 : 90) * Math.PI) / 180)
+      b.root.rotateZ((f * (m.kind === 'spider' || m.kind === 'silverfish' ? 180 : 90) * Math.PI) / 180)
     }
     b.root.scale.setScalar(m.scale * (MODEL_SCALE[m.kind] ?? 1))
     if (m instanceof Slime) {
@@ -441,6 +441,18 @@ export class MobRenderer {
         }
       } else if (m.kind === 'slime') {
         // 没有手脚
+      } else if (m.kind === 'silverfish') {
+        // 原版 SilverfishModel.setupAnim：离第三节越远扭得越厉害；背上的刺跟着那一节
+        const get = (n: string) => parts.get(n)!
+        for (let i = 0; i < 7; i++) {
+          const s = get(`segment${i}`)
+          s.rotation.y = Math.cos(age * 0.9 + i * 0.15 * Math.PI) * Math.PI * 0.05 * (1 + Math.abs(i - 2))
+          s.position.x = (Math.sin(age * 0.9 + i * 0.15 * Math.PI) * Math.PI * 0.2 * Math.abs(i - 2)) / 16
+        }
+        for (const [layer, i] of [['layer0', 2], ['layer1', 4], ['layer2', 1]] as const) {
+          get(layer).rotation.y = get(`segment${i}`).rotation.y
+          if (i !== 2) get(layer).position.x = get(`segment${i}`).position.x
+        }
       } else if (m instanceof MagmaCube) {
         // 原版 LavaSlimeModel.setupAnim：跳起来的时候 8 片往两头散开
         const f = Math.max(0, lerp(m.prevSquish, m.squish))
@@ -1032,9 +1044,12 @@ function stackTexture(cache: Map<string, THREE.Texture>, st: ItemStack, terrain:
 }
 
 /** 扔出去的鸡蛋、雪球、附魔之瓶（原版 ThrownItemRenderer）：朝着镜头的物品图标 */
+/** 飞着的东西：扔出去的，和末影之眼（v34） */
+type Flying = Pick<ThrownItem, 'item' | 'stack' | 'isFire' | 'pos' | 'prevPos'> & { kind: string }
+
 export class ThrownRenderer {
   private readonly group = new THREE.Group()
-  private readonly sprites = new Map<ThrownItem, THREE.Sprite>()
+  private readonly sprites = new Map<Flying, THREE.Sprite>()
   private readonly textures = new Map<string, THREE.Texture>()
 
   constructor(
@@ -1044,7 +1059,7 @@ export class ThrownRenderer {
     scene.add(this.group)
   }
 
-  private texture(o: ThrownItem): THREE.Texture {
+  private texture(o: Flying): THREE.Texture {
     const item = o.item
     if (o.stack) return stackTexture(this.textures, o.stack, this.terrain)
     let t = this.textures.get(item)
@@ -1064,7 +1079,7 @@ export class ThrownRenderer {
     return t
   }
 
-  update(list: ThrownItem[], t: number, lightmap: Uint8Array): void {
+  update(list: Flying[], t: number, lightmap: Uint8Array): void {
     const alive = new Set(list)
     for (const [o, sp] of this.sprites) {
       if (alive.has(o)) continue

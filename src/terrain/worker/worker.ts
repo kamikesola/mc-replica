@@ -53,8 +53,8 @@ const handlers: { [M in Method]: Handler<M> } = {
     const seed = wg.setSeed(p.seed)
     const all = [...wg.settings.keys()]
     // 指定的不存在时：有原版主世界就用原版，否则用 demo 的简化地形
-    // v28：下界也一样，没有原版的就用简化的
-    const spare = /nether/.test(p.settings) ? ['minecraft:nether', 'demo:nether_lite'] : ['minecraft:overworld', 'demo:overworld_lite']
+    // v28：下界也一样，没有原版的就用简化的；v34：末地也是
+    const spare = /nether/.test(p.settings) ? ['minecraft:nether', 'demo:nether_lite'] : /end/.test(p.settings) ? ['minecraft:end', 'demo:end_lite'] : ['minecraft:overworld', 'demo:overworld_lite']
     settingsId = all.includes(p.settings) ? p.settings : (spare.find((id) => all.includes(id)) ?? all[0])
     settings = wg.getSettings(settingsId)
     return [

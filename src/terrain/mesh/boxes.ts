@@ -70,6 +70,12 @@ function make(s: number): Box[] {
   if (name === 'hopper') return hopper(facing)
   // v28：4 像素厚的一片，只画正面和背面
   if (name === 'nether_portal') return p('axis') === 'z' ? [at([6, 0, 0, 10, 16, 16], 'nether_portal', [0, 1])] : [at([0, 0, 6, 16, 16, 10], 'nether_portal', [4, 5])]
+  // v34：薄薄一层，只有上下两面；星空在着色器里画（materials.ts）
+  if (name === 'end_portal') return [at([0, 6, 0, 16, 12, 16], 'end_portal', [2, 3])]
+  if (name === 'end_portal_frame') {
+    const base = [at([0, 0, 0, 16, 13, 16], 'end_portal_frame_side', SIDE4), at([0, 0, 0, 16, 13, 16], 'end_portal_frame_top', [3]), at([0, 0, 0, 16, 13, 16], 'end_stone', [2])]
+    return p('eye') === 'true' ? [...base, at([4, 13, 4, 12, 16, 12], 'end_portal_frame_eye', [0, 1, 3, 4, 5])] : base
+  }
   if (name === 'brewing_stand') {
     // v26：中间一根烈焰棒，三个石头底座，上面放着瓶子（原版 brewing_stand*.json）
     const spots: [number, number][] = [[11, 7], [3, 2], [3, 12]]
@@ -121,7 +127,8 @@ function make(s: number): Box[] {
   // v24：蜂蜜块的碰撞箱小一圈，以前被当成花草画成了大叉
   // v29：楼梯、栅栏、墙、玻璃板。以前没有资源包时全是两片大叉，下界要塞一出来就太难看了
   const own = BLOCKS[BLOCK_OF[s]].textures.side
-  if (name.endsWith('_stairs')) return collisionBoxes(s).map((b) => at([b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ].map((v) => v * 16), own))
+  // v34：门：薄薄一块，和碰撞箱一样（开着、关着都对）
+  if (name.endsWith('_stairs') || name.endsWith('_door')) return collisionBoxes(s).map((b) => at([b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ].map((v) => v * 16), name === 'iron_door' && p('half') === 'lower' ? 'iron_door_bottom' : own))
   if (name.endsWith('_fence')) return sides(s, [at([6, 0, 6, 10, 16, 10], own)], () => [at([7, 6, 0, 9, 9, 6], own, [0, 1, 2, 3, 4]), at([7, 12, 0, 9, 15, 6], own, [0, 1, 2, 3, 4])])
   if (name.endsWith('_pane') || name === 'iron_bars') return sides(s, [at([7, 0, 7, 9, 16, 9], own)], () => [at([7, 0, 0, 9, 16, 7], own)])
   if (name.endsWith('_wall')) return sides(s, p('up') === 'false' ? [] : [at([4, 0, 4, 12, 16, 12], own)], (how) => [at([5, 0, 0, 11, how === 'tall' ? 16 : 14, 8], own)])

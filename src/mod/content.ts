@@ -344,8 +344,12 @@ export function modData(dir: string): [string, unknown][] {
  * 值里的 #标签 原样留着，由用的地方展开（原版标签也是这样嵌套的）
  */
 export function modBlockTags(): Map<string, string[]> {
+  return modTags('block')
+}
+/** kind：block、worldgen/structure（v34） */
+export function modTags(kind: string): Map<string, string[]> {
   const out = new Map<string, string[]>()
-  for (const [id, json] of modData('tags/block')) {
+  for (const [id, json] of modData(`tags/${kind}`)) {
     const values = ((json as { values?: (string | { id: string })[] }).values ?? []).map((v) => (typeof v === 'string' ? v : v.id))
     out.set(id, [...(out.get(id) ?? []), ...values])
   }

@@ -57,6 +57,8 @@ export function builtinLoot(s: number, tool: LootTool, random: () => number = Ma
   const held = tool && typeof tool !== 'string' ? tool : null
   const silk = enchantLevel(held, 'silk_touch') > 0
   const fortune = enchantLevel(held, 'fortune')
+  // v34：虫蛀的石头：什么都不掉；精准采集掉没虫的
+  if (n.startsWith('infested_')) return silk ? [{ item: `minecraft:${n.slice(9)}`, count: 1 }] : []
   const simple = SIMPLE[n.replace(/^deepslate_(?=\w+_ore$)/, '')]
   if (silk && (simple ? n !== 'spawner' : /^(gravel|melon|snow|short_grass|fern)$|_leaves$/.test(n))) {
     const self = itemOfBlock(s)

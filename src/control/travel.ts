@@ -22,11 +22,13 @@ export interface Entry {
 /** 走进了传送门、还没出来的生物：那边的世界没开着，等玩家过去的时候再放出来 */
 export interface Traveler extends Entry {
   to: Dimension
+  /** v34：走的是末地传送门 */
+  by?: 'end'
   mob: MobSave
 }
 
 /** 到了那边怎么出现：从门里出来、去重生点、在对应的坐标附近找地方站、去某个坐标 */
-export type Arrival = { kind: 'portal'; entry: Entry } | { kind: 'spawn' } | { kind: 'near' } | { kind: 'at'; x: number; y: number; z: number }
+export type Arrival = { kind: 'portal'; entry: Entry } | { kind: 'spawn' } | { kind: 'near' } | { kind: 'at'; x: number; y: number; z: number; yaw?: number; /** v34：先铺好末地的出生平台 */ platform?: boolean }
 
 /** 主世界 ↔ 下界；末地没有这种门 */
 export const otherSide = (d: Dimension): Dimension | null => (d === 'overworld' ? 'nether' : d === 'nether' ? 'overworld' : null)

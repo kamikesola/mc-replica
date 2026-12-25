@@ -1,3 +1,4 @@
+import { dimensionOf } from '../../sky/formulas'
 import type { DensityFunction, FunctionContext } from './density/DensityFunction'
 import {
   DensityFunctionParser,
@@ -24,7 +25,7 @@ import {
 import type { PositionalRandomFactory } from './random/RandomSource'
 import { type BiomeData, coldEnoughToSnow, defaultBiome, parseBiome, temperatureAt } from './biome/Biome'
 import { BiomeManager, obfuscateSeed } from './biome/BiomeManager'
-import { ParameterList, quantize, sampleClimate, type ClimateSampler, type TargetPoint } from './biome/Climate'
+import { OrderedSearch, ParameterList, quantize, sampleClimate, type ClimateSampler, type TargetPoint } from './biome/Climate'
 import { netherBiomeParameters, overworldBiomeParameters } from './biome/OverworldBiomeBuilder'
 import { SurfaceSystem } from './surface/SurfaceSystem'
 import { createOreVeinifier, type Veinifier } from './ore/OreVeinifier'
@@ -419,8 +420,8 @@ export class BiomeSource {
     const isMinecraft = settingsId.startsWith('minecraft:')
     const params = isMinecraft && OVERWORLD_LIKE.includes(name) ? overworldBiomeParameters({ paleGarden: wg.registry.biome.has('minecraft:pale_garden') }) : isMinecraft && name === 'nether' ? netherBiomeParameters() : null
     this.list = params ? new ParameterList(params) : null
-    // v28：公开版的简化下界（demo:nether_lite）整个都是下界荒地
-    this.single = isMinecraft && name === 'end' ? 'minecraft:the_end' : /nether/.test(name) ? 'minecraft:nether_wastes' : 'minecraft:plains'
+    // v28：公开版的简化下界（demo:nether_lite）整个都是下界荒地；v34：简化末地（demo:end_lite）整个都是主岛那种群系
+    this.single = dimensionOf(name) === 'end' ? 'minecraft:the_end' : /nether/.test(name) ? 'minecraft:nether_wastes' : 'minecraft:plains'
     // 原版 possibleBiomes：参数表里第一次出现的顺序（地物排序要用）
     this.isEnd = isMinecraft && name === 'end' && wg.registry.biome.has('minecraft:end_highlands')
     this.possible = params
@@ -468,6 +469,16 @@ export class BiomeSource {
     }
     return b
   }
+
+  /** 按原版的先后查 y = 0 的群系（v34，定要塞的位置用）：一次扫一片，扫之前调一次 */
+  scanner(): (qx: number, qz: number) => string {
+    const list = this.list
+    if (!list || !this.climate) return (qx, qz) => this.noiseBiome(qx, 0, qz)
+    this.ordered ??= new OrderedSearch(list.values)
+    this.ordered.reset()
+    return (qx, qz) => this.ordered!.find(this.flat ? this.sampleFlat(qx, 0, qz) : sampleClimate(this.climate!, qx, 0, qz))
+  }
+  private ordered: OrderedSearch<string> | null = null
 
   /**
    * 原版 TheEndBiomeSource（v5.2）：主岛（区块到原点距离 ≤ 64）是 the_end；外面按 erosion（end_islands 密度）在

@@ -16,6 +16,7 @@
  *   mc.on('piston', ...)                             活塞要推、要拉方块了：e.blocks 是一起动的那些，cancel 就不动（v24）
  *   mc.on('brew', ...)                               酿造台酿好了：e.bottles 是三个瓶子（v26）
  *   mc.on('smith', ...)                              锻造台做好了一件：e.result 是做出来的，e.items 是用掉的三样（v33）
+ *   mc.on('enderEye', ...)、mc.on('endPortal', ...)   扔末影之眼（能改往哪飞）；末地传送门要开了（v34）
  *   mc.on('splash', ...)                             喷溅药水、滞留药水砸碎：e.item.potion 是哪种，cancel 就什么都没有（v26）
  *   mc.on('useCart', ...)                            右键矿车，坐上去、打开箱子之前：cancel 就不做（v25）
  *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）；刷怪笼刷的 e.spawner 是笼子的位置（v29）
@@ -239,6 +240,10 @@ export interface ScriptEvents {
   splash: Cancellable & { x: number; y: number; z: number; item: ItemInfo }
   /** v33：锻造台做好了一件；items 是用掉的模板、装备、材料（各一个） */
   smith: { x: number; y: number; z: number; items: (ItemInfo | null)[]; result: ItemInfo }
+  /** v34：扔末影之眼：x、y、z 是它要往哪飞（能改），structure 是找到了哪种结构；cancel 就不扔 */
+  enderEye: Cancellable & { x: number; y: number; z: number; structure: string }
+  /** v34：十二只眼睛齐了，要开末地传送门：x、y、z 是正中间；cancel 就不开（眼睛还是放上去了） */
+  endPortal: Cancellable & { x: number; y: number; z: number }
   /** v27：自然刷出来的怪物（刷怪蛋、/summon 不算）；v29：刷怪笼刷的也算，spawner 是笼子的位置，不是笼子刷的就是 null */
   spawn: Cancellable & { entity: string; x: number; y: number; z: number; spawner: { x: number; y: number; z: number } | null }
   /** v30：(x, y, z) 是它在哪；by 是谁打的（'minecraft:player'……），发射器射的箭是 null */
@@ -271,7 +276,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'smith', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter']
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter']
 
 // ---------------------------------------------------------------- 工具
 
@@ -731,11 +736,11 @@ export class ScriptHost {
       'locate',
       async (args) => {
         const name = args[0] === 'structure' ? args[1] : args[0]
-        if (!name) throw new Error('用法：/locate structure <结构>，比如 fortress、bastion_remnant')
+        if (!name) throw new Error('用法：/locate structure <结构>，比如 stronghold、fortress、bastion_remnant')
         const id = withNs(name)
         const p = g.player()
         const r = await g.locate(p.x, p.z, id)
-        if (!r) return `这个维度附近没有 ${id}（下界有要塞 fortress；堡垒遗迹 bastion_remnant 要有原版数据，公开版里是哨站 demo:outpost）`
+        if (!r) return `这个维度附近没有 ${id}（主世界有要塞 stronghold；下界有下界要塞 fortress；堡垒遗迹 bastion_remnant 要有原版数据，公开版里是哨站 demo:outpost）`
         return `最近的 ${id} 在 [${r.x}, ~, ${r.z}]，${Math.round(Math.hypot(r.x - p.x, r.z - p.z))} 格外`
       },
       { usage: 'structure <结构>', description: '找最近的结构' }

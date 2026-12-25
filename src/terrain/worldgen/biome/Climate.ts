@@ -269,3 +269,119 @@ export function sampleClimate(s: ClimateSampler, qx: number, qy: number, qz: num
     quantize(s.ridges(ctx))
   ]
 }
+
+/**
+ * 原版的查法，一步不差（v34，Climate.RTree）。
+ *
+ * 有时候两项一样近，挑哪个就看树是怎么搭的、上一次查到的是谁（一样近就沿用上一次的）。生成地形的时候原版好几个线程一起查，
+ * 这种先后没法对，ParameterList 就取表里靠前的。但是定要塞位置的时候，原版是一格挨一格按顺序查的，结果每次都一样，
+ * 差一格就会让要塞挪一个区块，所以那里用这个。
+ */
+interface Leaf<T> {
+  min: number[]
+  max: number[]
+  value: T
+}
+interface Branch<T> {
+  min: number[]
+  max: number[]
+  kids: Tree<T>[]
+}
+type Tree<T> = Leaf<T> | Branch<T>
+const WAYS = 6
+
+export class OrderedSearch<T> {
+  private readonly root: Tree<T>
+  private last: Leaf<T> | null = null
+
+  constructor(values: readonly [ParameterPoint, T][]) {
+    this.root = grow(
+      values.map(([p, value]): Leaf<T> => {
+        const ps = [p.temperature, p.humidity, p.continentalness, p.erosion, p.depth, p.weirdness]
+        return { min: [...ps.map((q) => q.min), p.offset], max: [...ps.map((q) => q.max), p.offset], value }
+      })
+    )
+  }
+
+  /** 从头开始查（忘掉上一次的） */
+  reset(): void {
+    this.last = null
+  }
+
+  find(t: TargetPoint): T {
+    const target = [t[0], t[1], t[2], t[3], t[4], t[5], 0]
+    this.last = search(this.root, target, this.last)
+    return this.last.value
+  }
+}
+
+function far(n: { min: number[]; max: number[] }, t: number[]): number {
+  let s = 0
+  for (let d = 0; d < DIMS; d++) {
+    const e = t[d] > n.max[d] ? t[d] - n.max[d] : t[d] < n.min[d] ? n.min[d] - t[d] : 0
+    s += e * e
+  }
+  return s
+}
+
+function search<T>(n: Tree<T>, t: number[], last: Leaf<T> | null): Leaf<T> {
+  if ('value' in n) return n
+  let best = last ? far(last, t) : Infinity
+  let out = last
+  for (const k of n.kids) {
+    const d = far(k, t)
+    if (best <= d) continue
+    const leaf = search(k, t, out)
+    const e = far(leaf, t)
+    if (best <= e) continue
+    best = e
+    out = leaf
+  }
+  return out!
+}
+
+const middle = (n: Tree<unknown>, d: number) => Math.trunc((n.min[d] + n.max[d]) / 2)
+
+/** 从第 first 维开始轮着比中心点 */
+function order(list: Tree<unknown>[], first: number, abs: boolean): void {
+  const key = abs ? (n: Tree<unknown>, d: number) => Math.abs(middle(n, d)) : middle
+  list.sort((a, b) => {
+    for (let k = 0; k < DIMS; k++) {
+      const d = (first + k) % DIMS
+      const c = key(a, d) - key(b, d)
+      if (c) return c
+    }
+    return 0
+  })
+}
+
+function branch<T>(kids: Tree<T>[]): Branch<T> {
+  const min = Array.from({ length: DIMS }, (_, d) => Math.min(...kids.map((k) => k.min[d])))
+  const max = Array.from({ length: DIMS }, (_, d) => Math.max(...kids.map((k) => k.max[d])))
+  return { min, max, kids }
+}
+
+/** 每一维都试着切一遍，挑切出来的盒子加起来最小的（原版 RTree.build） */
+function grow<T>(list: Tree<T>[]): Tree<T> {
+  if (list.length === 1) return list[0]
+  if (list.length <= WAYS) {
+    const sum = (n: Tree<T>) => n.min.reduce((s, _, d) => s + Math.abs(middle(n, d)), 0)
+    return branch(list.sort((a, b) => sum(a) - sum(b)))
+  }
+  let least = Infinity
+  let dim = -1
+  let cut: Branch<T>[] = []
+  const per = WAYS ** Math.floor(Math.log(list.length - 0.01) / Math.log(WAYS))
+  for (let d = 0; d < DIMS; d++) {
+    order(list, d, false)
+    const parts: Branch<T>[] = []
+    for (let i = 0; i < list.length; i += per) parts.push(branch(list.slice(i, i + per)))
+    const cost = parts.reduce((s, p) => s + p.min.reduce((a, m, k) => a + Math.abs(p.max[k] - m), 0), 0)
+    if (cost >= least) continue
+    least = cost
+    dim = d
+    cut = parts
+  }
+  order(cut, dim, true)
+  return branch(cut.map((b) => grow(b.kids)))
+}

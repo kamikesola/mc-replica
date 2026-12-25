@@ -22,6 +22,7 @@ const SHAPES: Record<string, string[]> = {
   gem: ['................', '................', '.....kkkkkk.....', '....klllmmmk....', '...kllllmmmdk...', '..klllllmmmmdk..', '..kkkkkkkkkkkk..', '..kllmmmmmmddk..', '...kllmmmmddk...', '....kllmmddk....', '.....klmmdk.....', '......kmdk......', '.......kk.......', '................', '................', '................'],
   // v27
   pearl: ['................', '................', '.....kkkkkk.....', '....kmmmmmmk....', '...kmllmmmmmk...', '..kmlllmmmmddk..', '..kmllmmmmmddk..', '..kmmmmmmmmddk..', '..kmmmmmmmdddk..', '..kmmmmmmddddk..', '..kmmmmddddddk..', '...kmdddddddk...', '....kddddddk....', '.....kkkkkk.....', '................', '................'],
+  ender_eye: ['................', '................', '.....kkkkkk.....', '...kkllmmmmkk...', '..kllllppmmmdk..', '..kllmmppmmmdk..', '.klllmyppymmmdk.', '.kllmmyppymmmdk.', '.kllmmyppymmmdk.', '.klmmmyppymmddk.', '..kmmmmppmmddk..', '..kmmmmppmdddk..', '...kkmmdddddk...', '.....kkkkkk.....', '................', '................'],
   lump: ['................', '................', '................', '......kkkk......', '....kkllmmkk....', '...kllllmmmmk...', '..klllmmmmmddk..', '..kllmmmkmmmdk..', '..klmmmmmmmddk..', '...kmmkmmmddk...', '...kmmmmmdddk...', '....kkddddkk....', '......kkkk......', '................', '................', '................'],
   stick: ['................', '................', '.............ss.', '............sst.', '...........sst..', '..........sst...', '.........sst....', '........sst.....', '.......sst......', '......sst.......', '.....sst........', '....sst.........', '...sst..........', '..sst...........', '..tt............', '................'],
   flint_and_steel: ['................', '................', '...kkkkk........', '..klmmmmk.......', '.klmkkkmmk......', '.kmk...kmdk.....', '.kmk....kk......', '.kmk............', '.kmmk....yyy....', '..kmdk..yffgy...', '...kk..yfffggy..', '.......yffgggy..', '........yfggy...', '.........yyy....', '................', '................'],
@@ -212,6 +213,7 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   piglin_spawn_egg: egg('#995f40', '#f9f3a4'),
   piglin_brute_spawn_egg: egg('#592a10', '#f9f3a4'),
   hoglin_spawn_egg: egg('#c66e55', '#5f6464'),
+  silverfish_spawn_egg: egg('#6e6e6e', '#303030'),
   zoglin_spawn_egg: egg('#c66e55', '#e6e6e6'),
   crossbow: ['crossbow', MATERIAL.wooden, { i: '#8d8d8d' }],
   crossbow_arrow: ['crossbow_arrow', MATERIAL.wooden, { i: '#d8d8d8', w: '#b08850' }],
@@ -222,6 +224,7 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   zombie_head: ['skull', ['#78a85c', '#5c8c48', '#446a34', '#1e3416'], { w: '#101010', y: '#33502a' }],
   creeper_head: ['skull', ['#86d070', '#58a848', '#3c7c30', '#183c12'], { w: '#101010', y: '#101010' }],
   ender_pearl: ['pearl', ['#9ff0dc', '#2f8a7c', '#14504a', '#062522']],
+  ender_eye: ['ender_eye', ['#b9e8a0', '#6fb07a', '#2f7a5c', '#0b2f28'], { p: '#0c1614', y: '#e4f58a' }],
   bone: ['bone', ['#f4f1e2', '#d2ccb4', '#a8a288', '#5e5a48']],
   string: ['string', ['#e8e8e8', '#c8c8c8', '#a0a0a0', '#606060']],
   leather: ['hide', MATERIAL.leather],

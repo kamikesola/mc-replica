@@ -847,3 +847,14 @@ test('v33：/give 带纹饰的盔甲、setItem 和 getItems 带着纹饰、smith
   host.emit('smith', { x: 5, y: 6, z: 7, items: [itemInfo({ item: 'minecraft:rib_armor_trim_smithing_template', count: 1 }), null, null], result: itemInfo({ item: 'minecraft:iron_boots', count: 1, trim: rib })! })
   assert.deepEqual(g.messages, [['chat', '5,minecraft:rib_armor_trim_smithing_template,minecraft:gold']])
 })
+
+test('v34：enderEye、endPortal 事件：能改往哪飞、能拦；/locate 不写全名也找得到要塞', async () => {
+  const g = fakeWorld()
+  const host = new ScriptHost(g.bridge)
+  host.load([scriptMod('m', `mc.on('enderEye', (e) => { if (e.structure === 'my:tower') e.cancel(); else e.x += 100 }); mc.on('endPortal', (e) => { if (e.y < 0) e.cancel() })`)])
+  const eye = { x: 16, y: 0, z: 32, structure: 'minecraft:stronghold' }
+  const r = host.emit('enderEye', eye)
+  assert.deepEqual([r.cancelled, r.x, r.z], [false, 116, 32])
+  assert.equal(host.emit('enderEye', { ...eye, structure: 'my:tower' }).cancelled, true)
+  assert.deepEqual([-20, 8].map((y) => host.emit('endPortal', { x: 0, y, z: 0 }).cancelled), [true, false])
+})

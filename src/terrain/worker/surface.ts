@@ -1,3 +1,4 @@
+import type { Beard } from '../worldgen/structure/beard'
 import { STATE_BITS, BLOCK_BY_NAME, BlockType, NAME_BY_STATE } from '../blocks'
 import PalettedContainer, { type PalettedData } from '../chunk/PalettedContainer'
 import { meshSection, N, nIndex, type MeshOptions, type SectionMesh } from '../mesh/mesher'
@@ -52,7 +53,7 @@ export interface ProtoChunk {
  *   2. 地表：有原版 surface_rule 就用（v4），否则用 v0~v3 的临时规则
  * 地物（v5）在这之后、由 ChunkSource 用周围 3×3 个原型来放。
  */
-export function protoChunk(wg: Worldgen, settingsId: string, s: NoiseSettingsInfo, cx: number, cz: number, aquifer: Aquifer = wg.aquifer(settingsId, cx, cz)): ProtoChunk {
+export function protoChunk(wg: Worldgen, settingsId: string, s: NoiseSettingsInfo, cx: number, cz: number, aquifer: Aquifer = wg.aquifer(settingsId, cx, cz), beard: Beard | null = null): ProtoChunk {
   const H = s.height
   const minY = s.minY
   const sea = s.seaLevel
@@ -79,7 +80,8 @@ export function protoChunk(wg: Worldgen, settingsId: string, s: NoiseSettingsInf
   const solid = BLOCK_BY_NAME[s.defaultBlock] ?? BlockType.stone
   const vctx = { blockX: 0, blockY: 0, blockZ: 0 }
   noise.forEach(
-    (x, y, z, density) => {
+    (x, y, z, raw) => {
+      const density = beard ? raw + beard(x, y, z) : raw // v34：要塞周围的地形
       const f = aquifer.computeSubstance(x, y, z, density)
       let b: number
       if (f !== null) b = FLUID_BLOCK[f]
@@ -163,7 +165,7 @@ export function protoChunk(wg: Worldgen, settingsId: string, s: NoiseSettingsInf
     }
   } else {
     if (/nether/.test(settingsId)) netherSurface(blocks, wx0, wz0, minY, H, sea)
-    else temporarySurface(blocks, wx0, wz0, minY, H, sea)
+    else if (!/end/.test(settingsId)) temporarySurface(blocks, wx0, wz0, minY, H, sea) // v34：末地全是末地石，底下是空的
   }
   return { blocks, fluidUpdates: Int32Array.from(fluidUpdates) }
 }

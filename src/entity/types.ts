@@ -11,6 +11,7 @@ import DATA from './entities.json'
  * v29：烈焰人（规则是 any_light：不用等天黑）。
  * v30：僵尸猪灵、凋灵骷髅、岩浆怪、恶魂（除了凋灵骷髅都不看亮度，规则见 natural.ts 的 freeRule）。
  * v31：猪灵、猪灵蛮兵、疣猪兽、僵尸疣猪兽（前两种的规则 piglin：脚下不是下界疣块）。
+ * v34：蠹虫（只从刷怪笼和虫蛀的石头里出来）。
  */
 export interface EntityTypeInfo {
   width: number
@@ -52,7 +53,7 @@ export const ARROW_SIZE = (DATA as unknown as { arrow: { width: number; height: 
 /** 我们做了的动物（v11）：能看见、能打、会走 */
 export const ANIMAL_KINDS = ['pig', 'cow', 'sheep', 'chicken'] as const
 /** 我们做了的怪物（v11.1；v27 加了史莱姆、女巫、末影人，v29 加了烈焰人；v30 加了下界的四种，v31 加了猪灵和疣猪兽）：晚上、暗处自己生成，会打玩家 */
-export const MONSTER_KINDS = ['zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin'] as const
+export const MONSTER_KINDS = ['zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish'] as const
 export const MOB_KINDS = [...ANIMAL_KINDS, ...MONSTER_KINDS] as const
 export type AnimalKind = (typeof ANIMAL_KINDS)[number]
 export type MonsterKind = (typeof MONSTER_KINDS)[number]
@@ -82,7 +83,8 @@ export const MOB_NAMES: Record<MobKind, string> = {
   piglin: '猪灵',
   piglin_brute: '猪灵蛮兵',
   hoglin: '疣猪兽',
-  zoglin: '僵尸疣猪兽'
+  zoglin: '僵尸疣猪兽',
+  silverfish: '蠹虫'
 }
 
 /** 小的眼睛多高：这几种原版单独写了，别的是大的一半（v31） */

@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:squeeze",
+  "argument": {
+    "type": "minecraft:interpolated",
+    "argument": {
+      "type": "minecraft:add",
+      "argument1": {
+        "type": "minecraft:add",
+        "argument1": {
+          "type": "minecraft:cache_2d",
+          "argument": {
+            "type": "minecraft:end_islands"
+          }
+        },
+        "argument2": "demo:end_lite/shell"
+      },
+      "argument2": {
+        "type": "minecraft:mul",
+        "argument1": 0.12,
+        "argument2": "demo:end_lite/base_3d_noise"
+      }
+    }
+  }
+}

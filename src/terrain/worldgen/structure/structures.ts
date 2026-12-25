@@ -9,6 +9,9 @@ import { parseState } from '../../blocks'
 import { layFortress, placePiece, type FortressPiece } from './fortress'
 import { Jigsaw, originOf, placeJigsaw, type JigsawDef, type JigsawPiece } from './jigsaw'
 import { inside, intersects, type Box, type MadeMob, type StructureLevel, type StructureNotes } from './piece'
+import { buryBeard, type Beard } from './beard'
+import { Rings, type RingPlacement } from './rings'
+import { layStronghold, placeStrongholdPiece, type StrongholdPiece } from './stronghold'
 import { placeTemplate } from './template'
 
 /**
@@ -23,6 +26,7 @@ import { placeTemplate } from './template'
  * 会造两类：下界要塞（fortress.ts），拼零件的（type 是 minecraft:jigsaw，jigsaw.ts；v32 起，堡垒遗迹就是）。
  * 堡垒遗迹的零件在原版数据里。没有这些数据的时候它也占着位置：抽到它、群系也合适的地方，原版没有要塞，我们也就空着
  * （玄武岩三角洲里没有遗迹，会改抽要塞——所以要算出原版的遗迹从哪个群系开始）。
+ * v34 有了主世界的要塞（stronghold.ts）：它不用网格，一圈一圈地放（rings.ts），周围的地形给它让位置（beard.ts）。
  * 主世界的村庄这些还没有，它们的结构集直接跳过。
  *
  * mod 可以用 data/<命名空间>/worldgen/structure_set/*.json 改疏密、加新的网格，用 worldgen/structure/*.json
@@ -46,26 +50,65 @@ interface StructureDef extends Partial<JigsawDef> {
 }
 interface StructureSetDef {
   structures: { structure: string; weight: number }[]
-  placement: { type: string; spacing: number; separation: number; salt: number; spread_type?: string; exclusion_zone?: { other_set: string; chunk_count: number } }
+  placement: GridPlacement | (RingPlacement & { type: 'minecraft:concentric_rings'; salt?: number; preferred_biomes: string | string[] })
+}
+interface GridPlacement {
+  type: string
+  spacing: number
+  separation: number
+  salt: number
+  spread_type?: string
+  exclusion_zone?: { other_set: string; chunk_count: number }
+}
+/** 一个结构集：放在格子里，或者一圈一圈放（v34） */
+interface Placed {
+  id: string
+  structures: StructureSetDef['structures']
+  grid?: GridPlacement
+  rings?: Rings
 }
 
 const NETHER = ['nether_wastes', 'crimson_forest', 'warped_forest', 'soul_sand_valley', 'basalt_deltas'].map((b) => `minecraft:${b}`)
+/** 要塞喜欢的群系（原版标签 stronghold_biased_to）：陆地上的 */
+const LAND = (
+  'plains sunflower_plains snowy_plains ice_spikes desert forest flower_forest birch_forest dark_forest pale_garden old_growth_birch_forest ' +
+  'old_growth_pine_taiga old_growth_spruce_taiga taiga snowy_taiga savanna savanna_plateau windswept_hills windswept_gravelly_hills windswept_forest ' +
+  'windswept_savanna jungle sparse_jungle bamboo_jungle badlands eroded_badlands wooded_badlands meadow grove snowy_slopes frozen_peaks jagged_peaks ' +
+  'stony_peaks mushroom_fields dripstone_caves lush_caves'
+).split(' ').map((n) => `minecraft:${n}`)
+/** 主世界的全部群系：陆地，加上海、河、沼泽这些 */
+const OVERWORLD = [...LAND, ...(
+  'deep_frozen_ocean frozen_ocean deep_cold_ocean cold_ocean deep_ocean ocean deep_lukewarm_ocean lukewarm_ocean warm_ocean stony_shore swamp ' +
+  'mangrove_swamp snowy_beach beach frozen_river river cherry_grove deep_dark'
+).split(' ').map((n) => `minecraft:${n}`)]
 /** 用得到的群系标签 */
 const BIOME_TAGS: Record<string, string[]> = {
+  'minecraft:is_overworld': OVERWORLD,
+  'minecraft:has_structure/stronghold': OVERWORLD,
+  'minecraft:stronghold_biased_to': LAND,
   'minecraft:is_nether': NETHER,
   'minecraft:has_structure/nether_fortress': NETHER,
   'minecraft:has_structure/bastion_remnant': NETHER.filter((b) => b !== 'minecraft:basalt_deltas')
 }
+/** 末影之眼找哪些结构（原版的结构标签；mod 能往里加） */
+export const EYE_TARGETS = '#minecraft:eye_of_ender_located'
+const STRUCTURE_TAGS: Record<string, string[]> = { 'minecraft:eye_of_ender_located': ['minecraft:stronghold'] }
 const FORTRESS = 'minecraft:fortress'
 const BASTION = 'minecraft:bastion_remnant'
 const JIGSAW = 'minecraft:jigsaw'
+const STRONGHOLD = 'minecraft:stronghold'
 const BRICKS = parseState('minecraft:nether_bricks')!
 
 const BUILTIN: Record<string, StructureDef> = {
+  [STRONGHOLD]: { type: STRONGHOLD, biomes: '#minecraft:has_structure/stronghold', step: 'surface_structures', terrain_adaptation: 'bury' },
   [FORTRESS]: { type: 'minecraft:fortress', biomes: '#minecraft:has_structure/nether_fortress', step: 'underground_decoration' },
   [BASTION]: { type: JIGSAW, biomes: '#minecraft:has_structure/bastion_remnant', step: 'surface_structures', start_pool: 'minecraft:bastion/starts', size: 6, start_height: { absolute: 33 }, max_distance_from_center: 80 }
 }
 const BUILTIN_SETS: Record<string, StructureSetDef> = {
+  'minecraft:strongholds': {
+    structures: [{ structure: STRONGHOLD, weight: 1 }],
+    placement: { type: 'minecraft:concentric_rings', distance: 32, spread: 3, count: 128, preferred_biomes: '#minecraft:stronghold_biased_to', salt: 0 }
+  },
   'minecraft:nether_complexes': {
     structures: [
       { structure: FORTRESS, weight: 2 },
@@ -107,7 +150,7 @@ export interface StructureStart {
   /** 结构的名字（minecraft:fortress，或者 mod 起的） */
   id: string
   /** 是要塞的块，还是拼起来的零件 */
-  pieces: (FortressPiece | JigsawPiece)[]
+  pieces: (FortressPiece | JigsawPiece | StrongholdPiece)[]
   box: Box
   cx: number
   cz: number
@@ -125,6 +168,12 @@ export interface StructureData {
   processors?: ReadonlyMap<string, unknown>
   minY?: number
   height?: number
+  /** 按原版的先后查 y = 0 的群系（v34） */
+  scanBiomes?(): (qx: number, qz: number) => string
+  /** 结构标签（mod 的 data/<ns>/tags/worldgen/structure/*.json，v34） */
+  tags?: ReadonlyMap<string, string[]>
+  /** 海平面：要塞要埋在它下面（v34） */
+  seaLevel?: number
   /** 地形有多高（下界 128），不写就是 height */
   ground?: number
   /** 地面有多高（第一格空的）：贴着地面的结构要用 */
@@ -134,14 +183,18 @@ export interface StructureData {
 const full = (id: string) => (id.includes(':') ? id : `minecraft:${id}`)
 
 export class Structures {
-  private readonly sets: { id: string; def: StructureSetDef }[] = []
+  private readonly sets: Placed[] = []
   private readonly defs = new Map<string, StructureDef & { allowed: Set<string> }>()
   /** 结构 → 它那一步、在那一步里排第几 */
   private readonly order = new Map<string, { step: number; index: number }>()
   private readonly starts = new Map<string, StructureStart | null>()
   readonly jigsaw: Jigsaw
   /** 每个结构集的格子（random_spread 的），给 exclusion_zone 查 */
-  private readonly placements = new Map<string, StructureSetDef['placement']>()
+  private readonly placements = new Map<string, GridPlacement>()
+  /** mod 加的结构标签 */
+  private readonly tags: ReadonlyMap<string, string[]>
+  private readonly seaLevel: number
+  private readonly minY: number
   private readonly surface: ((x: number, z: number) => number) | undefined
 
   /**
@@ -157,25 +210,36 @@ export class Structures {
     onlyFortress = false
   ) {
     const minY = json.minY ?? 0
+    this.minY = minY
+    this.tags = json.tags ?? new Map()
+    this.seaLevel = json.seaLevel ?? 63
     this.surface = json.surface
     this.jigsaw = new Jigsaw({ pool: (id) => json.pools?.get(id), template: (id) => json.templates?.get(id), processors: (id) => json.processors?.get(id) }, minY, minY + (json.height ?? 256), minY + (json.ground ?? json.height ?? 256))
     const defs = new Map<string, StructureDef>(Object.entries(BUILTIN))
     for (const [id, d] of json.defs) defs.set(id, d as StructureDef)
-    for (const [id, d] of defs) {
-      const list = typeof d.biomes === 'string' ? (d.biomes.startsWith('#') ? (BIOME_TAGS[full(d.biomes.slice(1))] ?? []) : [d.biomes]) : (d.biomes ?? [])
-      this.defs.set(id, { ...d, type: full(d.type), allowed: new Set(list.map(full)) })
-    }
+    const biomeSet = (b: string | string[] | undefined) => new Set((typeof b === 'string' ? (b.startsWith('#') ? (BIOME_TAGS[full(b.slice(1))] ?? []) : [b]) : (b ?? [])).map(full))
+    for (const [id, d] of defs) this.defs.set(id, { ...d, type: full(d.type), allowed: biomeSet(d.biomes) })
     const possible = new Set(biomes)
     const known = (id: string) => {
       const d = this.defs.get(full(id))
-      return !!d && (d.type === FORTRESS || (d.type === JIGSAW && this.canBuild(d))) && [...d.allowed].some((b) => possible.has(b))
+      return !!d && (d.type === FORTRESS || d.type === STRONGHOLD || (d.type === JIGSAW && this.canBuild(d))) && [...d.allowed].some((b) => possible.has(b))
     }
     const sets = new Map<string, StructureSetDef>(Object.entries(BUILTIN_SETS))
     for (const [id, d] of json.sets) sets.set(id, d as StructureSetDef)
     for (const [id, def] of sets) {
-      if (full(def.placement?.type ?? '') === 'minecraft:random_spread') this.placements.set(full(id), def.placement)
-      if (full(def.placement?.type ?? '') !== 'minecraft:random_spread' || !def.structures?.some((s) => known(s.structure))) continue
-      this.sets.push({ id, def: onlyFortress ? { ...def, structures: def.structures.filter((s) => known(s.structure)) } : def })
+      const p = def.placement
+      const type = full(p?.type ?? '')
+      if (type === 'minecraft:random_spread') this.placements.set(full(id), p as GridPlacement)
+      if (!def.structures?.some((s) => known(s.structure))) continue
+      const structures = onlyFortress ? def.structures.filter((s) => known(s.structure)) : def.structures
+      if (type === 'minecraft:random_spread') this.sets.push({ id, structures, grid: p as GridPlacement })
+      else if (type === 'minecraft:concentric_rings') {
+        const liked = biomeSet((p as { preferred_biomes?: string | string[] }).preferred_biomes)
+        this.sets.push({ id, structures, rings: new Rings(seed, p as RingPlacement, () => {
+          const at = json.scanBiomes?.() ?? ((qx: number, qz: number) => this.biomeAt(qx, 0, qz))
+          return (qx, qz) => liked.has(at(qx, qz))
+        }) })
+      }
     }
     // 同一步里的顺序：按名字排（原版注册表的顺序：先比路径、再比命名空间）
     const steps = new Map<number, string[]>()
@@ -209,7 +273,7 @@ export class Structures {
   }
 
   /** (cx, cz) 所在的格子里，抽中的是哪个区块（原版 getPotentialStructureChunk） */
-  private spot(p: StructureSetDef['placement'], gx: number, gz: number): [number, number] {
+  private spot(p: GridPlacement, gx: number, gz: number): [number, number] {
     // 原版 setLargeFeatureWithSalt
     const r = new FastLegacyRandom(toLong(BigInt(gx) * 341873128712n + BigInt(gz) * 132897987541n + this.seed + BigInt(p.salt)))
     const n = p.spacing - p.separation
@@ -225,32 +289,36 @@ export class Structures {
     const have = this.starts.get(k)
     if (have !== undefined) return have
     let out: StructureStart | null = null
-    for (const { def } of this.sets) {
-      const p = def.placement
-      const [x, z] = this.spot(p, Math.floor(cx / p.spacing), Math.floor(cz / p.spacing))
-      if (x === cx && z === cz && !this.excluded(p, cx, cz) && (out = this.choose(def, cx, cz))) break
-    }
+    for (const s of this.sets) if (this.candidates(s, cx, cz, 0).length && !(s.grid && this.excluded(s.grid, cx, cz)) && (out = this.choose(s, cx, cz))) break
     if (this.starts.size > 4000) this.starts.clear()
     this.starts.set(k, out)
     return out
   }
 
+  /** 一个结构集抽中的区块里，离 (cx, cz) 不超过 range 个区块的（不管最后放没放成） */
+  private candidates(s: Placed, cx: number, cz: number, range: number): [number, number][] {
+    if (s.rings) return s.rings.near(cx, cz, range)
+    const p = s.grid!
+    const out: [number, number][] = []
+    const g = (c: number) => Math.floor(c / p.spacing)
+    for (let gx = g(cx - range); gx <= g(cx + range); gx++)
+      for (let gz = g(cz - range); gz <= g(cz + range); gz++) {
+        const [x, z] = this.spot(p, gx, gz)
+        if (Math.abs(x - cx) <= range && Math.abs(z - cz) <= range) out.push([x, z])
+      }
+    return out
+  }
+
   /** 离另一种结构太近，让开（原版 StructurePlacement.ExclusionZone；看的是格子里抽中的区块，不管那里最后放没放成） */
-  private excluded(p: StructureSetDef['placement'], cx: number, cz: number): boolean {
+  private excluded(p: GridPlacement, cx: number, cz: number): boolean {
     const e = p.exclusion_zone
     const o = e && this.placements.get(full(e.other_set))
     if (!e || !o) return false
-    const g = (c: number) => Math.floor(c / o.spacing)
-    for (let gx = g(cx - e.chunk_count); gx <= g(cx + e.chunk_count); gx++)
-      for (let gz = g(cz - e.chunk_count); gz <= g(cz + e.chunk_count); gz++) {
-        const [x, z] = this.spot(o, gx, gz)
-        if (Math.abs(x - cx) <= e.chunk_count && Math.abs(z - cz) <= e.chunk_count) return true
-      }
-    return false
+    return this.candidates({ id: '', structures: [], grid: o }, cx, cz, e.chunk_count).length > 0
   }
 
   /** 按权重挑一种；群系不对就去掉它再挑（原版 createStructures） */
-  private choose(def: StructureSetDef, cx: number, cz: number): StructureStart | null {
+  private choose(def: Placed, cx: number, cz: number): StructureStart | null {
     const left = def.structures.map((s) => ({ id: full(s.structure), weight: s.weight }))
     if (left.length === 1) return this.generate(left[0].id, cx, cz) || null
     const r = new FastLegacyRandom(0n)
@@ -268,6 +336,21 @@ export class Structures {
     return null
   }
 
+  /** 要塞怎么拼：试第 i 次用世界种子 + i */
+  private stronghold(cx: number, cz: number) {
+    return layStronghold(
+      (i) => {
+        const r = new FastLegacyRandom(0n)
+        setLargeFeatureSeed(r, this.seed + BigInt(i), cx, cz)
+        return r
+      },
+      cx * 16 + 2,
+      cz * 16 + 2,
+      this.seaLevel,
+      this.minY
+    )
+  }
+
   /** false：这里放不了；null：放得了，但是我们不会造（位置还是它的） */
   private generate(id: string, cx: number, cz: number): StructureStart | null | false {
     const d = this.defs.get(id)
@@ -279,6 +362,7 @@ export class Structures {
       if (!ok(cx * 16, 64, cz * 16)) return false
       return { id, cx, cz, ...layFortress(r, cx * 16 + 2, cz * 16 + 2) }
     }
+    if (d.type === STRONGHOLD) return ok(cx * 16, 0, cz * 16) ? { id, cx, cz, ...this.stronghold(cx, cz) } : false
     if (d.type === JIGSAW && this.canBuild(d)) {
       const l = this.jigsaw.lay(d as JigsawDef, cx, cz, r, ok, this.surface)
       return l && { id, cx, cz, ...l }
@@ -320,7 +404,7 @@ export class Structures {
       const [cx, cz] = [x >> 4, z >> 4]
       const g = new FastLegacyRandom(0n)
       setLargeFeatureSeed(g, this.seed, cx, cz)
-      const s = !d ? null : d.type === FORTRESS ? { id, cx, cz, ...layFortress(g, cx * 16 + 2, cz * 16 + 2) } : d.type === JIGSAW && this.canBuild(d) ? this.jigsaw.lay(d as JigsawDef, cx, cz, g, () => true, this.surface) : null
+      const s = !d ? null : d.type === FORTRESS ? { id, cx, cz, ...layFortress(g, cx * 16 + 2, cz * 16 + 2) } : d.type === STRONGHOLD ? { id, cx, cz, ...this.stronghold(cx, cz) } : d.type === JIGSAW && this.canBuild(d) ? this.jigsaw.lay(d as JigsawDef, cx, cz, g, () => true, this.surface) : null
       if (!s) return null
       const start = { id, cx, cz, ...s } as StructureStart
       if (d!.type === FORTRESS) boxes = start.pieces.map((p) => p.box)
@@ -341,18 +425,30 @@ export class Structures {
   touching(cx: number, cz: number): StructureStart[] {
     const box: Box = { x0: cx * 16, y0: -Infinity, z0: cz * 16, x1: cx * 16 + 15, y1: Infinity, z1: cz * 16 + 15 }
     const out: StructureStart[] = []
-    for (const { def } of this.sets) {
-      const p = def.placement
-      const g = (c: number) => Math.floor(c / p.spacing)
-      for (let gx = g(cx - RANGE); gx <= g(cx + RANGE); gx++)
-        for (let gz = g(cz - RANGE); gz <= g(cz + RANGE); gz++) {
-          const [x, z] = this.spot(p, gx, gz)
-          if (Math.abs(x - cx) > RANGE || Math.abs(z - cz) > RANGE) continue
-          const s = this.startAt(x, z)
-          if (s && !out.includes(s) && intersects(s.box, box)) out.push(s)
-        }
-    }
+    for (const set of this.sets)
+      for (const [x, z] of this.candidates(set, cx, cz, RANGE)) {
+        const s = this.startAt(x, z)
+        if (!s || out.includes(s)) continue
+        // 会推开地形的，盒子四面各大 12 格（原版 Structure.adjustBoundingBox）
+        const grow = this.buries(s) ? 12 : 0
+        if (intersects(s.box, { ...box, x0: box.x0 - grow, z0: box.z0 - grow, x1: box.x1 + grow, z1: box.z1 + grow })) out.push(s)
+      }
     return out
+  }
+
+  /** 一圈一圈放的结构集全部的位置（区块坐标），对照原版用 */
+  allSpots(set: string): [number, number][] {
+    return this.sets.find((s) => full(s.id) === set)?.rings?.near(0, 0, 1e6) ?? []
+  }
+
+  private buries(s: StructureStart): boolean {
+    return this.defs.get(s.id)?.terrain_adaptation === 'bury'
+  }
+
+  /** 这个区块的地形要给结构让多少（v34）；大部分区块是 null */
+  beardAt(cx: number, cz: number): Beard | null {
+    const near = this.sets.length ? this.touching(cx, cz).filter((s) => this.buries(s)) : []
+    return near.length ? buryBeard(near.flatMap((s) => s.pieces.map((p) => p.box)), cx, cz) : null
   }
 
   /** 这个区块里放得下哪些结构、在哪一步（没有返回空的） */
@@ -375,20 +471,40 @@ export class Structures {
       if (s.id !== last) r.setFeatureSeed(decorationSeed, index, step)
       last = s.id
       const origin = originOf(s)
-      for (const p of s.pieces) if (intersects(p.box, limit)) 'element' in p ? placeJigsaw(p, level, limit, r, origin, notes) : placePiece(p, level, limit, r, notes)
+      for (const p of s.pieces) if (intersects(p.box, limit)) 'element' in p ? placeJigsaw(p, level, limit, r, origin, notes) : 'door' in p ? placeStrongholdPiece(p, level, limit, r, notes) : placePiece(p, level, limit, r, notes)
     }
+  }
+
+  /** 写的是标签（"#minecraft:eye_of_ender_located"）就是里面的随便哪种（v34） */
+  private wanted(id: string | undefined): ((structure: string) => boolean) | null {
+    if (!id) return null
+    if (!id.startsWith('#')) return (s) => full(s) === id
+    const list = new Set([...(STRUCTURE_TAGS[full(id.slice(1))] ?? []), ...(this.tags.get(full(id.slice(1))) ?? [])].map(full))
+    return (s) => list.has(full(s))
   }
 
   /**
    * 离 (x, z) 最近的结构（原版 /locate：一圈一圈往外找格子，这一圈里有就取最近的）。返回起点区块的角，没有返回 null
-   * @param id 不写就是随便哪种
+   * @param id 不写就是随便哪种；# 开头是结构标签
    */
   nearest(x: number, z: number, id?: string, rings = 100): { id: string; x: number; z: number } | null {
+    const want = this.wanted(id)
     let best: { id: string; x: number; z: number } | null = null
     let bestD = Infinity
-    for (const { def } of this.sets) {
-      if (id && !def.structures.some((s) => full(s.structure) === id)) continue
-      const p = def.placement
+    for (const { structures, grid: p, rings: circle } of this.sets) {
+      if (want && !structures.some((s) => want(s.structure))) continue
+      if (circle)
+        for (const [cx, cz] of circle.byDistance(x, z)) {
+          const s = this.startAt(cx, cz)
+          if (!s || (want && !want(s.id))) continue
+          const d = (cx * 16 - x) ** 2 + (cz * 16 - z) ** 2
+          if (d < bestD) {
+            bestD = d
+            best = { id: s.id, x: cx * 16, z: cz * 16 }
+          }
+          break
+        }
+      if (!p) continue
       const gx = Math.floor((x >> 4) / p.spacing)
       const gz = Math.floor((z >> 4) / p.spacing)
       let found = false
@@ -398,7 +514,7 @@ export class Structures {
             if (Math.abs(i) !== k && Math.abs(j) !== k) continue
             const [cx, cz] = this.spot(p, gx + i, gz + j)
             const s = this.startAt(cx, cz)
-            if (!s || (id && s.id !== id)) continue
+            if (!s || (want && !want(s.id))) continue
             found = true
             const d = (cx * 16 - x) ** 2 + (cz * 16 - z) ** 2
             if (d < bestD) {

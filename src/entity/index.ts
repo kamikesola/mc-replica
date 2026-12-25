@@ -12,6 +12,7 @@ import { Arrow, type ArrowWorld } from './arrow'
 import { awardXp, ExperienceOrb, type OrbWorld } from './orb'
 import { mixWool } from './breed'
 import type { ThrownItem, ThrownWorld } from './thrown'
+import type { EnderEye } from './enderEye'
 import type { Drenched, EffectCloud } from './splash'
 import type { MoverWorld } from './move'
 import { PrimedTnt, TNT_FUSE } from './tnt'
@@ -38,6 +39,8 @@ export class EntityManager {
   /** 经验球、扔出去的鸡蛋 / 雪球 / 附魔之瓶（v18，和箭一样不存档） */
   orbs: ExperienceOrb[] = []
   thrown: ThrownItem[] = []
+  /** v34：飞着的末影之眼 */
+  eyes: EnderEye[] = []
   /** 点着的 TNT（v21，也不存档） */
   tnts: PrimedTnt[] = []
   /** 正在往下掉的方块（v22；存档之前会先落地，见 settle） */
@@ -71,6 +74,8 @@ export class EntityManager {
       /** v18：经验球、投掷物看到的世界 */
       orbWorld?(): Omit<OrbWorld, 'orbs'>
       thrownWorld?(): ThrownWorld
+      /** v34：末影之眼飞完了 */
+      eyeDone?(e: EnderEye): void
       /** v26：会沾上药水的（玩家、生物）；死了的生物要从世界里拿走了（倒地动画放完） */
       living?(): Drenched[]
       gone?(m: Mob): void
@@ -94,6 +99,7 @@ export class EntityManager {
     this.arrows = []
     this.orbs = []
     this.thrown = []
+    this.eyes = []
     this.tnts = []
     this.falling = []
     this.clouds = []
@@ -294,6 +300,14 @@ export class EntityManager {
         else t.tick(tw)
       }
       this.thrown = this.thrown.filter((t) => !t.removed)
+    }
+    // v34：末影之眼
+    if (this.eyes.length) {
+      for (const e of this.eyes) {
+        e.tick()
+        if (e.done) this.env.eyeDone?.(e)
+      }
+      this.eyes = this.eyes.filter((e) => !e.done)
     }
     // v26：药水云
     if (this.clouds.length && this.env.living) {

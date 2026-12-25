@@ -1,5 +1,5 @@
 import { NAME_BY_STATE, propOfStateId, STATE_COUNT, withState } from '../../blocks'
-import { Dir, fenceConnects } from '../../placement'
+import { Dir, fenceConnects, paneConnects } from '../../placement'
 import { inTag } from './tags'
 
 /**
@@ -81,10 +81,10 @@ export function settleLeaves(nine: Uint16Array[], H: number): number {
 }
 
 /**
- * 结构里的下界砖栅栏连哪几边（v29）。原版放结构时先随便放，记下位置，等区块全部生成完再按邻居算一遍
+ * 结构里的下界砖栅栏连哪几边（v29）；v34 加上主世界要塞里的铁栏杆、橡木栅栏。原版放结构时先随便放，记下位置，等区块全部生成完再按邻居算一遍
  * （LevelChunk.postProcessGeneration）——一座桥横跨几个区块，放的时候还不知道隔壁是什么。
  */
-const SETTLED_FENCE = Uint8Array.from(NAME_BY_STATE, (n) => (n === 'minecraft:nether_brick_fence' ? 1 : 0))
+const SETTLED_FENCE = Uint8Array.from(NAME_BY_STATE, (n) => (/^minecraft:(nether_brick_fence|oak_fence)$/.test(n) ? 1 : n === 'minecraft:iron_bars' ? 2 : 0))
 const SIDES: readonly [string, Dir, number, number][] = [
   ['north', Dir.north, 0, -1],
   ['south', Dir.south, 0, 1],
@@ -104,7 +104,8 @@ export function settleFences(nine: Uint16Array[], H: number): number {
     for (const [name, d, dx, dz] of SIDES) {
       const nx = x + dx + 16
       const nz = z + dz + 16
-      props[name] = fenceConnects(s, nine[(nz >> 4) * 3 + (nx >> 4)][(i & ~255) | ((nz & 15) << 4) | (nx & 15)], d)
+      const n = nine[(nz >> 4) * 3 + (nx >> 4)][(i & ~255) | ((nz & 15) << 4) | (nx & 15)]
+      props[name] = SETTLED_FENCE[s] === 2 ? paneConnects(n, d) : fenceConnects(s, n, d)
     }
     const want = withState(s, props)
     if (want === s) continue

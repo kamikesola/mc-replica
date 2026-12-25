@@ -961,6 +961,98 @@ const blackstoneBricks = (cracked: boolean) => (c: Canvas, r: () => number) => {
     }
   }
 }
+/** 石砖（v34）：两排砖，上排错开半块。moss：长苔藓；cracked：裂了 */
+const stoneBricks = (look?: 'moss' | 'cracked') => (c: Canvas, r: () => number) => {
+  const tone = Array.from({ length: 4 }, () => 0.94 + r() * 0.12)
+  c.fill((x, y) => {
+    const row = y >> 3
+    const u = (x + row * 8) & 15
+    const v = y & 7
+    if (v === 7 || u === 15) return shade(hex(0x4d4d50), 0.9 + r() * 0.2)
+    const lit = v === 0 || u === 0 ? 1.12 : v === 6 || u === 14 ? 0.86 : 1
+    return shade(hex(0x7e7e80), tone[row * 2 + (u >> 3)] * lit * (0.95 + r() * 0.1))
+  })
+  if (look === 'moss') for (let i = 0; i < 13; i++) {
+    const [x, y] = [Math.floor(r() * 16), i < 8 ? 6 + Math.floor(r() * 3) + (i & 1) * 8 : Math.floor(r() * 16)]
+    for (const [dx, dy] of [[0, 0], [1, 0], [2, 0], [0, 1], [1, -1]]) if (r() < 0.8) c.set(x + dx, y + dy, shade(hex(0x5f7a36), 0.8 + r() * 0.4))
+  }
+  if (look === 'cracked') for (let i = 0; i < 5; i++) {
+    let x = 1 + Math.floor(r() * 13)
+    const top = (i & 1) * 8
+    for (let y = top; y < top + 7; y++) {
+      c.set(x, y, hex(0x3e3e41))
+      if (r() < 0.4) c.set(x + 1, y, hex(0x5a5a5d))
+      x = Math.max(0, Math.min(15, x + Math.floor(r() * 3) - 1))
+    }
+  }
+}
+/** 錾制石砖（v34）：一圈框，里面一圈，正中一个方块 */
+const chiseledBricks = (c: Canvas, r: () => number) =>
+  c.fill((x, y) => {
+    const d = Math.floor(Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)))
+    const k = [1.12, 1, 0.62, 1.08, 1, 0.62, 1.06, 0.8][d]
+    return shade(hex(0x7e7e80), k * (0.95 + r() * 0.1))
+  })
+/** 平滑石头（v34）：台阶那种，四边一道暗线 */
+const smoothStone = (c: Canvas, r: () => number) => c.fill((x, y) => shade(hex(0xa0a0a0), (x === 0 || y === 0 || x === 15 || y === 15 ? 0.8 : 1) * (0.97 + r() * 0.06)))
+
+/** 末地传送门框架（v34）：末地石的底子，顶上一圈青绿的框，中间一个放眼睛的坑 */
+const frameTop = (c: Canvas, r: () => number) =>
+  c.fill((x, y) => {
+    const d = Math.floor(Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)))
+    if (d <= 3) return shade(hex(0x1d3b37), (d === 3 ? 0.7 : 1) * (0.9 + r() * 0.2))
+    if (d === 4) return shade(hex(0x58a08c), 0.9 + r() * 0.2)
+    if (d === 7) return shade(hex(0x3f7263), 0.9 + r() * 0.2)
+    return shade(hex((x + y) % 5 === 0 ? 0xc9d29a : 0x4e8a78), 0.9 + r() * 0.2)
+  })
+const frameSide = (c: Canvas, r: () => number) =>
+  c.fill((x, y) => {
+    // 只看得见下面 13 行（最上面 3 行在框架顶上，画不到）
+    if (y < 6) return shade(hex(y === 5 ? 0x35604f : (x >> 1) % 3 === 1 ? 0x6fb39d : 0x4e8a78), 0.9 + r() * 0.2)
+    return shade(hex(0xdcdea2), ((x * 7 + y * 3) % 11 === 0 ? 0.84 : 1) * (0.94 + r() * 0.1))
+  })
+/** 放在框架上的眼睛：中间一道竖着的瞳孔 */
+const frameEye = (c: Canvas, r: () => number) =>
+  c.fill((x, y) => {
+    const [dx, dy] = [Math.abs(x - 7.5), Math.abs(y - 7.5)]
+    if (dx < 1 && dy < 3) return hex(0x0b1c1a)
+    if (dx < 2 && dy < 3) return shade(hex(0xc7e58a), 0.9 + r() * 0.2)
+    return shade(hex(0x2f8f72), (dx + dy > 5 ? 0.7 : 1) * (0.9 + r() * 0.2))
+  })
+/** 末地传送门：真正的样子（星空）在着色器里画，这张只给图标、碎屑用 */
+const endPortalTex = (c: Canvas, r: () => number) => c.fill(() => (r() < 0.12 ? shade(hex(0x6fc7b8), 0.4 + r() * 0.8) : shade(hex(0x07100f), 0.7 + r() * 0.6)))
+
+/** 门（v34）：一整格一张，上下两半一样 */
+const ironDoor = (top: boolean) => (c: Canvas, r: () => number) =>
+  c.fill((x, y) => {
+    const edge = x === 0 || x === 15 || y === (top ? 0 : 15)
+    const hole = top && x > 2 && x < 13 && x !== 7 && x !== 8 && y > 2 && y < 7
+    return shade(hex(hole ? 0x55585c : edge ? 0x9a9a9a : 0xc9c9c9), 0.95 + r() * 0.08)
+  })
+const woodDoor = (c: Canvas, r: () => number) =>
+  c.fill((x, y) => {
+    const edge = x === 0 || x === 15 || x === 7 || x === 8 || y === 0 || y === 8
+    return shade(hex(edge ? 0x6e5533 : 0x9c7a48), 0.92 + r() * 0.14)
+  })
+/** 蜘蛛网：从中间往外的几根，加两圈 */
+const cobweb = sprite(0xe8e8ea, (set) => {
+  for (let i = 0; i < 16; i++) {
+    set(i, i)
+    set(15 - i, i)
+    if (i % 5 !== 2) {
+      set(i, 7)
+      set(8, i)
+    }
+  }
+  for (const [d, skip] of [[3, 0], [6, 1]]) for (let i = -d; i <= d; i++) {
+    if ((i + 20) % 4 === skip) continue
+    set(8 + i, 8 - d)
+    set(7 - i, 7 + d)
+    set(8 - d, 7 + i)
+    set(7 + d, 8 - i)
+  }
+})
+
 /** 磁石（v32）：石头框，上面一个指针 */
 const lodestone = (top: boolean) => (c: Canvas, r: () => number) =>
   c.fill((x, y) => {
@@ -1628,6 +1720,19 @@ export const PAINTERS = {
   // v19
   enchanting_table_top: enchantTop,
   enchanting_table_side: enchantSide,
+  stone_bricks: stoneBricks(),
+  mossy_stone_bricks: stoneBricks('moss'),
+  cracked_stone_bricks: stoneBricks('cracked'),
+  chiseled_stone_bricks: chiseledBricks,
+  smooth_stone: smoothStone,
+  end_portal_frame_top: frameTop,
+  end_portal_frame_side: frameSide,
+  end_portal_frame_eye: frameEye,
+  end_portal: endPortalTex,
+  iron_door: ironDoor(true),
+  iron_door_bottom: ironDoor(false),
+  wood_door: woodDoor,
+  cobweb,
   crafting_table_top: craftTop,
   crafting_table_side: craftSide,
   smithing_table_top: smithTop,
@@ -1895,6 +2000,7 @@ export const TINT_BY_LAYER: Uint8Array = (() => {
   t[TEXTURE_LAYER.soul_fire] = CUTOUT
   t[TEXTURE_LAYER.iron_bars] = CUTOUT
   t[TEXTURE_LAYER.ladder] = CUTOUT // v13
+  t[TEXTURE_LAYER.cobweb] = CUTOUT // v34
   for (const n of ['rail', 'rail_corner', 'powered_rail', 'powered_rail_on', 'detector_rail', 'detector_rail_on', 'activator_rail', 'activator_rail_on'] as const) t[TEXTURE_LAYER[n]] = CUTOUT // v25
   t[TEXTURE_LAYER.lightning_rod] = CUTOUT // v20
   for (const id of MOD_CUTOUT) t[TEXTURE_LAYER[id as TextureName]] = CUTOUT // v14：mod 纹理里有透明像素的

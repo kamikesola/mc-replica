@@ -1,5 +1,9 @@
 import * as THREE from 'three'
 import type { PlayerSave, RespawnPoint } from '../save/store'
+import { END_PORTAL, END_SPAWN, complete, emptyFrame, platform, podium, podiumSpot, withEye } from '../terrain/endPortal'
+import { EnderEye } from '../entity/enderEye'
+import { infested } from '../entity/silverfish'
+import { createMob } from '../entity/bestiary'
 import { Figure } from '../player/figure'
 import { clipBlocks } from '../entity/clip'
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js'
@@ -56,7 +60,7 @@ import { bottleXp, chicksFromEgg, hitFace, THROWN, ThrownItem, thrownKind, type 
 import { EffectCloud, splash, splashWater, type Drenched } from '../entity/splash'
 import { digFactor, isInstant, mixColor } from '../player/effects'
 import { GLASS_BOTTLE, isPotionItem, potionColor, potionEffects, potionOf, potionStack, TIPPED_ARROW, WATER } from '../items/potions'
-import { ammoUse, attributeValue, enchantAttributes, enchantBlockXp, enchantDamage, enchantKnockback, fishingLuck, fishingSpeed, hasEnchantEffect, postAttack, projectileFire, xpRepair, type EnchantContext, type Equipment, type PostAttack, type Slot } from '../items/enchant'
+import { ammoUse, attributeValue, enchantAttributes, enchantBlockXp, enchantDamage, enchantLevel, enchantKnockback, fishingLuck, fishingSpeed, hasEnchantEffect, postAttack, projectileFire, xpRepair, type EnchantContext, type Equipment, type PostAttack, type Slot } from '../items/enchant'
 import type { NaturalWorld, SpawnCost } from '../entity/natural'
 import { type CreatureSpawner, validSpawnOn } from '../entity/spawn'
 import { explodedBlocks, explosionHit } from '../entity/explosion'
@@ -123,6 +127,12 @@ function fromScript(items: ItemInfo[], was: ItemStack[]): ItemStack[] {
     .filter((i) => isItem(i.id))
     .map((i) => was.find((st) => st.item === i.id && st.count === i.count) ?? { item: i.id, count: Math.max(1, Math.min(Math.floor(i.count), maxStack(i.id))), ...(i.potion && { potion: i.potion }) })
 }
+
+const ENDER_EYE = 'minecraft:ender_eye'
+/** 末影之眼找哪些结构（worldgen/structure/structures.ts 的 EYE_TARGETS；那边是 Worker 里的代码，主线程不引进来） */
+const EYE_TARGETS = '#minecraft:eye_of_ender_located'
+/** 走进末地传送门：到了末地站在哪 */
+const END_ARRIVAL: Arrival = { kind: 'at', x: END_SPAWN.x, y: END_SPAWN.y, z: END_SPAWN.z, yaw: END_SPAWN.yaw, platform: true }
 
 export default class Control {
   scene: THREE.Scene
@@ -268,6 +278,7 @@ export default class Control {
         random: Math.random
       }),
       thrownWorld: () => this.thrownWorld(),
+      eyeDone: (e) => this.eyeDone(e),
       living: () => this.drenched(null, true),
       gone: (m) => this.lastWord(m.vitals, m.pos, m.body.body.height, m),
       moverWorld: () => this.world,
@@ -894,6 +905,7 @@ export default class Control {
    * 没有战利品表（没放数据包）时掉方块自己
    */
   private async dropLoot(x: number, y: number, z: number, s: number, tool?: ItemStack | null) {
+    if (infested(s) && !enchantLevel(tool ?? null, 'silk_touch')) this.hatch(x, y, z) // v34
     for (const st of await this.lootOf(s, tool)) this.drops.push(popResource(x, y, z, st))
   }
 
@@ -1026,6 +1038,8 @@ export default class Control {
     }
     // v20：打火石、火焰弹
     if (this.useIgniter(t)) return true
+    // v34：末影之眼放进末地传送门框架
+    if (this.useEye(t)) return true
     // v26：水瓶浇在泥土上（底面不行，原版 PotionItem.useOn）
     if (this.wetMud(t)) return true
     // v22：刷怪蛋：放在点到的那一面外面
@@ -1183,6 +1197,7 @@ export default class Control {
     }
     // v18：鸡蛋、雪球、附魔之瓶
     if (this.throwHeld()) return
+    if (this.throwEye()) return // v34
     const food = edible(held)
     if (!held || !food || this.using || this.useDelay > 0 || this.cooldowns.has(held.item) || !this.vitals.canEat(food)) return
     this.using = { slot: this.slot, item: held.item, remaining: food.ticks, total: food.ticks }
@@ -1587,6 +1602,7 @@ export default class Control {
     const from = this.terrain.dimension
     if (to === from || this.travelling || this.arrival || this.leaving || !this.spawned || !this.terrain.world || this.vitals.dead) return false
     if (this.scripts?.listens('dimension') && this.scripts.emit('dimension', { entity: 'minecraft:player', from, to }).cancelled) return false
+    if (!how && to === 'end') how = END_ARRIVAL // v34
     if (!how) {
       const p = this.player.pos
       const [x, z] = from === 'end' || to === 'end' ? [Math.floor(p.x), Math.floor(p.z)] : scaled(p.x, p.z, to === 'nether')
@@ -1629,6 +1645,7 @@ export default class Control {
   arrive(portals: Pos[]): void {
     this.entities.orbs = this.arrivedOrbs
     this.knownPortals = portals
+    this.exitReady = false
     const a = this.arrival
     this.landed = null
     if (a?.kind === 'portal') {
@@ -1673,6 +1690,10 @@ export default class Control {
     if (a.kind === 'at') {
       this.teleport(a.x, a.y, a.z)
       if (!this.terrain.getChunk(Math.floor(a.x), Math.floor(a.z))?.light) return false
+      if (a.platform && !this.layPlatform()) return false
+      if (a.yaw !== undefined) this.head.rotation.y = ((180 - a.yaw) * Math.PI) / 180
+      this.player.velocity = this.momentum
+      this.portal.cooldown = this.portal.delay
     } else {
       const p = this.player
       if (!this.landed) {
@@ -1724,8 +1745,132 @@ export default class Control {
     return t
   }
 
+  // ---------------------------------------------------------------- 末地（v34，规则在 terrain/endPortal.ts）
+
+  /** 这一 tick 掉进了末地传送门的：玩家、生物、掉落物 */
+  private readonly falling = new Set<object>()
+  /** 主岛中间回去的门有了没有 */
+  private exitReady = false
+
+  private fallThrough(walker: object): void {
+    const t = walker instanceof PortalTimer ? walker : this.timerOf(walker)
+    if (t.cooldown === 0) this.falling.add(walker)
+    t.cooldown = t.delay
+  }
+
+  /** 掉进末地传送门的马上走，不用等（原版 EndPortalBlock 的 getPortalTransitionTime 是 0） */
+  private tickEndPortals(): void {
+    if (this.terrain.dimension === 'end' && !this.exitReady && this.terrain.gameTick % 10 === 0) this.raiseExit()
+    if (!this.falling.size) return
+    const gone = new Set(this.falling)
+    this.falling.clear()
+    const to: Dimension = this.terrain.dimension === 'end' ? 'overworld' : 'end'
+    if (gone.has(this.portal) && !this.riding && !this.vitals.dead && !this.sleeping) this.changeDimension(to, to === 'end' ? END_ARRIVAL : { kind: 'spawn' })
+    if (!this.terrain.world) return
+    const entry = (p: Vec3): Entry & { by: 'end' } => ({ x: p.x, y: p.y, z: p.z, axis: 'x', rel: { x: 0, y: 0, z: 0 }, by: 'end' })
+    for (const m of this.entities.mobs) {
+      if (!gone.has(m) || m.riding || m.dead || this.travelers.length >= 256 || !this.mayCross(`minecraft:${m.kind}`, to)) continue
+      this.travelers.push({ ...entry(m.pos), to, mob: m.toJSON() })
+      this.entities.take(m)
+    }
+    for (const d of this.drops) {
+      if (!gone.has(d) || !this.mayCross('minecraft:item', to)) continue
+      this.itemTravelers.push({ ...entry(d.pos), to, item: d })
+      this.drops = this.drops.filter((o) => o !== d)
+    }
+  }
+
+  /** 铺出生平台；区块还没好返回 false */
+  private layPlatform(): boolean {
+    for (const [x, z] of [[98, -2], [102, -2], [98, 2], [102, 2]]) if (!this.terrain.getChunk(x, z)?.light) return false
+    for (const [x, y, z, s] of platform((x, y, z) => this.terrain.getBlock(x, y, z))) {
+      const old = this.terrain.getBlock(x, y, z)
+      if (old !== null && old !== BlockType.air) void this.dropLoot(x, y, z, old)
+      this.terrain.updateBlock(x, y, z, s)
+    }
+    return true
+  }
+
+  /**
+   * 主岛正中间放好回去的门。原版要打死末影龙它才开；我们还没有龙，所以一来就开着，不然回不去。
+   * 导入的原版存档里可能已经有一座没开的，就在原地打开
+   */
+  private raiseExit(): void {
+    const t = this.terrain
+    for (const [x, z] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) if (!t.getChunk(x, z)?.light) return
+    this.exitReady = true
+    const get = (x: number, y: number, z: number) => t.getBlock(x, y, z)
+    const { minY, height } = t.info!
+    const at = podiumSpot(get, minY, minY + height - 1)
+    if (!at || at.open) return
+    for (const [x, by, z, s] of podium(0, at.y, 0, true)) if (get(x, by, z) !== s) t.updateBlock(x, by, z, s, false)
+  }
+
+  /** 眼睛放进框架；一圈都齐了就开门 */
+  private useEye(t: { x: number; y: number; z: number }): boolean {
+    const s = this.terrain.getBlock(t.x, t.y, t.z)
+    if (this.held?.item !== ENDER_EYE || !emptyFrame(s) || this.useDelay > 0) return false
+    this.useDelay = 4
+    this.terrain.updateBlock(t.x, t.y, t.z, withEye(s!))
+    if (this.mode === 'survival') this.inventory.take(this.slot, 1)
+    for (let i = 0; i < 16; i++) this.onPuff?.(t.x + (5 + Math.random() * 6) / 16, t.y + 13 / 16, t.z + (5 + Math.random() * 6) / 16, 'smoke')
+    const cells = complete((x, y, z) => this.terrain.getBlock(x, y, z), t.x, t.y, t.z)
+    if (!cells) return true
+    const [x, y, z] = cells[4]
+    if (this.scripts?.listens('endPortal') && this.scripts.emit('endPortal', { x, y, z }).cancelled) return true
+    for (const [x, y, z, s] of cells) this.terrain.updateBlock(x, y, z, s, false)
+    return true
+  }
+
+  /** 正在问 Worker 要塞在哪 */
+  private seeking = false
+
+  /** 扔末影之眼（原版 EnderEyeItem.use）：往最近的要塞飞。对着框架不扔；这个维度没有要塞就什么都不发生 */
+  private throwEye(): boolean {
+    if (this.held?.item !== ENDER_EYE) return false
+    const t = this.target
+    const s = t && this.terrain.getBlock(t.x, t.y, t.z)
+    if (this.useDelay > 0 || this.seeking || (s !== null && NAME_BY_STATE[s] === 'minecraft:end_portal_frame')) return true
+    this.useDelay = 4
+    this.seeking = true
+    const p = this.player.pos
+    void this.terrain
+      .locate(p.x, p.z, EYE_TARGETS)
+      .then((at) => {
+        if (!at || this.held?.item !== ENDER_EYE || !this.spawned || this.vitals.dead) return
+        const to = { x: at.x, y: 0, z: at.z }
+        if (this.scripts?.listens('enderEye')) {
+          const e = this.scripts.emit('enderEye', { ...to, structure: at.id })
+          if (e.cancelled) return
+          Object.assign(to, { x: Number(e.x) || 0, y: Number(e.y) || 0, z: Number(e.z) || 0 })
+        }
+        const { pos, body } = this.player
+        const eye = new EnderEye(pos.x, pos.y + body.height / 2, pos.z)
+        eye.aim(to)
+        this.entities.eyes.push(eye)
+        this.figure.swing()
+        if (this.mode === 'survival') this.inventory.take(this.slot, 1)
+      })
+      .finally(() => (this.seeking = false))
+    return true
+  }
+
+  private eyeDone(e: EnderEye): void {
+    const { x, y, z } = e.pos
+    if (e.done === 'drop') this.drops.push(new ItemEntity({ item: ENDER_EYE, count: 1 }, { x, y, z }, { x: Math.random() * 0.2 - 0.1, y: 0.2, z: Math.random() * 0.2 - 0.1 }))
+    else for (let i = 0; i < 8; i++) this.onSwirl?.(x, y, z, 0x4fa58a, true)
+  }
+
+  /** 虫蛀的石头碎了：钻出来一只蠹虫（原版 InfestedBlock.spawnAfterBreak） */
+  private hatch(x: number, y: number, z: number): void {
+    if (this.difficulty === 'peaceful') return
+    this.entities.mobs.push(createMob('silverfish', x + 0.5, y, z + 0.5))
+    for (let i = 0; i < 6; i++) this.onPuff?.(x + Math.random(), y + Math.random() * 0.5, z + Math.random(), 'smoke')
+  }
+
   /** 每 tick 开头：站够时间的就走 */
   private tickPortals(): void {
+    this.tickEndPortals()
     const p = this.player
     const to = otherSide(this.terrain.dimension)
     if (this.portal.tick(this.mode === 'creative' ? this.portalDelay.creative : this.portalDelay.survival, !this.riding && !this.vitals.dead && !this.sleeping) && to) {
@@ -1762,7 +1907,8 @@ export default class Control {
     const w = this.terrain.portalWorld
     // 拆掉了的不算；没加载的还不知道，留着
     const portals = [...this.knownPortals, ...this.terrain.ownPortals()].filter((p) => (w.get(...p) === null ? true : isPortal(w.get(...p))))
-    const exit = (t: Entry, body: { width: number; height: number }) => {
+    const exit = (t: Entry & { by?: 'end' }, body: { width: number; height: number }) => {
+      if (t.by === 'end') return this.endExit()
       const [x, z] = scaled(t.x, t.z, here === 'nether')
       const at = nearest(portals, x, Math.floor(t.y), z, searchRadius(here === 'nether'))
       const rect = at && this.terrain.getChunk(at[0], at[2])?.light ? rectangleAt(w, ...at) : null
@@ -1790,6 +1936,14 @@ export default class Control {
       this.drops.push(t.item)
       return false
     })
+  }
+
+  /** 走末地传送门过来的生物、掉落物从哪出来：末地在平台上方，主世界在出生点（v34） */
+  private endExit(): { pos: Vec3; turn: number } | null {
+    if (this.terrain.dimension === 'end') return this.layPlatform() ? { pos: { x: END_SPAWN.x, y: END_SPAWN.y + 1, z: END_SPAWN.z }, turn: 0 } : null
+    const { x, z } = this.spawnCenter
+    const top = this.terrain.getChunk(x, z)?.light ? this.terrain.topSolidY(x, z) : null
+    return top === null ? null : { pos: { x: x + 0.5, y: top + 1, z: z + 0.5 }, turn: 0 }
   }
 
   onMote: ((x: number, y: number, z: number, dx: number, dy: number, dz: number) => void) | null = null
@@ -2984,7 +3138,9 @@ export default class Control {
           for (let x = Math.floor(b.minX + 1e-7); x <= Math.floor(b.maxX - 1e-7); x++) {
             const s = t.getBlock(x, y, z)
             if (s !== null && TOUCHABLE[s]) t.redstone.touched(x, y, z, s)
-            else if (walker && isPortal(s)) (walker instanceof PortalTimer ? walker : this.timerOf(walker)).touch(x, y, z) // v28
+            else if (walker && s !== null && BLOCK_OF[s] === END_PORTAL) {
+              if (b.minY < y + 0.75 && b.maxY > y + 0.375) this.fallThrough(walker) // v34：中间薄薄的一层
+            } else if (walker && isPortal(s)) (walker instanceof PortalTimer ? walker : this.timerOf(walker)).touch(x, y, z) // v28
           }
     }
   }
@@ -3391,6 +3547,13 @@ export default class Control {
       },
       shoot: (a) => this.entities.arrows.push(a),
       explode: (m, x, y, z, r) => this.explode(m, x, y, z, r, { keepBlocks: !this.mobGriefing }),
+      // v34
+      breakAt: (x, y, z) => {
+        const s = this.terrain.getBlock(x, y, z)
+        if (s === null) return
+        this.setAndUpdate(x, y, z, BlockType.air)
+        void this.dropLoot(x, y, z, s)
+      },
       // v27
       throwItem: (t) => void this.entities.thrown.push(t),
       teleport: (m, from, to) => this.mayTeleport(`minecraft:${m.kind}`, from, to, m.body.body),

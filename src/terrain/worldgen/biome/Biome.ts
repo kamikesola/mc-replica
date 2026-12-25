@@ -68,6 +68,9 @@ export function defaultBiome(id: string): BiomeData {
   // v29：刷怪表照原版写全（以前只写了末影人，下界的刷怪规矩改对以后会刷得满地都是）；猪灵还没做，抽到了那一群就不刷
   if (id === 'minecraft:nether_wastes')
     return { ...defaultBiome(''), id, temperature: 2, downfall: 0, precipitation: false, skyColor: 0x6eb1ff, fogColor: 0x330808, monsters: NETHER_WASTES_MONSTERS }
+  // v34：公开版的简化末地：天空是黑的、雾是灰紫色，不下雨，只刷末影人
+  if (id === 'minecraft:the_end')
+    return { ...defaultBiome(''), id, temperature: 0.5, downfall: 0.5, precipitation: false, skyColor: 0, fogColor: 0xa080a0, monsters: [{ type: 'minecraft:enderman', weight: 10, minCount: 4, maxCount: 4 }] }
   return { id, temperature: 0.8, downfall: 0.4, temperatureModifier: 'none', precipitation: true, waterColor: 0x3f76e4, grassColorModifier: 'none', skyColor: 0x78a7ff, fogColor: 0xc0d8ff, creatures: [], creatureProbability: 0.1, monsters: DEFAULT_MONSTERS }
 }
 

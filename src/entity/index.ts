@@ -74,6 +74,8 @@ export class EntityManager {
       /** v18：经验球、投掷物看到的世界 */
       orbWorld?(): Omit<OrbWorld, 'orbs'>
       thrownWorld?(): ThrownWorld
+      /** v36：结构里带的展示框 */
+      frame?(m: MadeMob): void
       /** v34：末影之眼飞完了 */
       eyeDone?(e: EnderEye): void
       /** v26：会沾上药水的（玩家、生物）；死了的生物要从世界里拿走了（倒地动画放完） */
@@ -143,6 +145,7 @@ export class EntityManager {
    */
   putMade(s: MadeMob): Mob | null {
     const kind = s.type.replace('minecraft:', '')
+    if (kind === 'item_frame') this.env.frame?.(s) // v36：末地城船上挂着鞘翅的
     if (!isMobKind(kind)) return null
     const m = createMob(kind, s.x, s.y, s.z, s.yaw)
     const n = s.nbt
@@ -599,22 +602,8 @@ export class EntityManager {
     let best: { mob: Mob; dist: number } | null = null
     for (const m of this.mobs) {
       if (m.dead) continue
-      const b = m.body.body
-      const box = AABB.body(m.pos, b.width, b.height)
-      const t = rayBox(eye, dir, box)
+      const t = rayBox(eye, dir, m.box)
       if (t !== null && t <= maxDist && (!best || t < best.dist)) best = { mob: m, dist: t }
-    }
-    return best
-  }
-
-  /** v30：准星对着的大火球：碰撞箱四面各放宽 1 格（原版 getPickRadius），所以不用打得很准 */
-  pickBall(eye: Vec3, dir: Vec3, maxDist: number): { ball: ThrownItem; dist: number } | null {
-    let best: { ball: ThrownItem; dist: number } | null = null
-    for (const t of this.thrown) {
-      if (t.removed || t.kind !== 'fireball') continue
-      const { x, y, z } = t.pos
-      const d = rayBox(eye, dir, new AABB(x - 1.5, y - 1, z - 1.5, x + 1.5, y + 2, z + 1.5))
-      if (d !== null && d <= maxDist && (!best || d < best.dist)) best = { ball: t, dist: d }
     }
     return best
   }
@@ -702,6 +691,8 @@ function fallbackDrops(m: Mob): ItemStack[] {
   // v31：猪灵只掉身上的（gearDrops）
   if (m.kind === 'hoglin') out.push({ item: meat('minecraft:porkchop', 'minecraft:cooked_porkchop'), count: n(2, 4) }, { item: 'minecraft:leather', count: n(0, 1) })
   if (m.kind === 'zoglin') out.push({ item: 'minecraft:rotten_flesh', count: n(1, 3) })
+  // v36：一半的机会一个壳，抢夺每级多 6.25%
+  if (m.kind === 'shulker' && Math.random() < 0.5 + looting * 0.0625) out.push({ item: 'minecraft:shulker_shell', count: 1 })
   return out.filter((s) => s.count > 0)
 }
 

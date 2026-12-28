@@ -69,7 +69,15 @@ export class BlockEntities {
     if (!be) return undefined
     if (be.kind === 'chest' && be.loot) this.unpack?.(x, y, z, be)
     m!.delete(i)
+    this.gone = { x, y, z, be }
     return be
+  }
+
+  /** v36：这一格刚拿掉的（活塞推碎了潜影盒，掉东西的时候方块已经没了） */
+  private gone: { x: number; y: number; z: number; be: BlockEntity } | null = null
+  justRemoved(x: number, y: number, z: number): BlockEntity | undefined {
+    const g = this.gone
+    return g && g.x === x && g.y === y && g.z === z ? g.be : undefined
   }
 
   /** 方块实体的世界坐标（遍历用） */
@@ -137,6 +145,14 @@ export function itemFromNbt(n: NbtCompound): ItemStack | null {
   if (typeof potion === 'string' && isPotionItem(item)) Object.assign(out, potionStack(item, potion, count))
   const cost = Number(comps?.['minecraft:repair_cost'] ?? 0)
   if (cost > 0) out.repairCost = cost
+  // v36：潜影盒里的东西；烟花火箭几级
+  const box = comps?.['minecraft:container'] as { slot: number; item: NbtCompound }[] | undefined
+  if (Array.isArray(box) && box.length) {
+    out.contents = new Array(27).fill(null)
+    for (const s of box) if (Number(s.slot) < 27) out.contents[Number(s.slot)] = itemFromNbt(s.item)
+  }
+  const flight = Number((comps?.['minecraft:fireworks'] as NbtCompound | undefined)?.flight_duration ?? 1)
+  if (flight > 1) out.flight = flight
   // v33：盔甲纹饰
   const tr = comps?.['minecraft:trim'] as NbtCompound | undefined
   const trim = tr && parseTrim(tr.pattern, tr.material)
@@ -165,6 +181,7 @@ export function blockEntityFromNbt(n: NbtCompound): [number, number, number, Blo
     m.progress = m.last = Number(n.progress ?? 0)
     return [Number(n.x), Number(n.y), Number(n.z), m]
   }
+  // 原版所有颜色的潜影盒都叫 shulker_box
   const be = createBlockEntity(id === 'minecraft:mob_spawner' ? 'minecraft:spawner' : id)
   if (!be) return null
   const x = Number(n.x)

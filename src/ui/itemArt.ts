@@ -23,6 +23,11 @@ const SHAPES: Record<string, string[]> = {
   // v27
   pearl: ['................', '................', '.....kkkkkk.....', '....kmmmmmmk....', '...kmllmmmmmk...', '..kmlllmmmmddk..', '..kmllmmmmmddk..', '..kmmmmmmmmddk..', '..kmmmmmmmdddk..', '..kmmmmmmddddk..', '..kmmmmddddddk..', '...kmdddddddk...', '....kddddddk....', '.....kkkkkk.....', '................', '................'],
   ender_eye: ['................', '................', '.....kkkkkk.....', '...kkllmmmmkk...', '..kllllppmmmdk..', '..kllmmppmmmdk..', '.klllmyppymmmdk.', '.kllmmyppymmmdk.', '.kllmmyppymmmdk.', '.klmmmyppymmddk.', '..kmmmmppmmddk..', '..kmmmmppmdddk..', '...kkmmdddddk...', '.....kkkkkk.....', '................', '................'],
+  // v36：鞘翅、烟花火箭、展示框、潜影壳
+  elytra: ['................', '..kk........kk..', '.kllk......kllk.', '.kllmk....kmllk.', '.kllmmk..kmmllk.', '.klmmmmkkmmmmlk.', '.klmdmmkkmmdmlk.', '.klmdmmkkmmdmlk.', '.klmdmdkkdmdmlk.', '.kmmdmdkkdmdmmk.', '.kmddmk..kmddmk.', '..kmddk..kddmk..', '..kmddk..kddmk..', '...kdk....kdk...', '....k......k....', '................'],
+  rocket: ['...........kkk..', '..........krrrk.', '.........krrwrk.', '........krrwwrk.', '.......kwwrrrk..', '......kwwwwrk...', '......krwwwk....', '.....krrrwk.....', '....kwrrrk......', '....kkwrk.......', '....s.kk........', '...s............', '..s.............', '.s..............', 's...............', '................'],
+  frame: ['................', '.kkkkkkkkkkkkkk.', '.klllllllllllmk.', '.klkkkkkkkkkkmk.', '.klkcccccccckmk.', '.klkcccccccckmk.', '.klkcccccccckmk.', '.klkcccccccckmk.', '.klkcccccccckmk.', '.klkcccccccckmk.', '.klkcccccccckmk.', '.klkcccccccckmk.', '.klkkkkkkkkkkmk.', '.kmmmmmmmmmmmdk.', '.kkkkkkkkkkkkkk.', '................'],
+  shulker_shell: ['................', '................', '....kkkkkkkk....', '..kkllllllmmkk..', '.kllllllllmmmmk.', '.klllmmmmmmmmdk.', '.kllmmmmmmmmmdk.', '.kllmmmmmmmmddk.', '.klmmmmmmmmmddk.', '.kmmkkkkkkkkddk.', '.kmk..kddk..kdk.', '.kk...kddk...kk.', '.......kk.......', '................', '................', '................'],
   // v35：末影水晶：玻璃框里一块亮的芯，下面是石头底座
   crystal: ['.......kk.......', '.....kkllkk.....', '...kkllllmmkk...', '..kllkkkkkkmdk..', '..kllkccwckmdk..', '..klkkcwwckkdk..', '..klkcwwcckmdk..', '..klkcwcccrmdk..', '..klkkccrrkkdk..', '..kmmkkkkkkddk..', '...kkmmmmddkk...', '.....kkmdkk.....', '....s..kk..t....', '...kssssttttk...', '...kstttttttk...', '....kkkkkkkk....'],
   lump: ['................', '................', '................', '......kkkk......', '....kkllmmkk....', '...kllllmmmmk...', '..klllmmmmmddk..', '..kllmmmkmmmdk..', '..klmmmmmmmddk..', '...kmmkmmmddk...', '...kmmmmmdddk...', '....kkddddkk....', '......kkkk......', '................', '................', '................'],
@@ -226,6 +231,17 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   zombie_head: ['skull', ['#78a85c', '#5c8c48', '#446a34', '#1e3416'], { w: '#101010', y: '#33502a' }],
   creeper_head: ['skull', ['#86d070', '#58a848', '#3c7c30', '#183c12'], { w: '#101010', y: '#101010' }],
   end_crystal: ['crystal', ['#f4ecff', '#d2bdf2', '#a58ccc', '#4e3a72'], { c: '#ee6fd0', w: '#ffffff', r: '#b83a9c', s: '#6a6870', t: '#46444c' }], // v35
+  // v36
+  elytra: ['elytra', ['#c4c0dc', '#9a96b6', '#6e6a8c', '#35324a']],
+  firework_rocket: ['rocket', MATERIAL.iron, { k: '#4a1414', r: '#d0342c', w: '#f0ead8', s: '#b89a68' }],
+  item_frame: ['frame', MATERIAL.wooden, { c: '#a8805a' }],
+  glow_item_frame: ['frame', MATERIAL.wooden, { c: '#d8c878' }],
+  shulker_shell: ['shulker_shell', ['#c89ac8', '#986898', '#6e4a70', '#3a2440']],
+  shulker_spawn_egg: egg('#946794', '#4d3852'),
+  popped_chorus_fruit: ['lump', ['#d8b0d8', '#a878a8', '#7a5080', '#3c2444']],
+  paper: ['tag', ['#ffffff', '#ececec', '#cfcfcf', '#8a8a8a']],
+  spire_armor_trim_smithing_template: ['template', ['#8a8f98', '#5e636c', '#42464e', '#1e2026'], { c: '#b06ab8' }],
+  dragon_head: ['skull', ['#3a3840', '#242228', '#161418', '#050507'], { w: '#d05ae0', y: '#0a0a0c' }],
   ender_pearl: ['pearl', ['#9ff0dc', '#2f8a7c', '#14504a', '#062522']],
   ender_eye: ['ender_eye', ['#b9e8a0', '#6fb07a', '#2f7a5c', '#0b2f28'], { p: '#0c1614', y: '#e4f58a' }],
   bone: ['bone', ['#f4f1e2', '#d2ccb4', '#a8a288', '#5e5a48']],

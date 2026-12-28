@@ -75,6 +75,9 @@ function fakeWorld() {
     get held() {
       return state.held
     },
+    gliding: false,
+    velocity: { x: 0, y: 0, z: 0 },
+    setVelocity: (x: number, y: number, z: number) => void Object.assign(player.velocity, { x, y, z }),
     setHealth: (h: number) => void (state.health = Math.min(Math.max(h, 0), 20)),
     consumeHeld: (n: number) => {
       if (state.mode === 'survival') state.consumed += n
@@ -398,6 +401,33 @@ test('天气的命令和接口（v20）：/weather、/summon、/gamerule、mc.wo
   assert.equal(host.emit('lightning', { x: 0, y: 120, z: 0 }).cancelled, true)
   assert.equal(host.emit('lightning', { x: 0, y: 70, z: 0 }).cancelled, false)
   delete (globalThis as Record<string, unknown>).seen
+})
+
+test('事件带着是谁做的（v36）：e.player 就是 mc.player；不是玩家做的是 null；glide、itemFrame 能拦', () => {
+  const w = fakeWorld()
+  const host = new ScriptHost(w.bridge)
+  const who: string[] = []
+  Object.assign(globalThis, { who })
+  host.load([scriptMod('who', `
+    for (const n of ['useItem', 'deflect', 'teleport', 'crystal', 'weather']) mc.on(n, (e) => who.push(n + ':' + (e.player === mc.player ? '玩家' : e.player)))
+    mc.on('glide', (e) => { e.player.setVelocity(0, 1, 0); if (e.y > 100) e.cancel() })
+    mc.on('itemFrame', (e) => { if (e.action === 'hit' && !e.player) e.cancel() })
+  `)])
+  const at = { x: 0, y: 5, z: 0 }
+  host.emit('useItem', { item: { id: 'minecraft:stick', count: 1 } } as never)
+  host.emit('deflect', { ...at, by: 'minecraft:player' } as never)
+  host.emit('deflect', { ...at, by: null } as never)
+  host.emit('teleport', { ...at, entity: 'minecraft:enderman' } as never)
+  host.emit('teleport', { ...at, entity: 'minecraft:player' } as never)
+  host.emit('crystal', { ...at, byPlayer: true, blast: false })
+  host.emit('weather', { weather: 'rain' })
+  assert.deepEqual(who, ['useItem:玩家', 'deflect:玩家', 'deflect:null', 'teleport:null', 'teleport:玩家', 'crystal:玩家', 'weather:null'])
+  assert.equal(host.emit('glide', { ...at, player: true }).cancelled, false)
+  assert.equal(host.emit('glide', { x: 0, y: 120, z: 0, player: true }).cancelled, true)
+  assert.deepEqual(w.bridge.player().velocity, { x: 0, y: 1, z: 0 })
+  const frame = (player: boolean) => host.emit('itemFrame', { ...at, face: 'north', action: 'hit', item: null, player }).cancelled
+  assert.deepEqual([frame(true), frame(false)], [false, true])
+  delete (globalThis as Record<string, unknown>).who
 })
 
 test('钓鱼、爆炸的接口（v21）：fish 事件能改钓到的东西、能拦；mc.world.explode；/summon tnt', () => {

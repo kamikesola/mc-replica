@@ -5,7 +5,7 @@ import { BLOCKS } from '../terrain/blocks'
 import { itemArt } from '../ui/itemArt'
 import { iconKey } from '../ui/icons'
 import type Terrain from '../terrain'
-import { PLAYER_MODEL } from './models'
+import { ELYTRA_MODEL, PLAYER_MODEL } from './models'
 import { bobArms, handMatrix, overlayMaterial, type MobRenderer } from './render'
 
 /**
@@ -27,6 +27,9 @@ export interface PlayerPose {
   /** 上弦上到哪了 0..1 */
   charge: number
   age: number
+  /** v36：翅膀的样子；趴平了多少 0..1 */
+  wings?: readonly [number, number, number]
+  glide?: number
 }
 
 /** 穿着什么、拿着什么 */
@@ -41,6 +44,8 @@ export class PlayerModel {
   private readonly flip = new THREE.Group()
   private parts = new Map<string, THREE.Object3D>()
   private materials: THREE.MeshBasicMaterial[] = []
+  /** v36：背上的鞘翅 */
+  private wings: Map<string, THREE.Object3D> | null = null
   private readonly overlay = new THREE.Vector4(1, 1, 1, 0)
   private key: string | null = null
   /** 手里拿的方块（立体的），和它现在的亮度 */
@@ -75,6 +80,15 @@ export class PlayerModel {
       this.held = { state, light: -1, at }
     } else if (o.hand) this.materials.push(this.mobs.inHand(parts.get('right_arm')!, o.hand, o.hand.item === 'minecraft:crossbow' ? 'crossbow' : HANDHELD.test(o.hand.item) ? 'handheld' : 'item', false))
     this.materials.push(...this.mobs.wear(parts, o.armor, this.overlay))
+    // v36：鞘翅（原版 WingsLayer：在背后 2 像素）
+    if (o.armor[2]?.item === 'minecraft:elytra') {
+      const mat = overlayMaterial(this.mobs.texture(ELYTRA_MODEL), this.overlay)
+      const w = this.mobs.buildModel(ELYTRA_MODEL, mat)
+      w.root.position.z = 2 / 16
+      parts.get('body')!.add(w.root)
+      this.materials.push(mat)
+      this.wings = w.parts
+    }
   }
 
   private clear(): void {
@@ -83,6 +97,7 @@ export class PlayerModel {
     for (const m of this.materials) m.dispose()
     this.materials = []
     this.held = null
+    this.wings = null
   }
   dispose(): void {
     this.clear()
@@ -119,9 +134,20 @@ export class PlayerModel {
       part.rotation.set(r[3], r[4], r[5])
     }
     this.root.rotation.y = ((180 - p.bodyYaw) * Math.PI) / 180
+    // v36：滑翔的时候身子趴平，跟着看的方向抬起、低下（原版 PlayerRenderer.setupRotations：转 −90° − 低头的角度）
+    const flat = p.glide ?? 0
+    this.root.rotation.x = (flat * (-90 - p.pitch) * Math.PI) / 180
     const get = (n: string) => parts.get(n)!
     const [head, body, ra, la, rl, ll] = ['head', 'body', 'right_arm', 'left_arm', 'right_leg', 'left_leg'].map(get)
     head.rotation.set((p.pitch * Math.PI) / 180, ((p.headYaw - p.bodyYaw) * Math.PI) / 180, 0)
+    if (flat > 0) head.rotation.x = -Math.PI / 4
+    if (this.wings) {
+      const [x, y, z] = p.wings ?? [Math.PI / 12, 0, -Math.PI / 12]
+      const [l, r] = [this.wings.get('left_wing')!, this.wings.get('right_wing')!]
+      l.rotation.set(x, y, z)
+      r.rotation.set(x, -y, -z)
+      l.position.y = r.position.y = p.crouching ? 3 / 16 : 0
+    }
     const phase = p.walkPos * 0.6662
     ra.rotation.x = Math.cos(phase + Math.PI) * p.walkSpeed
     la.rotation.x = Math.cos(phase) * p.walkSpeed
@@ -229,11 +255,14 @@ export class PlayerRenderer {
       headYaw: lerp(f.prevHeadYaw, f.headYaw),
       pitch: lerp(f.prevPitch, f.pitch),
       walkPos: f.walkPos - f.walkSpeed * (1 - t),
-      walkSpeed: Math.min(1, lerp(f.prevWalkSpeed, f.walkSpeed)),
+      // v36：滑翔的时候越快手脚越不动（原版 HumanoidRenderState.speedValue）
+      walkSpeed: Math.min(1, lerp(f.prevWalkSpeed, f.walkSpeed)) / (f.glide > 4 ? Math.max(1, ((p.velocity.x ** 2 + p.velocity.y ** 2 + p.velocity.z ** 2) / 0.2) ** 3) : 1),
       attack: lerp(f.prevAttack, f.attack < f.prevAttack ? 1 : f.attack) % 1,
       crouching,
       riding: p.riding,
       age: f.ticks + t,
+      wings: [0, 1, 2].map((i) => lerp(f.prevWings[i], f.wings[i])) as [number, number, number],
+      glide: f.glide ? Math.min(1, (f.glide + t) ** 2 / 100) : 0,
       ...armsOf(c)
     })
     // 死了往边上倒

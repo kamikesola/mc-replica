@@ -269,6 +269,16 @@ export const MODELS: Record<MobKind, ModelDef> = {
       { name: 'layer2', pivot: [0, 19, silverfishZ(1)], cubes: [[20, 18, -3, 0, -1, 6, 5, 2]] }
     ]
   },
+  // v36：原版 ShulkerModel：盖子、底座、里面的头。贴墙、开盖在 render.ts
+  shulker: {
+    texture: 'entity/shulker/shulker',
+    size: [64, 64],
+    parts: [
+      { name: 'lid', pivot: [0, 24, 0], cubes: [[0, 0, -8, -16, -8, 16, 12, 16]] },
+      { name: 'base', pivot: [0, 24, 0], cubes: [[0, 28, -8, -8, -8, 16, 8, 16]] },
+      { name: 'head', pivot: [0, 12, 0], cubes: [[0, 52, -3, 0, -3, 6, 6, 6]] }
+    ]
+  },
   // v30：和骷髅一个模型，画的时候大 1.2 倍
   wither_skeleton: humanoid('entity/skeleton/wither_skeleton', [64, 32], true),
   // v30：原版 LavaSlimeModel：8 片叠在一起，跳起来一片片分开，露出里面的芯
@@ -292,6 +302,26 @@ export const MODELS: Record<MobKind, ModelDef> = {
       })
     ]
   }
+}
+
+/** 染过色的潜影贝（v36）：16 是没染的 */
+export const SHULKER_COLORED: ModelDef[] = [...'white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black'.split(' ').map((c) => ({ ...MODELS.shulker, texture: `entity/shulker/shulker_${c}` })), MODELS.shulker]
+
+/** 潜影贝的导弹（v36，原版 ShulkerBulletModel）：三块互相穿过的薄片 */
+export const SHULKER_BULLET: ModelDef = {
+  texture: 'entity/shulker/spark',
+  size: [64, 32],
+  parts: [{ name: 'main', pivot: [0, 0, 0], cubes: [[0, 0, -4, -4, -1, 8, 8, 2], [0, 10, -1, -4, -4, 2, 8, 8], [20, 0, -4, -1, -4, 8, 2, 8]] }]
+}
+
+/** 鞘翅（v36，原版 ElytraModel）：右边那片是左边的镜像 */
+export const ELYTRA_MODEL: ModelDef = {
+  texture: 'entity/equipment/wings/elytra',
+  size: [64, 32],
+  parts: [
+    { name: 'left_wing', pivot: [5, 0, 0], rot: [0.2617994, 0, -0.2617994], cubes: [[22, 0, -10, 0, 0, 10, 20, 2, 1]] },
+    { name: 'right_wing', pivot: [-5, 0, 0], rot: [0.2617994, 0, 0.2617994], cubes: [[22, 0, 0, 0, 0, 10, 20, 2, 1, true]] }
+  ]
 }
 
 /** 恶魂蓄力、开火时换的脸（v30） */

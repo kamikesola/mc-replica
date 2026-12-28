@@ -2,6 +2,7 @@ import Player, { PHYSICS as P, POSES } from '../player'
 import { BLOCK_OF, FLUIDS, FluidKind, NAME_BY_BLOCK, propOf, SOLID } from '../terrain/blocks'
 import { inTag } from '../terrain/worldgen/feature/tags'
 import { frictionOf, jumpFactor, speedFactor } from './ground'
+import { glideVelocity, wallDamage } from '../player/glide'
 import { AABB, backOffFromEdge, collide, collides, noCollision, type ShapeFn, type Vec3 } from './physics'
 
 /**
@@ -33,6 +34,9 @@ export interface MoveInput {
   usingItem?: boolean
   /** 能疾跑（v10.4）：饥饿值大于 6，或者创造模式（原版 hasEnoughFoodToStartSprinting） */
   canSprint?: boolean
+  /** v36：低头多少（原版 xRot，角度，往下看是正的）；身上有能用的鞘翅 */
+  pitch?: number
+  glider?: boolean
 }
 
 /** 移动需要知道的世界信息 */
@@ -94,7 +98,13 @@ export function beginTick(p: Player, world: MoveWorld): void {
 export function moveTick(p: Player, input: MoveInput, world: MoveWorld): void {
   // ---- 2. 姿势：按着 Shift（且没在飞）就蹲下；站不起来（头顶只有 1.5 格）也保持蹲着
   const wantCrouch = input.sneak && !p.flying
-  if (wantCrouch) p.pose = 'crouching'
+  if (p.gliding) p.pose = 'gliding'
+  else if (p.pose === 'gliding') {
+    // v36：落地了：站得下就站起来，不行就蹲着，再不行先趴着
+    const fits = (k: 'standing' | 'crouching') => !collides(p.pos, POSES[k].width, POSES[k].height, world.shape)
+    if (!wantCrouch && fits('standing')) p.pose = 'standing'
+    else if (fits('crouching')) p.pose = 'crouching'
+  } else if (wantCrouch) p.pose = 'crouching'
   else if (p.pose === 'crouching') {
     const s = POSES.standing
     if (!collides(p.pos, s.width, s.height, world.shape)) p.pose = 'standing'
@@ -151,6 +161,13 @@ export function moveTick(p: Player, input: MoveInput, world: MoveWorld): void {
       v.y += P.WATER_JUMP // 在水里往上游
     }
   } else p.noJumpDelay = 0
+
+  // ---- 6.5 v36：空中再按一下跳：张开鞘翅（原版 LocalPlayer.aiStep → tryToStartFallFlying）；落地、坐下、飘浮、坏了就收起来
+  const canGlide = !!input.glider && !p.onGround && !p.riding && p.levitation === null && !p.flying
+  if (p.gliding && !canGlide) p.gliding = false
+  else if (canGlide && !p.gliding && input.jump && !p.jumpHeld && !p.inWater && !climbableAt(world, p.pos)) p.gliding = true
+  p.jumpHeld = input.jump
+  p.wallHit = 0
 
   // ---- 7. travel
   travel(p, left * 0.98, forward * 0.98, input, world)
@@ -260,6 +277,15 @@ function travel(p: Player, left: number, forward: number, input: MoveInput, worl
     }
     v.y -= gravity / 4
     climbOut(p, y0, world)
+    return
+  }
+
+  if (p.gliding) {
+    // ---- v36：滑翔（LivingEntity.travelFallFlying）
+    const before = Math.hypot(v.x, v.z)
+    Object.assign(v, glideVelocity(v, input.pitch ?? 0, 180 - (input.yaw * 180) / Math.PI, gravityOf(p)))
+    move(p, input, world)
+    if (p.horizontalCollision) p.wallHit = wallDamage(before, Math.hypot(v.x, v.z))
     return
   }
 

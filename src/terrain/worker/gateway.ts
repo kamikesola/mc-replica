@@ -27,10 +27,10 @@ export function linkGateway(src: ChunkSource, s: NoiseSettingsInfo, at: Cell): {
   }
   const w: GatewayWorld = {
     minY: s.minY,
-    maxY: s.minY + s.height - 1,
+    maxY: s.minY + s.worldHeight - 1,
     empty: (cx, cz) => chunk(cx, cz).empty,
     block: (x, y, z) => {
-      if (y < s.minY || y >= s.minY + s.height) return BlockType.air
+      if (y < s.minY || y >= s.minY + s.worldHeight) return BlockType.air
       return placed.get(`${x},${y},${z}`) ?? chunk(x >> 4, z >> 4).blocks[(y - s.minY) * 256 + (z & 15) * 16 + (x & 15)]
     }
   }

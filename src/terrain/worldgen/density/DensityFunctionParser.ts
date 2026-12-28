@@ -1,4 +1,5 @@
 import type { BlendedNoiseParams } from '../noise/BlendedNoise'
+import { dimensionOf } from '../../../sky/formulas'
 import { normalizeId, parseNoiseParameters, type Registry } from '../registry/Registry'
 import {
   Ap2,
@@ -216,6 +217,8 @@ export type RouterField = (typeof ROUTER_FIELDS)[number]
 export interface NoiseSettingsInfo {
   minY: number
   height: number
+  /** 这个维度一共有多高（v36）：末地的地形只有 128 格，可是能造到 256，末地城就伸到上面去 */
+  worldHeight: number
   /** 原版 cellWidth = size_horizontal * 4，cellHeight = size_vertical * 4 */
   cellWidth: number
   cellHeight: number
@@ -252,6 +255,7 @@ export function parseNoiseSettings(parser: DensityFunctionParser, id: string): N
   return {
     minY: noise.min_y ?? -64,
     height: noise.height ?? 384,
+    worldHeight: dimensionOf(id) === 'end' ? Math.max(noise.height ?? 128, 256) : (noise.height ?? 384),
     cellWidth: (noise.size_horizontal ?? 1) * 4,
     cellHeight: (noise.size_vertical ?? 2) * 4,
     seaLevel: typeof json.sea_level === 'number' ? json.sea_level : 63,

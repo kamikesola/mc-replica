@@ -198,6 +198,8 @@ gems/
   拼图方块是接口。两个接口面对面、`target` 和对方的 `name` 一样就能接上。`orientation` 前一半是朝哪边，后一半是哪边朝上；
   `pool` 写从哪个池子抽下一块，`final` 写拼完以后这一格变成什么。朝上朝下的接口写 `"joint": "rollable"`，下一块怎么转都行。
 
+  末地城的 20 种零件也能换（v36）：放一个同名的，比如 `data/minecraft/structure/end_city/ship.json`。大小要和原版一样，不然接不上。
+
   零件池 `worldgen/template_pool/`、处理器 `worldgen/processor_list/`、结构 `worldgen/structure/`、结构集 `worldgen/structure_set/`，都是原版的格式。
   - 想贴着地面，写 `"project_start_to_heightmap": "WORLD_SURFACE_WG"`，`start_height` 写负几就往地下埋几格
   - `size` 是最多接几层，`max_distance_from_center` 是最远伸到哪，别超过 116
@@ -256,6 +258,8 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 
 ### 事件：`mc.on(名字, (e) => …)`
 
+每个事件都有 `e.player`（v36）：是谁做的，用法和 `mc.player` 一样；不是玩家做的是 `null`。现在只有一个玩家，两个写法没有区别；以后能联机了，`e.player` 才分得清是谁，新写的脚本请用它。
+
 | 事件 | 什么时候 | e 里有 | 能 `e.cancel()` |
 | --- | --- | --- | --- |
 | `useBlock` | 右键方块，在原版的开门、开箱子、放方块之前 | `x y z`、`face`（`up` `down` `north` `south` `west` `east`）、`block`、`item` | 能：原版的都不做 |
@@ -278,6 +282,8 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `dragonDeath` | 战斗里的那条龙没了，要开门了（v35；`/summon` 放的不算） | `first`（是不是第一次） `egg` `gateway`（给不给龙蛋、开不开折跃门，能改） | 能：都不给。回去的门照开 |
 | `dragonRespawn` | 门的四边摆好了水晶，要复活龙了（v35） | 没有 | 能：不复活，水晶还在 |
 | `crystal` | 末影水晶挨了一下（v35） | `x y z` `byPlayer` `blast`（是被别的爆炸炸到的，只会没了，不再炸一次） | 能：没事 |
+| `glide` | 要张开鞘翅了（v36） | `x y z` | 能：不张开 |
+| `itemFrame` | 动了展示框（v36） | `x y z` `face`（朝哪） `action`（`'place'` 挂上去、`'insert'` 放东西、`'rotate'` 转、`'hit'` 打；箭射到的也算） `item` | 能：当没动 |
 | `gateway` | 玩家、生物、掉落物、珍珠碰到折跃门了（v35） | `x y z`（门在哪） `to`（那边的门，第一次走还不知道，是 `null`） | 能：不走 |
 | `splash` | 喷溅药水、滞留药水砸碎了，还没起作用（v26） | `x y z`（碎在哪） `item`（`item.potion` 是哪种） | 能：没有效果，也没有药水云 |
 | `useCart` | 右键矿车，坐上去、打开箱子、加煤之前（v25） | `cart`（`type` `x` `y` `z`） `item` | 能：什么都不做 |
@@ -291,7 +297,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `lightning` | 要落雷了（v20） | `x y z`（落在哪） | 能：不落 |
 
 `block` 是 `{ id: 'minecraft:oak_stairs', props: { facing: 'east', … }, state: 'minecraft:oak_stairs[facing=east,…]' }`，
-`item` 是 `{ id, count }`，药水和药箭还有 `potion`（v26），镶了纹饰的盔甲还有 `trim: { pattern, material }`（v33）（快照，改它没用；要改背包用 `mc.player` 的方法）。几个 mod 听同一个事件时按 mod id 的顺序调，
+`item` 是 `{ id, count }`，药水和药箭还有 `potion`（v26），镶了纹饰的盔甲还有 `trim: { pattern, material }`（v33），装了东西的潜影盒有 `contents`，烟花有 `flight`（1 到 3，v36）（快照，改它没用；要改背包用 `mc.player` 的方法）。几个 mod 听同一个事件时按 mod id 的顺序调，
 前面的 cancel 了后面的照样会被调，能从 `e.cancelled` 看到。
 
 ### 随机刻：`mc.onRandomTick(方块, (e) => …)`
@@ -312,7 +318,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
 也可以 `ctx.reply(文字)` 回好几行。v29 起也能写成 `async` 函数，等结果出来了再显示。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
 你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`（药水写成 `potion[potion_contents=swiftness]`，带纹饰的盔甲写成 `iron_helmet[trim={pattern:rib,material:gold}]`，中间别有空格）、`/effect give <效果> [秒数或 infinite] [等级]`、`/effect clear [效果]`（v26）、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、`/dimension [overworld|nether|end] [x y z]`（v28；不写坐标就去对应的地方）、
-`/locate structure <结构>`（v29；`stronghold`（v34）、`fortress`、`bastion_remnant`、`demo:outpost`，还有 mod 的）、`/place <structure|template> <名字> [x y z] [none|clockwise_90|180|counterclockwise_90]`（v32）、`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|end_crystal|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]`、
+`/locate structure <结构>`（v29；`stronghold`（v34）、`end_city`（v36，要在末地里）、`fortress`、`bastion_remnant`、`demo:outpost`，还有 mod 的）、`/place <structure|template> <名字> [x y z] [none|clockwise_90|180|counterclockwise_90]`（v32）、`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|end_crystal|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]`、
 `/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`、`tntExplosionDropDecay`、`mobGriefing`（v27：关了以后生物不改方块）、`doMobSpawning`（v30：关了以后不自己刷怪，刷怪笼照刷）、`playersNetherPortalDefaultDelay`、`playersNetherPortalCreativeDelay`（v28：站在传送门里多少 tick 才走））。
 
 ### 世界和玩家
@@ -358,6 +364,8 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.player.removeEffect(效果)`、`mc.player.clearEffects()` | 去掉一个、全部去掉（v26） |
 | `mc.player.consumeHeld(n?)` | 生存模式下手上的东西少 n 个（创造模式不少，和原版一样） |
 | `mc.player.teleport(x, y, z)` | 传送 |
+| `mc.player.gliding`、`mc.player.velocity` | 是不是在滑翔；现在的速度 `{ x, y, z }`，格 / tick（v36） |
+| `mc.player.setVelocity(x, y, z)` | 改速度：往上弹一下、推一把（v36） |
 | `mc.player.changeDimension(维度, { x, y, z }?)` | 去另一个维度，这一 tick 跑完才走；不写坐标就在对应的位置附近找地方站。去不了（已经在那边、正在路上、死了、被拦了）返回 `false`（v28） |
 | `mc.player.message(文字) / actionBar(文字)` | 聊天栏、快捷栏上方的提示 |
 | `mc.exists(id)` | 有没有这个物品或方块 |

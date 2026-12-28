@@ -6,6 +6,7 @@ import type { WeatherSave } from '../weather/cycle'
 import type { Dimension } from '../sky/formulas'
 import type { Traveler } from '../control/travel'
 import type { DragonsSave } from '../control/dragons'
+import type { FramesSave } from '../control/frames'
 /**
  * 存档的存储（v8）：浏览器里是 IndexedDB，测试里是内存。
  *
@@ -17,6 +18,7 @@ import type { DragonsSave } from '../control/dragons'
  * 只存“和生成结果不一样的地方”，所以一个刚建好的世界几乎不占空间；原版存档要把区域文件整个存进来。
  */
 import type { BlockEntity } from '../items/containers'
+import type { ItemStack } from '../items/items'
 
 export interface PlayerSave {
   x: number
@@ -40,6 +42,9 @@ export interface PlayerSave {
   portalCooldown?: number
   /** 坐在矿车上（v25）：进游戏时坐回最近的那辆 */
   riding?: boolean
+  /** v36：正张着鞘翅；末影箱里的东西 */
+  gliding?: boolean
+  enderChest?: (ItemStack | null)[]
 }
 
 /** 重生点（v13，原版 respawnPosition + respawnAngle）：床头那一格，设的时候人脸朝哪（原版角度） */
@@ -62,6 +67,8 @@ export interface WorldMeta {
   travelers?: Traveler[]
   /** 末影龙的战斗、末影水晶（v35，见 control/dragons.ts）；没有就是还没去过末地 */
   dragons?: DragonsSave
+  /** 展示框（v36，见 control/frames.ts） */
+  frames?: FramesSave
   created: number
   lastPlayed: number
   /** generated：我们自己生成的；vanilla：导入的原版存档（没存的区块按它的种子生成） */

@@ -14,7 +14,9 @@ import type { ThrownItem } from './thrown'
 import type { Mob } from './mob'
 import { Monster } from './monster'
 import { trackAhead, trackPos, type CartKind, type Minecart } from './cart'
-import { ARMOR_LAYERS, GHAST_SHOOTING, HOGLIN_HEAD, MODEL_SCALE, blazeRod, CREEPER_ARMOR, cubeFaces, ENDERMAN_EYES, MINECART, MODELS, SHEEP_FUR, SLIME_OUTER, SPIDER_EYES, woolColor, type ModelDef } from './models'
+import { faceTurn } from './faceTurn'
+import { Shulker } from './shulker'
+import { ARMOR_LAYERS, SHULKER_COLORED, GHAST_SHOOTING, HOGLIN_HEAD, MODEL_SCALE, blazeRod, CREEPER_ARMOR, cubeFaces, ENDERMAN_EYES, MINECART, MODELS, SHEEP_FUR, SLIME_OUTER, SPIDER_EYES, woolColor, type ModelDef } from './models'
 import { Blaze } from './blaze'
 import { createMob } from './bestiary'
 import { Enderman } from './enderman'
@@ -352,6 +354,14 @@ export class MobRenderer {
       b.root.rotateZ((f * (m.kind === 'spider' || m.kind === 'silverfish' ? 180 : 90) * Math.PI) / 180)
     }
     b.root.scale.setScalar(m.scale * (MODEL_SCALE[m.kind] ?? 1))
+    // v36：潜影贝：贴着哪面就转过去；传送以后 6 tick 滑到新的地方（原版 ShulkerRenderer）
+    if (m instanceof Shulker) {
+      faceTurn(b.root, m.face)
+      if (m.slide) {
+        const k = ((m.slide.left - t) / 6) ** 2
+        for (const a of ['x', 'y', 'z'] as const) b.root.position[a] -= (p.pos[a] - m.slide.from[a]) * k
+      }
+    }
     if (m instanceof Slime) {
       // 原版 SlimeRenderer.scale
       const k = 1 / (lerp(m.prevSquish, m.squish) / (m.size * 0.5 + 1) + 1)
@@ -457,6 +467,14 @@ export class MobRenderer {
         // 原版 LavaSlimeModel.setupAnim：跳起来的时候 8 片往两头散开
         const f = Math.max(0, lerp(m.prevSquish, m.squish))
         for (let i = 0; i < 8; i++) parts.get(`cube${i}`)!.position.y = (-(4 - i) * f * 1.7) / 16
+      } else if (m instanceof Shulker) {
+        // 原版 ShulkerModel.setupAnim：盖子升起来，开得大了还会拧
+        const a = (0.5 + lerp(m.prevOpen, m.open)) * Math.PI
+        const lid = parts.get('lid')!
+        lid.position.y = (16 + Math.sin(a) * 8 + (a > Math.PI ? Math.sin(age * 0.1) * 0.7 : 0)) / 16
+        lid.rotation.y = m.open > 0.3 ? (Math.sin(a) - 1) ** 4 * Math.PI * 0.125 : 0
+        head!.rotation.y = headYaw + Math.PI
+        b.materials[0].map = this.texture(SHULKER_COLORED[m.color] ?? SHULKER_COLORED[16])
       } else if (m instanceof Ghast) {
         for (let i = 0; i < 9; i++) parts.get(`tentacle${i}`)!.rotation.x = 0.2 * Math.sin(age * 0.3 + i) + 0.4
         b.materials[0].map = this.texture(m.charging ? GHAST_SHOOTING : MODELS.ghast)
@@ -940,7 +958,7 @@ const pixelTexture = (image: HTMLCanvasElement | HTMLImageElement): THREE.Textur
 }
 
 /** 光照贴图里 (方块光, 天空光) 那一格的颜色 */
-const lightColor = (lightmap: Uint8Array, sky: number, block: number): [number, number, number] => {
+export const lightColor = (lightmap: Uint8Array, sky: number, block: number): [number, number, number] => {
   const i = (sky * 16 + block) * 3
   return [lightmap[i] / 255, lightmap[i + 1] / 255, lightmap[i + 2] / 255]
 }
@@ -1022,7 +1040,7 @@ function paintOrbs(): HTMLCanvasElement {
 }
 
 /** v26：药水瓶的图：和物品栏里一样，水的颜色按里面是什么 */
-function stackTexture(cache: Map<string, THREE.Texture>, st: ItemStack, terrain: Terrain): THREE.Texture {
+export function stackTexture(cache: Map<string, THREE.Texture>, st: ItemStack, terrain: Terrain): THREE.Texture {
   const key = iconKey(st)
   let t = cache.get(key)
   if (!t) {
@@ -1079,7 +1097,8 @@ export class ThrownRenderer {
     return t
   }
 
-  update(list: Flying[], t: number, lightmap: Uint8Array): void {
+  update(all: Flying[], t: number, lightmap: Uint8Array): void {
+    const list = all.filter((o) => o.kind !== 'shulker_bullet') // v36：导弹有自己的模型（cityRender.ts）
     const alive = new Set(list)
     for (const [o, sp] of this.sprites) {
       if (alive.has(o)) continue

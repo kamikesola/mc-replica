@@ -2,6 +2,7 @@ import type { MoveInput } from '../control/movement'
 import { AABB, type Vec3 } from '../control/physics'
 import type { Difficulty, Vitals } from '../player/vitals'
 import { Arrow } from './arrow'
+import type { Prey } from './shulker'
 import type { ThrownItem } from './thrown'
 import { attributeValue, enchantKnockback } from '../items/enchant'
 import { approachDeg, Mob, visibility, type MobPlayer, type MobWorld } from './mob'
@@ -78,11 +79,17 @@ export interface HostileWorld {
   breakAt?(x: number, y: number, z: number): void
   /** v29：身边（水平 r 格、上下 10 格，见 withinCall）的同类，挨了打一起上（烈焰人） */
   friends?(m: Monster, r: number): Monster[]
+  /** v36：把这个范围里的东西推开（潜影贝开壳） */
+  shove?(by: Monster, box: AABB, v: Vec3): void
+  /** v36：导弹追的玩家，一直是最新的位置 */
+  prey?(): Prey | null
+  /** v36：多出来的一只（潜影贝被导弹打中） */
+  adopt?(m: Monster): void
 }
 
 const f32 = Math.fround
 /** 挨了别的生物的打会还手的（v31）：用 Monster 自己这套 AI 的几种 */
-const FIGHTS_BACK = /^(zombie|skeleton|creeper|spider|wither_skeleton)$/
+const FIGHTS_BACK = /^(zombie|skeleton|creeper|spider|wither_skeleton|shulker)$/
 
 /** 听得见喊（原版 HurtByTargetGoal.alertOthers：AABB.unitCubeFromLowerCorner(自己).inflate(r, 10, r)，碰到就算）：东、南、上三边多一格 */
 export function withinCall(m: Mob, o: Mob, r: number): boolean {
@@ -297,7 +304,7 @@ export class Monster extends Mob {
   }
 
   /** 盯着的（没盯着谁就是玩家）现在什么样（v31：可以是别的生物） */
-  private quarry(world: MobWorld): MobPlayer | null {
+  protected quarry(world: MobWorld): MobPlayer | null {
     const f = this.foe
     if (!f) return world.player
     const b = f.body
@@ -669,7 +676,7 @@ const shooter = (a: Arrow): Mob | undefined => (a.owner as { mob?: Mob } | null)
 
 /** 怪物作为箭的“射手”（射手自己不会被刚射出的箭射中） */
 const targets = new WeakMap<Mob, ReturnType<typeof mobTarget>>()
-export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; kind: string; mob: Mob; vitals: Vitals; hurtByArrow(d: number, a: Arrow): boolean | 'missed'; hurtByThrown(t: ThrownItem): void } {
+export function mobTarget(m: Mob): { pos: Vec3; box: AABB; width: number; height: number; kind: string; mob: Mob; vitals: Vitals; hurtByArrow(d: number, a: Arrow): boolean | 'missed'; hurtByThrown(t: ThrownItem): void } {
   let t = targets.get(m)
   if (!t) {
     t = {
@@ -678,6 +685,9 @@ export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; k
       vitals: m.vitals,
       get pos() {
         return m.pos
+      },
+      get box() {
+        return m.box
       },
       get width() {
         return m.body.body.width
@@ -711,6 +721,12 @@ export function mobTarget(m: Mob): { pos: Vec3; width: number; height: number; k
         if (m.dead || p.isFire) return // 火球的伤害在 control 的 fireballHit 里
         const v = p.velocity
         const l = Math.hypot(v.x, v.z) || 1
+        // v36：潜影贝的导弹：4 点，再飘 10 秒
+        if (p.kind === 'shulker_bullet') {
+          const by = (p.owner as { mob?: Mob } | null)?.mob
+          if (m.hurtBy('mob_projectile', 4, { from: { x: m.pos.x - v.x / l, z: m.pos.z - v.z / l }, by: by && MOB_NAMES[by.kind], byMob: by, bullet: true })) m.vitals.addEffect('levitation', 0, 200)
+          return
+        }
         // v29：雪球打烈焰人 3 点
         m.hurtBy('thrown', p.kind === 'snowball' && m.kind === 'blaze' ? 3 : 0, { from: { x: m.pos.x - v.x / l, z: m.pos.z - v.z / l }, byPlayer: true })
       }

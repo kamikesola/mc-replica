@@ -28,6 +28,8 @@ export interface ArrowTarget {
   pos: Vec3
   width: number
   height: number
+  /** v36：占的地方不是“脚下中心 + 宽高”的（潜影贝）写在这里 */
+  box?: AABB
   /** v19：是什么（力量附魔看射中的是谁） */
   kind?: string
   /** 被射中：返回有没有受伤；v27：'missed' 是躲开了（末影人），箭接着飞 */
@@ -185,7 +187,7 @@ export class Arrow {
       const w = this.velocity
       const a = this.box().expandTowards(w.x, w.y, w.z)
       const grown = new AABB(a.minX - 1, a.minY - 1, a.minZ - 1, a.maxX + 1, a.maxY + 1, a.maxZ + 1)
-      const ob = new AABB(o.pos.x - o.width / 2, o.pos.y, o.pos.z - o.width / 2, o.pos.x + o.width / 2, o.pos.y + o.height, o.pos.z + o.width / 2)
+      const ob = o.box ?? new AABB(o.pos.x - o.width / 2, o.pos.y, o.pos.z - o.width / 2, o.pos.x + o.width / 2, o.pos.y + o.height, o.pos.z + o.width / 2)
       if (!grown.intersects(ob)) this.leftOwner = true
     }
   }
@@ -209,7 +211,7 @@ export class Arrow {
     for (const t of world.targets()) {
       if ((t === this.owner && !this.leftOwner) || this.pierced.has(t)) continue
       const h = t.width / 2 + 0.3
-      const box = new AABB(t.pos.x - h, t.pos.y - 0.3, t.pos.z - h, t.pos.x + h, t.pos.y + t.height + 0.3, t.pos.z + h)
+      const box = t.box?.inflate(0.3, 0.3, 0.3) ?? new AABB(t.pos.x - h, t.pos.y - 0.3, t.pos.z - h, t.pos.x + h, t.pos.y + t.height + 0.3, t.pos.z + h)
       const k = boxContains(box, from) ? 0 : segmentBox(from, dx, dy, dz, box)
       if (k !== null && k < bestT) {
         bestT = k

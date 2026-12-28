@@ -85,6 +85,8 @@ export type ShapeFn = {
   (x: number, y: number, z: number): readonly AABB[]
   /** v24：碰撞箱可能伸出自己那一格多远（活塞推着走的方块是 1），找的时候往外多看几格 */
   reach?: () => number
+  /** v36：像方块一样挡路的生物（潜影贝），世界坐标 */
+  solids?: (region: AABB) => readonly AABB[]
 }
 
 export const FULL_CUBE: readonly AABB[] = [new AABB(0, 0, 0, 1, 1, 1)]
@@ -108,6 +110,7 @@ export function collectColliders(region: AABB, shape: ShapeFn): AABB[] {
           const w = b.move(x, y, z)
           if (w.intersects(region)) out.push(w)
         }
+  if (shape.solids) out.push(...shape.solids(region))
   return out
 }
 

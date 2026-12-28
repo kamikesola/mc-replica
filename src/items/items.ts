@@ -29,6 +29,10 @@ export interface ItemStack {
   charged?: { item: string; potion?: string }
   /** v33：盔甲上的纹饰（items/trims.ts） */
   trim?: { pattern: string; material: string }
+  /** v36：潜影盒里装着什么（27 格）；空的没有这一项 */
+  contents?: (ItemStack | null)[]
+  /** v36：烟花火箭几级（1..3），没写是 1 */
+  flight?: number
 }
 
 /** 原版全部物品 → 最大堆叠数（tools/vanilla/gen-items.py，来自数据报告） */

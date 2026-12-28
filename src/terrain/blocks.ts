@@ -466,6 +466,12 @@ const perVanillaState = <T>(v: T | T[], i: number): T => (Array.isArray(v) ? v[i
 
 /** 没有资源包时用哪张程序纹理 */
 const PROC_TEXTURES: [RegExp, TextureName, TextureName?][] = [
+  // v36：末地城
+  [/^purpur_pillar$/, 'purpur_pillar_top', 'purpur_pillar'],
+  [/^purpur_/, 'purpur_block'],
+  [/^end_stone_brick/, 'end_stone_bricks'],
+  [/^end_rod$/, 'end_rod'],
+  [/^ender_chest$/, 'ender_chest'],
   // v34：要塞的砖；虫蛀的看着和普通的一样
   [/^(infested_)?mossy_stone_brick/, 'mossy_stone_bricks'],
   [/^(infested_)?cracked_stone_bricks$/, 'cracked_stone_bricks'],
@@ -588,7 +594,7 @@ for (const d of modBlocks()) {
 
 const CROP_TEXTURE = /^minecraft:(wheat|carrots|potatoes|beetroots|nether_wart|(?:attached_)?(?:melon|pumpkin)_stem)$/
 /** v22：用小盒子拼出来的方块（mesh/boxes.ts） */
-const BOXES = /^minecraft:((soul_)?lantern|chain|\w+_(stairs|fence|fence_gate|wall|pane)|iron_bars|spawner|hopper|brewing_stand|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block|nether_portal|\w+_door|end_portal_frame|end_portal|dragon_egg)$/
+const BOXES = /^minecraft:((soul_)?lantern|chain|\w+_(stairs|fence|fence_gate|wall|pane)|iron_bars|spawner|hopper|brewing_stand|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block|nether_portal|\w+_door|end_portal_frame|end_portal|dragon_egg|end_rod|ender_chest|(\w+_)?shulker_box|\w+_banner|\w+_(skull|head))$/
 // v13：没有资源包时床和梯子的画法（原版的床是方块实体，没有方块模型；梯子原来画成了十字）
 BLOCKS.forEach((info, b) => {
   const name = NAME_BY_BLOCK[b] ?? ''
@@ -608,6 +614,9 @@ BLOCKS.forEach((info, b) => {
     const t = name.slice(10) as TextureName
     info.textures = { top: t, side: t, bottom: t }
   }
+  // v36：染色玻璃、玻璃板
+  const pane = /^minecraft:(\w+_stained_glass)(_pane)?$/.exec(name)?.[1] as TextureName | undefined
+  if (pane) info.textures = { top: pane, side: pane, bottom: pane }
   if (name === 'minecraft:hopper') Object.assign(info, { textures: { top: 'hopper_inside', side: 'hopper_outside', bottom: 'hopper_outside' } })
   if (/^minecraft:(chipped_|damaged_)?anvil$/.test(name)) Object.assign(info, { textures: { top: `${name.slice(10)}_top`, side: 'anvil', bottom: 'anvil' } })
   if (name === 'minecraft:nether_portal') Object.assign(info, { name: '下界传送门', textures: { top: 'nether_portal', side: 'nether_portal', bottom: 'nether_portal' } }) // v28

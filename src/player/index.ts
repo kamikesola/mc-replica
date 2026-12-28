@@ -57,7 +57,9 @@ export const POSES = {
   standing: { width: 0.6, height: 1.8, eye: 1.62 },
   crouching: { width: 0.6, height: 1.5, eye: 1.27 },
   /** v13：躺在床上（原版 Pose.SLEEPING：0.2 × 0.2，眼睛高 0.2） */
-  sleeping: { width: 0.2, height: 0.2, eye: 0.2 }
+  sleeping: { width: 0.2, height: 0.2, eye: 0.2 },
+  /** v36：滑翔（原版 Pose.FALL_FLYING）；落在一格高的洞里站不起来，也先这么趴着 */
+  gliding: { width: 0.6, height: 0.6, eye: 0.4 }
 } as const
 export type Pose = keyof typeof POSES
 
@@ -83,6 +85,13 @@ export default class Player {
   flying = false
   sprinting = false
   pose: Pose = 'standing'
+  /** v36：张着鞘翅在滑翔（player/glide.ts）；滑了多少 tick */
+  gliding = false
+  glideTicks = 0
+  /** 上一 tick 按着跳吗：空中新按一下才张开 */
+  jumpHeld = false
+  /** 撞墙丢了多少速度，这一 tick 要疼多少 */
+  wallHit = 0
   /** 起跳冷却（tick） */
   noJumpDelay = 0
 
@@ -170,6 +179,7 @@ export default class Player {
 
   /** 状态描述（F3 用） */
   get state(): string {
+    if (this.gliding) return '滑翔'
     if (this.flying) return this.sprinting ? '飞行（疾跑）' : '飞行'
     const parts: string[] = []
     if (this.inWater) parts.push(this.underWater ? '水下' : '水中')

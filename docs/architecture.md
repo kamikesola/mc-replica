@@ -238,6 +238,28 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 传送门自己刷怪：`growth.ts` 把 `nether_portal` 算进随机刻 → `terrain.hooks.portalMob` → `Control.portalMob`，规则是 `portal.ts` 的 `portalSpawn`
 - 手里拿什么、加多少伤害：`types.ts` 的 `HOLDING`、`WEAPONS`；掉不掉：`heldDrop`
 
+### 末地城、鞘翅（v36）
+
+```text
+worldgen/structure/endCity.ts   20 种零件怎么拼（layEndCity）、一块的每一格（placeCity）   纯函数
+worldgen/structure/cityArt.ts   自己画的 20 种零件，和原版一样大。没有原版的才用
+entity/shulker.ts               潜影贝（Shulker）、导弹（ShulkerBullet）                  只看 MobWorld
+player/glide.ts                 滑翔时这一 tick 的速度、撞墙多疼                          纯函数
+entity/rocket.ts                烟花：能飞多久、推人的公式                                只看碰撞箱
+control/flight.ts               张开、掉耐久、撞墙、烟花推谁                              只认 Flyer，不认 Control
+control/frames.ts               展示框，按维度存                                          只看 FramesHost
+control/projectiles.ts          扔出去的东西碰到了怎么办（以前在 Control 里）
+```
+
+- 从这一版起，新功能不写进 `Control`。每样一个文件，要用到什么写成一个小接口（`FlightHost`、`FramesHost`、`ProjectilesHost`），`Control` 只负责接线
+- 鞘翅不默认只有一个人：`Flight.fly(f: Flyer)` 要传是谁在飞。以后联机，每个玩家一份 `Flyer`
+- 拼法只看零件多大，不看里面是什么。自己画的零件和原版一样大，所以没有原版数据，拼出来的城形状也一样
+- 两块叠在一起时，后放的会改变旁边楼梯的拐角，放完一块重新算一遍（`bendStairs`）
+- 末地的地形只有 128 格高，维度有 256 格，城会超过 128。区块按维度的高度建（`worldHeight`），`below_top` 这类放置规则还按地形的高度算（`genHeight`）
+- 潜影贝的碰撞箱跟着壳长，人能站在上面。`ShapeFn.solids` 把这种会挡人的生物告诉碰撞计算
+- 飞得比区块生成得快时，`Flight.waits` 让人停在原地等，速度留着。没加载的区块碰撞上当作实心，不等的话会撞死
+- 脚本事件的 `e.player`：游戏这边传 `player: true`，或者从事件的种类、`entity`、`by` 看出来（`script.ts` 的 `byPlayer`）
+
 ### 末影龙（v35）
 
 ```text
@@ -685,6 +707,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 | `tests/smithing33.test.ts` | 每种物品放得进哪一格、482 组材料做出什么、四种台子乱点 103 段、身子往哪转 12 段，和原版服务端对照；纹饰的图案和颜色，纹饰跟着盔甲走，方块侧面的贴图 |
 | `tests/end34.test.ts` | 61 座要塞怎么拼、5 座的每一格、128 座在哪、6 个生成好的区块、370 种框架摆法、12 只末影之眼逐 tick、蠹虫叫醒哪几块（12 次）往哪钻（40 次）、出生平台、回去的门，和原版服务端对照；简化的末地（v34）。在哪、生成好的区块要有原版数据才跑 |
 | `tests/dragon35.test.ts` | 25 段飞行、30 条路、24 串挨打、8 次撞方块、10 次扇翅膀、8 个种子的折跃门顺序、20 座折跃门通到哪、复活的每一步，和原版服务端对照；一整场战斗，复活到一半停下（v35）。折跃门通到哪要有原版数据才跑 |
+| `tests/city36.test.ts` | 60 座末地城怎么拼、8 座的每一格、171 个地方有没有城，潜影贝贴哪一面、开壳、开火、导弹怎么拐，16 段滑翔，9 次烟花，25 个宝箱，和原版服务端对照；鞘翅的耐久和撞墙、区块没生成时停下、展示框、潜影盒、烟花的配方（v36）。每一格和有没有城要有原版数据才跑 |
 | `tests/dragons35.test.ts` | 接到游戏里的那一层：打水晶、放水晶、爆炸、龙息、准星、折跃门、存档、v34 的存档、原版的 `DragonFight`（v35）；`tests/dragonMods35.test.ts` 是 mod 里挖不动的方块 |
 | `tests/structures32.test.ts` | 手画的模板、mod 包里的 `.nbt`、让开要塞、还不会的不造、神坛贴着地面、生物只放一次、存档、`/place` |
 | `tests/pistons.test.ts` | 462 个活塞场景逐 tick、实体的位置、每个状态推不推得动和原版服务端对照；掉落、推到一半存档、世界边界、mod 拦截（v24）。重放用的小世界在 `tests/circuitBench.ts`，和电路的测试共用 |

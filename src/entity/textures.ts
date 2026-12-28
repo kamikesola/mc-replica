@@ -66,6 +66,12 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
     g.putImageData(img, 0, 0)
     return canvas as HTMLCanvasElement
   }
+  // v36：潜影贝、导弹、鞘翅
+  if (/^entity\/(shulker\/|equipment\/wings\/)/.test(def.texture)) {
+    paintCity(def, img)
+    g.putImageData(img, 0, 0)
+    return canvas as HTMLCanvasElement
+  }
   // v33：玩家
   if (def.texture === 'entity/player/skin') {
     paintPlayer(img)
@@ -501,6 +507,50 @@ function paintGhast(def: ModelDef, set: Put, shooting: boolean): void {
     set(fx + 5, fy + 12, [70, 66, 70])
     set(fx + 10, fy + 12, [70, 66, 70])
   }
+}
+
+/** 潜影贝（v36）：紫色的壳，边上一圈深色、面上一个回字；里面一个米黄色的头，两只眼睛。导弹：白的，往边上变紫。鞘翅：灰紫的膜，一根根骨架 */
+const SHELL_RGB: Record<string, RGB> = {
+  shulker: [152, 104, 152], white: [214, 218, 220], orange: [236, 116, 22], magenta: [176, 62, 166], light_blue: [62, 170, 214], yellow: [246, 192, 40], lime: [104, 176, 28], pink: [232, 128, 160],
+  gray: [58, 62, 66], light_gray: [130, 130, 122], cyan: [22, 126, 138], purple: [110, 44, 156], blue: [48, 52, 146], brown: [108, 68, 38], green: [82, 104, 30], red: [146, 34, 32], black: [28, 28, 32]
+}
+function paintCity(def: ModelDef, img: ImageData): void {
+  const w = img.width
+  const put = (x: number, y: number, c: RGB, k = 1, a = 255) => img.data.set([Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k), a], (y * w + x) * 4)
+  if (def.texture.endsWith('/elytra')) {
+    for (const [x0, y0, x1, y1] of faceRects(def.parts[0].cubes[0]))
+      for (let y = y0; y < y1; y++)
+        for (let x = x0; x < x1; x++) {
+          const [i, j] = [x - x0, y - y0]
+          // 下边缘是圆弧，露出去的不画
+          if (y1 - y0 > 10 && x1 - x0 > 5 && j > 13 + Math.sqrt(Math.max(0, 36 - (i - 4.5) ** 2 * 1.3))) continue
+          const rib = (i * 3 + j) % 9 === 0 || i === 0
+          put(x, y, rib ? [104, 98, 124] : [146, 142, 168], 0.92 + noise(x, y) * 0.14)
+        }
+    return
+  }
+  if (def.texture.endsWith('/spark')) {
+    for (const c of def.parts[0].cubes)
+      for (const [x0, y0, x1, y1] of faceRects(c))
+        for (let y = y0; y < y1; y++)
+          for (let x = x0; x < x1; x++) {
+            const d = Math.max(Math.abs((x + 0.5 - x0) / (x1 - x0) - 0.5), Math.abs((y + 0.5 - y0) / (y1 - y0) - 0.5)) * 2
+            put(x, y, d > 0.8 ? [206, 168, 214] : d > 0.45 ? [232, 216, 236] : [255, 252, 255], 0.95 + noise(x, y) * 0.08)
+          }
+    return
+  }
+  const base = SHELL_RGB[def.texture.replace(/^entity\/shulker\/(shulker_)?/, '')] ?? SHELL_RGB.shulker
+  for (const p of def.parts)
+    for (const [x0, y0, x1, y1] of faceRects(p.cubes[0]))
+      for (let y = y0; y < y1; y++)
+        for (let x = x0; x < x1; x++) {
+          const e = Math.min(x - x0, x1 - 1 - x, y - y0, y1 - 1 - y)
+          if (p.name === 'head') put(x, y, [228, 216, 168], 0.92 + noise(x, y) * 0.12)
+          else put(x, y, base, (e === 0 ? 0.62 : e === 3 && y1 - y0 > 10 ? 0.8 : e === 1 ? 1.14 : 1) * (0.94 + noise(x >> 1, y >> 1) * 0.12))
+        }
+  // 眼睛在头朝前那一面
+  for (const [x, y] of [[7, 60], [10, 60]]) put(x, y, [40, 30, 44])
+  for (const [x, y] of [[7, 61], [10, 61]]) put(x, y, [92, 66, 98])
 }
 
 /** 蜘蛛头正面的 8 只红眼睛（两只大的、六只小的） */

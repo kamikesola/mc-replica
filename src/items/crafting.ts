@@ -9,6 +9,14 @@ function tippedArrows(grid: readonly (ItemStack | null)[]): ItemStack | null {
   return potionStack(TIPPED_ARROW, potionOf(grid[4])!, 8)
 }
 
+/** 烟花火箭（v36，原版 FireworkRocketRecipe）：一张纸 + 1..3 个火药 → 3 个，火药越多飞得越久。烟火之星还没做 */
+function rockets(grid: readonly (ItemStack | null)[]): ItemStack | null {
+  const items = grid.filter((s) => s !== null).map((s) => s.item)
+  const n = items.filter((i) => i === 'minecraft:gunpowder').length
+  if (n < 1 || n > 3 || items.length !== n + 1 || !items.includes('minecraft:paper')) return null
+  return { item: 'minecraft:firework_rocket', count: 3, ...(n > 1 ? { flight: n } : {}) }
+}
+
 /**
  * 合成格子（v10.1，原版 CraftingMenu / InventoryMenu 的合成部分 + ResultSlot）：
  *   背包里 2×2，工作台 3×3。格子里摆好东西，结果格就显示能做出什么；从结果格拿走一次，格子里每格少一个。
@@ -31,7 +39,7 @@ export class CraftingGrid {
 
   /** 现在能做出什么（结果格里显示的东西） */
   result(): ItemStack | null {
-    return tippedArrows(this.slots) ?? this.book.find(this.slots, this.width)?.result ?? null
+    return tippedArrows(this.slots) ?? rockets(this.slots) ?? this.book.find(this.slots, this.width)?.result ?? null
   }
 
   /** 点格子里的一格，见 inventory.clickSlot */

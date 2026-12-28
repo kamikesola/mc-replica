@@ -1433,6 +1433,71 @@ const CONCRETE = Object.fromEntries(
   })
 ) as Record<`${Dye}_concrete` | `${Dye}_concrete_powder`, (c: Canvas, r: () => number) => void>
 
+// ---------------------------------------------------------------- v36：末地城
+
+/** 紫珀块：四块砖，缝是深的，每块左上角亮一点 */
+function purpur(c: Canvas, r: () => number) {
+  c.fill((x, y) => {
+    const [i, j] = [x % 8, y % 8]
+    if (i === 7 || j === 7) return shade(hex(0x8d5c8d), 0.94 + r() * 0.1)
+    return shade(hex(0xa97ba9), (i === 0 || j === 0 ? 1.12 : 1) * (0.95 + r() * 0.1))
+  })
+}
+/** 紫珀柱：竖着的槽 */
+function purpurPillar(c: Canvas, r: () => number) {
+  c.fill((x) => {
+    const i = x % 5
+    return shade(hex(0xab7dab), (x === 0 || x === 15 ? 0.8 : i === 0 ? 0.84 : i === 1 ? 1.12 : 1) * (0.96 + r() * 0.07))
+  })
+}
+function purpurTop(c: Canvas, r: () => number) {
+  c.fill((x, y) => {
+    const e = Math.min(x, y, 15 - x, 15 - y)
+    return shade(hex(0xab7dab), (e === 0 ? 0.8 : e === 3 ? 0.86 : e === 1 ? 1.1 : 1) * (0.96 + r() * 0.07))
+  })
+}
+/** 末地石砖：上下错开的长砖 */
+function endStoneBricks(c: Canvas, r: () => number) {
+  c.fill((x, y) => {
+    const row = y >> 2
+    const i = (x + (row % 2) * 4) % 8
+    if (y % 4 === 3 || i === 7) return shade(hex(0xb9bd84), 0.94 + r() * 0.1)
+    return shade(hex(0xdce0a4), (y % 4 === 0 ? 1.05 : 1) * (0.94 + r() * 0.1))
+  })
+}
+/** 末地烛的杆：发白，两边有点紫 */
+function endRod(c: Canvas, r: () => number) {
+  c.fill((x) => shade(hex(x % 4 === 0 ? 0xe2cfe2 : 0xfdf8f2), 0.96 + r() * 0.06))
+}
+/** 末影箱：黑曜石的箱子，边上一圈青绿 */
+function enderChest(c: Canvas, r: () => number) {
+  c.fill((x, y) => {
+    const e = Math.min(x, y, 15 - x, 15 - y)
+    if (e === 1 && (x + y) % 3 === 0) return hex(0x2c7d6c)
+    return shade(hex(e === 0 ? 0x10161a : 0x26343a), 0.85 + r() * 0.35)
+  })
+}
+/** 潜影盒的壳：外面一圈深边，里面凹下去一块 */
+function shulkerShell(c: Canvas, r: () => number) {
+  c.fill((x, y) => {
+    const e = Math.min(x, y, 15 - x, 15 - y)
+    return shade(hex(0x986898), (e === 0 ? 0.74 : e === 3 ? 0.68 : e < 3 ? 1.1 : 0.96) * (0.95 + r() * 0.1))
+  })
+}
+/** 龙头的皮：黑灰的鳞 */
+function dragonSkin(c: Canvas, r: () => number) {
+  c.fill((x, y) => shade(hex(0x1b1a1e), ((x + (y >> 1)) % 4 === 0 ? 0.7 : 1.15) * (0.85 + r() * 0.35)))
+}
+/** 染色玻璃：一整片颜色，四边亮一点，斜着两道反光 */
+const stainedGlass = (col: number) => (c: Canvas, r: () => number) => {
+  c.fill((x, y) => {
+    const e = Math.min(x, y, 15 - x, 15 - y)
+    const streak = x + y === 9 || x + y === 10 || x + y === 21
+    return shade(mix(hex(col), [255, 255, 255], e === 0 ? 0.32 : streak ? 0.26 : 0.08), 0.98 + r() * 0.04)
+  })
+}
+const GLASS = Object.fromEntries((Object.entries(CONCRETE_COLORS) as [Dye, number][]).map(([n, col]) => [`${n}_stained_glass`, stainedGlass(col)])) as Record<`${Dye}_stained_glass`, (c: Canvas, r: () => number) => void>
+
 export const PAINTERS = {
   stone,
   deepslate,
@@ -1766,6 +1831,16 @@ export const PAINTERS = {
   chipped_anvil_top: anvilTop(1),
   damaged_anvil_top: anvilTop(2),
   ...CONCRETE,
+  // v36
+  purpur_block: purpur,
+  purpur_pillar: purpurPillar,
+  purpur_pillar_top: purpurTop,
+  end_stone_bricks: endStoneBricks,
+  end_rod: endRod,
+  ender_chest: enderChest,
+  dragon_skin: dragonSkin,
+  shulker_shell: shulkerShell,
+  ...GLASS,
   // v23
   observer_front: observerFace('front'),
   observer_back: observerFace('back'),

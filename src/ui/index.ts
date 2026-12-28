@@ -18,6 +18,7 @@ import { StationMenu, type StationKind } from '../items/station'
 import { LegacyRandomSource } from '../terrain/worldgen/random/LegacyRandomSource'
 import type { Minecart } from '../entity/cart'
 import { BREW_FUEL, BREW_TICKS, ContainerMenu, furnaceInputChanged, type BlockEntity, type BrewingEntity, type FurnaceEntity } from '../items/containers'
+import { boxLines, isBox } from '../items/shulkerBox'
 import { brew, isPotionItem, potionLines } from '../items/potions'
 import { EFFECTS } from '../player/vitals'
 import { BLOCK_OF, NAME_BY_BLOCK, parseState, propOf, withState } from '../terrain/blocks'
@@ -290,6 +291,8 @@ export default class UI {
     if (isPotionItem(st.item) && !fx.length) out.push('<div class="dim">没有效果</div>')
     if (st.trim) out.push('<div class="dim">升级：</div>', ...trimLines(st.trim).map((l) => `<div style="color:${l.color}">&nbsp;${esc(l.text)}</div>`)) // v33
     if (st.charged) out.push(`<div class="dim">上好弦了：${esc(stackName({ ...st.charged, count: 1 }))}</div>`) // v31
+    for (const l of boxLines(st, stackName)) out.push(`<div class="dim">${esc(l)}</div>`) // v36
+    if (st.item === 'minecraft:firework_rocket') out.push(`<div class="dim">飞行时间：${st.flight ?? 1}</div>`)
     const max = maxDamage(st.item)
     if (max && st.damage) out.push(`<div>耐久度 ${max - st.damage} / ${max}</div>`)
     return out.join('')
@@ -557,7 +560,8 @@ export default class UI {
         else at.unshift([x + dx, y, z + dz])
       }
     }
-    const parts = at.map(([px, py, pz]) => t.blockEntities.getOrCreate(px, py, pz, name))
+    // v36：末影箱：东西跟着人，不在方块里
+    const parts = name === 'minecraft:ender_chest' ? [this.control.enderChest] : at.map(([px, py, pz]) => t.blockEntities.getOrCreate(px, py, pz, name))
     if (parts.some((p) => !p)) return
     this.containerParts = parts as BlockEntity[]
     this.containerAt = at
@@ -578,11 +582,12 @@ export default class UI {
       'minecraft:dispenser': '发射器',
       'minecraft:dropper': '投掷器',
       'minecraft:hopper': '漏斗',
-      'minecraft:brewing_stand': '酿造台'
+      'minecraft:brewing_stand': '酿造台',
+      'minecraft:ender_chest': '末影箱'
     }
     // 木桶打开时盖子是开着的（原版 BarrelBlock 的 open 状态）
     if (name === 'minecraft:barrel') t.updateBlock(x, y, z, withState(s, { open: true }))
-    this.openInventory(2, titles[name] ?? '容器')
+    this.openInventory(2, titles[name] ?? (isBox(name) ? '潜影盒' : '容器'))
   }
 
   /** 打开箱子矿车、漏斗矿车（v25）：和箱子一样，只是箱子会自己走 */
@@ -609,6 +614,9 @@ export default class UI {
         const s = this.terrain.getBlock(x, y, z)
         const name = s === null ? '' : NAME_BY_BLOCK[BLOCK_OF[s]]
         if (!name.endsWith(this.container.kind)) return false
+      } else if (this.containerParts[i] === this.control.enderChest) {
+        const s = this.terrain.getBlock(x, y, z)
+        if (s === null || NAME_BY_BLOCK[BLOCK_OF[s]] !== 'minecraft:ender_chest') return false
       } else if (this.terrain.blockEntities.get(x, y, z) !== this.containerParts[i]) return false
       const d = (v: number, lo: number) => Math.max(lo - v, 0, v - (lo + 1))
       return Math.hypot(d(eye.x, x), d(eye.y, y), d(eye.z, z)) <= 8.5

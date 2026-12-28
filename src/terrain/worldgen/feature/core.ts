@@ -21,6 +21,8 @@ export interface WorldGenLevel {
   readonly minY: number
   /** 世界高度（主世界 384），最高的方块 y = minY + height - 1 */
   readonly height: number
+  /** 地形有多高（v36：末地 128，世界高 256）；JSON 里写“离顶多远”（below_top）看的是它。不写就是 height */
+  readonly genHeight?: number
   readonly seaLevel: number
   /** 世界种子（晶洞的噪声要用） */
   readonly seed: bigint
@@ -254,7 +256,7 @@ export function anchor(json: unknown, level: WorldGenLevel): number {
   const o = json as Record<string, number>
   if ('absolute' in o) return o.absolute
   if ('above_bottom' in o) return level.minY + o.above_bottom
-  if ('below_top' in o) return level.height - 1 + level.minY - o.below_top
+  if ('below_top' in o) return (level.genHeight ?? level.height) - 1 + level.minY - o.below_top
   throw new Error(`高度锚点 ${JSON.stringify(json)}`)
 }
 

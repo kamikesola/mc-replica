@@ -281,6 +281,19 @@ python3 tools/vanilla/make-portal-fixture.py server-extract/META-INF/versions/1.
 半分钟左右。写出 `tests/fixtures/portals28.json`。造门用的地形不存在夹具里：`PortalDump.terrain` 和测试里各有一份一样的公式，按种子现算。
 找门的场景要分两步：先 `poi` 摆门，再 `near` 去找。原版登记兴趣点是排队的，同一个任务里查不到。
 
+## 末地城、潜影贝、鞘翅、烟花（v36）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/{WeatherDump,FishDump,MachineDump,CircuitDump,BrewDump,MonsterDump,PortalDump,FortressDump,NetherDump,PiglinDump,BastionDump,SmithDump,EndDump,DragonDump,CityDump}.java
+python3 tools/vanilla/make-city-fixture.py server-extract/META-INF/versions/1.21.4/server-1.21.4.jar server-extract/libs <类目录>
+```
+
+写出 `tests/fixtures/city36.json`。环境变量 `SEED` 换一批，`WORLD` 换世界种子，`ONLY="glide rocket"` 只跑几种，`OUT` 写到别的文件，测试用 `F36=<文件>` 读它。
+
+- 怎么拼：调原版的 `EndCityPieces.startHouseTower`，把每一块的名字、位置、方向、盒子写出来
+- 每一格：真的末地，区块一个一个按顺序放。区块边上有的梯子、旗帜，原版放完又掉了（靠着的那块还没生成）。我们的留着，测试里照原版的办法去掉再比
+- 滑翔：假的玩家，每 tick 转一点头，有的段中间放烟花
+
 ## 末影龙、末影水晶、折跃门（v35）
 
 ```bash

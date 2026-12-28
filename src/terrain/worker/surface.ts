@@ -57,7 +57,7 @@ export function protoChunk(wg: Worldgen, settingsId: string, s: NoiseSettingsInf
   const H = s.height
   const minY = s.minY
   const sea = s.seaLevel
-  const blocks = new Uint16Array(16 * 16 * H)
+  const blocks = new Uint16Array(16 * 16 * s.worldHeight)
   const bidx = (lx: number, y: number, lz: number) => ((y - minY) * 16 + lz) * 16 + lx
   const wx0 = cx * 16
   const wz0 = cz * 16
@@ -201,7 +201,7 @@ export function chunkSource(wg: Worldgen, settingsId: string, s: NoiseSettingsIn
 export function generateChunk(wg: Worldgen, settingsId: string, s: NoiseSettingsInfo, cx: number, cz: number, opts: ChunkOptions = {}) {
   const mesh = opts.mesh !== false
   const t0 = performance.now()
-  const H = s.height
+  const H = s.worldHeight
   const minY = s.minY
   const src = chunkSource(wg, settingsId, s)
   const features = opts.features !== false && src.hasFeatures
@@ -487,7 +487,7 @@ function biomeTints(wg: Worldgen, cx: number, cz: number, biomeOf: (x: number, z
  */
 export function chunkFromBlocks(wg: Worldgen, settingsId: string, s: NoiseSettingsInfo, cx: number, cz: number, flat: Uint16Array) {
   const t0 = performance.now()
-  const H = s.height
+  const H = s.worldHeight
   const minY = s.minY
   const biomes = wg.biomes(settingsId)
   // 每一列最高的非空气方块（颜色取地表的生物群系）

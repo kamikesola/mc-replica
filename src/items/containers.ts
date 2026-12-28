@@ -2,6 +2,7 @@ import type { Moving } from '../terrain/piston'
 import { maxStack, type ItemStack } from './items'
 import { sameItem, withCount } from './inventory'
 import { brew, GLASS_BOTTLE, isBottle, isIngredient } from './potions'
+import { isBox } from './shulkerBox'
 import { cookingRecipe, fuelTicks, type CookingKind } from './smelting'
 
 /**
@@ -17,12 +18,14 @@ import { cookingRecipe, fuelTicks, type CookingKind } from './smelting'
  * 方块实体放在哪、什么时候 tick、怎么存，见 terrain/blockEntities.ts。
  */
 
-/** 箱子、陷阱箱、木桶：27 格；发射器、投掷器：9 格 */
+/** 箱子、陷阱箱、木桶、潜影盒、末影箱：27 格；发射器、投掷器：9 格 */
 export interface ChestEntity {
   kind: 'chest'
   items: (ItemStack | null)[]
   /** v29：还没打开过的战利品箱：哪张表、种子（64 位整数写成十进制）。第一次打开、挖掉、被漏斗碰到时才摇 */
   loot?: { table: string; seed: string }
+  /** v36：是潜影盒：里面不能再放潜影盒 */
+  box?: true
 }
 
 /**
@@ -90,12 +93,13 @@ const CHESTS = new Set(['chest', 'trapped_chest', 'barrel'])
 const DISPENSERS = new Set(['dispenser', 'dropper'])
 
 /** 能右键打开、能装东西的 */
-export const isContainer = (blockName: string) => CHESTS.has(strip(blockName)) || DISPENSERS.has(strip(blockName)) || strip(blockName) === 'hopper' || strip(blockName) === 'brewing_stand' || strip(blockName) in FURNACE_KIND
+export const isContainer = (blockName: string) => CHESTS.has(strip(blockName)) || isBox(blockName) || DISPENSERS.has(strip(blockName)) || strip(blockName) === 'hopper' || strip(blockName) === 'brewing_stand' || strip(blockName) in FURNACE_KIND
 const strip = (n: string) => n.replace(/^minecraft:/, '')
 
 /** 新放下的方块的方块实体（空的） */
 export function createBlockEntity(blockName: string): BlockEntity | null {
   const n = strip(blockName)
+  if (isBox(n)) return { kind: 'chest', items: new Array(27).fill(null), box: true }
   if (CHESTS.has(n)) return { kind: 'chest', items: new Array(27).fill(null) }
   if (DISPENSERS.has(n)) return { kind: 'chest', items: new Array(9).fill(null) }
   if (n === 'hopper') return { kind: 'hopper', items: new Array(5).fill(null), cooldown: -1 }
@@ -410,7 +414,7 @@ export class ContainerMenu {
     } else if (kind === 'brewing') {
       // 原版 BrewingStandMenu：瓶子一格只放一个
       for (let i = 0; i < 5; i++) this.slots.push({ items: parts[0].items, index: i, mayPlace: (st) => brewingAccepts(i, st.item), maxStack: i < 3 ? () => 1 : vanillaMax })
-    } else for (const p of parts) for (let i = 0; i < p.items.length; i++) this.slots.push({ items: p.items, index: i, mayPlace: anything, maxStack: vanillaMax })
+    } else for (const p of parts) for (let i = 0; i < p.items.length; i++) this.slots.push({ items: p.items, index: i, mayPlace: p.kind === 'chest' && p.box ? (st) => !isBox(st.item) : anything, maxStack: vanillaMax })
     this.size = this.slots.length
     for (let i = 9; i < 36; i++) this.slots.push({ items: inventory, index: i, mayPlace: anything, maxStack: vanillaMax })
     for (let i = 0; i < 9; i++) this.slots.push({ items: inventory, index: i, mayPlace: anything, maxStack: vanillaMax })

@@ -1,6 +1,8 @@
 /**
  * 脚本 mod（v16）：mod.json 的 script 指向一个 .js 文件，游戏加载好以后在主线程里运行一次。
  *
+ * v36：每个事件都有 e.player：是谁做的（和 mc.player 一样用），不是玩家做的是 null。以后能联机了，mc.player 就说不清是谁，所以现在就用 e.player。
+ *
  * 脚本拿到一个 mc 对象（每个 mod 一个），用它登记事件、随机刻、命令，读写世界和玩家：
  *
  *   mc.on('useBlock', (e) => { ... e.cancel() })     右键方块（在原版的“用方块”之前，cancel 就不开门、不放方块）
@@ -18,6 +20,7 @@
  *   mc.on('smith', ...)                              锻造台做好了一件：e.result 是做出来的，e.items 是用掉的三样（v33）
  *   mc.on('enderEye', ...)、mc.on('endPortal', ...)   扔末影之眼（能改往哪飞）；末地传送门要开了（v34）
  *   mc.on('dragonPhase' | 'dragonDeath' | 'dragonRespawn' | 'crystal' | 'gateway', ...)   末影龙换阶段、死了、要复活；水晶挨打；走折跃门（v35）
+ *   mc.on('glide', ...)、mc.on('itemFrame', ...)      鞘翅要张开；展示框挂、放、转、打：e.action（v36）
  *   mc.on('splash', ...)                             喷溅药水、滞留药水砸碎：e.item.potion 是哪种，cancel 就什么都没有（v26）
  *   mc.on('useCart', ...)                            右键矿车，坐上去、打开箱子之前：cancel 就不做（v25）
  *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）；刷怪笼刷的 e.spawner 是笼子的位置（v29）
@@ -66,6 +69,10 @@ export interface PlayerHandle {
   readonly food: number
   readonly mode: 'creative' | 'survival'
   readonly sneaking: boolean
+  /** v36 */
+  readonly gliding: boolean
+  readonly velocity: { x: number; y: number; z: number }
+  setVelocity(x: number, y: number, z: number): void
   /** 手上的东西（快捷栏选中的那一格），没有就是 null */
   readonly held: ItemStack | null
   setHealth(h: number): void
@@ -218,6 +225,9 @@ export interface ItemInfo {
   potion?: string
   /** v33：盔甲上的纹饰 */
   trim?: { pattern: string; material: string }
+  /** v36：潜影盒里的东西；烟花火箭几级 */
+  contents?: (ItemInfo | null)[]
+  flight?: number
 }
 
 interface Cancellable {
@@ -227,7 +237,7 @@ interface Cancellable {
 
 export type Face = 'down' | 'up' | 'north' | 'south' | 'west' | 'east'
 
-export interface ScriptEvents {
+interface EventFields {
   useBlock: Cancellable & { x: number; y: number; z: number; face: Face; block: BlockInfo; item: ItemInfo | null }
   placeBlock: Cancellable & { x: number; y: number; z: number; block: BlockInfo; item: ItemInfo | null }
   breakBlock: Cancellable & { x: number; y: number; z: number; block: BlockInfo; item: ItemInfo | null }
@@ -255,6 +265,10 @@ export interface ScriptEvents {
   crystal: Cancellable & { x: number; y: number; z: number; byPlayer: boolean; blast: boolean }
   /** v35：有东西走进折跃门：to 是那边的门，第一次走还不知道，是 null；cancel 就不走 */
   gateway: Cancellable & { x: number; y: number; z: number; to: { x: number; y: number; z: number } | null }
+  /** v36：鞘翅要张开了；cancel 就张不开 */
+  glide: Cancellable & { x: number; y: number; z: number }
+  /** v36：展示框：挂上去、放东西、转、打；item 是要放的、里面的；cancel 就不做 */
+  itemFrame: Cancellable & { x: number; y: number; z: number; face: Face; action: 'place' | 'insert' | 'rotate' | 'hit'; item: ItemInfo | null }
   /** v27：自然刷出来的怪物（刷怪蛋、/summon 不算）；v29：刷怪笼刷的也算，spawner 是笼子的位置，不是笼子刷的就是 null */
   spawn: Cancellable & { entity: string; x: number; y: number; z: number; spawner: { x: number; y: number; z: number } | null }
   /** v30：(x, y, z) 是它在哪；by 是谁打的（'minecraft:player'……），发射器射的箭是 null */
@@ -271,9 +285,18 @@ export interface ScriptEvents {
   piston: Cancellable & { x: number; y: number; z: number; face: Face; extending: boolean; blocks: (BlockInfo & { x: number; y: number; z: number })[] }
   fish: Cancellable & { x: number; y: number; z: number; items: ItemInfo[]; rod: ItemInfo; openWater: boolean }
 }
-export type EventName = keyof ScriptEvents
+export type EventName = keyof EventFields
+/** v36：每个事件都带着 player：是谁做的；不是玩家做的是 null */
+export type ScriptEvents = { [K in EventName]: EventFields[K] & { player: ScriptPlayer | null } }
 /** 事件里除了 cancel 以外的字段（游戏这边传进来的） */
-type Payload<K extends EventName> = Omit<ScriptEvents[K], 'cancelled' | 'cancel'>
+type Payload<K extends EventName> = Omit<EventFields[K], 'cancelled' | 'cancel'> & { player?: boolean }
+
+/** 只有玩家会做的 */
+const BY_PLAYER = new Set<EventName>(['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal'])
+/** 是不是玩家做的：游戏这边说了算；没说的看是哪种事件、写的是谁 */
+function byPlayer(name: EventName, p: { player?: boolean; entity?: string; by?: string | null; byPlayer?: boolean }): boolean {
+  return p.player ?? (BY_PLAYER.has(name) || p.byPlayer === true || p.entity === 'minecraft:player' || p.by === 'minecraft:player')
+}
 
 export interface CommandContext {
   reply(text: string): void
@@ -287,7 +310,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway']
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
 
 // ---------------------------------------------------------------- 工具
 
@@ -310,6 +333,8 @@ export function itemInfo(st: ItemStack | null): ItemInfo | null {
   if (st.name) out.name = st.name
   if (isPotionItem(st.item)) out.potion = st.potion ?? (st.item === 'minecraft:tipped_arrow' ? undefined : 'minecraft:water')
   if (st.trim) out.trim = { ...st.trim }
+  if (st.contents) out.contents = st.contents.map(itemInfo)
+  if (st.item === 'minecraft:firework_rocket') out.flight = st.flight ?? 1
   return out
 }
 
@@ -436,7 +461,11 @@ export class ScriptHost {
   /** 脚本出错时（mod id、出错的地方、信息）：game.ts 记到 mod 列表里 */
   onError: ((mod: string, where: string, message: string) => void) | null = null
 
+  /** 脚本看到的玩家 */
+  private readonly player: ScriptPlayer
+
   constructor(private game: GameBridge) {
+    this.player = playerApi(game)
     this.builtins()
     this.rebuildTicking()
   }
@@ -505,7 +534,7 @@ export class ScriptHost {
   emit<K extends EventName>(name: K, payload: Payload<K>): ScriptEvents[K] {
     let cancelled = false
     // 不能用 Object.assign：它会把 getter 读一次、存成固定的 false
-    const e = Object.defineProperties(payload, {
+    const e = Object.defineProperties(Object.assign(payload, { player: byPlayer(name, payload) ? this.player : null }), {
       cancelled: { get: () => cancelled, enumerable: true },
       cancel: { value: () => void (cancelled = true) }
     }) as unknown as ScriptEvents[K]
@@ -747,11 +776,11 @@ export class ScriptHost {
       'locate',
       async (args) => {
         const name = args[0] === 'structure' ? args[1] : args[0]
-        if (!name) throw new Error('用法：/locate structure <结构>，比如 stronghold、fortress、bastion_remnant')
+        if (!name) throw new Error('用法：/locate structure <结构>，比如 stronghold、end_city、fortress、bastion_remnant')
         const id = withNs(name)
         const p = g.player()
         const r = await g.locate(p.x, p.z, id)
-        if (!r) return `这个维度附近没有 ${id}（主世界有要塞 stronghold；下界有下界要塞 fortress；堡垒遗迹 bastion_remnant 要有原版数据，公开版里是哨站 demo:outpost）`
+        if (!r) return `这个维度附近没有 ${id}（主世界有要塞 stronghold；末地外面的岛上有末地城 end_city；下界有下界要塞 fortress；堡垒遗迹 bastion_remnant 要有原版数据，公开版里是哨站 demo:outpost）`
         return `最近的 ${id} 在 [${r.x}, ~, ${r.z}]，${Math.round(Math.hypot(r.x - p.x, r.z - p.z))} 格外`
       },
       { usage: 'structure <结构>', description: '找最近的结构' }
@@ -785,7 +814,7 @@ export class ScriptHost {
         const [x, y, z] = args.length >= 4 ? coords(args.slice(1, 4), p) : [p.x, p.y, p.z]
         if (kind === 'lightning_bolt') return g.strikeLightning(x, y, z, false) ? '劈了一道闪电' : '闪电被拦住了'
         if (!g.summon(kind, x, y, z, more)) throw new Error(`没有这种生物：${args[0]}`)
-        return kind === 'tnt' ? '放了一个点着的 TNT' : kind === 'end_crystal' ? '放了一个末影水晶' : kind === 'ender_dragon' ? '放了一条末影龙' : `放了一只 ${kind}`
+        return kind === 'tnt' ? '放了一个点着的 TNT' : kind === 'end_crystal' ? '放了一个末影水晶' : kind === 'ender_dragon' ? '放了一条末影龙' : kind === 'firework_rocket' ? '放了一个烟花火箭' : `放了一只 ${kind}`
       },
       { usage: '<生物|tnt|end_crystal|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]', description: '放生物、点着的 TNT，劈闪电' }
     )
@@ -797,95 +826,6 @@ export class ScriptHost {
     const mod = m.manifest.id
     const g = this.game
     const host = this
-    const player = {
-      get x() {
-        return g.player().x
-      },
-      get y() {
-        return g.player().y
-      },
-      get z() {
-        return g.player().z
-      },
-      get health() {
-        return g.player().health
-      },
-      get maxHealth() {
-        return g.player().maxHealth
-      },
-      get food() {
-        return g.player().food
-      },
-      get mode() {
-        return g.player().mode
-      },
-      get sneaking() {
-        return g.player().sneaking
-      },
-      get level() {
-        return g.player().level
-      },
-      get totalXp() {
-        return g.player().totalXp
-      },
-      giveXp(points: number) {
-        g.player().giveXp(Math.floor(num(points, '经验')))
-      },
-      giveLevels(levels: number) {
-        g.player().giveLevels(Math.floor(num(levels, '等级')))
-      },
-      enchantHeld(id: string, level = 1): string {
-        return enchantHeld(g.player(), id, Math.floor(num(level, '等级')))
-      },
-      get heldItem(): ItemInfo | null {
-        return itemInfo(g.player().held)
-      },
-      give(item: string, count = 1) {
-        giveMany(g, parseItem(item), Math.floor(num(count, '数量')))
-      },
-      // v26：药水效果
-      get effects(): EffectHandle[] {
-        return g.player().effects()
-      },
-      addEffect(id: string, ticks = 600, amplifier = 0): boolean {
-        const t = Math.floor(num(ticks, '时长'))
-        const a = Math.floor(num(amplifier, '等级'))
-        if (t !== -1 && t < 1) throw new Error(`时长要大于 0（tick），-1 是永远：${t}`)
-        if (a < 0 || a > 255) throw new Error(`等级要在 0 到 255 之间：${a}`)
-        return g.player().addEffect(effectId(id), a, t)
-      },
-      removeEffect(id: string): boolean {
-        return g.player().removeEffect(effectId(id))
-      },
-      clearEffects() {
-        g.player().removeEffect(null)
-      },
-      heal(n: number) {
-        const p = g.player()
-        if (p.health > 0) p.setHealth(p.health + num(n, '回血量'))
-      },
-      setHealth(h: number) {
-        g.player().setHealth(num(h, '生命值'))
-      },
-      consumeHeld(n = 1) {
-        g.player().consumeHeld(Math.floor(num(n, '数量')))
-      },
-      // v28
-      changeDimension(to: string, at?: { x: number; y: number; z: number }): boolean {
-        const d = parseDimension(String(to))
-        if (!d) throw new Error(`没有这个维度：${to}（overworld、nether、end）`)
-        return g.changeDimension(d, at && { x: num(at.x, 'x'), y: num(at.y, 'y'), z: num(at.z, 'z') })
-      },
-      teleport(x: number, y: number, z: number) {
-        g.player().teleport(num(x, 'x'), num(y, 'y'), num(z, 'z'))
-      },
-      message(text: unknown) {
-        g.message(String(text), 'chat')
-      },
-      actionBar(text: unknown) {
-        g.message(String(text), 'actionbar')
-      }
-    }
     const world = {
       getBlock(x: number, y: number, z: number): BlockInfo | null {
         const s = g.getBlock(Math.floor(x), Math.floor(y), Math.floor(z))
@@ -1053,11 +993,115 @@ export class ScriptHost {
       log(...args: unknown[]) {
         console.log(`[${mod}]`, ...args)
       },
-      player: Object.freeze(player),
+      player: this.player,
       world: Object.freeze(world)
     })
   }
 }
+
+/** mc.player 和事件里的 e.player（v36）：同一个东西 */
+function playerApi(g: GameBridge) {
+  return Object.freeze({
+    get x() {
+      return g.player().x
+    },
+    get y() {
+      return g.player().y
+    },
+    get z() {
+      return g.player().z
+    },
+    get health() {
+      return g.player().health
+    },
+    get maxHealth() {
+      return g.player().maxHealth
+    },
+    get food() {
+      return g.player().food
+    },
+    get mode() {
+      return g.player().mode
+    },
+    get sneaking() {
+      return g.player().sneaking
+    },
+    // v36：张着鞘翅在飞；速度（格 / tick）
+    get gliding() {
+      return g.player().gliding
+    },
+    get velocity(): { x: number; y: number; z: number } {
+      return { ...g.player().velocity }
+    },
+    setVelocity(x: number, y: number, z: number) {
+      g.player().setVelocity(num(x, 'x'), num(y, 'y'), num(z, 'z'))
+    },
+    get level() {
+      return g.player().level
+    },
+    get totalXp() {
+      return g.player().totalXp
+    },
+    giveXp(points: number) {
+      g.player().giveXp(Math.floor(num(points, '经验')))
+    },
+    giveLevels(levels: number) {
+      g.player().giveLevels(Math.floor(num(levels, '等级')))
+    },
+    enchantHeld(id: string, level = 1): string {
+      return enchantHeld(g.player(), id, Math.floor(num(level, '等级')))
+    },
+    get heldItem(): ItemInfo | null {
+      return itemInfo(g.player().held)
+    },
+    give(item: string, count = 1) {
+      giveMany(g, parseItem(item), Math.floor(num(count, '数量')))
+    },
+    // v26：药水效果
+    get effects(): EffectHandle[] {
+      return g.player().effects()
+    },
+    addEffect(id: string, ticks = 600, amplifier = 0): boolean {
+      const t = Math.floor(num(ticks, '时长'))
+      const a = Math.floor(num(amplifier, '等级'))
+      if (t !== -1 && t < 1) throw new Error(`时长要大于 0（tick），-1 是永远：${t}`)
+      if (a < 0 || a > 255) throw new Error(`等级要在 0 到 255 之间：${a}`)
+      return g.player().addEffect(effectId(id), a, t)
+    },
+    removeEffect(id: string): boolean {
+      return g.player().removeEffect(effectId(id))
+    },
+    clearEffects() {
+      g.player().removeEffect(null)
+    },
+    heal(n: number) {
+      const p = g.player()
+      if (p.health > 0) p.setHealth(p.health + num(n, '回血量'))
+    },
+    setHealth(h: number) {
+      g.player().setHealth(num(h, '生命值'))
+    },
+    consumeHeld(n = 1) {
+      g.player().consumeHeld(Math.floor(num(n, '数量')))
+    },
+    // v28
+    changeDimension(to: string, at?: { x: number; y: number; z: number }): boolean {
+      const d = parseDimension(String(to))
+      if (!d) throw new Error(`没有这个维度：${to}（overworld、nether、end）`)
+      return g.changeDimension(d, at && { x: num(at.x, 'x'), y: num(at.y, 'y'), z: num(at.z, 'z') })
+    },
+    teleport(x: number, y: number, z: number) {
+      g.player().teleport(num(x, 'x'), num(y, 'y'), num(z, 'z'))
+    },
+    message(text: unknown) {
+      g.message(String(text), 'chat')
+    },
+    actionBar(text: unknown) {
+      g.message(String(text), 'actionbar')
+    }
+  })
+}
+export type ScriptPlayer = ReturnType<typeof playerApi>
 
 const isWeather = (k: unknown): k is WeatherKind => k === 'clear' || k === 'rain' || k === 'thunder'
 

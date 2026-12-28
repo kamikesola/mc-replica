@@ -30,6 +30,24 @@ export class Figure {
   private swinging = false
   private swingTime = 0
   ticks = 0
+  /** 翅膀张成什么样（v36，原版 ElytraAnimationState）：绕 x、y、z 转多少 */
+  wings: [number, number, number] = [Math.PI / 12, 0, -Math.PI / 12]
+  prevWings: [number, number, number] = [...this.wings]
+  /** 滑了多少 tick：前 10 tick 身子慢慢趴平 */
+  glide = 0
+
+  /** 翅膀每 tick 往该有的样子靠三成：滑翔的时候越往下掉收得越紧 */
+  flap(gliding: boolean, crouching: boolean, v: Vec3): void {
+    this.glide = gliding ? this.glide + 1 : 0
+    this.prevWings = [...this.wings]
+    let to: [number, number, number] = [Math.PI / 12, 0, -Math.PI / 12]
+    if (gliding) {
+      const l = Math.hypot(v.x, v.y, v.z) || 1
+      const k = v.y < 0 ? 1 - (-v.y / l) ** 1.5 : 1
+      to = [Math.PI / 12 + (Math.PI / 9 - Math.PI / 12) * k, 0, -Math.PI / 12 + (-Math.PI / 2 + Math.PI / 12) * k]
+    } else if (crouching) to = [0.6981317, Math.PI / 36, -0.7853982]
+    for (let i = 0; i < 3; i++) this.wings[i] += (to[i] - this.wings[i]) * 0.3
+  }
 
   /** 挥手（原版 LivingEntity.swing） */
   swing(): void {

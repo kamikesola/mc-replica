@@ -2,6 +2,37 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v36 · 末地城和鞘翅
+
+文章：[docs/articles/v36-末地城和鞘翅.md](docs/articles/v36-末地城和鞘翅.md) · 日志：[docs/notes/v36-notes.md](docs/notes/v36-notes.md)
+
+**新增**
+
+- 末地城（`src/terrain/worldgen/structure/endCity.ts`）：外面的岛上才有，有的停着一条船。公开版里也有，20 种零件是自己画的（`cityArt.ts`）；装了原版数据就用原版的
+- 潜影贝（`src/entity/shulker.ts`）：贴在墙上，开壳发导弹，打中了会飘起来。关着的时候箭打不动
+- 鞘翅（`src/player/glide.ts`、`src/control/flight.ts`）：空中再按一下跳就张开。船上有一副
+- 烟花火箭：一张纸加一到三个火药。滑翔的时候用，推自己一把；站着用，飞上天
+- 潜影盒：17 种颜色，挖下来里面的东西还在。末影箱
+- 展示框、荧光展示框：能放、能转、能打下来
+- `/locate structure end_city`、`/summon shulker`、`/summon firework_rocket`
+- mod：**每个脚本事件都有 `e.player`**，是谁做的，不是玩家做的是 `null`；新事件 `glide`、`itemFrame`；`mc.player` 多了 `gliding`、`velocity`、`setVelocity`；能用同名的零件换掉末地城里的一块
+- 没有资源包时，紫珀块、末地石砖、染色玻璃、末地烛、末影箱、旗帜、各种头有了自己的样子
+- 和原版服务端对照：60 座城怎么拼，8 座的每一格，171 个地方有没有城，潜影贝、导弹、滑翔、烟花、宝箱
+
+**改动**
+
+- 投掷物、鞘翅、展示框各有自己的文件（`src/control/projectiles.ts`、`flight.ts`、`frames.ts`），不再写进 `control/index.ts`
+
+**已知问题**
+
+- 以前去过的末地区块里，城会有，潜影贝和船上的鞘翅不会补
+- 烟花没有颜色和爆炸，弩也还不能射烟花
+- 潜影盒打开的时候，盖子不会动
+- 导入的原版存档里，展示框不读
+- 比较器读不了展示框
+- 简化的末地里没有紫颂树
+- 旗帜上的图案、通关以后的字幕还没做
+
 ## v35 · 末影龙
 
 文章：[docs/articles/v35-末影龙.md](docs/articles/v35-末影龙.md) · 日志：[docs/notes/v35-notes.md](docs/notes/v35-notes.md)
@@ -29,7 +60,7 @@
 - 导入的原版存档里，还活着的龙不读，重新出来一条满血的
 - 折跃门刚开、刚有人走过时的紫色光柱没有画
 - 滞留药水的云伤不到龙
-- 末地城、通关以后的字幕还没做
+- 末地城（v36 做了）、通关以后的字幕还没做
 
 ## v34 · 要塞和末地传送门
 

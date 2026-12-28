@@ -1,0 +1,228 @@
+import type { EntityManager } from '../entity'
+import type { Arrow, ArrowTarget } from '../entity/arrow'
+import { isCartKind } from '../entity/cart'
+import type { DragonPart } from '../entity/dragon/dragon'
+import type { Mob } from '../entity/mob'
+import { mobTarget, Monster } from '../entity/monster'
+import { EffectCloud, splash, splashWater, type Drenched } from '../entity/splash'
+import { bottleXp, chicksFromEgg, type ThrownHit, type ThrownItem, type ThrownTarget, type ThrownWorld } from '../entity/thrown'
+import { itemInfo, type ScriptHost } from '../mod/script'
+import { potionColor, potionEffects, potionOf, WATER } from '../items/potions'
+import type { Vitals } from '../player/vitals'
+import type Terrain from '../terrain'
+import { BlockType, NAME_BY_STATE, propOf, withState } from '../terrain/blocks'
+import { fireState, isFire } from '../terrain/fire'
+import type { Dragons } from './dragons'
+import { rayBox } from '../entity'
+import { AABB, type ShapeFn, type Vec3 } from './physics'
+
+/**
+ * 飞着的东西砸到了会怎样（v36 从 control/index.ts 搬出来）：
+ *   火焰弹、恶魂的大火球（能打回去）、药水瓶、鸡蛋、附魔之瓶、末影珍珠、龙的火球，v36 加上潜影贝的导弹（打一下就碎）。
+ * 怎么飞在 entity/thrown.ts、entity/shulker.ts；扔出去的那一下还在 control/index.ts。
+ */
+
+type BlockHit = Exclude<ThrownHit, { target: ThrownTarget }>
+
+export interface ProjectilesHost {
+  terrain: Terrain
+  entities: EntityManager
+  dragons(): Dragons
+  scripts(): ScriptHost | null
+  shape: ShapeFn
+  block(x: number, y: number, z: number): number
+  inWater(x: number, y: number, z: number): boolean
+  /** 玩家当靶子（一直是同一个对象，用来认“谁扔的”） */
+  player: ArrowTarget & ThrownTarget
+  playerBody: object
+  dead(): boolean
+  survival(): boolean
+  vitals: Vitals
+  griefing(): boolean
+  look(): Vec3
+  /** 矿车、展示框这些 */
+  others(): (ArrowTarget & ThrownTarget)[]
+  /** 会沾上药水的 */
+  drenched(owner: ThrownItem['owner'], cloud?: boolean): Drenched[]
+  hurtPlayer(name: string, type: string, amount: number, from: { x: number; z: number } | null, by: Mob | null): boolean
+  explode(x: number, y: number, z: number, r: number, o: { fire: boolean; keepBlocks: boolean; by: string; byPlayer: boolean }): void
+  set(x: number, y: number, z: number, s: number): void
+  prime(x: number, y: number, z: number): void
+  /** 标靶亮起来 */
+  bullseye(h: BlockHit, at: Vec3, ticks: number): void
+  pearl(t: ThrownItem): void
+  swirl(x: number, y: number, z: number, color: number, burst: boolean): void
+}
+
+const mobOf = (o: unknown): Mob | null => (o as { mob?: Mob } | null)?.mob ?? null
+
+/** 准星对着的：大火球四面各放宽 1 格（原版 getPickRadius），所以不用打得很准；导弹就是它自己那么大 */
+export function pickBall(list: readonly ThrownItem[], eye: Vec3, dir: Vec3, maxDist: number): { ball: ThrownItem; dist: number } | null {
+  let best: { ball: ThrownItem; dist: number } | null = null
+  for (const t of list) {
+    if (t.removed || (t.kind !== 'fireball' && t.kind !== 'shulker_bullet')) continue
+    const { x, y, z } = t.pos
+    const d = rayBox(eye, dir, t.kind === 'fireball' ? new AABB(x - 1.5, y - 1, z - 1.5, x + 1.5, y + 2, z + 1.5) : AABB.body(t.pos, 0.3125, 0.3125))
+    if (d !== null && d <= maxDist && (!best || d < best.dist)) best = { ball: t, dist: d }
+  }
+  return best
+}
+
+export class Projectiles {
+  constructor(private readonly h: ProjectilesHost) {}
+
+  private byPlayer(t: ThrownItem): boolean {
+    return !!t.owner && t.owner === this.h.player
+  }
+
+  world(): ThrownWorld {
+    const { h } = this
+    return {
+      shape: h.shape,
+      block: h.block,
+      inWater: h.inWater,
+      targets: (t) => [...(h.dead() ? [] : [h.player]), ...h.entities.mobs.filter((m) => !m.dead).map(mobTarget), ...h.others(), ...(t?.isFire || t?.kind === 'shulker_bullet' ? [] : this.targets()), ...h.dragons().targets(t)],
+      onHit: (t, hit) => {
+        const { x, y, z } = t.pos
+        if (t.kind === 'small_fireball') this.smallFireball(hit, t)
+        if (t.kind === 'fireball') this.bigFireball(hit, t)
+        if (t.kind === 'dragon_fireball') h.dragons().fireball(t.pos, h.drenched(null, true))
+        if (t.stack) this.shatter(t, hit)
+        if (t.kind === 'ender_pearl') h.pearl(t)
+        if (!('target' in hit)) h.bullseye(hit, t.pos, 8)
+        if (t.kind === 'experience_bottle') h.entities.dropXp(x, y, z, bottleXp())
+        if (t.kind === 'egg') for (let n = chicksFromEgg(); n > 0; n--) h.entities.summonBaby('chicken', x, y, z, 0)
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- 打得到的：大火球打回去，导弹打碎
+
+  /** 准星对着的 */
+  pick(eye: Vec3, dir: Vec3, maxDist: number): { ball: ThrownItem; dist: number } | null {
+    return pickBall(this.h.entities.thrown, eye, dir, maxDist)
+  }
+
+  /** 左键 */
+  hit(t: ThrownItem): void {
+    if (t.kind === 'shulker_bullet') t.removed = true
+    else this.deflect(t, this.h.look(), this.h.player, 'minecraft:player')
+  }
+
+  private deflect(t: ThrownItem, look: Vec3 | null, owner: ThrownItem['owner'], by: string | null): void {
+    const sc = this.h.scripts()
+    if (sc?.listens('deflect') && sc.emit('deflect', { ...t.pos, by }).cancelled) return
+    t.deflect(look, owner)
+  }
+
+  /** 箭、雪球也能把大火球打回去：朝着射的人看的方向；导弹是碎掉 */
+  targets(): (ArrowTarget & ThrownTarget)[] {
+    const hit = (t: ThrownItem, owner: ThrownItem['owner']) => {
+      if (t.kind === 'shulker_bullet') return void (t.removed = true)
+      const mob = mobOf(owner)
+      const player = !!owner && owner === this.h.player
+      const a = mob && [(mob.headYaw * Math.PI) / 180, (mob.pitch * Math.PI) / 180]
+      const look = player ? this.h.look() : a ? { x: -Math.sin(a[0]) * Math.cos(a[1]), y: -Math.sin(a[1]), z: Math.cos(a[0]) * Math.cos(a[1]) } : null
+      this.deflect(t, look, owner, player ? 'minecraft:player' : mob ? `minecraft:${mob.kind}` : null)
+    }
+    return this.h.entities.thrown
+      .filter((t) => (t.kind === 'fireball' || t.kind === 'shulker_bullet') && !t.removed)
+      .map((t) => ({
+        pos: t.pos,
+        width: t.kind === 'fireball' ? 1 : 0.3125,
+        height: t.kind === 'fireball' ? 1 : 0.3125,
+        kind: t.kind,
+        hurtByArrow: (_d: number, a: Arrow) => {
+          hit(t, a.owner)
+          return false
+        },
+        hurtByThrown: (s: ThrownItem) => hit(t, s.owner)
+      }))
+  }
+
+  // ---------------------------------------------------------------- 火球
+
+  /** 火焰弹砸到东西（原版 SmallFireball）：生物着火 5 秒、掉 5 点血；方块在砸到的那一面外面点火，TNT、营火、蜡烛直接着 */
+  private smallFireball(at: ThrownHit, t: ThrownItem): void {
+    const { h } = this
+    // v29：烈焰人射的：伤害看难度，死了算它的
+    const by = mobOf(t.owner)
+    const name = by instanceof Monster ? by.name : ''
+    if ('target' in at) {
+      if (isCartKind((at.target as { kind?: string }).kind ?? '')) return
+      if (this.onDragon(at, 5, t)) return
+      const m = mobOf(at.target)
+      const v = m?.vitals ?? h.vitals
+      const before = v.fireTicks
+      if (!m && !h.survival()) return
+      v.ignite(100)
+      if (!(m ? m.hurtBy('fireball', 5, { by: name || undefined }) : h.hurtPlayer(name, 'fireball', 5, null, by))) v.fireTicks = before
+      return
+    }
+    // 生物射的，关了 mobGriefing 就不点火
+    if (by && !h.griefing()) return
+    const s = h.terrain.getBlock(at.x, at.y, at.z)
+    if (s === null) return
+    if (NAME_BY_STATE[s] === 'minecraft:tnt') return h.prime(at.x, at.y, at.z)
+    if (propOf(s, 'lit') === 'false' && propOf(s, 'waterlogged') !== 'true' && LIGHTS.test(NAME_BY_STATE[s])) h.set(at.x, at.y, at.z, withState(s, { lit: true }))
+    const [x, y, z] = [at.x + at.nx, at.y + at.ny, at.z + at.nz]
+    if (h.terrain.getBlock(x, y, z) === BlockType.air) h.set(x, y, z, fireState(h.terrain.placeWorld, x, y, z))
+  }
+
+  /** 恶魂的大火球（v30，原版 LargeFireball）：先是 6 点伤害，再炸一下、点火；关了 mobGriefing 只伤人，不炸方块也不点火 */
+  private bigFireball(at: ThrownHit, t: ThrownItem): void {
+    const { h } = this
+    if (!('target' in at) && h.terrain.getBlock(at.x, at.y, at.z) === null) return // 飞到没加载的地方了
+    const by = mobOf(t.owner)
+    const byPlayer = this.byPlayer(t)
+    const name = by instanceof Monster ? by.name : ''
+    if ('target' in at && !this.onDragon(at, 6, t) && !isCartKind((at.target as { kind?: string }).kind ?? '')) {
+      const m = mobOf(at.target)
+      if (m) m.hurtBy('fireball', 6, { byPlayer, by: name || undefined })
+      else h.hurtPlayer(name, 'fireball', 6, null, by)
+    }
+    h.explode(t.pos.x, t.pos.y, t.pos.z, t.power, { fire: h.griefing(), keepBlocks: !h.griefing(), by: name, byPlayer })
+  }
+
+  /** v35：火球打在龙、水晶、展示框上（水晶在 hurtByThrown 里已经炸了） */
+  private onDragon(at: { target: ThrownTarget }, damage: number, t: ThrownItem): boolean {
+    const o = at.target as { kind?: string; part?: DragonPart }
+    o.part?.hurt('fireball', damage, { byPlayer: this.byPlayer(t) })
+    return !!o.part || o.kind === 'end_crystal' || o.kind === 'item_frame'
+  }
+
+  // ---------------------------------------------------------------- 药水瓶
+
+  /** 砸碎了（v26，原版 ThrownPotion.onHit） */
+  shatter(t: ThrownItem, hit: ThrownHit): void {
+    const { h } = this
+    const at = { ...t.pos }
+    const effects = potionEffects(t.stack)
+    const color = potionColor(t.stack)
+    const sc = h.scripts()
+    if (sc?.listens('splash') && sc.emit('splash', { ...at, item: itemInfo(t.stack)!, player: this.byPlayer(t) }).cancelled) return
+    for (let i = 0; i < 40; i++) h.swirl(at.x, at.y, at.z, color, true)
+    const living = h.drenched(t.owner)
+    if (potionOf(t.stack) === WATER) {
+      splashWater(at, living)
+      if (!('target' in hit)) this.dowse(hit)
+      return
+    }
+    if (!effects.length) return
+    if (t.kind === 'lingering_potion') h.entities.clouds.push(new EffectCloud(at, effects, color))
+    else splash(at, effects, living, 'target' in hit ? (mobOf(hit.target) ?? (hit.target === h.player ? h.playerBody : null)) : null)
+  }
+
+  /** 水瓶砸在方块上：浇灭那一面外面的火、砸中的这一格，和四周（原版 ThrownPotion.onHitBlock → dowseFire） */
+  private dowse(at: BlockHit): void {
+    const [x, y, z] = [at.x + at.nx, at.y + at.ny, at.z + at.nz]
+    for (const [a, b, c] of [[x, y, z], [at.x, at.y, at.z], [x, y, z - 1], [x, y, z + 1], [x - 1, y, z], [x + 1, y, z]]) {
+      const s = this.h.terrain.getBlock(a, b, c)
+      if (s === null) continue
+      if (isFire(s)) this.h.set(a, b, c, BlockType.air)
+      else if (propOf(s, 'lit') === 'true' && LIGHTS.test(NAME_BY_STATE[s])) this.h.set(a, b, c, withState(s, { lit: false }))
+    }
+  }
+}
+
+const LIGHTS = /(campfire|candle|candle_cake)$/

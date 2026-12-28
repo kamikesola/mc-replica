@@ -133,6 +133,35 @@ function make(s: number): Box[] {
   if (name.endsWith('_stairs') || name.endsWith('_door')) return collisionBoxes(s).map((b) => at([b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ].map((v) => v * 16), name === 'iron_door' && p('half') === 'lower' ? 'iron_door_bottom' : own))
   if (name.endsWith('_fence')) return sides(s, [at([6, 0, 6, 10, 16, 10], own)], () => [at([7, 6, 0, 9, 9, 6], own, [0, 1, 2, 3, 4]), at([7, 12, 0, 9, 15, 6], own, [0, 1, 2, 3, 4])])
   if (name.endsWith('_pane') || name === 'iron_bars') return sides(s, [at([7, 0, 7, 9, 16, 9], own)], () => [at([7, 0, 0, 9, 16, 7], own)])
+  // v36：末地烛：底下一片，上面一根
+  if (name === 'end_rod') return aim([at([6, 0, 6, 10, 1, 10], 'end_rod'), at([7, 1, 7, 9, 16, 9], 'end_rod')], facing)
+  if (name === 'ender_chest') return turn([at([1, 0, 1, 15, 14, 15], 'ender_chest'), at([7, 7, 0, 9, 11, 1], 'light_gray_concrete')], facing)
+  // 潜影盒：底座、盖子之间一道缝
+  if (name.endsWith('shulker_box')) {
+    const t = (name === 'shulker_box' ? 'shulker_shell' : name.replace('shulker_box', 'concrete')) as TextureName
+    return aim([at([0, 0, 0, 16, 7, 16], t), at([1, 7, 1, 15, 8, 15], t, SIDE4), at([0, 8, 0, 16, 16, 16], t)], facing)
+  }
+  // 旗帜：一根杆，一块布（图案还没有）
+  if (name.endsWith('_banner')) {
+    const cloth = `${name.replace(/_(wall_)?banner$/, '')}_concrete` as TextureName
+    if (name.endsWith('wall_banner')) return turn([at([1, 13, 14, 15, 14.5, 15.5], 'planks'), at([1.5, 0, 13.5, 14.5, 13, 14], cloth)], facing)
+    const turned = ['south', 'west', 'north', 'east'][Math.round(Number(propOf(s, 'rotation') ?? 0) / 4) % 4]
+    return turn([at([7.3, 0, 7.3, 8.7, 16, 8.7], 'planks'), at([1.5, 2, 6.6, 14.5, 16, 7.1], cloth)], turned)
+  }
+  // 头：半格大的方块，墙上的贴着墙。龙头长一点，嘴往前伸
+  if (/_(skull|head)$/.test(name)) {
+    const turned = ['south', 'west', 'north', 'east'][Math.round(Number(propOf(s, 'rotation') ?? 0) / 4) % 4]
+    const wall = name.includes('_wall_')
+    const dir = wall ? facing : { south: 'north', west: 'east', north: 'south', east: 'west' }[turned]!
+    if (name.startsWith('dragon')) {
+      const y = wall ? 4 : 0
+      const z = wall ? 4 : 0
+      return turn([at([2, y, 4 + z, 14, y + 10, 12 + z], 'dragon_skin'), at([4, y, z - 4, 12, y + 4, 4 + z], 'dragon_skin'), at([4, y + 10, 8 + z, 5.5, y + 12, 11 + z], 'dragon_skin'), at([10.5, y + 10, 8 + z, 12, y + 12, 11 + z], 'dragon_skin'), at([3.5, y + 5.5, 3.9 + z, 6, y + 7, 4 + z], 'magenta_concrete', [4]), at([10, y + 5.5, 3.9 + z, 12.5, y + 7, 4 + z], 'magenta_concrete', [4])], dir)
+    }
+    const t = ({ zombie: 'green_concrete_powder', creeper: 'lime_concrete_powder', wither: 'gray_concrete', player: 'brown_concrete_powder', piglin: 'pink_concrete_powder' }[name.split('_')[0]] ?? 'light_gray_concrete_powder') as TextureName
+    const [y, z] = wall ? [4, 8] : [0, 4]
+    return turn([at([4, y, z, 12, y + 8, z + 8], t), at([5, y + 3, z - 0.05, 7, y + 5, z], 'black_concrete', [4]), at([9, y + 3, z - 0.05, 11, y + 5, z], 'black_concrete', [4])], dir)
+  }
   if (name.endsWith('_wall')) return sides(s, p('up') === 'false' ? [] : [at([4, 0, 4, 12, 16, 12], own)], (how) => [at([5, 0, 0, 11, how === 'tall' ? 16 : 14, 8], own)])
   if (name.endsWith('_fence_gate')) {
     const low = p('in_wall') === 'true' ? 3 : 0

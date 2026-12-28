@@ -15,6 +15,7 @@
   v30：加上僵尸猪灵、凋灵骷髅、岩浆怪、恶魂（除了凋灵骷髅都不看亮度，各有各的规则）
   v31：加上猪灵、猪灵蛮兵、疣猪兽、僵尸疣猪兽（猪灵和疣猪兽的规则一样：脚下不是下界疣块，不看亮度）
   v34：加上蠹虫（只从刷怪笼里刷，多亮都行）
+  v36：加上潜影贝（只在末地城里）
 """
 import json, os, queue, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
 
@@ -47,7 +48,7 @@ for m in re.finditer(r'// String (\w+)\n((?:(?!// String).)*?)putstatic\s+#\d+\s
     info = {}
     pend = []
     for l in body.splitlines():
-        f = re.search(r'// float (-?[\d.E-]+)', l)
+        f = re.search(r'// float (-?[\d.E-]+)', l) or re.search(r'fconst_(\d)', l)
         if f:
             pend.append(float(f.group(1)))
             continue
@@ -136,10 +137,11 @@ for name in sorted(creatures):
         OUT[name]['immune'] = ['minecraft:' + BLOCK_FIELD[f] for f in t['immune']]
 
 # v11.1：怪物。生成规则都是 Monster.checkMonsterSpawnRules（够暗、不是和平、脚下能站），不看方块标签；只有史莱姆自己一套（v27）
-MONSTERS = ('zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish')
+MONSTERS = ('zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish', 'shulker')
 # 蛮兵没登记过（只跟着堡垒遗迹放）：原版对没登记的一律说行
+PLACEMENT.setdefault('shulker', [None, 'a', PLACEMENT['zombie'][2], None])  # v36：只跟着末地城放
 PLACEMENT.setdefault('piglin_brute', [None, 'a', PLACEMENT['zombie'][2], None])
-RULES = {'slime': 'slime', 'blaze': 'any_light', 'zombified_piglin': 'zombified_piglin', 'magma_cube': 'any', 'ghast': 'ghast', 'piglin': 'piglin', 'hoglin': 'piglin', 'piglin_brute': 'any', 'zoglin': 'any_light', 'silverfish': 'any_light'}
+RULES = {'slime': 'slime', 'blaze': 'any_light', 'zombified_piglin': 'zombified_piglin', 'magma_cube': 'any', 'ghast': 'ghast', 'piglin': 'piglin', 'hoglin': 'piglin', 'piglin_brute': 'any', 'zoglin': 'any_light', 'silverfish': 'any_light', 'shulker': 'any'}
 assert len({PLACEMENT[m][3] for m in MONSTERS if m not in RULES}) == 1 and PLACEMENT['blaze'][3] == PLACEMENT['zoglin'][3] != PLACEMENT['zombie'][3], '怪物的生成规则不一样了'
 for name in MONSTERS:
     t, p = TYPES[name], PLACEMENT[name]

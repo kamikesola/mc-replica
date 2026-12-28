@@ -6,6 +6,8 @@ import { getSeed } from '../math/Mth'
 import type { BlockEntity } from '../../../items/containers'
 import type { Rot } from '../../turnState'
 import { parseState } from '../../blocks'
+import { cityArt } from './cityArt'
+import { END_CITY_KEEP, layEndCity, placeCity, type CityPiece } from './endCity'
 import { layFortress, placePiece, type FortressPiece } from './fortress'
 import { Jigsaw, originOf, placeJigsaw, type JigsawDef, type JigsawPiece } from './jigsaw'
 import { inside, intersects, type Box, type MadeMob, type StructureLevel, type StructureNotes } from './piece'
@@ -22,6 +24,8 @@ import { placeTemplate } from './template'
  *   结构（worldgen/structure）        是哪一种（type）、只在哪些群系里有（biomes）
  *
  * 要塞里伸得最远的一块离起点 8 个多区块。原版一个区块只看周围 8 个区块以内的起点，更远的就断在那里，这里一样。
+ *
+ * v36 有了末地城（endCity.ts）：在末地外面的岛上，贴着地面。
  *
  * 会造两类：下界要塞（fortress.ts），拼零件的（type 是 minecraft:jigsaw，jigsaw.ts；v32 起，堡垒遗迹就是）。
  * 堡垒遗迹的零件在原版数据里。没有这些数据的时候它也占着位置：抽到它、群系也合适的地方，原版没有要塞，我们也就空着
@@ -86,6 +90,8 @@ const BIOME_TAGS: Record<string, string[]> = {
   'minecraft:is_overworld': OVERWORLD,
   'minecraft:has_structure/stronghold': OVERWORLD,
   'minecraft:stronghold_biased_to': LAND,
+  'minecraft:is_end': ['the_end', 'end_highlands', 'end_midlands', 'small_end_islands', 'end_barrens'].map((b) => `minecraft:${b}`),
+  'minecraft:has_structure/end_city': ['minecraft:end_highlands', 'minecraft:end_midlands'],
   'minecraft:is_nether': NETHER,
   'minecraft:has_structure/nether_fortress': NETHER,
   'minecraft:has_structure/bastion_remnant': NETHER.filter((b) => b !== 'minecraft:basalt_deltas')
@@ -97,10 +103,12 @@ const FORTRESS = 'minecraft:fortress'
 const BASTION = 'minecraft:bastion_remnant'
 const JIGSAW = 'minecraft:jigsaw'
 const STRONGHOLD = 'minecraft:stronghold'
+const END_CITY = 'minecraft:end_city'
 const BRICKS = parseState('minecraft:nether_bricks')!
 
 const BUILTIN: Record<string, StructureDef> = {
   [STRONGHOLD]: { type: STRONGHOLD, biomes: '#minecraft:has_structure/stronghold', step: 'surface_structures', terrain_adaptation: 'bury' },
+  [END_CITY]: { type: END_CITY, biomes: '#minecraft:has_structure/end_city', step: 'surface_structures' },
   [FORTRESS]: { type: 'minecraft:fortress', biomes: '#minecraft:has_structure/nether_fortress', step: 'underground_decoration' },
   [BASTION]: { type: JIGSAW, biomes: '#minecraft:has_structure/bastion_remnant', step: 'surface_structures', start_pool: 'minecraft:bastion/starts', size: 6, start_height: { absolute: 33 }, max_distance_from_center: 80 }
 }
@@ -108,6 +116,10 @@ const BUILTIN_SETS: Record<string, StructureSetDef> = {
   'minecraft:strongholds': {
     structures: [{ structure: STRONGHOLD, weight: 1 }],
     placement: { type: 'minecraft:concentric_rings', distance: 32, spread: 3, count: 128, preferred_biomes: '#minecraft:stronghold_biased_to', salt: 0 }
+  },
+  'minecraft:end_cities': {
+    structures: [{ structure: END_CITY, weight: 1 }],
+    placement: { type: 'minecraft:random_spread', spacing: 20, separation: 11, salt: 10387313, spread_type: 'triangular' }
   },
   'minecraft:nether_complexes': {
     structures: [
@@ -150,7 +162,7 @@ export interface StructureStart {
   /** 结构的名字（minecraft:fortress，或者 mod 起的） */
   id: string
   /** 是要塞的块，还是拼起来的零件 */
-  pieces: (FortressPiece | JigsawPiece | StrongholdPiece)[]
+  pieces: (FortressPiece | JigsawPiece | StrongholdPiece | CityPiece)[]
   box: Box
   cx: number
   cz: number
@@ -206,15 +218,15 @@ export class Structures {
     biomes: readonly string[],
     private readonly biomeAt: (qx: number, qy: number, qz: number) => string,
     json: StructureData = { defs: [], sets: [] },
-    /** 公开版的简化下界：没有堡垒遗迹的零件，它的位置都改成要塞 */
-    onlyFortress = false
+    /** 公开版的简化世界：下界没有堡垒遗迹的零件，它的位置都改成要塞；末地外面的岛矮几格，末地城的门槛也低几格 */
+    private readonly lite = false
   ) {
     const minY = json.minY ?? 0
     this.minY = minY
     this.tags = json.tags ?? new Map()
     this.seaLevel = json.seaLevel ?? 63
     this.surface = json.surface
-    this.jigsaw = new Jigsaw({ pool: (id) => json.pools?.get(id), template: (id) => json.templates?.get(id), processors: (id) => json.processors?.get(id) }, minY, minY + (json.height ?? 256), minY + (json.ground ?? json.height ?? 256))
+    this.jigsaw = new Jigsaw({ pool: (id) => json.pools?.get(id), template: (id) => json.templates?.get(id) ?? cityArt(id), processors: (id) => json.processors?.get(id) }, minY, minY + (json.height ?? 256), minY + (json.ground ?? json.height ?? 256))
     const defs = new Map<string, StructureDef>(Object.entries(BUILTIN))
     for (const [id, d] of json.defs) defs.set(id, d as StructureDef)
     const biomeSet = (b: string | string[] | undefined) => new Set((typeof b === 'string' ? (b.startsWith('#') ? (BIOME_TAGS[full(b.slice(1))] ?? []) : [b]) : (b ?? [])).map(full))
@@ -222,7 +234,7 @@ export class Structures {
     const possible = new Set(biomes)
     const known = (id: string) => {
       const d = this.defs.get(full(id))
-      return !!d && (d.type === FORTRESS || d.type === STRONGHOLD || (d.type === JIGSAW && this.canBuild(d))) && [...d.allowed].some((b) => possible.has(b))
+      return !!d && (d.type === FORTRESS || d.type === STRONGHOLD || d.type === END_CITY || (d.type === JIGSAW && this.canBuild(d))) && [...d.allowed].some((b) => possible.has(b))
     }
     const sets = new Map<string, StructureSetDef>(Object.entries(BUILTIN_SETS))
     for (const [id, d] of json.sets) sets.set(id, d as StructureSetDef)
@@ -231,7 +243,7 @@ export class Structures {
       const type = full(p?.type ?? '')
       if (type === 'minecraft:random_spread') this.placements.set(full(id), p as GridPlacement)
       if (!def.structures?.some((s) => known(s.structure))) continue
-      const structures = onlyFortress ? def.structures.filter((s) => known(s.structure)) : def.structures
+      const structures = lite ? def.structures.filter((s) => known(s.structure)) : def.structures
       if (type === 'minecraft:random_spread') this.sets.push({ id, structures, grid: p as GridPlacement })
       else if (type === 'minecraft:concentric_rings') {
         const liked = biomeSet((p as { preferred_biomes?: string | string[] }).preferred_biomes)
@@ -351,6 +363,11 @@ export class Structures {
     )
   }
 
+  /** 末地城（v36）：从 (x, y, z) 往上拼 */
+  private city(r: FastLegacyRandom, x: number, y: number, z: number, rot: Rot) {
+    return layEndCity((n) => this.jigsaw.template(`minecraft:end_city/${n}`)!, x, y, z, rot, r)
+  }
+
   /** false：这里放不了；null：放得了，但是我们不会造（位置还是它的） */
   private generate(id: string, cx: number, cz: number): StructureStart | null | false {
     const d = this.defs.get(id)
@@ -361,6 +378,17 @@ export class Structures {
     if (d.type === FORTRESS) {
       if (!ok(cx * 16, 64, cz * 16)) return false
       return { id, cx, cz, ...layFortress(r, cx * 16 + 2, cz * 16 + 2) }
+    }
+    if (d.type === END_CITY) {
+      // 地板嵌在四个角里最低的那块地上；低于 60 就是岛边、空的
+      const rot = r.nextInt(4) as Rot
+      const dx = rot === 1 || rot === 2 ? -5 : 5
+      const dz = rot === 2 || rot === 3 ? -5 : 5
+      const x = cx * 16 + 7
+      const z = cz * 16 + 7
+      const top = (a: number, b: number) => (this.surface?.(a, b) ?? END_CITY_KEEP + 1) - 1
+      const y = Math.min(top(x, z), top(x, z + dz), top(x + dx, z), top(x + dx, z + dz))
+      return y >= END_CITY_KEEP - (this.lite ? 4 : 0) && ok(x, y, z) && { id, cx, cz, ...this.city(r, x, y, z, rot) }
     }
     if (d.type === STRONGHOLD) return ok(cx * 16, 0, cz * 16) ? { id, cx, cz, ...this.stronghold(cx, cz) } : false
     if (d.type === JIGSAW && this.canBuild(d)) {
@@ -404,7 +432,7 @@ export class Structures {
       const [cx, cz] = [x >> 4, z >> 4]
       const g = new FastLegacyRandom(0n)
       setLargeFeatureSeed(g, this.seed, cx, cz)
-      const s = !d ? null : d.type === FORTRESS ? { id, cx, cz, ...layFortress(g, cx * 16 + 2, cz * 16 + 2) } : d.type === STRONGHOLD ? { id, cx, cz, ...this.stronghold(cx, cz) } : d.type === JIGSAW && this.canBuild(d) ? this.jigsaw.lay(d as JigsawDef, cx, cz, g, () => true, this.surface) : null
+      const s = !d ? null : d.type === FORTRESS ? { id, cx, cz, ...layFortress(g, cx * 16 + 2, cz * 16 + 2) } : d.type === STRONGHOLD ? { id, cx, cz, ...this.stronghold(cx, cz) } : d.type === END_CITY ? { id, cx, cz, ...this.city(g, cx * 16 + 7, y, cz * 16 + 7, g.nextInt(4) as Rot) } : d.type === JIGSAW && this.canBuild(d) ? this.jigsaw.lay(d as JigsawDef, cx, cz, g, () => true, this.surface) : null
       if (!s) return null
       const start = { id, cx, cz, ...s } as StructureStart
       if (d!.type === FORTRESS) boxes = start.pieces.map((p) => p.box)
@@ -471,7 +499,7 @@ export class Structures {
       if (s.id !== last) r.setFeatureSeed(decorationSeed, index, step)
       last = s.id
       const origin = originOf(s)
-      for (const p of s.pieces) if (intersects(p.box, limit)) 'element' in p ? placeJigsaw(p, level, limit, r, origin, notes) : 'door' in p ? placeStrongholdPiece(p, level, limit, r, notes) : placePiece(p, level, limit, r, notes)
+      for (const p of s.pieces) if (intersects(p.box, limit)) 'city' in p ? placeCity(p, level, limit, r, origin, notes) : 'element' in p ? placeJigsaw(p, level, limit, r, origin, notes) : 'door' in p ? placeStrongholdPiece(p, level, limit, r, notes) : placePiece(p, level, limit, r, notes)
     }
   }
 

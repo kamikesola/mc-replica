@@ -681,6 +681,30 @@
     "knockback_resistance": 0.0
    },
    "health": 8.0
+  },
+  "shulker": {
+   "width": 1.0,
+   "height": 1.0,
+   "eyeHeight": 0.5,
+   "placement": "no_restrictions",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "any"
+   },
+   "fireImmune": true,
+   "attributes": {
+    "max_health": 30.0,
+    "movement_speed": 0.7,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 30.0
   }
  },
  "arrow": {

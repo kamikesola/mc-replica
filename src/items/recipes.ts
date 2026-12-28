@@ -1,6 +1,7 @@
 import RECIPE_DATA from './recipes.json'
 import SMITHING from './smithing.json'
 import { mergeModItemTags, modData } from '../mod/content'
+import { withCount } from './inventory'
 import type { ItemStack } from './items'
 
 /**
@@ -16,7 +17,7 @@ import type { ItemStack } from './items'
  *
  * 原料可以是一种物品（"minecraft:stick"）、一个物品标签（"#minecraft:planks"：所有木板都行）或几种物品的列表。
  *
- * 熔炉的配方在 smelting.ts，锻造台的在 smithing.ts。切石机的配方和特殊配方（烟花、地图复制、修理……）还没有。
+ * 熔炉的配方在 smelting.ts，锻造台的在 smithing.ts。切石机的配方和特殊配方（地图复制、修理……）还没有；药箭、烟花火箭在 crafting.ts。
  */
 
 type RawIngredient = string | string[]
@@ -137,7 +138,9 @@ export class RecipeBook {
 
     for (const r of this.recipes) {
       if (!this.matches(r, items, w, h, present)) continue
-      return { recipe: r, result: { ...r.result } }
+      // v36：换色的：别的都照旧（潜影盒里的东西、改过的名字）
+      const from = r.type === 'transmute' ? grid.find((st) => st && r.input.has(st.item)) : null
+      return { recipe: r, result: from ? { ...withCount(from, r.result.count), item: r.result.item } : { ...r.result } }
     }
     return null
   }

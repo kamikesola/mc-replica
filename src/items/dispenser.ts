@@ -2,6 +2,7 @@ import type { Vec3 } from '../control/physics'
 import { ignitable } from '../terrain/fire'
 import { isRail, isSlope, shapeOf } from '../terrain/rails'
 import { BlockType, NAME_BY_STATE, parseState, propOf, withState } from '../terrain/blocks'
+import { isBox } from './shulkerBox'
 import { DIR_NAMES, DIR_VEC, Dir, opposite } from '../terrain/placement'
 import { armorSlotOf } from './armor'
 import { bucketLiquid, pour, scoop } from './bucket'
@@ -57,6 +58,10 @@ export interface DispenseWorld {
   /** 这一格的方块被水冲掉了，掉东西 */
   washed(x: number, y: number, z: number, s: number): void
   container(x: number, y: number, z: number): ContainerView | null
+  /** v36：烟花火箭：从 pos 直着飞出去，不加速 */
+  rocket?(st: ItemStack, pos: Vec3, velocity: Vec3): void
+  /** v36：潜影盒放好了，把里面的东西倒进去 */
+  filled?(x: number, y: number, z: number, st: ItemStack): void
   /** 下界：水倒不出来 */
   readonly evaporates: boolean
 }
@@ -153,6 +158,21 @@ export function dispense(w: DispenseWorld, be: BlockEntity, x: number, y: number
     const up = shot.kind === 'small_fireball' ? 0 : 0.1
     use()
     w.shoot(shot.kind, one, { x: x + 0.5 + dx * far, y: y + 0.5 + dy * far + up, z: z + 0.5 + dz * far }, { x: dx, y: dy, z: dz }, shot.power, shot.uncertainty)
+    return one
+  }
+  // v36
+  if (name === 'firework_rocket' && w.rocket) {
+    use()
+    const far = 0.5000099999997474 - 0.125
+    const tri = (a: number) => a + 0.0172275 * (w.random.nextDouble() - w.random.nextDouble())
+    w.rocket(one, { x: x + 0.5 + dx * far, y: y + 0.5 + dy * far - 0.125, z: z + 0.5 + dz * far }, { x: tri(dx) * 0.5, y: tri(dy) * 0.5, z: tri(dz) * 0.5 })
+    return one
+  }
+  if (isBox(st.item)) {
+    if (front !== BlockType.air) return spitOut()
+    w.set(fx, fy, fz, parseState(`${st.item}[facing=${DIR_NAMES[w.get(fx, fy - 1, fz) === BlockType.air ? d : Dir.up]}]`)!)
+    w.filled?.(fx, fy, fz, st)
+    use()
     return one
   }
   if (name === 'tnt') {

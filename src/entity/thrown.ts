@@ -17,11 +17,13 @@ import { boxContains, clipBlocks, type ClipHit, segmentBox } from './clip'
  *
  * v35：末影龙的火球：飞法和大火球一样，打不回去；砸到东西留一团龙息（control/dragons.ts 的 fireball）。
  *
+ * v36：潜影贝的导弹也算扔出来的，可是自己会拐弯：entity/shulker.ts 的 ShulkerBullet。
+ *
  * v26：喷溅药水、滞留药水：砸碎以后的事在 entity/splash.ts。
  * v27：末影珍珠：和雪球一样飞，砸到哪人就到哪（control/index.ts 的 pearlHit）。
  */
 
-export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball' | 'fireball' | 'splash_potion' | 'lingering_potion' | 'ender_pearl' | 'dragon_fireball'
+export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball' | 'fireball' | 'splash_potion' | 'lingering_potion' | 'ender_pearl' | 'dragon_fireball' | 'shulker_bullet'
 
 /** 扔的力度、往上抬多少度、重力（原版 EggItem / SnowballItem / ExperienceBottleItem 和各自的 getDefaultGravity） */
 export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: number; size?: number }> = {
@@ -33,18 +35,21 @@ export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: 
   dragon_fireball: { speed: 1, lift: 0, gravity: 0, size: 1 },
   splash_potion: { speed: 0.5, lift: 20, gravity: 0.05 },
   lingering_potion: { speed: 0.5, lift: 20, gravity: 0.05 },
-  ender_pearl: { speed: 1.5, lift: 0, gravity: 0.03 }
+  ender_pearl: { speed: 1.5, lift: 0, gravity: 0.03 },
+  shulker_bullet: { speed: 0, lift: 0, gravity: 0, size: 0.3125 }
 }
 
 export const thrownKind = (item: string | undefined): ThrownKind | null => {
   const n = item?.replace('minecraft:', '')
-  return n && !n.endsWith('fireball') && n in THROWN ? (n as ThrownKind) : null
+  return n && !/fireball$|bullet$/.test(n) && n in THROWN ? (n as ThrownKind) : null
 }
 
 export interface ThrownTarget {
   pos: Vec3
   width: number
   height: number
+  /** v36：占的地方不是“脚下中心 + 宽高”的（潜影贝）写在这里 */
+  box?: AABB
   /** 被砸中（鸡蛋、雪球伤害是 0：不掉血，但会往后退一下） */
   hurtByThrown?(t: ThrownItem): void
 }
@@ -53,6 +58,8 @@ export interface ThrownWorld {
   shape: ShapeFn
   /** 这一点在水里吗 */
   inWater(x: number, y: number, z: number): boolean
+  /** v36：潜影贝的导弹挑方向的时候看旁边是不是空的 */
+  block?(x: number, y: number, z: number): number
   /** t：哪一个在问（v30：火球不撞火球） */
   targets(t?: ThrownItem): ThrownTarget[]
   /** 砸到东西了（在 t.pos） */
@@ -89,7 +96,7 @@ export class ThrownItem {
   }
 
   get item(): string {
-    return this.kind === 'dragon_fireball' ? 'dragon_fireball' : this.isFire ? 'minecraft:fire_charge' : `minecraft:${this.kind}`
+    return this.kind === 'dragon_fireball' || this.kind === 'shulker_bullet' ? this.kind : this.isFire ? 'minecraft:fire_charge' : `minecraft:${this.kind}`
   }
 
   /** 火球：没有重力，越飞越快 */
@@ -165,7 +172,7 @@ export class ThrownItem {
     for (const t of w.targets(this)) {
       if (t === this.owner && !this.leftOwner) continue
       const h = t.width / 2 + 0.3
-      const box = new AABB(t.pos.x - h, t.pos.y - 0.3, t.pos.z - h, t.pos.x + h, t.pos.y + t.height + 0.3, t.pos.z + h)
+      const box = t.box?.inflate(0.3, 0.3, 0.3) ?? new AABB(t.pos.x - h, t.pos.y - 0.3, t.pos.z - h, t.pos.x + h, t.pos.y + t.height + 0.3, t.pos.z + h)
       const k = boxContains(box, from) ? 0 : segmentBox(from, dx, dy, dz, box)
       if (k !== null && k < bestT) {
         bestT = k

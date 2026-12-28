@@ -154,10 +154,10 @@ function wallState(w: PlaceWorld, x: number, y: number, z: number, s: number): n
 
 // ---------------------------------------------------------------- 楼梯
 
-const isStairs = (s: number) => inTag('stairs', s)
+export const isStairs = (s: number) => inTag('stairs', s)
 
 /** 原版 StairBlock.getStairsShape */
-function stairsShape(w: PlaceWorld, x: number, y: number, z: number, s: number): string {
+export function stairsShape(w: Pick<PlaceWorld, 'get'>, x: number, y: number, z: number, s: number): string {
   const facing = dirByName(propOf(s, 'facing'))
   const half = propOf(s, 'half')
   const at = (d: Dir) => {

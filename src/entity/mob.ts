@@ -6,7 +6,7 @@ import type { ItemEntity } from '../items/entities'
 import { livingTick, type LivingWorld } from '../player/living'
 import { loadEffects, saveEffects, Vitals, type EffectsSave } from '../player/vitals'
 import type { MoveInput } from '../control/movement'
-import type { AABB, Vec3 } from '../control/physics'
+import { AABB, type Vec3 } from '../control/physics'
 import { BLOCK_OF, FLUID_KIND, FluidKind, NAME_BY_BLOCK } from '../terrain/blocks'
 import { findPath, standable, type PathNode } from './path'
 import { BABY_EYE, ENTITY_TYPES, HOLDING, isAnimalKind, type AnimalKind, type MobKind } from './types'
@@ -76,6 +76,9 @@ export interface MobSave {
   cannotBeHunted?: boolean
   /** v32：蛮兵的家 */
   home?: [number, number, number]
+  /** v36：潜影贝贴着哪一面、壳开多大 */
+  face?: number
+  peek?: number
 }
 
 /** 手里、身上的东西（v31）。armor 的顺序和玩家的一样：脚、腿、胸、头。sure：捡来的，死了一定掉、不磨损 */
@@ -197,6 +200,8 @@ export interface HurtBy {
   potion?: 'water' | 'other'
   /** v31：哪只生物打的 */
   byMob?: Mob
+  /** v36：潜影贝的导弹打的 */
+  bullet?: boolean
 }
 
 type Goal = 'panic' | 'breed' | 'tempt' | 'parent' | 'eat' | 'stroll' | null
@@ -324,6 +329,11 @@ export class Mob {
 
   get dead(): boolean {
     return this.vitals.dead
+  }
+
+  /** 占的地方（v36：潜影贝的会跟着壳长） */
+  get box(): AABB {
+    return AABB.body(this.pos, this.body.body.width, this.body.body.height)
   }
 
   get pos() {

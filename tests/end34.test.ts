@@ -339,7 +339,7 @@ test('简化的末地（公开版）：一座圆的主岛，十根黑曜石柱�
   const id = 'demo:end_lite'
   const src = chunkSource(wg, id, wg.getSettings(id))
   assert.equal(src.hasFeatures, true)
-  assert.deepEqual(wg.biomes(id).possible, ['minecraft:the_end'])
+  assert.deepEqual(wg.biomes(id).possible, ['the_end', 'end_highlands', 'end_midlands', 'small_end_islands', 'end_barrens'].map((b) => `minecraft:${b}`))
   const biome = wg.biome('minecraft:the_end')
   assert.deepEqual([biome.skyColor, biome.fogColor, biome.precipitation, biome.monsters.map((m) => m.type).join()], [0, 0xa080a0, false, 'minecraft:enderman'])
   const chunks = new Map<string, Uint16Array>()

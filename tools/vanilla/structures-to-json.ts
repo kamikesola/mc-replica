@@ -1,9 +1,9 @@
 /**
- * 把原版的结构模板（.nbt）转成 JSON（v5.2 化石；v32 起堡垒遗迹）。
+ * 把原版的结构模板（.nbt）转成 JSON（v5.2 化石；v32 起堡垒遗迹，v36 起末地城）。
  *
  *   tsx tools/vanilla/structures-to-json.ts <server.jar 或者解压出来的 data/minecraft/structure 目录> datapacks/vanilla/structure [只要这些子目录…]
  *
- * 写到 datapacks（被 git 忽略，和原版的其他数据一样留在你自己的电脑上）。不写子目录就只转我们用得到的：fossil nether_fossils bastion。
+ * 写到 datapacks（被 git 忽略，和原版的其他数据一样留在你自己的电脑上）。不写子目录就只转我们用得到的：fossil nether_fossils bastion end_city。
  * 给 jar 的时候不用先解压；官网下的 server.jar 是套着一层的，也认。
  * 输出的格式见 src/terrain/worldgen/structure/templateFile.ts 的 PackedTemplate。
  */
@@ -16,7 +16,7 @@ import { packNbt } from '../../src/terrain/worldgen/structure/templateFile'
 
 const [src, out, ...only] = process.argv.slice(2)
 if (!src || !out) throw new Error('用法：tsx tools/vanilla/structures-to-json.ts <server.jar 或 data/minecraft/structure 目录> datapacks/vanilla/structure [子目录…]')
-const wanted = only.length ? only : ['fossil', 'nether_fossils', 'bastion']
+const wanted = only.length ? only : ['fossil', 'nether_fossils', 'bastion', 'end_city']
 
 /** 名字（bastion/bridge/…，不带 .nbt）→ 内容 */
 async function fromJar(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {

@@ -125,7 +125,7 @@ export class ChunkSource {
     this.features = hasData ? new FeatureRegistry(reg) : null
     // demo: 开头的（我们自己画的哨站）只在公开版的简化世界里有，原版的世界不能多出东西来
     // 下界、末地的地形只有 128 格高，可是维度有 256 格：结构拼多高看的是维度
-    this.structures = new Structures(wg.seed, biomes.possible, (qx, qy, qz) => biomes.noiseBiome(qx, qy, qz), { defs: reg.structureDef, sets: [...reg.structureSet].filter(([id]) => !id.startsWith('demo:') || settingsId.startsWith('demo:')), pools: reg.templatePool, templates: reg.structure, processors: reg.processorList, tags: modTags('worldgen/structure'), scanBiomes: () => biomes.scanner(), minY: s.minY, height: Math.max(s.height, 256), ground: s.height, seaLevel: s.seaLevel, surface: (x, z) => this.bare(x >> 4, z >> 4).worldSurfaceWG[(z & 15) * 16 + (x & 15)] + s.minY }, settingsId === 'demo:nether_lite')
+    this.structures = new Structures(wg.seed, biomes.possible, (qx, qy, qz) => biomes.noiseBiome(qx, qy, qz), { defs: reg.structureDef, sets: [...reg.structureSet].filter(([id]) => !id.startsWith('demo:') || settingsId.startsWith('demo:')), pools: reg.templatePool, templates: reg.structure, processors: reg.processorList, tags: modTags('worldgen/structure'), scanBiomes: () => biomes.scanner(), minY: s.minY, height: Math.max(s.height, 256), ground: s.height, seaLevel: s.seaLevel, surface: (x, z) => this.bare(x >> 4, z >> 4).worldSurfaceWG[(z & 15) * 16 + (x & 15)] + s.minY }, /^demo:(nether|end)_lite$/.test(settingsId))
     if (this.features) {
       // v14：群系修改器按 id 排序依次用上（mod 往群系里加的地物）
       const modifiers = [...reg.biomeModifier].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, m]) => m as BiomeModifier)
@@ -214,7 +214,7 @@ export class ChunkSource {
     let d = this.decorations.get(k)
     if (d) return d
     const s = this.s
-    const H = s.height
+    const H = s.worldHeight
     const minY = s.minY
     const protos: Proto[] = []
     const blocks: Uint16Array[] = []
@@ -270,6 +270,7 @@ export class ChunkSource {
     const level: WorldGenLevel = {
       minY,
       height: H,
+      genHeight: s.height,
       seed: this.wg.seed,
       hasSkyLight: !/nether|end/.test(this.settingsId),
       seaLevel: s.seaLevel,

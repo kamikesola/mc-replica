@@ -65,7 +65,7 @@ const handlers: { [M in Method]: Handler<M> } = {
         allSettings: all,
         routerFields: Object.keys(settings.router),
         minY: settings.minY,
-        height: settings.height,
+        height: settings.worldHeight,
         seaLevel: settings.seaLevel,
         hasSkyLight: hasSkyLight(settingsId),
         features: chunkSource(wg, settingsId, settings).hasFeatures,
@@ -78,7 +78,7 @@ const handlers: { [M in Method]: Handler<M> } = {
   async vanillaChunk(_wg, p) {
     if (!settings) throw new Error('还没有 init')
     const mapper = new BlockMapper()
-    const d = decodeChunk(await chunkNbt(p.compression, p.data), settings.minY, settings.height, mapper)
+    const d = decodeChunk(await chunkNbt(p.compression, p.data), settings.minY, settings.worldHeight, mapper)
     if (!d.full) return [{ chunk: null, substituted: {}, unknown: {} }, []]
     const chunk = { ...chunkFromBlocks(_wg, settingsId, settings, p.cx, p.cz, d.blocks), blockEntities: d.blockEntities }
     const buffers: ArrayBufferLike[] = [chunk.tints.buffer, chunk.blocks.buffer]
@@ -88,7 +88,7 @@ const handlers: { [M in Method]: Handler<M> } = {
 
   async vanillaPortals(_wg, p) {
     if (!settings) throw new Error('还没有 init')
-    const list = portalCells(await chunkNbt(p.compression, p.data), settings.minY, settings.height)
+    const list = portalCells(await chunkNbt(p.compression, p.data), settings.minY, settings.worldHeight)
     return [list, [list.buffer]]
   },
 
@@ -128,11 +128,11 @@ const handlers: { [M in Method]: Handler<M> } = {
     const t0 = performance.now()
     // v7：先“落定”（树叶的 distance，见 settle.ts），改了哪些格子要告诉主线程
     const before = p.chunks[4].slice()
-    settleLeaves(p.chunks, settings.height)
-    settleFences(p.chunks, settings.height)
+    settleLeaves(p.chunks, settings.worldHeight)
+    settleFences(p.chunks, settings.worldHeight)
     const changes: number[] = []
     for (let i = 0; i < before.length; i++) if (before[i] !== p.chunks[4][i]) changes.push(i, p.chunks[4][i])
-    const r: Requests['light'][1] = { ...meshChunk(p.chunks, settings.height, hasSkyLight(settingsId), { greedy: p.greedy }, [p.cx * 16, settings.minY, p.cz * 16]), changes: Int32Array.from(changes), ms: 0 }
+    const r: Requests['light'][1] = { ...meshChunk(p.chunks, settings.worldHeight, hasSkyLight(settingsId), { greedy: p.greedy }, [p.cx * 16, settings.minY, p.cz * 16]), changes: Int32Array.from(changes), ms: 0 }
     // v11：区块生成时放的动物（只在主世界：下界的炽足兽我们还没做）
     if (p.spawn && settingsId.includes('overworld')) r.spawns = chunkSpawns(_wg, settingsId, settings, p.cx, p.cz, p.chunks, r.light)
     const buffers: ArrayBufferLike[] = [r.light.buffer, r.changes.buffer]
@@ -174,7 +174,7 @@ const handlers: { [M in Method]: Handler<M> } = {
   monsterSpawners(wg, p) {
     if (!settings) throw new Error('还没有 init')
     const biomes = wg.biomes(settingsId)
-    const qh = settings.height >> 2
+    const qh = settings.worldHeight >> 2
     const cells = new Uint8Array(qh * 16)
     const lists: CreatureSpawner[][] = []
     const slimy: boolean[] = [] // v27：标签 allows_surface_slime_spawns
@@ -284,10 +284,10 @@ function chunkSpawns(wg: Worldgen, settingsId: string, s: NoiseSettingsInfo, cx:
   const biomes = wg.biomes(settingsId)
   const level: SpawnLevel = {
     minY: s.minY,
-    height: s.height,
+    height: s.worldHeight,
     seaLevel: s.seaLevel,
     state: (x, y, z) => {
-      if (y < s.minY || y >= s.minY + s.height) return BlockType.air
+      if (y < s.minY || y >= s.minY + s.worldHeight) return BlockType.air
       const lx = x - cx * 16
       const lz = z - cz * 16
       return nine[(Math.floor(lz / 16) + 1) * 3 + Math.floor(lx / 16) + 1][((y - s.minY) * 16 + (lz & 15)) * 16 + (lx & 15)]

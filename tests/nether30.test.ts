@@ -4,6 +4,7 @@
  * 和原版逐个对照（tools/vanilla/make-nether-fixture.py 让原版服务端跑出来的 tests/fixtures/nether30.json）。
  * 随机数两边换成同一条“纸带”，见 monsters27.test.ts。
  */
+import { pickBall } from '../src/control/projectiles'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -524,9 +525,9 @@ test('恶魂只找高低差 4 格以内的；火球：打回去算玩家的、�
   em.tick()
   assert.equal(em.thrown.length, 1)
   // 准星不用很准：放宽 1 格
-  assert.ok(em.pickBall({ x: 1.2, y: 0.5, z: -5 }, { x: 0, y: 0, z: 1 }, 20))
-  assert.equal(em.pickBall({ x: 1.8, y: 0.5, z: -5 }, { x: 0, y: 0, z: 1 }, 20), null)
-  assert.equal(em.pickBall({ x: 0, y: 0.5, z: -5 }, { x: 0, y: 0, z: 1 }, 3), null)
+  assert.ok(pickBall(em.thrown, { x: 1.2, y: 0.5, z: -5 }, { x: 0, y: 0, z: 1 }, 20))
+  assert.equal(pickBall(em.thrown, { x: 1.8, y: 0.5, z: -5 }, { x: 0, y: 0, z: 1 }, 20), null)
+  assert.equal(pickBall(em.thrown, { x: 0, y: 0.5, z: -5 }, { x: 0, y: 0, z: 1 }, 3), null)
   ready = false
   em.tick()
   assert.equal(em.thrown.length, 0)
@@ -603,7 +604,7 @@ test('细处：恶魂的头、岩浆里的阻力、一次一只；凋灵骷髅�
   assert.equal((ball as unknown as { wet: boolean }).wet, true)
   const em = new EntityManager({ ready: () => true, world: () => w, addDrop: () => {} })
   em.thrown.push(new ThrownItem('fireball', 0, 0, 0, null))
-  assert.ok(em.pickBall({ x: 0, y: -0.8, z: -5 }, { x: 0, y: 0, z: 1 }, 20))
+  assert.ok(pickBall(em.thrown, { x: 0, y: -0.8, z: -5 }, { x: 0, y: 0, z: 1 }, 20))
 })
 
 test('没有原版战利品表时掉什么', async () => {

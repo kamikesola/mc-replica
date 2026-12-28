@@ -130,6 +130,8 @@ export default class Hud {
   private useBar = document.getElementById('useBar')!
   private fire = document.getElementById('fireOverlay')!
   private attackBar = document.getElementById('attackBar')!
+  private boss = document.getElementById('bossBar')!
+  private bossShown = -1
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -139,8 +141,30 @@ export default class Hud {
     this.g.imageSmoothingEnabled = false
   }
 
+  /** 末影龙的血条（v35，原版 BossHealthOverlay）：182 × 5，粉红的，长度跟着血走，每帧追一点 */
+  private bossBar(k: number | null): void {
+    this.boss.classList.toggle('hidden', k === null)
+    if (k === null) return void (this.bossShown = -1)
+    const was = this.bossShown
+    this.bossShown = was < 0 ? k : Math.abs(k - was) < 0.002 ? k : was + (k - was) * 0.2
+    if (this.bossShown === was) return
+    this.boss.firstElementChild!.textContent = '末影龙'
+    const g = (this.boss.lastElementChild as HTMLCanvasElement).getContext('2d')!
+    const bar = (w: number, edge: string, mid: string, light: string) => {
+      if (w <= 0) return
+      for (const [y, h, c] of [[0, 5, edge], [1, 3, mid], [1, 1, light]] as [number, number, string][]) {
+        g.fillStyle = c
+        g.fillRect(0, y, w, h)
+      }
+    }
+    g.clearRect(0, 0, W, 5)
+    bar(W, '#2c0a24', '#5a1748', '#6b2057')
+    bar(Math.ceil(this.bossShown * W), '#a01c7c', '#ec3fbc', '#ff8ade')
+  }
+
   update(): void {
     const c = this.control
+    this.bossBar(c.dragons.bar)
     const v = c.vitals
     const survival = c.mode === 'survival'
     this.canvas.classList.toggle('hidden', !survival || !c.spawned)

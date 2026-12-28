@@ -447,7 +447,7 @@ export function cubeFaces(c: Cube): { verts: [number, number, number][]; uvs: [n
     shade
   })
   // 模型空间 y 朝下，所以 DOWN 那一面（y 最小）其实是看到的顶面
-  return [
+  const all = [
     face([5, 4, 0, 1], k, p, l, q, 1),
     face([2, 3, 7, 6], l, q, m, p, 0.5),
     face([0, 4, 7, 3], j, q, k, r, 0.6),
@@ -455,4 +455,6 @@ export function cubeFaces(c: Cube): { verts: [number, number, number][]; uvs: [n
     face([5, 1, 2, 6], l, q, n, r, 0.6),
     face([4, 5, 6, 7], n, q, o, r, 0.8)
   ]
+  // v35：薄片（龙的翅膀）只留一面，不然两张贴在同一个地方
+  return h === 0 ? all.slice(0, 1) : all
 }

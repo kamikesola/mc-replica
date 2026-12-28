@@ -83,6 +83,8 @@ export class EffectCloud {
   prevRadius = 3
   age = 0
   removed = false
+  /** v35：龙息：玻璃瓶能装走 */
+  breath = false
   /** 刚沾上的：到第几 tick 才会再沾 */
   private victims = new Map<object, number>()
 

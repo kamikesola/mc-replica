@@ -588,7 +588,7 @@ for (const d of modBlocks()) {
 
 const CROP_TEXTURE = /^minecraft:(wheat|carrots|potatoes|beetroots|nether_wart|(?:attached_)?(?:melon|pumpkin)_stem)$/
 /** v22：用小盒子拼出来的方块（mesh/boxes.ts） */
-const BOXES = /^minecraft:((soul_)?lantern|chain|\w+_(stairs|fence|fence_gate|wall|pane)|iron_bars|spawner|hopper|brewing_stand|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block|nether_portal|\w+_door|end_portal_frame|end_portal)$/
+const BOXES = /^minecraft:((soul_)?lantern|chain|\w+_(stairs|fence|fence_gate|wall|pane)|iron_bars|spawner|hopper|brewing_stand|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block|nether_portal|\w+_door|end_portal_frame|end_portal|dragon_egg)$/
 // v13：没有资源包时床和梯子的画法（原版的床是方块实体，没有方块模型；梯子原来画成了十字）
 BLOCKS.forEach((info, b) => {
   const name = NAME_BY_BLOCK[b] ?? ''
@@ -613,6 +613,7 @@ BLOCKS.forEach((info, b) => {
   if (name === 'minecraft:nether_portal') Object.assign(info, { name: '下界传送门', textures: { top: 'nether_portal', side: 'nether_portal', bottom: 'nether_portal' } }) // v28
   if (name === 'minecraft:end_portal_frame') Object.assign(info, { name: '末地传送门框架', textures: { top: 'end_portal_frame_top', side: 'end_portal_frame_side', bottom: 'end_stone' } }) // v34
   if (name === 'minecraft:end_portal') Object.assign(info, { name: '末地传送门', textures: { top: 'end_portal', side: 'end_portal', bottom: 'end_portal' } })
+  if (name === 'minecraft:dragon_egg') Object.assign(info, { name: '龙蛋', textures: { top: 'dragon_egg', side: 'dragon_egg', bottom: 'dragon_egg' } }) // v35
   if (BOXES.test(name)) info.shape = 'boxes'
   // v24：正在被活塞推着走的方块，样子由 PistonRenderer 画
   if (name === 'minecraft:moving_piston') info.shape = 'none'

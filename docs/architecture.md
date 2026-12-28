@@ -238,6 +238,27 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 传送门自己刷怪：`growth.ts` 把 `nether_portal` 算进随机刻 → `terrain.hooks.portalMob` → `Control.portalMob`，规则是 `portal.ts` 的 `portalSpawn`
 - 手里拿什么、加多少伤害：`types.ts` 的 `HOLDING`、`WEAPONS`；掉不掉：`heldDrop`
 
+### 末影龙（v35）
+
+```text
+entity/dragon/graph.ts     24 个路口，A* 找路                     纯函数
+entity/dragon/phases.ts    11 个阶段：往哪飞、多快、什么时候换      只看 Dragon 和 DragonWorld
+entity/dragon/dragon.ts    飞、摆好 8 块、撞方块、挨打、死          不是 Mob
+entity/dragon/crystal.ts   末影水晶
+entity/dragon/fight.ts     放门、数水晶、开门、龙蛋、复活            只看 FightWorld
+terrain/gateway.ts         折跃门开的顺序、通到哪、出来站在哪        纯函数
+control/dragons.ts         上面这些接到游戏里，存档                  Control 每 tick 调一次
+entity/dragon/render.ts    画
+```
+
+- 龙不是 `Mob`：没有重力，不寻路，不沾药水，由 8 块拼成。准星、箭、扔的东西、爆炸认的是 `DragonPart` 和 `Crystal`，由 `Dragons.pick`、`targets`、`blast` 接进去。`targets` 给同一块的永远是同一个对象，穿透的箭靠它认得打过谁
+- `History` 记着过去 64 tick 的高度和朝向。8 块的位置、画的时候每一节脖子和尾巴，看的都是它
+- 主岛中间要一直加载着：`Terrain.keep = 5`，人离 (0, 128, 0) 192 格以内才留。没齐就不动（`Dragons.ready`）
+- 水晶和 `/summon` 的龙不跟着区块存，按维度放在 `WorldMeta.dragons` 里，战斗也在里面。没有这一项（v34 以前的存档）就当第一次来
+- 折跃门第一次有人走，才问 Worker 那边在哪（`gateway` 任务，`linkGateway`）。改哪些方块先记着，那边的区块好了才放；没放上就存盘的，当作没走过
+- 走折跃门借用换维度的那一套：`arrival = { kind: 'gateway' }`，`trySpawn` 里等区块。生物和掉落物放进 `travelers`，和传送门一样放出来
+- 不在记录里的折跃门是地形自带的，都回出生平台
+
 ### 要塞和末地传送门（v34）
 
 ```text
@@ -253,7 +274,7 @@ silverfish.ts   蠹虫：叫同伴、钻回石头里
 - 地形和结构互相要对方：要塞改地形（`beardAt`），贴着地面的结构要问地面多高（`surface`）。所以 `ChunkSource` 有两份原型：`bare` 是没让过位置的，回答“地面多高”；`proto` 是让过的，拿去盖方块。附近没有要塞时两份是同一个
 - 结构写过的格子记在 `Decoration.made` 里，邻居区块的地物不能盖掉它
 - 去末地：`Control.touchBlocks` 碰到传送门 → `fallThrough` → 这一 tick 结束时 `tickEndPortals` 换维度，不用等。`changeDimension` 的 `{ kind: 'at' }` 是去一个固定的位置，到了先 `layPlatform`
-- 回去的门：`raiseExit` 等 (0, 0) 周围的区块好了就放，一开始就开着（还没有龙）
+- 回去的门：v35 起归 `DragonFight` 管，打死龙才开
 - 星空是着色器画的（`mesh/materials.ts`），10 层随机点按不同的深浅错开，不用贴图
 - 公开版的简化末地 `demo:end_lite`：一个圆的岛，黑曜石柱用原版的算法。没有地物数据，柱子由 `ChunkSource` 直接放
 
@@ -663,6 +684,8 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 | `tests/bastion32.test.ts` | 40 座堡垒遗迹、40 座哨站、24 座随机零件怎么拼，20 座的每一格、86 个箱子的种子、307 只生物，全部方块的全部状态转三次，100 个战利品箱，和原版服务端对照。堡垒遗迹的要有原版零件才跑 |
 | `tests/smithing33.test.ts` | 每种物品放得进哪一格、482 组材料做出什么、四种台子乱点 103 段、身子往哪转 12 段，和原版服务端对照；纹饰的图案和颜色，纹饰跟着盔甲走，方块侧面的贴图 |
 | `tests/end34.test.ts` | 61 座要塞怎么拼、5 座的每一格、128 座在哪、6 个生成好的区块、370 种框架摆法、12 只末影之眼逐 tick、蠹虫叫醒哪几块（12 次）往哪钻（40 次）、出生平台、回去的门，和原版服务端对照；简化的末地（v34）。在哪、生成好的区块要有原版数据才跑 |
+| `tests/dragon35.test.ts` | 25 段飞行、30 条路、24 串挨打、8 次撞方块、10 次扇翅膀、8 个种子的折跃门顺序、20 座折跃门通到哪、复活的每一步，和原版服务端对照；一整场战斗，复活到一半停下（v35）。折跃门通到哪要有原版数据才跑 |
+| `tests/dragons35.test.ts` | 接到游戏里的那一层：打水晶、放水晶、爆炸、龙息、准星、折跃门、存档、v34 的存档、原版的 `DragonFight`（v35）；`tests/dragonMods35.test.ts` 是 mod 里挖不动的方块 |
 | `tests/structures32.test.ts` | 手画的模板、mod 包里的 `.nbt`、让开要塞、还不会的不造、神坛贴着地面、生物只放一次、存档、`/place` |
 | `tests/pistons.test.ts` | 462 个活塞场景逐 tick、实体的位置、每个状态推不推得动和原版服务端对照；掉落、推到一半存档、世界边界、mod 拦截（v24）。重放用的小世界在 `tests/circuitBench.ts`，和电路的测试共用 |
 | `tests/circuits.test.ts` | 150 个红石电路逐 tick、每个状态的信号和支撑、阳光探测器、标靶和原版服务端对照；零件掉落、红石线的点、陷阱箱（v23） |

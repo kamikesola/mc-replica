@@ -132,6 +132,7 @@ export class WorldSave {
       daylightCycle: true,
       weather: info.weather,
       rules: info.rules,
+      ...(info.dragon ? { dragons: { fight: info.dragon } } : {}),
       difficulty: (['peaceful', 'easy', 'normal', 'hard'] as const)[info.difficulty] ?? 'normal',
       vanilla: { spawn: info.spawn, dataVersion: info.dataVersion, substituted: {}, unknown: {} }
     }
@@ -156,7 +157,7 @@ export class WorldSave {
    */
   async save(
     edits: Map<string, Map<number, number>>,
-    state: { player: PlayerSave | null; dayTime: number; daylightCycle: boolean } & Partial<Pick<WorldMeta, 'mode' | 'inventory' | 'difficulty' | 'weather' | 'rules' | 'travelers'>>,
+    state: { player: PlayerSave | null; dayTime: number; daylightCycle: boolean } & Partial<Pick<WorldMeta, 'mode' | 'inventory' | 'difficulty' | 'weather' | 'rules' | 'travelers' | 'dragons'>>,
     blockEntities?: { save(key: string): [number, BlockEntity][] | undefined },
     entities?: { save(key: string): MobSave[] | undefined; strays?(key: string): MobSave[] | undefined; saveCarts?(key: string): CartSave[] | undefined; dirtyKeys(): string[] }
   ): Promise<void> {

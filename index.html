@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>mc-replica v34</title>
+    <title>mc-replica v35</title>
   </head>
   <body>
     <!-- 游戏画面（canvas）由 Core 插入到 body 里；下面是 UI，由 src/ui 控制 -->
@@ -11,7 +11,7 @@
     <!-- 菜单：没锁定鼠标时显示 -->
     <div id="menu">
       <div class="panel">
-        <h1>mc-replica <span class="ver">v34</span></h1>
+        <h1>mc-replica <span class="ver">v35</span></h1>
         <p class="sub">用 TypeScript 复刻 Minecraft Java 版 1.21.4 · 地形来自原版密度函数</p>
         <p id="worldInfo" class="info"></p>
 
@@ -92,6 +92,7 @@
     <div id="hotbarWrap"><div id="actionBar"></div><div id="slotName"></div><canvas id="vitalsHud" width="182" height="76"></canvas><div id="hotbar"></div></div>
     <div id="useBar" class="hidden"><i></i></div>
     <!-- v11：攻击冷却（准星下面的小条，原版 attack indicator） -->
+    <div id="bossBar" class="hidden"><span></span><canvas width="182" height="5"></canvas></div>
     <div id="attackBar" class="hidden"><i></i></div>
     <!-- v10.4：身上着火时屏幕下面的火光；右上角的药水效果；死亡界面 -->
     <div id="fireOverlay" class="hidden"></div>

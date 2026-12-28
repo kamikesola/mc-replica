@@ -274,6 +274,11 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `smith` | 锻造台做好了一件，东西已经拿走了（v33） | `x y z`（锻造台在哪） `items`（用掉的模板、装备、材料，没有的是 `null`） `result` | 不能 |
 | `enderEye` | 扔末影之眼，已经找到了，还没飞出去（v34） | `x y z`（往哪飞，能改） `structure`（找到的是哪种结构） | 能：不扔，也不用掉 |
 | `endPortal` | 十二只眼睛齐了，要开末地传送门了（v34） | `x y z`（正中间） | 能：不开，眼睛还在上面 |
+| `dragonPhase` | 末影龙要换阶段了（v35） | `from` `to`（`holding` 绕圈、`strafing` 吐火球、`approach` 要落地、`landing`、`scanning` 坐着看、`attacking` 吼、`flaming` 喷龙息、`takeoff`、`charging` 冲过去、`dying`、`hover`） `x y z` `health` | 能：不换，接着做原来的事。`dying` 拦不住 |
+| `dragonDeath` | 战斗里的那条龙没了，要开门了（v35；`/summon` 放的不算） | `first`（是不是第一次） `egg` `gateway`（给不给龙蛋、开不开折跃门，能改） | 能：都不给。回去的门照开 |
+| `dragonRespawn` | 门的四边摆好了水晶，要复活龙了（v35） | 没有 | 能：不复活，水晶还在 |
+| `crystal` | 末影水晶挨了一下（v35） | `x y z` `byPlayer` `blast`（是被别的爆炸炸到的，只会没了，不再炸一次） | 能：没事 |
+| `gateway` | 玩家、生物、掉落物、珍珠碰到折跃门了（v35） | `x y z`（门在哪） `to`（那边的门，第一次走还不知道，是 `null`） | 能：不走 |
 | `splash` | 喷溅药水、滞留药水砸碎了，还没起作用（v26） | `x y z`（碎在哪） `item`（`item.potion` 是哪种） | 能：没有效果，也没有药水云 |
 | `useCart` | 右键矿车，坐上去、打开箱子、加煤之前（v25） | `cart`（`type` `x` `y` `z`） `item` | 能：什么都不做 |
 | `spawn` | 要自己刷出一只怪物了（v27；刷怪蛋、`/summon`、存档里的不算） | `entity`（`'minecraft:slime'`……） `x y z` `spawner`（刷怪笼刷的是笼子的 `{ x, y, z }`，自己刷的是 `null`，v29） | 能：不刷 |
@@ -307,7 +312,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
 也可以 `ctx.reply(文字)` 回好几行。v29 起也能写成 `async` 函数，等结果出来了再显示。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
 你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`（药水写成 `potion[potion_contents=swiftness]`，带纹饰的盔甲写成 `iron_helmet[trim={pattern:rib,material:gold}]`，中间别有空格）、`/effect give <效果> [秒数或 infinite] [等级]`、`/effect clear [效果]`（v26）、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、`/dimension [overworld|nether|end] [x y z]`（v28；不写坐标就去对应的地方）、
-`/locate structure <结构>`（v29；`stronghold`（v34）、`fortress`、`bastion_remnant`、`demo:outpost`，还有 mod 的）、`/place <structure|template> <名字> [x y z] [none|clockwise_90|180|counterclockwise_90]`（v32）、`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]`、
+`/locate structure <结构>`（v29；`stronghold`（v34）、`fortress`、`bastion_remnant`、`demo:outpost`，还有 mod 的）、`/place <structure|template> <名字> [x y z] [none|clockwise_90|180|counterclockwise_90]`（v32）、`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|end_crystal|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]`、
 `/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`、`tntExplosionDropDecay`、`mobGriefing`（v27：关了以后生物不改方块）、`doMobSpawning`（v30：关了以后不自己刷怪，刷怪笼照刷）、`playersNetherPortalDefaultDelay`、`playersNetherPortalCreativeDelay`（v28：站在传送门里多少 tick 才走））。
 
 ### 世界和玩家
@@ -329,7 +334,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.world.weather`、`mc.world.setWeather(天气, tick 数?)` | 现在的天气，能写：`'clear'` `'rain'` `'thunder'`；时长不给就按原版的范围随机（v20） |
 | `mc.world.isRainingAt(x, y, z)` | 这一格淋不淋得到雨：在下雨、头顶没东西、不是下雪的地方（v20） |
 | `mc.world.strikeLightning(x, y, z, { visualOnly }?)` | 劈一道闪电；`visualOnly: true` 只有样子，不伤人不点火（v20） |
-| `mc.world.summon(生物, x, y, z, { size, carrying }?)` | 放一只生物：`pig` `cow` `sheep` `chicken` `zombie` `skeleton` `creeper` `spider`（v20），`slime` `witch` `enderman`（v27；`size` 是史莱姆多大，1..127；`carrying` 是末影人拿着的方块），`blaze`（v29），`zombified_piglin` `wither_skeleton` `magma_cube` `ghast`（v30；岩浆怪也能写 `size`），`piglin` `piglin_brute` `hoglin` `zoglin`（v31），`tnt` 是点着的 TNT（v21），`minecart` `chest_minecart` `hopper_minecart` `furnace_minecart` `tnt_minecart` 是矿车（v25） |
+| `mc.world.summon(生物, x, y, z, { size, carrying }?)` | 放一只生物：`pig` `cow` `sheep` `chicken` `zombie` `skeleton` `creeper` `spider`（v20），`slime` `witch` `enderman`（v27；`size` 是史莱姆多大，1..127；`carrying` 是末影人拿着的方块），`blaze`（v29），`zombified_piglin` `wither_skeleton` `magma_cube` `ghast`（v30；岩浆怪也能写 `size`），`piglin` `piglin_brute` `hoglin` `zoglin`（v31），`ender_dragon` 是末影龙，不归战斗管，死了不开门；`end_crystal` 是末影水晶（v35），`tnt` 是点着的 TNT（v21），`minecart` `chest_minecart` `hopper_minecart` `furnace_minecart` `tnt_minecart` 是矿车（v25） |
 | `mc.world.explode(x, y, z, 威力?, { fire }?)` | 炸一下，威力默认 4（TNT），最大 32；`fire: true` 炸完点火（v21） |
 | `mc.world.fall(x, y, z)` | 让这一格往下掉，什么方块都行（箱子里的东西会没）；是空的、是水、没加载返回 `false`（v22） |
 | `mc.world.getItems(x, y, z)` | 箱子、熔炉、漏斗……里的东西：一格一个 `item` 或 `null`；大箱子是 54 格；不是容器返回 `null`（v22） |
@@ -371,6 +376,9 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `hurt(n)` | 掉 n 点血；刚挨过打的那半秒伤不到，返回 `false` |
 | `setVelocity(x, y, z)` | 推一把（格 / tick） |
 | `remove()` | 拿走，不掉东西 |
+
+末影龙也在里面（v35），`type` 是 `minecraft:ender_dragon`：`provoke()` 让它去吐火球，`calm()` 让它回去绕圈，`hurt(n)` 算玩家打在头上，`hunting` 是正在吐火球或者冲过来。
+战斗里的那条被 `remove()` 了，算打死，会开门。
 
 例子是示例 mod 里的 `/sorry`：让 40 格以内的僵尸猪灵都消气。
 

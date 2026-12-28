@@ -72,6 +72,8 @@ function make(s: number): Box[] {
   if (name === 'nether_portal') return p('axis') === 'z' ? [at([6, 0, 0, 10, 16, 16], 'nether_portal', [0, 1])] : [at([0, 0, 6, 16, 16, 10], 'nether_portal', [4, 5])]
   // v34：薄薄一层，只有上下两面；星空在着色器里画（materials.ts）
   if (name === 'end_portal') return [at([0, 6, 0, 16, 12, 16], 'end_portal', [2, 3])]
+  // v35：龙蛋：一圈圈叠起来（原版 dragon_egg.json）
+  if (name === 'dragon_egg') return ([[6, 15, 10, 16], [5, 14, 11, 15], [4, 13, 12, 14], [3, 11, 13, 13], [2, 8, 14, 11], [1, 3, 15, 8], [2, 1, 14, 3], [3, 0, 13, 1]] as const).map(([a, y0, b, y1]) => at([a, y0, a, b, y1, b], 'dragon_egg'))
   if (name === 'end_portal_frame') {
     const base = [at([0, 0, 0, 16, 13, 16], 'end_portal_frame_side', SIDE4), at([0, 0, 0, 16, 13, 16], 'end_portal_frame_top', [3]), at([0, 0, 0, 16, 13, 16], 'end_stone', [2])]
     return p('eye') === 'true' ? [...base, at([4, 13, 4, 12, 16, 12], 'end_portal_frame_eye', [0, 1, 3, 4, 5])] : base

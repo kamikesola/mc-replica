@@ -92,6 +92,8 @@ export interface Requests {
    * cells[(qy × 4 + qz) × 4 + qx] 是 lists 的下标（qy 从世界最低处数）
    */
   monsterSpawners: [{ cx: number; cz: number }, { lists: CreatureSpawner[][]; cells: Uint8Array; slimy: boolean[]; costs: (BiomeData['spawnCosts'])[]; fortress?: StructureBoxes & { monsters: CreatureSpawner[] } }]
+  /** 主岛的折跃门通到哪（v35，见 worker/gateway.ts）；cells 四个一组：x, y, z, 状态 */
+  gateway: [{ at: [number, number, number] }, { door: [number, number, number]; cells: Int32Array }]
   /** 离 (x, z) 最近的结构（v29，/locate）；id 不写就是随便哪种，这个维度没有返回 null */
   locate: [{ x: number; z: number; id?: string }, { id: string; x: number; z: number } | null]
   /**

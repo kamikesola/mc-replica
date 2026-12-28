@@ -868,6 +868,28 @@ canvas {
   background: rgba(0, 0, 0, 0.5);
   pointer-events: none;
 }
+/* v35：末影龙的血条 */
+#bossBar {
+  position: fixed;
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+}
+#bossBar span {
+  display: block;
+  margin-bottom: 4px;
+  color: #ff6bd2;
+  font-size: 15px;
+  text-shadow: 1px 1px 0 #3a0a2c;
+}
+#bossBar canvas {
+  display: block;
+  width: min(546px, 80vw);
+  height: 15px;
+  image-rendering: pixelated;
+}
 #attackBar i,
 #useBar i {
   display: block;

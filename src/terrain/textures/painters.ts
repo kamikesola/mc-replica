@@ -1020,6 +1020,8 @@ const frameEye = (c: Canvas, r: () => number) =>
     return shade(hex(0x2f8f72), (dx + dy > 5 ? 0.7 : 1) * (0.9 + r() * 0.2))
   })
 /** 末地传送门：真正的样子（星空）在着色器里画，这张只给图标、碎屑用 */
+/** v35：龙蛋：黑的，零星几点深紫 */
+const dragonEgg = (c: Canvas, r: () => number) => c.fill(() => (r() < 0.12 ? shade(hex(0x3d1152), 0.8 + r() * 0.7) : shade(hex(0x0f0a14), 0.7 + r() * 0.7)))
 const endPortalTex = (c: Canvas, r: () => number) => c.fill(() => (r() < 0.12 ? shade(hex(0x6fc7b8), 0.4 + r() * 0.8) : shade(hex(0x07100f), 0.7 + r() * 0.6)))
 
 /** 门（v34）：一整格一张，上下两半一样 */
@@ -1729,6 +1731,7 @@ export const PAINTERS = {
   end_portal_frame_side: frameSide,
   end_portal_frame_eye: frameEye,
   end_portal: endPortalTex,
+  dragon_egg: dragonEgg,
   iron_door: ironDoor(true),
   iron_door_bottom: ironDoor(false),
   wood_door: woodDoor,

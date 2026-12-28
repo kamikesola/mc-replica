@@ -167,8 +167,9 @@ export default class Sky {
    * @param chunks    视距（区块）
    * @param w         雨、雷的程度，闪电（v20）
    * @param sight     夜视、失明（v26）
+   * @param thick     和末影龙打的时候（v35）：雾和下界一样浓
    */
-  update(dayTime: number, camera: THREE.PerspectiveCamera, chunks: number, minY: number, w: WeatherLevels = CLEAR, sight: Sight = CLEAR_SIGHT): { color: Rgb; start: number; end: number; lightmap: Uint8Array } {
+  update(dayTime: number, camera: THREE.PerspectiveCamera, chunks: number, minY: number, w: WeatherLevels = CLEAR, sight: Sight = CLEAR_SIGHT, thick = false): { color: Rgb; start: number; end: number; lightmap: Uint8Array } {
     const t = timeOfDay(dayTime)
     const R = chunks * 16
     // 光照贴图
@@ -237,7 +238,7 @@ export default class Sky {
     this.stars.material.color.setRGB(stars, stars, stars)
     this.stars.material.opacity = stars
 
-    const f = terrainFog(this.dim, R)
+    const f = terrainFog(thick ? 'nether' : this.dim, R)
     // v26：失明、黑暗：雾变黑、只看得见几格（原版 BlindnessFogFunction：开头和最后 1 秒慢慢变）
     if (sight.blind) {
       const { distance, factor, start } = sight.blind

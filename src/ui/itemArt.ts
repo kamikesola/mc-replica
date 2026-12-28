@@ -23,6 +23,8 @@ const SHAPES: Record<string, string[]> = {
   // v27
   pearl: ['................', '................', '.....kkkkkk.....', '....kmmmmmmk....', '...kmllmmmmmk...', '..kmlllmmmmddk..', '..kmllmmmmmddk..', '..kmmmmmmmmddk..', '..kmmmmmmmdddk..', '..kmmmmmmddddk..', '..kmmmmddddddk..', '...kmdddddddk...', '....kddddddk....', '.....kkkkkk.....', '................', '................'],
   ender_eye: ['................', '................', '.....kkkkkk.....', '...kkllmmmmkk...', '..kllllppmmmdk..', '..kllmmppmmmdk..', '.klllmyppymmmdk.', '.kllmmyppymmmdk.', '.kllmmyppymmmdk.', '.klmmmyppymmddk.', '..kmmmmppmmddk..', '..kmmmmppmdddk..', '...kkmmdddddk...', '.....kkkkkk.....', '................', '................'],
+  // v35：末影水晶：玻璃框里一块亮的芯，下面是石头底座
+  crystal: ['.......kk.......', '.....kkllkk.....', '...kkllllmmkk...', '..kllkkkkkkmdk..', '..kllkccwckmdk..', '..klkkcwwckkdk..', '..klkcwwcckmdk..', '..klkcwcccrmdk..', '..klkkccrrkkdk..', '..kmmkkkkkkddk..', '...kkmmmmddkk...', '.....kkmdkk.....', '....s..kk..t....', '...kssssttttk...', '...kstttttttk...', '....kkkkkkkk....'],
   lump: ['................', '................', '................', '......kkkk......', '....kkllmmkk....', '...kllllmmmmk...', '..klllmmmmmddk..', '..kllmmmkmmmdk..', '..klmmmmmmmddk..', '...kmmkmmmddk...', '...kmmmmmdddk...', '....kkddddkk....', '......kkkk......', '................', '................', '................'],
   stick: ['................', '................', '.............ss.', '............sst.', '...........sst..', '..........sst...', '.........sst....', '........sst.....', '.......sst......', '......sst.......', '.....sst........', '....sst.........', '...sst..........', '..sst...........', '..tt............', '................'],
   flint_and_steel: ['................', '................', '...kkkkk........', '..klmmmmk.......', '.klmkkkmmk......', '.kmk...kmdk.....', '.kmk....kk......', '.kmk............', '.kmmk....yyy....', '..kmdk..yffgy...', '...kk..yfffggy..', '.......yffgggy..', '........yfggy...', '.........yyy....', '................', '................'],
@@ -223,6 +225,7 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   skeleton_skull: ['skull', ['#e4e4e4', '#c4c4c4', '#969696', '#3e3e3e'], { w: '#2a2a2a', y: '#4a4a4a' }],
   zombie_head: ['skull', ['#78a85c', '#5c8c48', '#446a34', '#1e3416'], { w: '#101010', y: '#33502a' }],
   creeper_head: ['skull', ['#86d070', '#58a848', '#3c7c30', '#183c12'], { w: '#101010', y: '#101010' }],
+  end_crystal: ['crystal', ['#f4ecff', '#d2bdf2', '#a58ccc', '#4e3a72'], { c: '#ee6fd0', w: '#ffffff', r: '#b83a9c', s: '#6a6870', t: '#46444c' }], // v35
   ender_pearl: ['pearl', ['#9ff0dc', '#2f8a7c', '#14504a', '#062522']],
   ender_eye: ['ender_eye', ['#b9e8a0', '#6fb07a', '#2f7a5c', '#0b2f28'], { p: '#0c1614', y: '#e4f58a' }],
   bone: ['bone', ['#f4f1e2', '#d2ccb4', '#a8a288', '#5e5a48']],

@@ -5,6 +5,7 @@ import type { XpSave } from '../player/xp'
 import type { WeatherSave } from '../weather/cycle'
 import type { Dimension } from '../sky/formulas'
 import type { Traveler } from '../control/travel'
+import type { DragonsSave } from '../control/dragons'
 /**
  * 存档的存储（v8）：浏览器里是 IndexedDB，测试里是内存。
  *
@@ -59,6 +60,8 @@ export interface WorldMeta {
   dimension?: Dimension
   /** 走进传送门、等着在那边出来的生物（v28，见 control/travel.ts） */
   travelers?: Traveler[]
+  /** 末影龙的战斗、末影水晶（v35，见 control/dragons.ts）；没有就是还没去过末地 */
+  dragons?: DragonsSave
   created: number
   lastPlayed: number
   /** generated：我们自己生成的；vanilla：导入的原版存档（没存的区块按它的种子生成） */

@@ -25,6 +25,7 @@ import { LightningRenderer, RainRenderer } from './weather/render'
 import { IdbStore, MemoryStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
 import { ArrowRenderer, CartRenderer, ExplosionFx, FallingRenderer, HookRenderer, MobRenderer, OrbRenderer, PistonRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
+import { DragonRenderer } from './entity/dragon/render'
 import { PlayerRenderer } from './entity/playerRender'
 import { WorldSave } from './save/WorldSave'
 import { type Dimension, dimensionOf } from './save/dimension'
@@ -100,6 +101,7 @@ async function start() {
     // v28：原版存档的出生点总在主世界
     control.spawnDimension = meta!.vanilla ? 'overworld' : dimensionOf(meta!.settings)
     control.travelers = meta!.travelers ?? []
+    control.dragons.load(meta!.dragons) // v35
     terrain.dayTime = meta!.dayTime
     terrain.daylightCycle = meta!.daylightCycle
     // v10：游戏模式、背包
@@ -143,7 +145,7 @@ function write(): Promise<void> {
   const w = terrain.world!
   // v22：还在半空的沙子先落地（它既不在世界里也不存）
   control.entities.settle()
-  return w.save(terrain.edits, { player: control.saveState, dayTime: terrain.dayTime, daylightCycle: terrain.daylightCycle, mode: control.mode, inventory: control.inventory.toJSON(), difficulty: control.difficulty, travelers: control.travelers, ...control.weatherSave }, terrain.blockEntities, control.entities)
+  return w.save(terrain.edits, { player: control.saveState, dayTime: terrain.dayTime, daylightCycle: terrain.daylightCycle, mode: control.mode, inventory: control.inventory.toJSON(), difficulty: control.difficulty, travelers: control.travelers, dragons: control.dragons.toJSON(), ...control.weatherSave }, terrain.blockEntities, control.entities)
 }
 
 /**
@@ -200,6 +202,9 @@ const arrows = new ArrowRenderer(core.scene, terrain)
 // v33：第三人称的自己；背包里的人像也用 mobs 的贴图
 const self = new PlayerRenderer(core.scene, terrain, mobs)
 ui.mobs = mobs
+// v35：末影龙、末影水晶
+const dragons = new DragonRenderer(core.scene, terrain, mobs)
+control.dragons.onBreath = (x, y, z, vx, vy, vz) => swirls.drift(x, y, z, 0xc44fd6, vx * 11, vy * 11, vz * 11)
 const explosions = new ExplosionFx(core.scene)
 control.onExplode = (x, y, z, r) => explosions.add(x, y, z, r)
 // v18：经验球、扔出去的东西、小心心
@@ -248,12 +253,13 @@ const clock = new THREE.Clock()
   // 天空、光照贴图、雾（v6）
   refreshBiomeColors(performance.now())
   const levels = terrain.weather.levels(control.partialTick)
-  const f = sky.update(terrain.renderTime(control.partialTick), camera, terrain.distance, terrain.info?.minY ?? -64, levels, control.sight)
+  const f = sky.update(terrain.renderTime(control.partialTick), camera, terrain.distance, terrain.info?.minY ?? -64, levels, control.sight, control.dragons.bar !== null)
   // v10：地上的物品、挖方块的裂纹
   items.update(control.drops, control.partialTick, f.lightmap)
   mobs.update(control.entities.mobs, control.partialTick, f.lightmap)
   mobs.updateCages(terrain.cages, control.feet, terrain.gameTick, control.partialTick, f.lightmap)
   self.update(control, control.partialTick, f.lightmap)
+  dragons.update(control.dragons.list, control.dragons.crystals, control.partialTick, f.lightmap, () => control.dragons.podium)
   arrows.update(control.entities.arrows, control.partialTick, f.lightmap)
   explosions.update(dt * 20)
   orbs.update(control.entities.orbs, control.partialTick, f.lightmap)

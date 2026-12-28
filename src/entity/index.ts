@@ -728,7 +728,7 @@ export function gearDrops(m: Mob, random: () => number): ItemStack[] {
 }
 
 /** 射线和盒子求交（slab 法），返回距离；起点在盒子里返回 0 */
-function rayBox(o: Vec3, d: Vec3, b: AABB): number | null {
+export function rayBox(o: Vec3, d: Vec3, b: AABB): number | null {
   let t0 = 0
   let t1 = Infinity
   for (const [oa, da, lo, hi] of [

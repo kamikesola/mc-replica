@@ -19,6 +19,7 @@ import { chunkFromBlocks, chunkSource, generateChunk, meshChunk } from './surfac
 import { assembleTask, decorateTask, decorationBuffers, protoBuffers, protoTask } from './tasks'
 import { chunkNbt, decodeChunk, portalCells } from '../../save/anvil'
 import { BlockMapper } from '../../save/blockMap'
+import { linkGateway } from './gateway'
 import { structureBoxes } from '../worldgen/structure/structures'
 import { settleFences, settleLeaves } from '../worldgen/feature/settle'
 import { gaussianSampleRgb } from '../../sky/formulas'
@@ -204,6 +205,12 @@ const handlers: { [M in Method]: Handler<M> } = {
   locate(wg, p) {
     if (!settings) throw new Error('还没有 init')
     return [chunkSource(wg, settingsId, settings).structures.nearest(p.x, p.z, p.id), []]
+  },
+
+  gateway(wg, p) {
+    if (!settings) throw new Error('还没有 init')
+    const r = linkGateway(chunkSource(wg, settingsId, settings), settings, p.at)
+    return [r, [r.cells.buffer]]
   },
 
   build(wg, p) {

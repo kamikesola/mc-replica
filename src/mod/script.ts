@@ -17,6 +17,7 @@
  *   mc.on('brew', ...)                               酿造台酿好了：e.bottles 是三个瓶子（v26）
  *   mc.on('smith', ...)                              锻造台做好了一件：e.result 是做出来的，e.items 是用掉的三样（v33）
  *   mc.on('enderEye', ...)、mc.on('endPortal', ...)   扔末影之眼（能改往哪飞）；末地传送门要开了（v34）
+ *   mc.on('dragonPhase' | 'dragonDeath' | 'dragonRespawn' | 'crystal' | 'gateway', ...)   末影龙换阶段、死了、要复活；水晶挨打；走折跃门（v35）
  *   mc.on('splash', ...)                             喷溅药水、滞留药水砸碎：e.item.potion 是哪种，cancel 就什么都没有（v26）
  *   mc.on('useCart', ...)                            右键矿车，坐上去、打开箱子之前：cancel 就不做（v25）
  *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）；刷怪笼刷的 e.spawner 是笼子的位置（v29）
@@ -244,6 +245,16 @@ export interface ScriptEvents {
   enderEye: Cancellable & { x: number; y: number; z: number; structure: string }
   /** v34：十二只眼睛齐了，要开末地传送门：x、y、z 是正中间；cancel 就不开（眼睛还是放上去了） */
   endPortal: Cancellable & { x: number; y: number; z: number }
+  /** v35：末影龙要换阶段了（holding、strafing、approach、landing、takeoff、flaming、scanning、attacking、charging、dying、hover）；cancel 就不换（dying 拦不住） */
+  dragonPhase: Cancellable & { from: string; to: string; x: number; y: number; z: number; health: number }
+  /** v35：战斗里的那条龙没了，要开门了：first 是不是第一次；egg、gateway 能改，cancel 就都不给（回去的门照开） */
+  dragonDeath: Cancellable & { first: boolean; egg: boolean; gateway: boolean }
+  /** v35：四个水晶摆好了，要复活末影龙；cancel 就不复活 */
+  dragonRespawn: Cancellable & Record<never, never>
+  /** v35：末影水晶挨了一下：blast 是被别的爆炸炸到的（只会没了，不再炸）；cancel 就没事 */
+  crystal: Cancellable & { x: number; y: number; z: number; byPlayer: boolean; blast: boolean }
+  /** v35：有东西走进折跃门：to 是那边的门，第一次走还不知道，是 null；cancel 就不走 */
+  gateway: Cancellable & { x: number; y: number; z: number; to: { x: number; y: number; z: number } | null }
   /** v27：自然刷出来的怪物（刷怪蛋、/summon 不算）；v29：刷怪笼刷的也算，spawner 是笼子的位置，不是笼子刷的就是 null */
   spawn: Cancellable & { entity: string; x: number; y: number; z: number; spawner: { x: number; y: number; z: number } | null }
   /** v30：(x, y, z) 是它在哪；by 是谁打的（'minecraft:player'……），发射器射的箭是 null */
@@ -276,7 +287,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter']
+const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway']
 
 // ---------------------------------------------------------------- 工具
 
@@ -767,16 +778,16 @@ export class ScriptHost {
       'summon',
       (args) => {
         const kind = (args[0] ?? '').replace('minecraft:', '')
-        if (!kind || ![1, 4, 5].includes(args.length)) throw new Error('用法：/summon <生物|矿车|tnt|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]')
+        if (!kind || ![1, 4, 5].includes(args.length)) throw new Error('用法：/summon <生物|矿车|tnt|end_crystal|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]')
         const p = g.player()
         const more = args.length < 5 ? {} : kind === 'slime' || kind === 'magma_cube' ? { size: slimeSize(args[4]) } : kind === 'enderman' ? { carrying: stateFrom(args[4]) } : null
         if (!more) throw new Error(`${kind} 后面没有别的可写`)
         const [x, y, z] = args.length >= 4 ? coords(args.slice(1, 4), p) : [p.x, p.y, p.z]
         if (kind === 'lightning_bolt') return g.strikeLightning(x, y, z, false) ? '劈了一道闪电' : '闪电被拦住了'
         if (!g.summon(kind, x, y, z, more)) throw new Error(`没有这种生物：${args[0]}`)
-        return kind === 'tnt' ? '放了一个点着的 TNT' : `放了一只 ${kind}`
+        return kind === 'tnt' ? '放了一个点着的 TNT' : kind === 'end_crystal' ? '放了一个末影水晶' : kind === 'ender_dragon' ? '放了一条末影龙' : `放了一只 ${kind}`
       },
-      { usage: '<生物|tnt|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]', description: '放生物、点着的 TNT，劈闪电' }
+      { usage: '<生物|tnt|end_crystal|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]', description: '放生物、点着的 TNT，劈闪电' }
     )
   }
 

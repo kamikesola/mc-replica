@@ -1,6 +1,10 @@
 import * as THREE from 'three'
 import type { PlayerSave, RespawnPoint } from '../save/store'
-import { END_PORTAL, END_SPAWN, complete, emptyFrame, platform, podium, podiumSpot, withEye } from '../terrain/endPortal'
+import { END_PORTAL, END_SPAWN, complete, emptyFrame, platform, withEye } from '../terrain/endPortal'
+import { GATEWAY, type Cell } from '../terrain/gateway'
+import { Dragons } from './dragons'
+import { Crystal } from '../entity/dragon/crystal'
+import type { Dragon, DragonPart } from '../entity/dragon/dragon'
 import { EnderEye } from '../entity/enderEye'
 import { infested } from '../entity/silverfish'
 import { createMob } from '../entity/bestiary'
@@ -56,7 +60,7 @@ import { dispense, facingDir, toMud, type DispenseWorld } from '../items/dispens
 import { containerAt, addItem } from '../items/hopper'
 import { chainFuse, TNT_POWER, TNT_SIZE, type PrimedTnt } from '../entity/tnt'
 import { bucketLiquid, holdsWater, isSource, pour, scoop, useCauldron } from '../items/bucket'
-import { bottleXp, chicksFromEgg, hitFace, THROWN, ThrownItem, thrownKind, type ThrownHit, type ThrownWorld } from '../entity/thrown'
+import { bottleXp, chicksFromEgg, hitFace, THROWN, ThrownItem, thrownKind, type ThrownHit, type ThrownTarget, type ThrownWorld } from '../entity/thrown'
 import { EffectCloud, splash, splashWater, type Drenched } from '../entity/splash'
 import { digFactor, isInstant, mixColor } from '../player/effects'
 import { GLASS_BOTTLE, isPotionItem, potionColor, potionEffects, potionOf, potionStack, TIPPED_ARROW, WATER } from '../items/potions'
@@ -185,6 +189,10 @@ export default class Control {
   cartTarget: Minecart | null = null
   /** v30：准星对着的大火球（恶魂吐的）：左键打回去 */
   ballTarget: ThrownItem | null = null
+  /** v35：准星对着的末影龙的一块、末影水晶 */
+  dragonTarget: DragonPart | Crystal | null = null
+  /** v35：末影龙、末影水晶、折跃门（control/dragons.ts） */
+  readonly dragons: Dragons
   /** 坐着的矿车（v25） */
   riding: Minecart | null = null
   /** 右键箱子矿车、漏斗矿车（v25）：UI 打开它的界面 */
@@ -311,6 +319,23 @@ export default class Control {
         return terrain.info?.minY ?? -64
       }
     }
+    this.dragons = new Dragons({
+      terrain,
+      entities: this.entities,
+      shape: this.world.shape,
+      scripts: () => this.scripts,
+      player: () => (this.vitals.dead ? null : this.mobWorld().player),
+      mortal: () => this.mode === 'survival' && !this.vitals.dead,
+      body: () => ({ pos: this.player.pos, velocity: this.player.velocity, width: this.player.body.width, height: this.player.body.height }),
+      hurtPlayer: (name, type, amount, from) => void this.hurtByMob({ name }, type, amount, from),
+      griefing: () => this.mobGriefing,
+      explode: (x, y, z, r, o) => this.explode(null, x, y, z, r, { keepBlocks: !o.blocks, damage: o.byPlayer ? 'player_explosion' : 'explosion', byPlayer: o.byPlayer, from: o.source }),
+      boom: (x, y, z, r) => this.onExplode?.(x, y, z, r),
+      occupied: (box) => {
+        for (const b of this.bodies()) if (b.box.intersects(box)) return true
+        return false
+      }
+    })
     // v17：自己掉的方块（没了支撑的植物、腐烂的树叶）、耕地变泥土、天黑的程度
     terrain.onDrop = (x, y, z, s) => void this.dropLoot(x, y, z, s)
     terrain.onPushUp = (x, y, z) => this.pushUp(x, y, z)
@@ -564,8 +589,9 @@ export default class Control {
       setSpawner: (x, y, z, kind) => isMobKind(kind) && this.setCage(x, y, z, kind),
       // v30
       mobs: (x, y, z, r) => {
-        const d = (m: Mob) => Math.hypot(m.pos.x - x, m.pos.y - y, m.pos.z - z)
-        return this.entities.mobs.filter((m) => !m.dead && d(m) <= r).sort((a, b) => d(a) - d(b)).map((m) => this.mobHandle(m))
+        const far = (p: Vec3) => Math.hypot(p.x - x, p.y - y, p.z - z)
+        const dragons = this.dragons.list.filter((o) => !o.dead && far(o.pos) <= r)
+        return [...this.entities.mobs.filter((m) => !m.dead && far(m.pos) <= r), ...dragons].sort((a, b) => far(a.pos) - far(b.pos)).map((m) => ('partList' in m ? this.dragonHandle(m) : this.mobHandle(m)))
       },
       fireball: (x, y, z, d, power) => {
         const t = new ThrownItem(power === null ? 'small_fireball' : 'fireball', x, y, z, null)
@@ -588,6 +614,9 @@ export default class Control {
           this.entities.carts.push(new Minecart(kind, x, y, z))
           return true
         }
+        // v35
+        if (kind === 'ender_dragon') return this.dragons.summon(x, y, z), true
+        if (kind === 'end_crystal') return !!this.dragons.crystals.push(new Crystal(x, y, z))
         if (!isAnimalKind(kind) && !isMonsterKind(kind)) return false
         const m = this.entities.summon(kind, x, y, z, Math.random() * 360)
         if (opts?.size !== undefined && m instanceof Slime) m.setSize(opts.size)
@@ -775,6 +804,7 @@ export default class Control {
         if (e.button === 2 && this.interactCart(this.cartTarget)) return
       }
       if (this.control.isLocked && this.ballTarget && e.button === 0) return this.returnBall(this.ballTarget)
+      if (this.control.isLocked && this.dragonTarget && e.button === 0) return this.attackDragon(this.dragonTarget)
       // v10.4：右键先“用”准星对着的方块（开门、开箱子、放方块）；什么都没发生（手上是食物，或者对着空气）就开始吃
       // v16：mod 脚本的 useItem 事件在吃、拉弓之前，cancel 就什么都不做
       if (e.button === 2 && this.control.isLocked) {
@@ -937,6 +967,12 @@ export default class Control {
     }
     const s = this.terrain.getBlock(t.x, t.y, t.z)
     if (s === null) return
+    // v35：左键也一样
+    if (NAME_BY_STATE[s] === 'minecraft:dragon_egg') {
+      this.moveEgg(t.x, t.y, t.z, s)
+      this.destroyDelay = 5
+      return
+    }
     const m = this.mining
     if (!m || m.x !== t.x || m.y !== t.y || m.z !== t.z || m.state !== s) this.mining = { x: t.x, y: t.y, z: t.z, state: s, progress: 0 }
     // v10.1：手上的工具决定挖得多快、能不能掉东西（items/tools.ts）
@@ -1025,6 +1061,11 @@ export default class Control {
         }
         return true
       }
+      // v35：龙蛋点一下就跑
+      if (s !== null && NAME_BY_STATE[s] === 'minecraft:dragon_egg') {
+        this.moveEgg(t.x, t.y, t.z, s)
+        return true
+      }
       // v21：炼药锅
       if (s !== null && this.useCauldronAt(t.x, t.y, t.z, s)) return true
       // v17：甜浆果丛摘果子
@@ -1040,6 +1081,12 @@ export default class Control {
     if (this.useIgniter(t)) return true
     // v34：末影之眼放进末地传送门框架
     if (this.useEye(t)) return true
+    // v35：末影水晶
+    if (this.held?.item === 'minecraft:end_crystal' && this.useDelay <= 0 && this.dragons.put(t.x, t.y, t.z)) {
+      this.useDelay = 4
+      if (this.mode === 'survival') this.inventory.take(this.slot, 1)
+      return true
+    }
     // v26：水瓶浇在泥土上（底面不行，原版 PotionItem.useOn）
     if (this.wetMud(t)) return true
     // v22：刷怪蛋：放在点到的那一面外面
@@ -1570,7 +1617,7 @@ export default class Control {
   onTravel: ((to: Dimension) => void) | null = null
   /** 走进了传送门、要等玩家过去才出来的生物（存档）、掉落物（不存） */
   travelers: Traveler[] = []
-  private itemTravelers: (Entry & { to: Dimension; item: ItemEntity })[] = []
+  private itemTravelers: (Entry & Pick<Traveler, 'by' | 'exit' | 'exact'> & { to: Dimension; item: ItemEntity })[] = []
   private gate: PortalArrival | null = null
   private landed: { pos: Vec3; turn: number } | null = null
   /** 不是走传送门去的（命令、mod）：在这附近找地方站 */
@@ -1621,12 +1668,13 @@ export default class Control {
     this.using = null
     this.mining = null
     this.hook = null
-    this.target = this.mobTarget = this.cartTarget = this.ballTarget = null
+    this.target = this.mobTarget = this.cartTarget = this.ballTarget = this.dragonTarget = null
     this.momentum = { ...this.player.velocity }
     this.arrival = how
     this.destination = to
     this.travelling = true
     this.spawned = false
+    this.terrain.keep = 0 // v35
     this.onTravel?.(to)
   }
 
@@ -1645,7 +1693,6 @@ export default class Control {
   arrive(portals: Pos[]): void {
     this.entities.orbs = this.arrivedOrbs
     this.knownPortals = portals
-    this.exitReady = false
     const a = this.arrival
     this.landed = null
     if (a?.kind === 'portal') {
@@ -1687,7 +1734,16 @@ export default class Control {
       this.teleport(x + 0.5, this.player.pos.y, z + 0.5)
       return false
     }
-    if (a.kind === 'at') {
+    if (a.kind === 'gateway') {
+      // 先过去，那边的区块才会加载
+      this.teleport(a.exit[0] + 0.5, a.exit[1], a.exit[2] + 0.5)
+      const out = this.dragons.exit(a.exit, a.exact)
+      if (!out) return false
+      this.teleport(out.x, out.y, out.z)
+      this.player.velocity = this.momentum
+      this.portal.cooldown = this.portal.delay
+      if (a.pearl && this.mode === 'survival') this.vitals.hurt('ender_pearl', 5)
+    } else if (a.kind === 'at') {
       this.teleport(a.x, a.y, a.z)
       if (!this.terrain.getChunk(Math.floor(a.x), Math.floor(a.z))?.light) return false
       if (a.platform && !this.layPlatform()) return false
@@ -1749,8 +1805,6 @@ export default class Control {
 
   /** 这一 tick 掉进了末地传送门的：玩家、生物、掉落物 */
   private readonly falling = new Set<object>()
-  /** 主岛中间回去的门有了没有 */
-  private exitReady = false
 
   private fallThrough(walker: object): void {
     const t = walker instanceof PortalTimer ? walker : this.timerOf(walker)
@@ -1760,7 +1814,6 @@ export default class Control {
 
   /** 掉进末地传送门的马上走，不用等（原版 EndPortalBlock 的 getPortalTransitionTime 是 0） */
   private tickEndPortals(): void {
-    if (this.terrain.dimension === 'end' && !this.exitReady && this.terrain.gameTick % 10 === 0) this.raiseExit()
     if (!this.falling.size) return
     const gone = new Set(this.falling)
     this.falling.clear()
@@ -1791,19 +1844,159 @@ export default class Control {
     return true
   }
 
+  // ---------------------------------------------------------------- 折跃门、末影龙（v35，规则在 control/dragons.ts）
+
+  /** 等这一 tick 跑完再走 */
+  private warping: { exit: Cell; exact: boolean; pearl: boolean } | null = null
+
+  /** 玩家走折跃门：同一个维度里，等那边的区块加载好再出来 */
+  private warp(w: { exit: Cell; exact: boolean; pearl: boolean }): void {
+    this.warping = null
+    if (!this.spawned || this.vitals.dead || this.travelling || this.arrival || this.leaving || this.terrain.dimension !== 'end') return
+    if (this.sleeping) this.stopSleeping()
+    this.leaveCart()
+    this.using = null
+    this.mining = null
+    this.hook = null
+    this.target = this.mobTarget = this.cartTarget = this.ballTarget = this.dragonTarget = null
+    this.momentum = { ...this.player.velocity }
+    this.arrival = { kind: 'gateway', ...w }
+    this.destination = 'end'
+    this.spawned = false
+  }
+
+  /** 走进了 (x, y, z) 的折跃门：玩家、生物、掉落物 */
+  private throughGate(walker: object, x: number, y: number, z: number): void {
+    const t = walker instanceof PortalTimer ? walker : this.timerOf(walker)
+    const wait = t.cooldown > 0
+    t.cooldown = t.delay
+    if (wait) return
+    if (t === this.portal) {
+      if (!this.riding && !this.vitals.dead && !this.sleeping) this.dragons.enter(x, y, z, (exit, exact) => (this.warping = { exit, exact, pearl: false }))
+      return
+    }
+    this.dragons.enter(x, y, z, (exit, exact) => {
+      const at = (p: Vec3) => ({ x: p.x, y: p.y, z: p.z, axis: 'x' as const, rel: { x: 0, y: 0, z: 0 }, by: 'gateway' as const, exit, exact, to: 'end' as const })
+      if (walker instanceof ItemEntity) {
+        if (!this.drops.includes(walker)) return
+        this.itemTravelers.push({ ...at(walker.pos), item: walker })
+        this.drops = this.drops.filter((d) => d !== walker)
+      } else {
+        const m = walker as Mob
+        if (m.dead || m.riding || this.travelers.length >= 256 || !this.entities.mobs.includes(m)) return
+        this.travelers.push({ ...at(m.pos), mob: m.toJSON() })
+        this.entities.take(m)
+      }
+      this.releaseTravelers()
+    })
+  }
+
+  /** 珍珠飞进折跃门：人跟着过去，摔 5 点（原版是珍珠先过去、落地了人再过去，结果一样） */
+  private pearlsThroughGates(): void {
+    if (this.terrain.dimension !== 'end') return
+    for (const t of this.entities.thrown) {
+      if (t.kind !== 'ender_pearl' || t.removed || !t.owner || t.owner !== this.playerTargetCache) continue
+      const at = this.dragons.gateBetween(t.prevPos, t.pos)
+      if (!at) continue
+      t.removed = true
+      this.dragons.enter(...at, (exit, exact) => (this.warping = { exit, exact, pearl: true }))
+    }
+  }
+
   /**
-   * 主岛正中间放好回去的门。原版要打死末影龙它才开；我们还没有龙，所以一来就开着，不然回不去。
-   * 导入的原版存档里可能已经有一座没开的，就在原地打开
+   * 打龙、打水晶（原版 Player.attack 对着 EnderDragonPart、EndCrystal）：
+   * 冷却、锋利照算，但是不会暴击（暴击只认“活物”，龙的一块不算），也不会往后退
    */
-  private raiseExit(): void {
-    const t = this.terrain
-    for (const [x, z] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) if (!t.getChunk(x, z)?.light) return
-    this.exitReady = true
-    const get = (x: number, y: number, z: number) => t.getBlock(x, y, z)
-    const { minY, height } = t.info!
-    const at = podiumSpot(get, minY, minY + height - 1)
-    if (!at || at.open) return
-    for (const [x, by, z, s] of podium(0, at.y, 0, true)) if (get(x, by, z) !== s) t.updateBlock(x, by, z, s, false)
+  private attackDragon(o: DragonPart | Crystal): void {
+    const p = this.player
+    const w = this.weapon
+    const h = attackStrength(this.attackTicker, w.speed)
+    const victim = o instanceof Crystal ? 'end_crystal' : 'ender_dragon'
+    const ctx: EnchantContext = { damage: 'player_attack', direct: true, victim, attacker: 'player', directAttacker: 'player' }
+    const a = attackDamage(w.damage, h, { falling: false, onGround: p.onGround, inWater: p.inWater, sprinting: p.sprinting, blind: false })
+    a.damage += (enchantDamage(this.held, w.damage, ctx) - w.damage) * h
+    if (this.scripts?.listens('attack')) {
+      const e = this.scripts.emit('attack', { target: { type: `minecraft:${victim}`, ...o.pos, health: o instanceof Crystal ? 0 : o.dragon.vitals.health }, item: this.heldInfo(), damage: a.damage })
+      if (e.cancelled) return
+      a.damage = Number(e.damage) || 0
+    }
+    this.attackTicker = 0
+    if (a.damage <= 0) return
+    if (o instanceof Crystal) return void this.dragons.hitCrystal(o, { byPlayer: true })
+    if (!o.hurt('player_attack', a.damage, { byPlayer: true, from: p.pos })) return
+    if (a.sprintKnockback) {
+      p.velocity.x *= 0.6
+      p.velocity.z *= 0.6
+      p.sprinting = false
+    }
+    this.vitals.causeExhaustion(0.1)
+    const held = this.held
+    if (held && this.mode === 'survival' && !damageOnAttack(held)) this.inventory.slots[this.slot] = null
+  }
+
+  /** 龙蛋碰一下就挪到别处（原版 DragonEggBlock.teleport）：左右 15 格、上下 7 格里随便试一千次，找到空的就去 */
+  private moveEgg(x: number, y: number, z: number, s: number): void {
+    const near = (n: number) => Math.floor(Math.random() * n) - Math.floor(Math.random() * n)
+    for (let i = 0; i < 1000; i++) {
+      const [a, b, c] = [x + near(16), y + near(8), z + near(16)]
+      if (this.terrain.getBlock(a, b, c) !== BlockType.air) continue
+      this.setAndUpdate(a, b, c, s)
+      this.setAndUpdate(x, y, z, BlockType.air)
+      for (let k = 0; k < 64; k++) {
+        const t = Math.random()
+        const r = () => Math.random() - 0.5
+        this.onSwirl?.(a + (x - a) * t + r() + 0.5, b + (y - b) * t + Math.random(), c + (z - c) * t + r() + 0.5, 0xb35cff)
+      }
+      return
+    }
+  }
+
+  /** 给 mod 脚本的末影龙（v35） */
+  private dragonHandle(d: Dragon): MobHandle {
+    const alive = () => !d.dead && !d.removed && this.dragons.list.includes(d)
+    return Object.freeze({
+      type: 'minecraft:ender_dragon',
+      get x() {
+        return d.pos.x
+      },
+      get y() {
+        return d.pos.y
+      },
+      get z() {
+        return d.pos.z
+      },
+      get health() {
+        return d.vitals.health
+      },
+      get maxHealth() {
+        return d.vitals.maxHealth
+      },
+      baby: false,
+      size: null,
+      holding: null,
+      get hunting() {
+        return d.phase.name === 'strafing' || d.phase.name === 'charging'
+      },
+      get removed() {
+        return !alive()
+      },
+      provoke: () => {
+        const p = this.mobWorld().player
+        if (!alive() || !p?.targetable || d.phase.name === 'dying') return false
+        d.strafe(null, p)
+        return true
+      },
+      calm: () => {
+        if (alive() && d.phase.name !== 'dying') d.setPhase('holding')
+      },
+      hurt: (n: number) => alive() && d.hurt('head', 'player_attack', n, { byPlayer: true }),
+      setVelocity: (x: number, y: number, z: number) => {
+        if ([x, y, z].every(Number.isFinite)) d.velocity = { x, y, z }
+      },
+      remove: () => {
+        if (alive()) d.removed = true
+      }
+    })
   }
 
   /** 眼睛放进框架；一圈都齐了就开门 */
@@ -1907,8 +2100,12 @@ export default class Control {
     const w = this.terrain.portalWorld
     // 拆掉了的不算；没加载的还不知道，留着
     const portals = [...this.knownPortals, ...this.terrain.ownPortals()].filter((p) => (w.get(...p) === null ? true : isPortal(w.get(...p))))
-    const exit = (t: Entry & { by?: 'end' }, body: { width: number; height: number }) => {
+    const exit = (t: Entry & Pick<Traveler, 'by' | 'exit' | 'exact'>, body: { width: number; height: number }) => {
       if (t.by === 'end') return this.endExit()
+      if (t.by === 'gateway') {
+        const pos = this.dragons.exit(t.exit!, !!t.exact)
+        return pos && { pos, turn: 0 }
+      }
       const [x, z] = scaled(t.x, t.z, here === 'nether')
       const at = nearest(portals, x, Math.floor(t.y), z, searchRadius(here === 'nether'))
       const rect = at && this.terrain.getChunk(at[0], at[2])?.light ? rectangleAt(w, ...at) : null
@@ -2006,6 +2203,7 @@ export default class Control {
       this.acc -= PHYSICS.TICK
       this.tick()
       if (this.leaving) this.leave(this.leaving.to, this.leaving.how)
+      if (this.warping) this.warp(this.warping)
       if (!this.spawned) return this.render(1) // 走了、或者重生去了
     }
     this.render(this.acc / PHYSICS.TICK)
@@ -2031,7 +2229,9 @@ export default class Control {
       this.lastHeld = this.held?.item
       this.attackTicker = 0
     }
+    this.dragons.tick() // v35
     this.entities.tick()
+    this.pearlsThroughGates()
     this.sit()
     this.touchBlocks()
     this.tickPortalFx()
@@ -2181,6 +2381,7 @@ export default class Control {
       this.mobTarget = null
       this.cartTarget = null
       this.ballTarget = null
+      this.dragonTarget = null
       this.terrain.highlight.hide()
       return
     }
@@ -2208,7 +2409,11 @@ export default class Control {
     const ball = this.entities.pickBall({ x: ox, y: oy, z: oz }, dir, Math.min(reach, near))
     this.ballTarget = ball?.ball ?? null
     if (ball) this.mobTarget = this.cartTarget = null
-    if (this.mobTarget || this.cartTarget || this.ballTarget) this.target = null
+    // v35：龙的一块、水晶
+    const big = this.dragons.pick({ x: ox, y: oy, z: oz }, dir, Math.min(reach, ball?.dist ?? near))
+    this.dragonTarget = big?.what ?? null
+    if (big) this.mobTarget = this.cartTarget = this.ballTarget = null
+    if (this.mobTarget || this.cartTarget || this.ballTarget || this.dragonTarget) this.target = null
     if (this.target) {
       const { x, y, z } = this.target
       this.terrain.highlight.show(x, y, z, outline(this.terrain.getBlock(x, y, z) ?? 0))
@@ -2497,11 +2702,12 @@ export default class Control {
     return {
       shape: this.world.shape,
       inWater: (x, y, z) => fluidAt(this.world, x, y, z) === 'water',
-      targets: (t) => [...(this.vitals.dead ? [] : [this.playerArrowTarget()]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget), ...this.cartTargets(), ...(t?.isFire ? [] : this.ballTargets())],
+      targets: (t) => [...(this.vitals.dead ? [] : [this.playerArrowTarget()]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget), ...this.cartTargets(), ...(t?.isFire ? [] : this.ballTargets()), ...this.dragons.targets(t)],
       onHit: (t, hit) => {
         const { x, y, z } = t.pos
         if (t.kind === 'small_fireball') this.fireballHit(hit, t)
         if (t.kind === 'fireball') this.bigFireballHit(hit, t)
+        if (t.kind === 'dragon_fireball') this.dragons.fireball(t.pos, this.drenched(null, true))
         if (t.stack) this.shatter(t, hit)
         if (t.kind === 'ender_pearl') this.pearlHit(t)
         if (!('target' in hit)) this.hitTarget(hit, t.pos, 8)
@@ -2522,6 +2728,7 @@ export default class Control {
     const out: Drenched[] = this.entities.mobs
       .filter((m) => !m.dead)
       .map((m) => ({ key: m, pos: m.pos, width: m.body.body.width, height: m.body.body.height, vitals: m.vitals, hurt: (n, from) => void m.hurtBy('indirect_magic', m === thrower ? 0 : n, { from, byPlayer, by, potion: cloud ? undefined : 'other' }), sensitive: m.kind === 'enderman' || m.kind === 'blaze' ? (from) => void m.hurtBy('indirect_magic', 1, { from, byPlayer, by, potion: 'water' }) : undefined }))
+    if (!cloud) out.push(...this.dragons.drenched(byPlayer)) // v35
     if (!this.vitals.dead) out.push({ key: p, pos: p.pos, width: p.body.width, height: p.body.height, vitals: this.vitals, hurt: (n, from) => void this.hurtByMob({ name: by ?? '' }, 'indirect_magic', n, from, thrower) })
     return out
   }
@@ -2573,6 +2780,12 @@ export default class Control {
   /** 空瓶对着水：装一瓶水（原版 BottleItem.use）；水不会少 */
   private fillBottle(): boolean {
     if (this.held?.item !== GLASS_BOTTLE || this.useDelay > 0) return false
+    // v35：先看旁边有没有龙息（原版 BottleItem.use）
+    if (this.dragons.bottle()) {
+      this.swapHeld('minecraft:dragon_breath')
+      this.useDelay = 4
+      return true
+    }
     const p = this.eyePosition
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.head.quaternion)
     const t = raycast(p.x, p.y, p.z, dir.x, dir.y, dir.z, this.reach, (x, y, z) => {
@@ -3138,6 +3351,7 @@ export default class Control {
           for (let x = Math.floor(b.minX + 1e-7); x <= Math.floor(b.maxX - 1e-7); x++) {
             const s = t.getBlock(x, y, z)
             if (s !== null && TOUCHABLE[s]) t.redstone.touched(x, y, z, s)
+            else if (walker && s === GATEWAY) this.throughGate(walker, x, y, z) // v35
             else if (walker && s !== null && BLOCK_OF[s] === END_PORTAL) {
               if (b.minY < y + 0.75 && b.maxY > y + 0.375) this.fallThrough(walker) // v34：中间薄薄的一层
             } else if (walker && isPortal(s)) (walker instanceof PortalTimer ? walker : this.timerOf(walker)).touch(x, y, z) // v28
@@ -3177,6 +3391,7 @@ export default class Control {
     const name = by instanceof Monster ? by.name : ''
     if ('target' in h) {
       if (isCartKind((h.target as { kind?: string }).kind ?? '')) return
+      if (this.fireballOnDragon(h, 5, t)) return
       const m = (h.target as { mob?: Mob }).mob
       const v = m?.vitals ?? this.vitals
       const before = v.fireTicks
@@ -3203,13 +3418,20 @@ export default class Control {
     const by = (t.owner as { mob?: Mob } | null)?.mob ?? null
     const byPlayer = !!t.owner && t.owner === this.playerTargetCache
     const name = by instanceof Monster ? by.name : ''
-    if ('target' in h && !isCartKind((h.target as { kind?: string }).kind ?? '')) {
+    if ('target' in h && !this.fireballOnDragon(h, 6, t) && !isCartKind((h.target as { kind?: string }).kind ?? '')) {
       const m = (h.target as { mob?: Mob }).mob
       if (m) m.hurtBy('fireball', 6, { byPlayer, by: name || undefined })
       else this.hurtByMob({ name }, 'fireball', 6, null, by)
     }
     const { x, y, z } = t.pos
     this.explode(null, x, y, z, t.power, { fire: this.mobGriefing, keepBlocks: !this.mobGriefing, by: name, byPlayer })
+  }
+
+  /** v35：火球打在龙、水晶上（水晶在 hurtByThrown 里已经炸了） */
+  private fireballOnDragon(h: { target: ThrownTarget }, damage: number, t: ThrownItem): boolean {
+    const o = h.target as { kind?: string; part?: DragonPart }
+    o.part?.hurt('fireball', damage, { byPlayer: !!t.owner && t.owner === this.playerTargetCache })
+    return !!o.part || o.kind === 'end_crystal'
   }
 
   /** 左键打回去：朝着准星飞，从此算玩家的 */
@@ -3698,7 +3920,7 @@ export default class Control {
         if (a.burning && NAME_BY_STATE[s] === 'minecraft:tnt') this.primeAt(x, y, z)
         if (NAME_BY_STATE[s] === 'minecraft:target') this.hitTarget({ x, y, z, ...hitFace(this.world.shape, { ...a.pos, bx: x, by: y, bz: z }, a.velocity) }, a.pos, 20)
       },
-      targets: () => [...(this.vitals.dead ? [] : [player]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget), ...this.cartTargets(), ...this.ballTargets()]
+      targets: () => [...(this.vitals.dead ? [] : [player]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget), ...this.cartTargets(), ...this.ballTargets(), ...this.dragons.targets()]
     }
   }
 
@@ -3712,7 +3934,7 @@ export default class Control {
    * by、byPlayer（v30）：没有 source 但是知道算谁的（恶魂的火球；玩家打回去的）
    * fire：炸掉的每一格，1/3 的概率在“这格是空气、下面是实心方块”时点火（原版 createFire；下面是灵魂沙、灵魂土就是灵魂火）
    */
-  private explode(source: Monster | null, x: number, y: number, z: number, r: number, opts: { fire?: boolean; damage?: string; decay?: boolean; keepBlocks?: boolean; by?: string; byPlayer?: boolean; spared?(x: number, y: number, z: number): boolean } = {}): void {
+  private explode(source: Monster | null, x: number, y: number, z: number, r: number, opts: { fire?: boolean; damage?: string; decay?: boolean; keepBlocks?: boolean; by?: string; byPlayer?: boolean; /** v35：自己炸的水晶 */ from?: object; spared?(x: number, y: number, z: number): boolean } = {}): void {
     const damage = opts.damage ?? 'player_explosion'
     const by = source?.name ?? opts.by ?? ''
     const info = this.terrain.info
@@ -3748,6 +3970,7 @@ export default class Control {
       m.body.velocity.y += h.push.y
       m.body.velocity.z += h.push.z
     }
+    this.dragons.blast(center, r, damage, { source: opts.from, byPlayer: opts.byPlayer }) // v35
     // v21：点着的 TNT 不怕炸，只会被推开（方向按脚下算，它没有眼睛）；经验球和掉落物一样只有 5 点生命值
     for (const t of this.entities.tnts) {
       const h = t.removed ? null : explosionHit(shape, center, r, t.pos, t.pos.y, TNT_SIZE.width, TNT_SIZE.height)

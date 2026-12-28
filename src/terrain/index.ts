@@ -69,6 +69,8 @@ export default class Terrain {
   pool = new WorkerPool()
   /** 区块生成的调度器（v10.2）：原型 / 装饰 / 组装三种任务，每样只算一次 */
   gen = new ChunkGenerator(this.pool)
+  /** v35：(0, 0) 往外这么多个区块一直留着，不管人在哪（末影龙在主岛上飞）；0 是不留 */
+  keep = 0
   materials = new Materials()
   highlight: Highlight
 
@@ -522,18 +524,19 @@ export default class Terrain {
     this.materials.flushTints()
     const pcx = Math.floor(this.camera.position.x / CHUNK_SIZE)
     const pcz = Math.floor(this.camera.position.z / CHUNK_SIZE)
-    const inView = (cx: number, cz: number, extra: number) => (cx - pcx) ** 2 + (cz - pcz) ** 2 <= (this.distance + extra + 0.5) ** 2
+    const inView = (cx: number, cz: number, extra: number) => (cx - pcx) ** 2 + (cz - pcz) ** 2 <= (this.distance + extra + 0.5) ** 2 || kept(cx, cz, extra)
+    const kept = (cx: number, cz: number, extra: number) => this.keep > 0 && Math.max(Math.abs(cx), Math.abs(cz)) <= this.keep + extra
 
     // 卸载：比生成范围（视距 + 1）再多一圈才卸，避免在边界来回走时反复加载
     for (const [key, c] of this.chunks) {
-      if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > this.distance + 2) {
+      if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > this.distance + 2 && !kept(c.cx, c.cz, 2)) {
         c.dispose(this.scene)
         this.chunks.delete(key)
       }
     }
 
     // 区块生成的中间结果（原型、装饰）只留玩家附近的：最外圈区块的装饰还要用到再往外 2~3 个区块的前序装饰和它们的原型
-    this.gen.evict(pcx, pcz, this.distance + 5)
+    this.gen.evict(pcx, pcz, Math.max(this.distance + 5, this.keep && Math.max(Math.abs(pcx), Math.abs(pcz)) + this.keep + 5))
 
     // 每个 Worker 最多排 2 个任务。先算光照（便宜，算完就能显示），再发生成区块的任务，都从离玩家最近的开始
     const maxInFlight = this.pool.size * 2
@@ -560,6 +563,13 @@ export default class Terrain {
         if (!this.chunks.has(key) && !this.loading.has(key)) wanted.push([dx * dx + dz * dz, pcx + dx, pcz + dz])
       }
     }
+    if (this.keep)
+      for (let cx = -this.keep - 1; cx <= this.keep + 1; cx++)
+        for (let cz = -this.keep - 1; cz <= this.keep + 1; cz++) {
+          const [dx, dz] = [cx - pcx, cz - pcz]
+          const key = `${cx},${cz}`
+          if ((dx * dx + dz * dz > (r + 0.5) ** 2 || Math.max(Math.abs(dx), Math.abs(dz)) > r) && !this.chunks.has(key) && !this.loading.has(key)) wanted.push([dx * dx + dz * dz, cx, cz])
+        }
     wanted.sort((a, b) => a[0] - b[0])
     for (const [d2, cx, cz] of wanted.slice(0, room)) this.load(cx, cz, d2)
   }

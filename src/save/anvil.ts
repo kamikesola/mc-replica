@@ -1,6 +1,8 @@
 import type { VitalsSave } from '../player/vitals'
 import type { XpSave } from '../player/xp'
 import type { WeatherSave } from '../weather/cycle'
+import type { FightSave } from '../entity/dragon/fight'
+import { gatewayAt, GATEWAYS } from '../terrain/gateway'
 import { BlockType, NAME_BY_STATE } from '../terrain/blocks'
 import { BlockMapper } from './blockMap'
 import { inflate, readNbt, type Nbt, type NbtCompound } from './nbt'
@@ -144,6 +146,19 @@ export interface LevelInfo {
   /** 天气（v20）和几个游戏规则 */
   weather: WeatherSave
   rules: { weatherCycle: boolean; fireTick: boolean; snowLayers: number; mobGriefing: boolean; mobSpawning: boolean }
+  /** 末影龙的战斗（v35）；没去过末地、或者龙还从来没死过就没有，当作第一次来 */
+  dragon?: FightSave
+}
+
+/**
+ * 原版的 DragonFight（v35）。死没死、死过没有、还剩哪几座折跃门没开能带过来。已经开了的二十座里的那些，位置是固定的，
+ * 通到哪记在方块实体里，我们不读，走进去再找一次（找出来的是同一个地方）。活着的龙存在 entities/ 里，也不读，重新出来一条满血的
+ */
+export function dragonFight(f: NbtCompound | undefined): FightSave | undefined {
+  if (!f || (!Number(f.DragonKilled ?? 0) && !Number(f.PreviouslyKilled ?? 0))) return undefined
+  const left = Array.from((f.Gateways ?? []) as ArrayLike<number>, Number)
+  const opened = Array.from({ length: GATEWAYS }, (_, n) => n).filter((n) => !left.includes(n))
+  return { killed: !!Number(f.DragonKilled), before: !!Number(f.PreviouslyKilled), door: null, left, gates: opened.map((n) => ({ at: gatewayAt(n), exit: null })) }
 }
 
 export async function readLevelDat(bytes: Uint8Array): Promise<LevelInfo> {
@@ -186,7 +201,8 @@ export async function readLevelDat(bytes: Uint8Array): Promise<LevelInfo> {
     difficulty: d.Difficulty === undefined ? 2 : num(d.Difficulty),
     dataVersion: num(d.DataVersion),
     weather: { clearTime: num(d.clearWeatherTime), rainTime: num(d.rainTime), thunderTime: num(d.thunderTime), raining: num(d.raining) === 1, thundering: num(d.thundering) === 1 },
-    rules: { weatherCycle: rule.doWeatherCycle !== 'false', fireTick: rule.doFireTick !== 'false', snowLayers: Number(rule.snowAccumulationHeight ?? 1), mobGriefing: rule.mobGriefing !== 'false', mobSpawning: rule.doMobSpawning !== 'false' }
+    rules: { weatherCycle: rule.doWeatherCycle !== 'false', fireTick: rule.doFireTick !== 'false', snowLayers: Number(rule.snowAccumulationHeight ?? 1), mobGriefing: rule.mobGriefing !== 'false', mobSpawning: rule.doMobSpawning !== 'false' },
+    dragon: dragonFight(d.DragonFight as NbtCompound | undefined)
   }
 }
 

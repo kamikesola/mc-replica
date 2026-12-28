@@ -15,11 +15,13 @@ import { boxContains, clipBlocks, type ClipHit, segmentBox } from './clip'
  *
  * v30：恶魂的大火球（原版 LargeFireball）：和小的一样飞，1 格见方；能打回去（deflect），打中了炸一下。
  *
+ * v35：末影龙的火球：飞法和大火球一样，打不回去；砸到东西留一团龙息（control/dragons.ts 的 fireball）。
+ *
  * v26：喷溅药水、滞留药水：砸碎以后的事在 entity/splash.ts。
  * v27：末影珍珠：和雪球一样飞，砸到哪人就到哪（control/index.ts 的 pearlHit）。
  */
 
-export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball' | 'fireball' | 'splash_potion' | 'lingering_potion' | 'ender_pearl'
+export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball' | 'fireball' | 'splash_potion' | 'lingering_potion' | 'ender_pearl' | 'dragon_fireball'
 
 /** 扔的力度、往上抬多少度、重力（原版 EggItem / SnowballItem / ExperienceBottleItem 和各自的 getDefaultGravity） */
 export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: number; size?: number }> = {
@@ -28,6 +30,7 @@ export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: 
   experience_bottle: { speed: 0.7, lift: 20, gravity: 0.07 },
   small_fireball: { speed: 1, lift: 0, gravity: 0, size: 0.3125 },
   fireball: { speed: 1, lift: 0, gravity: 0, size: 1 },
+  dragon_fireball: { speed: 1, lift: 0, gravity: 0, size: 1 },
   splash_potion: { speed: 0.5, lift: 20, gravity: 0.05 },
   lingering_potion: { speed: 0.5, lift: 20, gravity: 0.05 },
   ender_pearl: { speed: 1.5, lift: 0, gravity: 0.03 }
@@ -86,12 +89,12 @@ export class ThrownItem {
   }
 
   get item(): string {
-    return this.isFire ? 'minecraft:fire_charge' : `minecraft:${this.kind}`
+    return this.kind === 'dragon_fireball' ? 'dragon_fireball' : this.isFire ? 'minecraft:fire_charge' : `minecraft:${this.kind}`
   }
 
   /** 火球：没有重力，越飞越快 */
   get isFire(): boolean {
-    return this.kind === 'small_fireball' || this.kind === 'fireball'
+    return this.kind === 'small_fireball' || this.kind === 'fireball' || this.kind === 'dragon_fireball'
   }
 
   /** v30：打回去（原版 ProjectileDeflection.AIM_DEFLECT）：朝着打它的人看的方向飞，从此算他的；速度从 1 重新加起 */

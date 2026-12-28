@@ -60,6 +60,12 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
     g.putImageData(img, 0, 0)
     return canvas as HTMLCanvasElement
   }
+  // v35：末影龙、末影水晶
+  if (/^entity\/(enderdragon|end_crystal)\//.test(def.texture)) {
+    paintEnd(def, img)
+    g.putImageData(img, 0, 0)
+    return canvas as HTMLCanvasElement
+  }
   // v33：玩家
   if (def.texture === 'entity/player/skin') {
     paintPlayer(img)
@@ -141,6 +147,83 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
   }
   g.putImageData(img, 0, 0)
   return canvas as HTMLCanvasElement
+}
+
+/**
+ * 末影龙、末影水晶（v35），全是自己画的：
+ *   龙    炭黑带一点紫，一片片的鳞（每片上沿亮、下沿暗）；背上的刺和爪子浅灰；翅膀的皮薄一些、颜色浅，有几道骨头
+ *   眼睛  只画头两边和正面的紫色眼睛，别的地方透明
+ *   水晶  外面两层是粉蓝的玻璃框，里面一块亮的芯，底座是深灰的石头
+ *   光    竖着流的白紫条纹
+ */
+function paintEnd(def: ModelDef, img: ImageData): void {
+  const w = img.width
+  const set = (x: number, y: number, r: number, g: number, b: number, a = 255) => {
+    if (x >= 0 && y >= 0 && x < w && y < img.height) img.data.set([r, g, b, a], (y * w + x) * 4)
+  }
+  const kind = def.texture.split('/')[2]
+  if (kind === 'end_crystal_beam') {
+    for (let y = 0; y < img.height; y++)
+      for (let x = 0; x < w; x++) {
+        const k = 0.55 + 0.45 * Math.sin((x / w) * Math.PI * 4 + Math.sin((y / img.height) * Math.PI * 8) * 1.5) * noise(x, y >> 3)
+        set(x, y, 200 + 55 * k, 150 + 95 * k, 225 + 30 * k)
+      }
+    return
+  }
+  for (const p of def.parts)
+    for (const c of p.cubes) {
+      const flat = c[6] === 0
+      const spike = c[5] === 2
+      for (const [i, f] of cubeFaces(c).entries()) {
+        const [u0, u1] = [f.uvs[1][0], f.uvs[0][0]].sort((a, b) => a - b)
+        const [v0, v1] = [f.uvs[0][1], f.uvs[2][1]].sort((a, b) => a - b)
+        for (let y = v0; y < v1; y++)
+          for (let x = u0; x < u1; x++) {
+            const [dx, dy] = [x - u0, y - v0]
+            const n = noise(x, y)
+            if (kind === 'dragon_eyes') {
+              // 头的第二个方块是整个脑袋：左右两面、正面上各有眼睛
+              if (p.name !== 'head' || c !== p.cubes[1]) continue
+              const side = i === 2 || i === 4
+              const eye = side ? dy >= 5 && dy <= 7 && (i === 2 ? dx >= 10 && dx <= 14 : dx >= 1 && dx <= 5) : i === 3 && dy >= 5 && dy <= 7 && ((dx >= 1 && dx <= 4) || (dx >= 11 && dx <= 14))
+              if (eye) dy === 6 ? set(x, y, 240, 140, 255) : set(x, y, 176, 40, 214)
+              continue
+            }
+            if (kind === 'end_crystal') {
+              if (p.name === 'base') {
+                const k = 0.7 + n * 0.5
+                set(x, y, 74 * k, 72 * k, 80 * k)
+              } else if (p.name === 'core') {
+                const k = Math.max(Math.abs(dx - 3.5), Math.abs(dy - 3.5)) / 3.5
+                set(x, y, 255 - 40 * k * n, 214 - 90 * k, 246)
+              } else {
+                const rim = dx === 0 || dy === 0 || dx === 7 || dy === 7
+                if (rim || (dx === dy && dx < 4) || dx + dy === 9) set(x, y, 214 + 40 * n, 190 + 40 * n, 236)
+              }
+              continue
+            }
+            if (spike) {
+              const k = 0.75 + n * 0.35 - (dy / Math.max(1, v1 - v0)) * 0.2
+              set(x, y, 150 * k, 146 * k, 158 * k)
+            } else if (flat) {
+              // 翅膀的皮：骨头从根上往后散开
+              const bone = [0, 0.55, 1.1, 1.7].some((s) => Math.abs(dx - dy * s * 0.5 - 6) < 0.8 + (56 - dy) * 0.008) || dy < 2
+              const torn = dy > 50 + 5 * Math.sin(dx * 0.45) * noise(dx >> 3, 7)
+              if (torn) continue
+              const k = 0.8 + n * 0.3
+              bone ? set(x, y, 40 * k, 38 * k, 46 * k) : set(x, y, 72 * k, 66 * k, 82 * k)
+            } else {
+              // 鳞：四格宽、三格高，一行错开半片
+              const row = Math.floor(dy / 3)
+              const sx = (dx + (row & 1) * 2) % 4
+              const sy = dy % 3
+              const k = (sy === 0 ? 1.35 : sy === 2 ? 0.62 : 0.95) * (sx === 0 ? 0.7 : 1) * (0.85 + n * 0.3)
+              const claw = /foot$/.test(p.name) && i === 3 && dy >= (v1 - v0) / 2
+              claw ? set(x, y, 168 * k, 164 * k, 176 * k) : set(x, y, 34 * k, 30 * k, 42 * k)
+            }
+          }
+      }
+    }
 }
 
 /** 烈焰人（v29）：一块块深浅不一的橙黄，烟杆上半截亮、下半截暗 */

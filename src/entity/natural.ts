@@ -185,7 +185,7 @@ function spawnInChunk(w: NaturalWorld, cx: number, cz: number, out: Monster[], f
       const m = createMob(type, x + 0.5, y, z + 0.5, Math.fround(w.random() * 360)) as Monster
       m.headYaw = m.prevHeadYaw = m.yaw
       if (!obstructionFree(w, m)) continue
-      if (type === 'zombie' || type === 'zombified_piglin') {
+      if (type === 'zombie' || type === 'zombie_villager' || type === 'zombified_piglin') {
         baby ??= w.random() < 0.05
         if (baby) {
           m.age = -1

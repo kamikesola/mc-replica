@@ -75,6 +75,19 @@ export interface Memories {
   visible_adult_piglin_count: number
   visible_adult_hoglin_count: number
   nearest_repellent: Vec3
+  // 村民（v40）。地方都是那一格方块的坐标（整数）；时间是世界的第几 tick
+  job_site: Vec3
+  potential_job_site: Vec3
+  meeting_point: Vec3
+  secondary_job_site: Vec3[]
+  hiding_place: Vec3
+  visible_villager_babies: Mob[]
+  nearest_hostile: Mob
+  heard_bell_time: number
+  golem_detected_recently: true
+  last_slept: number
+  last_woken: number
+  last_worked_at_poi: number
   // 疣猪兽
   nearest_visible_adult_piglin: Mob
   nearest_visible_adult_hoglins: Mob[]
@@ -106,7 +119,7 @@ export class Visible {
 }
 export const NOBODY = new Visible()
 
-export type Activity = 'core' | 'idle' | 'fight' | 'avoid' | 'celebrate' | 'admire_item'
+export type Activity = 'core' | 'idle' | 'fight' | 'avoid' | 'celebrate' | 'admire_item' | 'work' | 'play' | 'meet' | 'rest' | 'panic' | 'hide'
 
 /** 这一 tick 的东西：行为、感觉都从这里拿 */
 export interface Tick<E> {
@@ -181,12 +194,14 @@ export function rest<E>(min: number, max: number): Behavior<E> {
   return lasting<E>({}, [min, max], { keep: () => true })
 }
 
-/** 随机挑一个能做的来做，做完再挑（原版 RunOne）：权重大的更可能排在前面 */
-export function oneOf<E>(items: [Behavior<E>, number][]): Behavior<E> {
+/** 随机挑一个能做的来做，做完再挑（原版 RunOne）：权重大的更可能排在前面。needs：哪些记忆必须有、必须没有；after：做完忘掉哪些（v40） */
+export function oneOf<E>(items: [Behavior<E>, number][], needs: Partial<Record<Memory, boolean>> = {}, after: Memory[] = []): Behavior<E> {
+  const wants = Object.entries(needs) as [Memory, boolean][]
   let list = items // 原版是在上一次排好的顺序上再抽
   return {
     running: false,
     start(t) {
+      if (!wants.every(([m, want]) => t.brain.has(m) === want)) return false
       this.running = true
       list = list.map((it) => ({ it, k: -Math.pow(t.shuffle(), 1 / it[1]) })).sort((a, b) => a.k - b.k).map(({ it }) => it)
       for (const [b] of list) if (!b.running && b.start(t)) break
@@ -199,6 +214,7 @@ export function oneOf<E>(items: [Behavior<E>, number][]): Behavior<E> {
     stop(t) {
       this.running = false
       for (const [b] of list) if (b.running) b.stop(t)
+      t.brain.forget(...after)
     }
   }
 }
@@ -266,6 +282,23 @@ export class Brain<E> {
       }
     for (const { activity, b } of this.behaviors) if (!b.running && (activity === 'core' || activity === this.activity)) b.start(t)
     for (const b of this.behaviors.filter((x) => x.b.running)) b.b.tick(t)
+  }
+
+  /** 换到这个状态（v40，原版 setActiveActivityIfPossible）：缺了它要的记忆就闲着。换走的时候什么也不忘 */
+  become(a: Activity): void {
+    const need = this.needs.get(a)
+    this.activity = need === undefined || (need && !this.has(need)) ? 'idle' : a
+  }
+  /** 还在忙的都停下（v40，原版 stopAll） */
+  stopAll(mob: E, world: MobWorld, input: MoveInput): void {
+    const t: Tick<E> = { mob, brain: this, world, random: world.random, shuffle: this.shuffle ?? world.random, now: this.now, input }
+    for (const { b } of this.behaviors) if (b.running) b.stop(t)
+  }
+  /** 拆掉重装（v40，换了职业、长大了要做的事不一样）：记得的都还记得 */
+  rewire(): void {
+    this.behaviors.length = 0
+    this.needs.clear()
+    this.needs.set('idle', null)
   }
 
   /** 按先后挑第一个能进的状态（原版 setActiveActivityToFirstValid）；返回换没换 */

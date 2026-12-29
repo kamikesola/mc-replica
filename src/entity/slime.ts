@@ -184,7 +184,7 @@ export class Slime extends Monster {
     const f = f32(this.body.body.width / 2)
     const n = 2 + Math.floor(random() * 3)
     const { x, y, z } = this.pos
-    for (let i = 0; i < n; i++) out.push(makeSlime(this.size >> 1, x + f32(((i % 2) - 0.5) * f), y + 0.5, z + f32(((i >> 1) - 0.5) * f), f32(random() * 360), this.kind))
+    for (let i = 0; i < n; i++) out.push(makeSlime(this.size >> 1, x + f32(((i % 2) - 0.5) * f), y + 0.5, z + f32(((i >> 1) - 0.5) * f), f32(random() * 360), this.kind as MonsterKind))
     return out
   }
 

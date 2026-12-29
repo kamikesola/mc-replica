@@ -165,7 +165,7 @@ export function layEndCity(template: (name: string) => Template, x: number, y: n
   p = join(out, p, 'third_roof', [-1, 8, -1])
   branch(tower, 1, p, out)
 
-  const pieces = out.map((q): CityPiece => ({ city: true, element: { template: q.t, procs: q.carve ? CARVE : KEEP }, x: q.x, y: q.y, z: q.z, rot: q.rot, box: q.box }))
+  const pieces = out.map((q): CityPiece => ({ city: true, element: { template: q.t, procs: q.carve ? CARVE : KEEP, rigid: true }, x: q.x, y: q.y, z: q.z, rot: q.rot, box: q.box, delta: 1, junctions: [] }))
   return { pieces, box: around(pieces.map((q) => q.box)) }
 }
 

@@ -35,7 +35,7 @@ export function vanillaPack(): PackInput | null {
 /** 关掉结构（v29）：v5 的对照存档是 generate-structures=false 生成的 */
 export const noStructures = (): PackInput => ({
   name: 'no-structures',
-  files: { 'data/minecraft/worldgen/structure_set/nether_complexes.json': { structures: [], placement: { type: 'minecraft:random_spread', spacing: 27, separation: 4, salt: 30084232 } } }
+  files: Object.fromEntries(['nether_complexes', 'villages'].map((n) => [`data/minecraft/worldgen/structure_set/${n}.json`, { structures: [], placement: { type: 'minecraft:random_spread', spacing: 27, separation: 4, salt: 30084232 } }]))
 })
 
 /** 兼容旧写法 */

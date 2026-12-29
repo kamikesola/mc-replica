@@ -153,6 +153,10 @@ const TABLE = [...new Set([...data.table, ...modTag('enchantment', 'minecraft:no
   .map((id) => ENCHANTMENTS.get(id))
   .filter((e): e is Enchantment => !!e)
 
+/** 村民卖的附魔书上能有的（v40，原版 #tradeable）：附魔台里的，再加这几种宝藏附魔（贵一倍） */
+export const TREASURE = new Set(['binding_curse', 'vanishing_curse', 'frost_walker', 'mending'].map((n) => ns(n)))
+export const TRADEABLE = [...TABLE.map((e) => e.id), ...TREASURE]
+
 /** 战利品里随机附魔能出的（原版 #on_random_loot，v21：钓上来的弓、鱼竿、附魔书）：附魔台里的那些，再加几种宝藏附魔 */
 const LOOT_POOL = [...new Set([...TABLE, ...['binding_curse', 'vanishing_curse', 'frost_walker', 'mending', ...modTag('enchantment', 'minecraft:on_random_loot').filter((v) => !v.startsWith('#'))].map((id) => ENCHANTMENTS.get(ns(id)))])].filter((e): e is Enchantment => !!e)
 
@@ -486,7 +490,7 @@ function optionCost(r: TableRandom, slot: number, shelves: number): number {
 }
 
 /** 原版 selectEnchantment：先按附魔能力把等级晃一晃，抽一个，然后一次比一次难地再抽 */
-function selectEnchantments(r: Omit<TableRandom, 'setSeed'>, st: ItemStack, cost: number, from: readonly Enchantment[] = TABLE): [Enchantment, number][] {
+export function selectEnchantments(r: Omit<TableRandom, 'setSeed'>, st: ItemStack, cost: number, from: readonly Enchantment[] = TABLE): [Enchantment, number][] {
   const v = enchantability(st.item)
   if (v <= 0) return []
   cost += 1 + r.nextInt(Math.trunc(v / 4) + 1) + r.nextInt(Math.trunc(v / 4) + 1)

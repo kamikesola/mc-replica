@@ -1,0 +1,44 @@
+{
+ "key": {
+  "N": {
+   "block": "jigsaw[orientation=north_up]",
+   "name": "demo:street",
+   "pool": "demo:village/streets",
+   "final": "dirt_path"
+  },
+  "Z": {
+   "block": "jigsaw[orientation=south_up]",
+   "name": "demo:street",
+   "pool": "demo:village/streets",
+   "final": "dirt_path"
+  },
+  "_": "dirt_path",
+  "e": {
+   "block": "jigsaw[orientation=east_up]",
+   "name": "demo:street",
+   "pool": "demo:village/streets",
+   "final": "dirt_path"
+  },
+  "r": {
+   "block": "jigsaw[orientation=west_up]",
+   "name": "demo:street",
+   "pool": "demo:village/streets",
+   "final": "dirt_path"
+  }
+ },
+ "layers": [
+  [
+   "     _N_     ",
+   "     ___     ",
+   "     ___     ",
+   "    _____    ",
+   " __________  ",
+   "r___________e",
+   " ___________ ",
+   "    _____    ",
+   "     ___     ",
+   "     ___     ",
+   "     _Z_     "
+  ]
+ ]
+}

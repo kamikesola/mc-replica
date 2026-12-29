@@ -1,6 +1,8 @@
 import type { FastLegacyRandom } from '../random/FastLegacyRandom'
 import { intersects, type Box, type StructureLevel, type StructureNotes } from './piece'
+import type { Junction } from './beard'
 import { placeTemplate, processors, Template, type Joint, type Processor } from './template'
+import { BLOCK_OF, parseState } from '../../blocks'
 import type { Rot } from '../../turnState'
 
 /**
@@ -18,8 +20,13 @@ import type { Rot } from '../../turnState'
  * 抽随机数的次数、顺序都和原版一样，所以同一个种子，遗迹在同一个地方、长得一模一样。
  * 和原版对过（tests/fixtures/bastion32.json）。
  *
- * 没做的：贴着地面铺的零件（projection: terrain_matching）、地物零件、池子别名、房子往下探（use_expansion_hack）、
- * 把周围地形垫平（terrain_adaptation）。村庄要用，到时候再加。
+ * v40 有了村庄要的几样：
+ *   贴着地面铺的零件（projection: terrain_matching）  村里的路：拼的时候问接口那一格地面多高，放的时候一列一列落到地上
+ *   地物零件（feature_pool_element）                  树、干草堆、花：不是一块方块，是一个地物，占一格
+ *   往下探（use_expansion_hack）                      矮房子按“里面还要接的东西有多高”占地方，灯柱就不会戳进屋檐
+ *   垫平地形（terrain_adaptation: beard_thin）        见 beard.ts，这里记下每个接口接在哪、那里地面多高（junctions）
+ *
+ * 没做的：池子别名（试炼密室）。
  */
 
 type Obj = Record<string, unknown>
@@ -28,10 +35,16 @@ interface Element {
   /** null：空的，抽到它这个接口就不接了 */
   template: Template | null
   procs: Processor[]
+  /** false：沿着地面铺（原版 projection 是 terrain_matching） */
+  rigid: boolean
+  /** 是一个地物，不是方块 */
+  feature?: string
 }
 interface Pool {
   /** 按权重展开 */
   list: Element[]
+  /** 最高的一块多高 */
+  tall: number
   fallback: string
 }
 
@@ -42,6 +55,10 @@ export interface JigsawPiece {
   z: number
   rot: Rot
   box: Box
+  /** 地板比盒子底高多少（原版 groundLevelDelta） */
+  delta: number
+  /** 和别的零件接在哪，那里的地面多高 */
+  junctions: Junction[]
 }
 export interface JigsawLayout {
   pieces: JigsawPiece[]
@@ -63,6 +80,14 @@ export interface JigsawDef {
 }
 
 const EMPTY = 'minecraft:empty'
+/** 空的 */
+const NONE: Element = { template: null, procs: [], rigid: true }
+/** 普通的零件，地板在第二层（原版 StructurePoolElement.getGroundLevelDelta） */
+const FLOOR = 1
+/** 地物零件：占一格，只有朝下的一个接口 */
+const FEATURE = { size: [1, 1, 1], palette: [{ Name: 'minecraft:jigsaw', Properties: { orientation: 'down_south' } }], blocks: [[0, 0, 0, 0]], nbt: [[0, 0, 0, { name: 'minecraft:bottom', target: EMPTY, pool: EMPTY, final_state: 'minecraft:air', joint: 'rollable' }]] }
+const AIRS = new Set(['air', 'cave_air', 'void_air', 'structure_block'].map((n) => parseState(`minecraft:${n}`)).filter((s) => s !== undefined).map((s) => BLOCK_OF[s!]))
+const SKIP_AIR: Processor = (s) => (AIRS.has(BLOCK_OF[s]) ? -1 : s)
 const full = (id: string) => (id.includes(':') ? id : `minecraft:${id}`)
 const OPPOSITE: Record<string, string> = { up: 'down', down: 'up', north: 'south', south: 'north', east: 'west', west: 'east' }
 const STEP: Record<string, [number, number, number]> = { up: [0, 1, 0], down: [0, -1, 0], north: [0, 0, -1], south: [0, 0, 1], east: [1, 0, 0], west: [-1, 0, 0] }
@@ -155,12 +180,24 @@ export class Jigsaw {
 
   private element(e: Obj): Element {
     const type = String(e.element_type ?? '').replace('minecraft:', '')
-    if (type === 'empty_pool_element') return { template: null, procs: [] }
+    if (type === 'empty_pool_element') return NONE
+    const rigid = e.projection !== 'terrain_matching'
+    if (type === 'feature_pool_element') {
+      const feature = full(String(e.feature))
+      const t = new Template(FEATURE, `feature:${feature}`)
+      // 不管怎么转，接口都朝一个方向
+      t.jointsAt = () => t.joints
+      return { template: t, procs: [], rigid, feature }
+    }
     // 一叠一起放的：接口、盒子都看第一个（原版 ListPoolElement），我们只放第一个
     if (type === 'list_pool_element') return this.element((e.elements as Obj[])[0])
-    if (type === 'single_pool_element' || type === 'legacy_single_pool_element') return { template: this.template(String(e.location)), procs: this.procs(e.processors ?? []) }
+    if (type === 'single_pool_element' || type === 'legacy_single_pool_element') {
+      const procs = this.procs(e.processors ?? [])
+      // 老式的零件：空气不放（房子没填满的角落留着原来的地）
+      return { template: this.template(String(e.location)), procs: type.startsWith('legacy') ? [...procs, SKIP_AIR] : procs, rigid }
+    }
     console.warn(`还不会这种零件：${type}，当成空的`)
-    return { template: null, procs: [] }
+    return NONE
   }
 
   /** 池子；没有这个文件返回 null */
@@ -169,8 +206,10 @@ export class Jigsaw {
     if (p !== undefined) return p
     const j = this.json.pool(id) as { elements: { element: Obj; weight: number }[]; fallback?: string } | undefined
     p = null
-    if (j) p = { list: j.elements.flatMap(({ element, weight }) => new Array<Element>(weight).fill(this.element(element))), fallback: full(j.fallback ?? EMPTY) }
-    else if (id === EMPTY) p = { list: [], fallback: EMPTY }
+    if (j) {
+      const list = j.elements.flatMap(({ element, weight }) => new Array<Element>(weight).fill(this.element(element)))
+      p = { list, tall: Math.max(0, ...list.map((e) => e.template?.size[1] ?? 0)), fallback: full(j.fallback ?? EMPTY) }
+    } else if (id === EMPTY) p = { list: [], tall: 0, fallback: EMPTY }
     this.pools.set(id, p)
     return p
   }
@@ -211,9 +250,9 @@ export class Jigsaw {
       y0 += surface(mx, mz)
     }
     // 第一块的地板比起点低 1 格（原版 groundLevelDelta）
-    const fall = y0 - dy - (at.y0 + 1)
+    const fall = y0 - (surface ? 0 : dy) - (at.y0 + FLOOR)
     if (!ok(mx, y0, mz)) return false
-    const first: JigsawPiece = { element, x: x0 - dx, y: at.y0 + fall, z: z0 - dz, rot, box: { ...at, y0: at.y0 + fall, y1: at.y1 + fall } }
+    const first: JigsawPiece = { element, x: x0 - dx, y: at.y0 + fall, z: z0 - dz, rot, box: { ...at, y0: at.y0 + fall, y1: at.y1 + fall }, delta: FLOOR, junctions: [] }
     const pieces = [first]
     const whole = (): JigsawLayout => {
       const b = { ...first.box }
@@ -231,13 +270,13 @@ export class Jigsaw {
     const far = d.max_distance_from_center ?? 80
     const outside: Room = { outer: { x0: mx - far, y0: Math.max(y0 - far, this.minY), z0: mz - far, x1: mx + far, y1: Math.min(y0 + far, this.top - 1), z1: mz + far }, taken: [first.box] }
     const waiting = new Waiting<{ piece: JigsawPiece; room: Room; depth: number }>()
-    this.connect(d, first, outside, 0, pieces, waiting, r)
-    for (let q = waiting.next(); q; q = waiting.next()) this.connect(d, q.piece, q.room, q.depth, pieces, waiting, r)
+    this.connect(d, first, outside, 0, pieces, waiting, r, surface)
+    for (let q = waiting.next(); q; q = waiting.next()) this.connect(d, q.piece, q.room, q.depth, pieces, waiting, r, surface)
     return whole()
   }
 
   /** 给一块的每个接口接上零件 */
-  private connect(d: JigsawDef, p: JigsawPiece, room: Room, depth: number, pieces: JigsawPiece[], waiting: Waiting<{ piece: JigsawPiece; room: Room; depth: number }>, r: FastLegacyRandom): void {
+  private connect(d: JigsawDef, p: JigsawPiece, room: Room, depth: number, pieces: JigsawPiece[], waiting: Waiting<{ piece: JigsawPiece; room: Room; depth: number }>, r: FastLegacyRandom, surface?: (x: number, z: number) => number): void {
     const inner: Room = { outer: p.box, taken: [] }
     for (const j of this.joints(p.element.template!, p.rot, r)) {
       const [sx, sy, sz] = STEP[j.front]
@@ -250,7 +289,10 @@ export class Jigsaw {
       const within = ax >= p.box.x0 && ax <= p.box.x1 && ay >= p.box.y0 && ay <= p.box.y1 && az >= p.box.z0 && az <= p.box.z1
       const free = within ? inner : room
       const tries = [...(depth !== d.size ? shuffle(pool.list, r) : []), ...shuffle(spare.list, r)]
-      const got = this.tryAll(tries, j, ax, ay, az, free, r)
+      // 接口那一列地面多高：用到了才问，只问一次
+      let known: number | null = null
+      const ground = () => (known ??= surface?.(p.x + j.x, p.z + j.z) ?? p.y + j.y)
+      const got = this.tryAll(tries, d, p, j, ax, az, free, r, ground)
       if (!got) continue
       free.taken.push(got.box)
       pieces.push(got)
@@ -258,17 +300,46 @@ export class Jigsaw {
     }
   }
 
-  private tryAll(tries: Element[], j: Joint, ax: number, ay: number, az: number, free: Room, r: FastLegacyRandom): JigsawPiece | null {
+  /** 里面还要接的东西最高多高（原版 use_expansion_hack） */
+  private stretch(t: Template, rot: Rot): number {
+    const b = t.box(0, 0, 0, rot)
+    if (b.y1 - b.y0 + 1 > 16) return 0
+    let most = 0
+    for (const q of t.jointsAt(rot)) {
+      const [sx, sy, sz] = STEP[q.front]
+      const [x, y, z] = [q.x + sx, q.y + sy, q.z + sz]
+      if (x < b.x0 || x > b.x1 || y < b.y0 || y > b.y1 || z < b.z0 || z > b.z1) continue
+      const pool = this.pool(full(q.pool))
+      most = Math.max(most, pool?.tall ?? 0, (pool && this.pool(pool.fallback)?.tall) ?? 0)
+    }
+    return most
+  }
+
+  private tryAll(tries: Element[], d: JigsawDef, p: JigsawPiece, j: Joint, ax: number, az: number, free: Room, r: FastLegacyRandom, ground: () => number): JigsawPiece | null {
+    /** 接口比这块的底高多少 */
+    const up = p.y + j.y - p.box.y0
+    const from = p.element.rigid
     for (const element of tries) {
       const t = element.template
       if (!t) return null // 抽到空的：这个接口不接了
-      for (const rot of shuffle([0, 1, 2, 3] as Rot[], r))
-        for (const q of this.joints(t, rot, r)) {
+      for (const rot of shuffle([0, 1, 2, 3] as Rot[], r)) {
+        const joints = this.joints(t, rot, r)
+        const tall = d.use_expansion_hack ? this.stretch(t, rot) : 0
+        for (const q of joints) {
           if (j.front !== OPPOSITE[q.front] || (!j.rollable && j.top !== q.top) || j.target !== q.name) continue
-          const [x, y, z] = [ax - q.x, ay - q.y, az - q.z]
+          // 两块都不贴地：对准接口；有一块贴地：接口那里的地面多高就放多高
+          const rise = up - q.y + STEP[j.front][1]
+          const y = from && element.rigid ? p.box.y0 + rise : ground() - q.y
+          const [x, z] = [ax - q.x, az - q.z]
           const box = t.box(x, y, z, rot)
-          if (fits(free, box)) return { element, x, y, z, rot, box }
+          if (tall > 0) box.y1 = Math.max(box.y1, box.y0 + Math.max(tall + 1, box.y1 - box.y0))
+          if (!fits(free, box)) continue
+          const delta = element.rigid ? p.delta - rise : FLOOR
+          const mid = from ? p.box.y0 + up : element.rigid ? y + q.y : ground() + Math.trunc(rise / 2)
+          p.junctions.push({ x: ax, y: mid - up + p.delta, z: az })
+          return { element, x, y, z, rot, box, delta, junctions: [{ x: p.x + j.x, y: mid - q.y + delta, z: p.z + j.z }] }
         }
+      }
     }
     return null
   }
@@ -280,6 +351,8 @@ export const originOf = (l: { pieces: { box: Box }[] }): { x: number; y: number;
   return { x: b.x0 + Math.trunc((b.x1 - b.x0 + 1) / 2), y: b.y0, z: b.z0 + Math.trunc((b.z1 - b.z0 + 1) / 2) }
 }
 
-export function placeJigsaw(p: JigsawPiece, level: StructureLevel, limit: Box, r: { nextLong(): bigint }, origin: { x: number; y: number; z: number }, notes: StructureNotes): void {
-  placeTemplate(p.element.template!, p.x, p.y, p.z, p.rot, p.element.procs, level, limit, r, origin, notes)
+/** feature：放一个地物（v40） */
+export function placeJigsaw(p: JigsawPiece, level: StructureLevel, limit: Box, r: { nextLong(): bigint }, origin: { x: number; y: number; z: number }, notes: StructureNotes, feature?: (id: string, x: number, y: number, z: number) => void): void {
+  if (p.element.feature) return feature?.(p.element.feature, p.x, p.y, p.z)
+  placeTemplate(p.element.template!, p.x, p.y, p.z, p.rot, p.element.procs, level, limit, r, origin, notes, !p.element.rigid)
 }

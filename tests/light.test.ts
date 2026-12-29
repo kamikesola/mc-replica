@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { inflateSync } from 'node:zlib'
-import { BlockType, stateOf } from '../src/terrain/blocks'
+import { BlockType, parseState, stateOf } from '../src/terrain/blocks'
 import { LIGHT_BLOCK, LIGHT_EMISSION, lightChunk, lightRegion, LP } from '../src/terrain/light/LightEngine'
 import { updateLight, type LightWorld } from '../src/terrain/light/LightUpdater'
 import { meshSection, N, nIndex } from '../src/terrain/mesh/mesher'
@@ -114,7 +114,7 @@ test('增量更新：随机挖放 300 次，每次都和重新整块计算的结
       for (let y = 0; y < top; y++) g[at(x, y, z)] = BlockType.stone
     }
   for (let i = 0; i < 400; i++) g[at(rand(W), 5 + rand(20), rand(W))] = BlockType.air
-  const palette = [BlockType.air, BlockType.air, BlockType.stone, BlockType.glowstone, BlockType.water, BlockType.leaves, BlockType.snow, BlockType.lava, BlockType.glow_lichen]
+  const palette = [BlockType.air, BlockType.air, BlockType.stone, BlockType.glowstone, BlockType.water, BlockType.leaves, BlockType.snow, BlockType.lava, BlockType.glow_lichen, ...['stone_stairs[facing=north]', 'stone_stairs[facing=east,half=top]', 'oak_stairs[facing=south,shape=outer_left]', 'stone_slab[type=top]', 'stone_slab[type=bottom]', 'dirt_path'].map((n) => parseState(`minecraft:${n}`)!)] // v40：按形状挡光的
   const light = lightRegion(g, W, W, H, true)
   const world: LightWorld = {
     minY: 0,

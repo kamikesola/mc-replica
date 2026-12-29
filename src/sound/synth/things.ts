@@ -91,6 +91,22 @@ export const THINGS: [RegExp, seconds: number, make: Make, variants?: number][] 
   [/enchantment_table\.use/, 2, (t) => { [523, 622, 784, 932, 1175, 1568].forEach((f, i) => bell(t, i * 0.09, f * t.near(1, 0.01), 1.1, 0.5)); whoosh(t, 500, 5000, 1.3, 0, 0.25); t.echo(0.5, 1.6) }],
   [/brewing_stand\.brew/, 1.2, (t) => { bubbles(t, 0.9, 40, 260, 900); t.hiss({ dur: 0.9, lo: 1800, hi: 6000, shape: [[0, 0], [0.3, 0.5], [1, 0]], gain: 0.4 }) }],
   [/composter|bone_meal/, 0.35, (t) => m('crisp', 1, 0.6)(t), 2],
+  // v40：村子
+  [/bell\.use/, 3.2, (t) => { t.ring({ f: t.near(612, 0.01), partials: [0.5, 1, 1.19, 1.5, 2, 2.74, 3.76], decay: 2.6, damp: 0.8, gain: 1 }); t.hiss({ dur: 0.02, lo: 900, hi: 7000, gain: 0.5 }); t.echo(0.25, 1.4) }, 2],
+  [/iron_golem\.repair/, 0.7, (t) => { for (const at of [0, 0.13]) t.ring({ t: at, f: t.near(880, 0.08), partials: [1, 1.5, 2.6, 4.2], decay: 0.4, gain: 0.8 }); m('gravel', 0.4, 0.2)(t) }, 2],
+  [/iron_golem\.damage/, 0.6, (t) => { m('metal', 1, 0.4)(t); m('gravel', 0.9, 0.7)(t); creak(t, 60, 120, 0.35, false) }, 2],
+  [/iron_golem\.attack/, 0.5, (t) => { swing(t, 200, 1100, 0.18, 0.8); t.ring({ t: 0.1, f: t.near(150, 0.1), partials: [1, 1.6, 2.7], decay: 0.25, gain: 0.9 }) }, 2],
+  [/zombie_villager\.cure/, 2.6, (t) => { bubbles(t, 1.6, 26, 220, 900, 0.7); t.hiss({ dur: 2.4, lo: 900, hi: 5200, shape: [[0, 0], [0.1, 1], [1, 0]], gain: 0.5 }) }],
+  [/zombie_villager\.converted/, 2.2, (t) => { t.throat({ dur: 1.2, f0: [[0, 90], [0.5, 120], [1, 165]], mouth: [[[[0, 520], [1, 300]], 130, 1], [1100, 200, 0.6]], rough: 0.7, breath: 0.4 }); [523, 784].forEach((f, i) => bell(t, 1.1 + i * 0.12, f, 0.9, 0.5)) }],
+  [/zombie\.infect/, 1.2, (t) => { t.throat({ dur: 0.9, f0: [[0, 170], [0.4, 120], [1, 70]], mouth: [[430, 140, 1], [950, 220, 0.7]], rough: 1, breath: 0.6 }); m('mud', 0.8, 0.5)(t) }, 2],
+  // 村民干活：每样活的家伙不一样
+  [/villager\.work_(armorer|toolsmith|weaponsmith)/, 0.9, (t) => { for (const at of [0, 0.24, 0.48]) t.ring({ t: at, f: t.near(980, 0.06), partials: [1, 1.52, 2.7, 4.3], decay: 0.3, gain: 0.8 }); if (t.r() < 0.4) t.hiss({ t: 0.5, dur: 0.35, lo: 1500, hi: 7000, gain: 0.5 }) }, 3],
+  [/villager\.work_(butcher|fisherman)/, 0.8, (t) => { bubbles(t, 0.6, 12, 260, 800, 0.8); t.hiss({ dur: 0.6, lo: 1800, hi: 6500, gain: 0.35 }) }, 2],
+  [/villager\.work_(cleric)/, 1, (t) => { bubbles(t, 0.8, 18, 380, 1300, 0.9); bell(t, 0.1, 1175, 0.5, 0.25) }, 2],
+  [/villager\.work_(cartographer|librarian)/, 0.7, (t) => { for (const at of [0, 0.22]) t.hiss({ t: at, dur: 0.2, lo: 900, hi: 6500, shape: [[0, 0], [0.3, 1], [0.5, 0.4], [0.7, 0.8], [1, 0]], gain: 0.8 }) }, 3],
+  [/villager\.work_(farmer)/, 0.6, (t) => { m('gravel', 0.8, 0.6)(t); m('crisp', 0.7, 0.6)(t) }, 3],
+  [/villager\.work_(fletcher|shepherd|leatherworker)/, 0.7, (t) => { for (const at of [0, 0.25]) t.hiss({ t: at, dur: 0.18, lo: 400, hi: 3400, shape: [[0, 0], [0.4, 1], [1, 0]], gain: 0.8 }); click(t, 520, 0.8) }, 3],
+  [/villager\.work_/, 0.9, (t) => { for (let i = 0; i < 5; i++) t.hiss({ t: i * 0.16, dur: 0.14, lo: 500, hi: 3800, shape: [[0, 0], [0.5, 1], [1, 0]], gain: 0.8 }) }, 3],
   [/hoe\.till|\.plant$|pick_berries|growing_plant/, 0.35, (t) => { m('gravel', 0.8, 0.5)(t); m('crisp', 0.5, 0.4)(t) }, 2],
   [/item_frame\.(place|add_item)/, 0.25, (t) => m('lightwood', 0.8, 0.3)(t), 2],
   [/item_frame\.(break|remove_item)/, 0.3, (t) => m('lightwood', 1, 0.8)(t), 2],
@@ -187,6 +203,12 @@ export const THINGS: [RegExp, seconds: number, make: Make, variants?: number][] 
   [/ambient\.(cave|.*\.mood)/, 5.5, cave, 8],
   [/ambient\..*\.loop/, 9, (t) => { t.hiss({ dur: 9, lo: 40, hi: [[0, 260], [0.35, 420], [0.7, 230], [1, 260]], shape: [[0, 0.8], [0.4, 1], [0.7, 0.7], [1, 0.8]], gain: 1.2 }); for (const f of [55, 82.4, 110.6]) t.throat({ dur: 9, f0: f, mouth: [[[[0, 240], [0.5, 420], [1, 240]], 80, 1]], shape: 1, breath: 0.3, shake: [0.22, 0.01, 0.4], gain: 0.25 }) }]
 ]
+
+/** 铁傀儡的一步：地一沉，铁皮一震（v40） */
+export function stomp(t: Tape): void {
+  t.hiss({ dur: 0.18, lo: 40, hi: 420, fall: 2.2, gain: 1.6 })
+  t.ring({ t: 0.01, f: t.near(128, 0.1), partials: [1, 1.62, 2.7, 4.1], decay: 0.28, damp: 0.7, gain: 0.7 })
+}
 
 /** 猫打呼噜：一秒二十几下的小振动，一呼一吸轻重不一样 */
 function purr(t: Tape, dur: number): void {

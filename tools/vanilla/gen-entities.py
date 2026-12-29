@@ -17,6 +17,7 @@
   v34：加上蠹虫（只从刷怪笼里刷，多亮都行）
   v36：加上潜影贝（只在末地城里）
   v39：加上马、驴、骡、狼、猫、豹猫（骡、猫不会在区块生成时放）
+  v40：加上村民、铁傀儡、僵尸村民
 """
 import json, os, queue, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
 
@@ -147,7 +148,10 @@ for name in ANIMALS:
         'placement': 'on_ground' if p[1] == on_ground else 'no_restrictions', 'heightmap': p[2], 'rule': {'kind': 'ocelot'} if name == 'ocelot' else rule(p[3]),
     }
 # v11.1：怪物。生成规则都是 Monster.checkMonsterSpawnRules（够暗、不是和平、脚下能站），不看方块标签；只有史莱姆自己一套（v27）
-MONSTERS = ('zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish', 'shulker')
+MONSTERS = ('zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish', 'shulker', 'zombie_villager')
+# v40：村里的（铁傀儡能打，要读攻击力）。村民没登记过，原版对没登记的一律说行
+FOLK = ('villager', 'iron_golem')
+for n in FOLK: PLACEMENT.setdefault(n, [None, 'a', PLACEMENT['zombie'][2], None])
 # 蛮兵没登记过（只跟着堡垒遗迹放）：原版对没登记的一律说行
 PLACEMENT.setdefault('shulker', [None, 'a', PLACEMENT['zombie'][2], None])  # v36：只跟着末地城放
 PLACEMENT.setdefault('piglin_brute', [None, 'a', PLACEMENT['zombie'][2], None])
@@ -160,6 +164,9 @@ for name in MONSTERS:
         'placement': 'on_ground' if p[1] == on_ground else 'no_restrictions' if p[1] == 'a' else 'other:' + p[1], 'heightmap': p[2], 'rule': {'kind': RULES.get(name, 'monster')},
     }
     if t.get('fireImmune'): OUT[name]['fireImmune'] = True
+for name in FOLK:
+    t, p = TYPES[name], PLACEMENT[name]
+    OUT[name] = {'width': t['width'], 'height': t['height'], 'eyeHeight': t.get('eyeHeight', round(t['height'] * 0.85, 6)), 'placement': 'on_ground', 'heightmap': p[2], 'rule': {'kind': 'any'}}
 # 箭（骷髅射的）：只要大小
 ARROW = {'width': TYPES['arrow']['width'], 'height': TYPES['arrow']['height']}
 
@@ -196,11 +203,11 @@ def cmd(c, pat):
 
 wait_for(r'Done \(')
 cmd('tick freeze', r'(frozen|freeze)')
-for name in ANIMALS + MONSTERS:
+for name in ANIMALS + MONSTERS + FOLK:
     cmd(f'summon {name} 0 -60 0 {{Tags:["a"],NoAI:1b{",Size:0" if name in ("slime", "magma_cube") else ""}}}', 'Summoned')
     # 召唤出来没走过 tick 的生物，NBT 里的 attributes 是空的，所以一个个问
     OUT[name]['attributes'] = {}
-    extra = ('attack_damage', 'armor', 'follow_range', 'attack_knockback', 'knockback_resistance') if name in MONSTERS or name in ('wolf', 'cat', 'ocelot') else ()
+    extra = ('attack_damage', 'armor', 'follow_range', 'attack_knockback', 'knockback_resistance') if name in MONSTERS or name in FOLK or name in ('wolf', 'cat', 'ocelot') else ()
     for a in ('max_health', 'movement_speed', 'step_height', 'safe_fall_distance', 'jump_strength', 'gravity') + extra:
         v = cmd(f'attribute @e[tag=a,limit=1] minecraft:{a} base get', r'(?:is|为) (-?[\d.E-]+)|has no attribute')
         if v.group(1): OUT[name]['attributes'][a] = float(v.group(1)) # 恶魂没有攻击力

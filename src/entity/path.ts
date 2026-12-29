@@ -28,26 +28,34 @@ const name = (s: number) => NAME_BY_BLOCK[BLOCK_OF[s]]
 /** 走不进去的危险方块 */
 const DANGER = /^minecraft:((soul_)?fire|lava|magma_block|cactus|sweet_berry_bush|wither_rose|powder_snow|(soul_)?campfire)$/
 
-/** 方块的碰撞箱在这一格里的最高点（0 = 没有碰撞箱；栅栏、墙是 1.5） */
+/** 方块的碰撞箱在这一格里的最高点（0 = 没有碰撞箱；栅栏、墙是 1.5）。问过的记住：村民一次要看几千格（v40） */
+const TOPS: number[] = []
 function top(s: number): number {
+  const had = TOPS[s]
+  if (had !== undefined) return had
   let h = 0
   for (const b of collisionBoxes(s)) h = Math.max(h, b.maxY)
-  return h
+  return (TOPS[s] = h)
 }
+const HARMS: boolean[] = []
+const harmful = (s: number): boolean => (HARMS[s] ??= DANGER.test(name(s)))
+const DOORS: boolean[] = []
+/** 用手推得开的门（v40）：铁门不行 */
+export const isWoodenDoor = (s: number): boolean => (DOORS[s] ??= /_door$/.test(name(s)) && name(s) !== 'minecraft:iron_door')
 
 /** 这一格身体能不能待：没有碰撞箱（或者很薄），不危险，下面那格不是栅栏 / 墙（它们高出 0.5 格） */
-function passable(w: PathWorld, x: number, y: number, z: number): boolean {
+function passable(w: PathWorld, x: number, y: number, z: number, doors = false): boolean {
   const s = w.block(x, y, z)
-  if (DANGER.test(name(s)) || FLUID_KIND[s] === FluidKind.lava) return false
-  if (top(s) > 0.2) return false
+  if (harmful(s) || FLUID_KIND[s] === FluidKind.lava) return false
+  if (top(s) > 0.2) return doors && isWoodenDoor(s)
   return top(w.block(x, y - 1, z)) <= 1
 }
 
-/** 站在 (x, y, z)：身体的格子都能待，脚下能踩（有碰撞箱）或者在水里 */
-export function standable(w: PathWorld, x: number, y: number, z: number, height: number): boolean {
-  for (let i = 0; i < Math.ceil(height); i++) if (!passable(w, x, y + i, z)) return false
+/** 站在 (x, y, z)：身体的格子都能待，脚下能踩（有碰撞箱）或者在水里。doors：会开门 */
+export function standable(w: PathWorld, x: number, y: number, z: number, height: number, doors = false): boolean {
+  for (let i = 0; i < Math.ceil(height); i++) if (!passable(w, x, y + i, z, doors)) return false
   const below = w.block(x, y - 1, z)
-  if (DANGER.test(name(below))) return false
+  if (harmful(below)) return false
   return top(below) >= 0.5 || FLUID_KIND[w.block(x, y, z)] === FluidKind.water || FLUID_KIND[below] === FluidKind.water
 }
 
@@ -76,8 +84,8 @@ export function groundSpot(w: PathWorld, x: number, y: number, z: number): boole
 
 const inWater = (w: PathWorld, x: number, y: number, z: number) => FLUID_KIND[w.block(x, y, z)] === FluidKind.water
 
-/** 从 from 走到 to（都是脚所在的格子）。maxNodes 限制搜索的格数 */
-export function findPath(w: PathWorld, from: PathNode, to: PathNode, height: number, maxNodes = 600): PathNode[] | null {
+/** 从 from 走到 to（都是脚所在的格子）。maxNodes 限制搜索的格数；doors：会开门；close：离 to 几格就算到（v40） */
+export function findPath(w: PathWorld, from: PathNode, to: PathNode, height: number, maxNodes = 600, { doors = false, close = 0 } = {}): PathNode[] | null {
   const key = (n: PathNode) => `${n.x},${n.y},${n.z}`
   const h = (n: PathNode) => Math.abs(n.x - to.x) + Math.abs(n.y - to.y) + Math.abs(n.z - to.z)
   const open: { n: PathNode; g: number; f: number }[] = [{ n: from, g: 0, f: h(from) }]
@@ -95,7 +103,7 @@ export function findPath(w: PathWorld, from: PathNode, to: PathNode, height: num
       best = n
       bestH = hn
     }
-    if (hn === 0) break
+    if (hn <= close) break
     for (const [dx, dz] of [
       [1, 0],
       [-1, 0],
@@ -105,12 +113,12 @@ export function findPath(w: PathWorld, from: PathNode, to: PathNode, height: num
       const x = n.x + dx
       const z = n.z + dz
       let next: PathNode | null = null
-      if (standable(w, x, n.y, z, height)) next = { x, y: n.y, z }
+      if (standable(w, x, n.y, z, height, doors)) next = { x, y: n.y, z }
       // 高一格：要跳，起跳的地方头顶也要空
-      else if (standable(w, x, n.y + 1, z, height) && passable(w, n.x, n.y + Math.ceil(height), n.z)) next = { x, y: n.y + 1, z }
+      else if (standable(w, x, n.y + 1, z, height, doors) && passable(w, n.x, n.y + Math.ceil(height), n.z)) next = { x, y: n.y + 1, z }
       else if (passable(w, x, n.y, z))
         for (let d = 1; d <= 3; d++)
-          if (standable(w, x, n.y - d, z, height)) {
+          if (standable(w, x, n.y - d, z, height, doors)) {
             next = { x, y: n.y - d, z }
             break
           } else if (!passable(w, x, n.y - d, z)) break

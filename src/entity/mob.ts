@@ -87,6 +87,10 @@ export interface MobSave {
   wolf?: import('./wolf').WolfSave
   horse?: import('./horse').HorseSave
   trusting?: boolean
+  /** v40：村民的一切；铁傀儡是不是玩家造的；僵尸村民还要多久治好 */
+  villager?: import('../village/villager').VillagerSave
+  golem?: { made: boolean; anger?: number }
+  curing?: { left: number; by: string | null }
 }
 
 /** 手里、身上的东西（v31）。armor 的顺序和玩家的一样：脚、腿、胸、头。sure：捡来的，死了一定掉、不磨损 */
@@ -189,7 +193,7 @@ export interface MobWorld extends LivingWorld {
     breed(a: Mob, b: Mob): void
   }
   /** v18：冒小心心 / 绿色的星星（只管画） */
-  sparkle?(m: Mob, kind: 'heart' | 'happy' | 'smoke', n: number): void
+  sparkle?(m: Mob, kind: 'heart' | 'happy' | 'smoke' | 'angry', n: number): void
   /** v11.1：怪物要的（光照、时间、难度、打玩家、射箭、爆炸），见 monster.ts。只有动物的测试里可以没有 */
   hostile?: import('./monster').HostileWorld
   /** v27：游戏规则 mobGriefing 关了：生物不改方块（羊吃草、末影人搬方块、苦力怕炸坑） */
@@ -214,6 +218,8 @@ export interface MobWorld extends LivingWorld {
   opened?(x: number, y: number, z: number): boolean
   /** v39：一天过了多少（0..1，原版 getTimeOfDay：0 是正午） */
   timeOfDay?: number
+  /** v40：村子（床、工作方块、钟都在哪；现在几点……），见 village/village.ts。没有村民的测试里可以没有 */
+  village?: import('../village/village').VillageWorld
   /** v39：猫叼来一样东西，放在这里 */
   gift?(at: Vec3): void
 }
@@ -314,11 +320,11 @@ export class Mob {
     this.vitals.isPlayer = false
     this.vitals.fireImmuneTicks = 1
     // 鸡摔不伤（原版 Chicken.causeFallDamage 直接返回 false）
-    this.vitals.fallDamageImmune = /^(chicken|blaze|magma_cube|ghast|cat|ocelot)$/.test(kind)
+    this.vitals.fallDamageImmune = /^(chicken|blaze|magma_cube|ghast|cat|ocelot|iron_golem)$/.test(kind)
     this.vitals.fireImmune = t.fireImmune ?? false // v29
     this.vitals.fireTicks = -1
     // v26：治疗药水打亡灵会疼；蜘蛛不怕中毒
-    this.vitals.undead = /^(zombie|skeleton|zombified_piglin|wither_skeleton|zoglin)$/.test(kind)
+    this.vitals.undead = /^(zombie|zombie_villager|skeleton|zombified_piglin|wither_skeleton|zoglin)$/.test(kind)
     if (kind === 'spider') this.vitals.immuneTo = ['poison']
     if (kind === 'wither_skeleton') this.vitals.immuneTo = ['wither'] // v30
     this.vitals.maxHealth = t.attributes!.max_health
@@ -680,10 +686,13 @@ export class Mob {
     return NAME_BY_BLOCK[BLOCK_OF[world.block(x, y - 1, z)]] === 'minecraft:grass_block' ? 10 : 0
   }
 
+  /** v40：会开木门（村民） */
+  protected readonly opensDoors: boolean = false
+
   protected navigate(world: MobWorld, to: PathNode, speed: number, maxNodes?: number): boolean {
     const b = this.body
     const from = { x: Math.floor(b.pos.x), y: Math.floor(b.pos.y + 0.01), z: Math.floor(b.pos.z) }
-    this.path = findPath(world, from, to, b.body.height, maxNodes)
+    this.path = findPath(world, from, to, b.body.height, maxNodes, { doors: this.opensDoors })
     this.speedMod = speed
     this.stuckTicks = 0
     this.lastPathDist = Infinity

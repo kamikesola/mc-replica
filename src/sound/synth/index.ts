@@ -1,6 +1,6 @@
 import { hash, level, RATE, rng, Tape } from './dsp'
 import { materialOf, MATERIALS, TOUCH } from './materials'
-import { THINGS } from './things'
+import { THINGS, stomp } from './things'
 import { LIKE, MOODS, VOICES } from './voices'
 
 /**
@@ -41,6 +41,7 @@ function find(id: string): Recipe | null {
   }
   if (kind !== 'entity') return null
   if (verb === 'step') {
+    if (what === 'iron_golem') return { seconds: 0.7, variants: 4, make: stomp, loud: 0.2 }
     const mat = /spider|silverfish/.test(what) ? 'web' : /skeleton/.test(what) ? 'bone' : /cow|hoglin|zoglin/.test(what) ? 'crumbly' : 'gravel'
     return { seconds: 0.3, variants: 4, make: (t) => MATERIALS[mat](t, 0.5, 0), loud: 0.18 }
   }

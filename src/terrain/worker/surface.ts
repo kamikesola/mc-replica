@@ -170,6 +170,33 @@ export function protoChunk(wg: Worldgen, settingsId: string, s: NoiseSettingsInf
   return { blocks, fluidUpdates: Int32Array.from(fluidUpdates) }
 }
 
+/**
+ * 没有结构、没挖洞、没铺地表的时候，(x, z) 这一列第一格空的有多高（v40，原版 getBaseHeight(WORLD_SURFACE_WG)）。
+ * 村庄拼路要一格一格问，只算这一列所在的 4×4，比算整个区块省得多
+ */
+export function groundSampler(wg: Worldgen, settingsId: string, s: NoiseSettingsInfo): (x: number, z: number) => number {
+  const cells = new Map<string, NoiseChunk>()
+  const [w, h] = [s.cellWidth, s.cellHeight]
+  let water: { key: string; aquifer: Aquifer } | null = null
+  return (x, z) => {
+    const [cx, cz] = [Math.floor(x / w) * w, Math.floor(z / w) * w]
+    const k = `${cx},${cz}`
+    let n = cells.get(k)
+    if (!n) {
+      if (cells.size > 2000) cells.clear()
+      cells.set(k, (n = new NoiseChunk(wg.router(settingsId, 'final_density'), { x0: cx, z0: cz, sizeX: w, sizeZ: w, minY: s.minY, height: s.height, cellWidth: w, cellHeight: h })))
+    }
+    const at = `${x >> 4},${z >> 4}`
+    if (water?.key !== at) water = { key: at, aquifer: wg.aquifer(settingsId, x >> 4, z >> 4) }
+    const c = { blockX: x, blockY: 0, blockZ: z }
+    for (let y = s.minY + s.height - 1; y >= s.minY; y--) {
+      c.blockY = y
+      if (water.aquifer.computeSubstance(x, y, z, n.at(c)) !== Fluid.air) return y + 1
+    }
+    return s.minY
+  }
+}
+
 /** generateChunk 的选项 */
 export interface ChunkOptions extends MeshOptions {
   /** 放地物（v5，默认放）。false 时等于 v4 的结果 */

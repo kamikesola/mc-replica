@@ -1,0 +1,52 @@
+{
+ "key": {
+  "E": {
+   "block": "jigsaw[orientation=east_up]",
+   "name": "demo:side",
+   "pool": "demo:village/houses",
+   "final": "dirt_path",
+   "target": "demo:door"
+  },
+  "N": {
+   "block": "jigsaw[orientation=north_up]",
+   "name": "demo:street",
+   "pool": "demo:village/streets",
+   "final": "dirt_path"
+  },
+  "W": {
+   "block": "jigsaw[orientation=west_up]",
+   "name": "demo:side",
+   "pool": "demo:village/houses",
+   "final": "dirt_path",
+   "target": "demo:door"
+  },
+  "Z": {
+   "block": "jigsaw[orientation=south_up]",
+   "name": "demo:street",
+   "pool": "demo:village/streets",
+   "final": "dirt_path"
+  },
+  "_": "dirt_path",
+  "i": {
+   "block": "jigsaw[orientation=east_up]",
+   "name": "demo:side",
+   "pool": "demo:village/decor",
+   "final": "dirt_path",
+   "target": "demo:door"
+  }
+ },
+ "layers": [
+  [
+   "_N_",
+   "___",
+   "___",
+   "__E",
+   "___",
+   "W__",
+   "___",
+   "__i",
+   "___",
+   "_Z_"
+  ]
+ ]
+}

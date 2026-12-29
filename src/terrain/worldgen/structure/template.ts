@@ -248,10 +248,11 @@ const CONTAINER = /^minecraft:(chest|trapped_chest|barrel|\w*shulker_box|dispens
 /**
  * 把模板放进世界，只放落在 limit 里的（原版 StructureTemplate.placeInWorld）
  * @param r 区块的随机数：箱子的战利品种子从这里抽
+ * @param drape 沿着地面铺（v40，原版 GravityProcessor）：每一列落到那里的地面上
  */
 export function placeTemplate(
   t: Template, x: number, y: number, z: number, rot: Rot, procs: readonly Processor[],
-  level: StructureLevel, limit: Box, r: { nextLong(): bigint }, origin: { x: number; y: number; z: number }, notes: StructureNotes
+  level: StructureLevel, limit: Box, r: { nextLong(): bigint }, origin: { x: number; y: number; z: number }, notes: StructureNotes, drape = false
 ): void {
   const map = turned(rot)
   // 转 90° 的倍数：世界坐标 = 原点 + 系数 × 模板坐标
@@ -266,7 +267,7 @@ export function placeTemplate(
     c.x = x + xx * lx + xz * lz
     c.y = y + ly
     c.z = z + zx * lx + zz * lz
-    if (!inside(limit, c.x, c.y, c.z)) return false
+    if (!inside(limit, c.x, drape ? limit.y0 : c.y, c.z)) return false
     local.x = lx
     local.y = ly
     local.z = lz
@@ -274,6 +275,11 @@ export function placeTemplate(
     let s = first
     for (let i = 0; i < procs.length && s >= 0; i++) s = procs[i](s, c)
     if (s < 0) return false
+    if (drape) {
+      // 处理器看的还是落下去以前的位置
+      c.y = level.ground!(c.x, c.z) - 1 + ly
+      if (!inside(limit, c.x, c.y, c.z)) return false
+    }
     if (map) s = map[s]
     // 原来是水源的格子，能含水的方块含上水；别的记下来，等会儿看旁边有没有水
     if (FLUIDS[s].source) flooded.add(key(c.x, c.y, c.z))

@@ -861,6 +861,77 @@
     "knockback_resistance": 0.0
    },
    "health": 30.0
+  },
+  "zombie_villager": {
+   "width": 0.6,
+   "height": 1.95,
+   "eyeHeight": 1.74,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "monster"
+   },
+   "attributes": {
+    "max_health": 20.0,
+    "movement_speed": 0.23000000417232513,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 3.0,
+    "armor": 2.0,
+    "follow_range": 35.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 20.0
+  },
+  "villager": {
+   "width": 0.6,
+   "height": 1.95,
+   "eyeHeight": 1.62,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "any"
+   },
+   "attributes": {
+    "max_health": 20.0,
+    "movement_speed": 0.5,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 20.0
+  },
+  "iron_golem": {
+   "width": 1.4,
+   "height": 2.7,
+   "eyeHeight": 2.295,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "any"
+   },
+   "attributes": {
+    "max_health": 100.0,
+    "movement_speed": 0.25,
+    "step_height": 1.0,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 15.0,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 1.0
+   },
+   "health": 100.0
   }
  },
  "arrow": {

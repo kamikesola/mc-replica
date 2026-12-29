@@ -1,0 +1,41 @@
+{
+  "fallback": "demo:village/ends",
+  "elements": [
+    {
+      "weight": 4,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "demo:village/streets/long",
+        "projection": "terrain_matching",
+        "processors": "demo:village_street"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "demo:village/streets/short",
+        "projection": "terrain_matching",
+        "processors": "demo:village_street"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "demo:village/streets/cross",
+        "projection": "terrain_matching",
+        "processors": "demo:village_street"
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "demo:village/streets/turn",
+        "projection": "terrain_matching",
+        "processors": "demo:village_street"
+      }
+    }
+  ]
+}

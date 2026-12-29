@@ -1,0 +1,24 @@
+{
+ "key": {
+  "J": {
+   "block": "jigsaw[orientation=south_up]",
+   "name": "demo:door",
+   "pool": "minecraft:empty",
+   "final": "dirt_path"
+  },
+  "g": "grass_block",
+  "p": "poppy",
+  "q": "short_grass",
+  "y": "dandelion"
+ },
+ "layers": [
+  [
+   "ggg",
+   " J "
+  ],
+  [
+   "pyq",
+   "   "
+  ]
+ ]
+}

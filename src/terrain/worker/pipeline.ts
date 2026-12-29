@@ -26,7 +26,7 @@ import { FeatureRegistry } from '../worldgen/feature/features'
 import { Structures, type StructureStart } from '../worldgen/structure/structures'
 import type { MadeMob, StructureNotes } from '../worldgen/structure/piece'
 import { createBlockEntity, type BlockEntity } from '../../items/containers'
-import { protoChunk, type ProtoChunk } from './surface'
+import { groundSampler, protoChunk, type ProtoChunk } from './surface'
 
 /** 简单的 LRU：Map 的插入顺序就是使用顺序 */
 class Lru<V> {
@@ -123,9 +123,11 @@ export class ChunkSource {
     const reg = wg.registry
     const hasData = reg.placedFeature.size > 0 && biomes.possible.some((b) => reg.biome.has(b))
     this.features = hasData ? new FeatureRegistry(reg) : null
-    // demo: 开头的（我们自己画的哨站）只在公开版的简化世界里有，原版的世界不能多出东西来
+    // demo: 开头的（我们自己画的哨站、村庄）只在公开版的简化世界里有，原版的世界不能多出东西来，
+    // 名字也不能算进去：放结构的种子要数它是第几个（v40：以前多数了一个，箱子里的东西和原版不一样）
+    const ours = ([id]: [string, unknown]) => !id.startsWith('demo:') || settingsId.startsWith('demo:')
     // 下界、末地的地形只有 128 格高，可是维度有 256 格：结构拼多高看的是维度
-    this.structures = new Structures(wg.seed, biomes.possible, (qx, qy, qz) => biomes.noiseBiome(qx, qy, qz), { defs: reg.structureDef, sets: [...reg.structureSet].filter(([id]) => !id.startsWith('demo:') || settingsId.startsWith('demo:')), pools: reg.templatePool, templates: reg.structure, processors: reg.processorList, tags: modTags('worldgen/structure'), scanBiomes: () => biomes.scanner(), minY: s.minY, height: Math.max(s.height, 256), ground: s.height, seaLevel: s.seaLevel, surface: (x, z) => this.bare(x >> 4, z >> 4).worldSurfaceWG[(z & 15) * 16 + (x & 15)] + s.minY }, /^demo:(nether|end)_lite$/.test(settingsId))
+    this.structures = new Structures(wg.seed, biomes.possible, (qx, qy, qz) => biomes.noiseBiome(qx, qy, qz), { defs: [...reg.structureDef].filter(ours), sets: [...reg.structureSet].filter(ours), pools: reg.templatePool, templates: reg.structure, processors: reg.processorList, tags: modTags('worldgen/structure'), scanBiomes: () => biomes.scanner(), minY: s.minY, height: Math.max(s.height, 256), ground: s.height, seaLevel: s.seaLevel, surface: groundSampler(wg, settingsId, s) }, /^demo:(nether|end)_lite$/.test(settingsId))
     if (this.features) {
       // v14：群系修改器按 id 排序依次用上（mod 往群系里加的地物）
       const modifiers = [...reg.biomeModifier].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, m]) => m as BiomeModifier)
@@ -340,9 +342,11 @@ export class ChunkSource {
             set: (x: number, y: number, z: number, id: number) => {
               blocks[slot(x, z)][index(x, y, z)] = id
               made.add(index(x, y, z)) // 结构只写自己这个区块
-            }
+            },
+            ground: (x: number, z: number) => level.getHeight('WORLD_SURFACE_WG', x, z)
           }
-          this.structures.place(list, cx, cz, H, raw, random, seed, notes)
+          // 村庄里的树、干草堆是地物（v40）
+          this.structures.place(list, cx, cz, H, raw, random, seed, notes, (id, r, x, y, z) => this.features?.placedFeature(id).place({ level, topFeature: null, biomeHasFeature: () => false }, r, x, y, z))
         }
       })
     }

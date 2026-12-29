@@ -32,7 +32,9 @@ const { Hoglin } = await import('../src/entity/hoglin')
 type StructureStart = NonNullable<ReturnType<InstanceType<typeof Structures>['startAt']>>
 
 const world = (settings: string, seed = 42n) => {
-  const wg = new Worldgen([builtinPack(), { name: 'mod', files: rubies.files } as never])
+  // 村庄（v40）会把旁边的地面垫高，神坛碰巧挨着一座的时候就量不准了，先关掉
+  const off = { structures: [], placement: { type: 'minecraft:random_spread', spacing: 24, separation: 9, salt: 1 } }
+  const wg = new Worldgen([builtinPack(), { name: 'mod', files: { ...rubies.files, 'data/demo/worldgen/structure_set/villages.json': off } } as never])
   wg.setSeed(seed)
   const s = wg.getSettings(settings)
   return chunkSource(wg, settings, s)
@@ -121,7 +123,7 @@ test('哨站：只在简化下界有；离要塞那张网的格子 7 个区块�
   assert.ok(!sets('my:nether').includes('demo:outpost'))
 })
 
-test('还没做的写法（地形跟着变、村庄的拼法、池子别名、没有零件）：不造，也不报错', () => {
+test('还没做的写法（另外两种地形跟着变、池子别名、没有零件）：不造，也不报错', () => {
   const make = (more: object) => {
     const wg = new Worldgen([builtinPack()])
     const reg = wg.registry
@@ -130,8 +132,11 @@ test('还没做的写法（地形跟着变、村庄的拼法、池子别名、�
     return s.nearest(0, 0, 'my:a')
   }
   assert.ok(make({}))
-  assert.equal(make({ terrain_adaptation: 'beard_thin' }), null)
-  assert.equal(make({ use_expansion_hack: true }), null)
+  // v40：村庄用的两样做了
+  assert.ok(make({ terrain_adaptation: 'beard_thin' }))
+  assert.ok(make({ use_expansion_hack: true }))
+  assert.equal(make({ terrain_adaptation: 'beard_box' }), null)
+  assert.equal(make({ terrain_adaptation: 'encapsulate' }), null)
   assert.equal(make({ pool_aliases: [{}] }), null)
   assert.equal(make({ start_pool: 'my:nothing' }), null)
 })
@@ -200,7 +205,7 @@ test('模板里带着的生物：手里的东西、大小、不打猎、不消�
     { ...at, type: 'minecraft:hoglin', nbt: { Age: -24000, PersistenceRequired: 1, CannotBeHunted: 1 } },
     { ...at, type: 'minecraft:piglin_brute', nbt: {} },
     { ...at, type: 'minecraft:magma_cube', nbt: { Size: 3 } },
-    { ...at, type: 'minecraft:villager', nbt: {} }
+    { ...at, type: 'minecraft:panda', nbt: {} }
   ]
   em.onSpawns(0, 0, [], made as never)
   em.onSpawns(0, 0, [], made as never)

@@ -41,6 +41,7 @@ export type NbtLike = { [k: string]: unknown }
  *       "C": { "block": "chest[facing=south]", "loot": "minecraft:chests/bastion_other" },
  *       "J": { "block": "jigsaw[orientation=east_up]", "name": "my:door", "target": "my:door", "pool": "my:rooms", "final": "air" },
  *       "P": { "mob": "piglin", "holding": "golden_sword", "yaw": 90 },
+ *       "V": { "mob": "villager", "job": "nitwit" },
  *       "W": { "block": "spawner", "mob": "blaze" }
  *     },
  *     "layers": [["###", "###"], ["#J#", "..."]]
@@ -59,6 +60,8 @@ export interface DrawnCell {
   holding?: string
   yaw?: number
   baby?: boolean
+  /** v40：村民是干什么的 */
+  job?: string
   /** 拼图方块 */
   name?: string
   target?: string
@@ -107,7 +110,7 @@ export function packDrawn(t: DrawnTemplate, where = '模板'): PackedTemplate {
             i = k.block ? palette.push(paletteEntry(k.block)) - 1 : 0
             index.set(c, i)
           }
-          if (!k.block && k.mob) entities.push({ pos: [x + 0.5, y, z + 0.5], blockPos: [x, y, z], nbt: { id: full(k.mob), PersistenceRequired: 1, Rotation: [k.yaw ?? 0, 0], ...(k.baby && { Age: -24000 }), ...(k.holding && { HandItems: [{ id: full(k.holding), count: 1 }, {}] }) } })
+          if (!k.block && k.mob) entities.push({ pos: [x + 0.5, y, z + 0.5], blockPos: [x, y, z], nbt: { id: full(k.mob), PersistenceRequired: 1, Rotation: [k.yaw ?? 0, 0], ...(k.baby && { Age: -24000 }), ...(k.job && { VillagerData: { profession: full(k.job), level: 1 } }), ...(k.holding && { HandItems: [{ id: full(k.holding), count: 1 }, {}] }) } })
           else if (k.mob) nbt.push([x, y, z, { id: 'minecraft:mob_spawner', SpawnData: { entity: { id: full(k.mob) } } }])
           else if (k.loot) nbt.push([x, y, z, { id: palette[i].Name, LootTable: full(k.loot) }])
           else if (palette[i]?.Name === 'minecraft:jigsaw')
@@ -132,7 +135,7 @@ function plain(v: unknown): unknown {
   return v
 }
 /** 生物身上我们用得到的 */
-const MOB_KEYS = ['id', 'Age', 'IsBaby', 'HandItems', 'ArmorItems', 'PersistenceRequired', 'CannotHunt', 'CannotBeHunted', 'Rotation', 'Size', 'Color', 'IsImmuneToZombification']
+const MOB_KEYS = ['id', 'Age', 'IsBaby', 'HandItems', 'ArmorItems', 'PersistenceRequired', 'CannotHunt', 'CannotBeHunted', 'Rotation', 'Size', 'Color', 'IsImmuneToZombification', 'VillagerData', 'variant']
 
 /** 原版 .nbt（已经解开压缩、读成对象的）→ 压缩的 JSON */
 export function packNbt(root: NbtCompound): PackedTemplate {

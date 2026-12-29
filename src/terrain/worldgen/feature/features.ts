@@ -5,7 +5,8 @@
  * huge_red_mushroom / huge_brown_mushroom，以及三种“随机选一个”的选择器。
  * 其他类型（花草、湖、晶洞……）暂时当成“什么也不放”，见 FeatureRegistry.unsupported。
  */
-import { blockPredicate, blocksMotion, canBeReplaced, hasFullTopFace, intProvider, isAir, isLeaves, isOutsideBuildHeight, parseState, propOfState, withProp, ruleTest, stateProvider, type WorldGenLevel } from './core'
+import { blockPredicate, blocksMotion, canBeReplaced, intProvider, isAir, isLeaves, isOutsideBuildHeight, parseState, propOfState, withProp, ruleTest, stateProvider, type WorldGenLevel } from './core'
+import { parseState as stateId, STURDY } from '../../blocks'
 import { inTag } from './tags'
 import { PlacedFeature, placementModifier, type FeaturePlacer, type PlacementContext } from './placement'
 import { treeFeature } from './tree'
@@ -191,12 +192,42 @@ function freezeTopLayer(): FeaturePlacer {
         if (!(isAir(here) || here === 'minecraft:snow')) continue
         const below = l.getBlock(x, y - 1, z)
         if (inTag(below, 'minecraft:snow_layer_cannot_survive_on')) continue
-        if (!inTag(below, 'minecraft:snow_layer_can_survive_on') && !hasFullTopFace(below)) continue
+        if (!inTag(below, 'minecraft:snow_layer_can_survive_on') && !isLeaves(below) && !topSturdy(l.getState(x, y - 1, z))) continue
         l.setBlock(x, y, z, 'minecraft:snow')
         // 下面的草方块、灰化土、菌丝变成 snowy=true（v7，显示成雪地草方块）
         const bs = l.getState(x, y - 1, z)
         if (propOfState(bs, 'snowy') !== undefined) l.setBlock(x, y - 1, z, withProp(bs, 'snowy', 'true'))
       }
+    return true
+  }
+}
+
+/** 上面那一面是不是整个撑得住（v40：半砖、栅栏撑不住，按状态查） */
+function topSturdy(state: string): boolean {
+  const s = stateId(state)
+  return s !== undefined && ((STURDY[s] >> 1) & 1) === 1
+}
+
+/** 村里的干草堆、南瓜堆、雪堆（v40，原版 BlockPileFeature） */
+function blockPile(cfg: Record<string, unknown>): FeaturePlacer {
+  const what = stateProvider(cfg.state_provider)
+  return (l, r, x, y, z) => {
+    if (y < l.minY + 5) return false
+    const i = 2 + r.nextInt(2)
+    const j = 2 + r.nextInt(2)
+    const put = (a: number, b: number, c: number) => {
+      if (!isAir(l.getBlock(a, b, c))) return
+      const below = l.getState(a, b - 1, c)
+      if (below === 'minecraft:dirt_path' ? !r.nextBoolean() : !topSturdy(below)) return
+      l.setBlock(a, b, c, what(r, a, b, c))
+    }
+    for (let c = z - j; c <= z + j; c++)
+      for (let b = y; b <= y + 1; b++)
+        for (let a = x - i; a <= x + i; a++) {
+          const d = (x - a) ** 2 + (z - c) ** 2
+          if (d <= Math.fround(Math.fround(r.nextFloat() * 10) - Math.fround(r.nextFloat() * 6))) put(a, b, c)
+          else if (r.nextFloat() < 0.031) put(a, b, c)
+        }
     return true
   }
 }
@@ -350,6 +381,8 @@ export class FeatureRegistry {
         return diskFeature(cfg)
       case 'freeze_top_layer':
         return freezeTopLayer()
+      case 'block_pile':
+        return blockPile(cfg)
       case 'tree':
         return treeFeature(cfg, { place: (id, l, r, x, y, z) => this.configuredFeature(id)(l, r, x, y, z) })
       case 'huge_red_mushroom':

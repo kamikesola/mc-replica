@@ -1,0 +1,43 @@
+{
+ "key": {
+  "F": "farmland[moisture=7]",
+  "J": {
+   "block": "jigsaw[orientation=south_up]",
+   "name": "demo:door",
+   "pool": "minecraft:empty",
+   "final": "dirt_path"
+  },
+  "R": "composter[level=3]",
+  "W": "wheat[age=7]",
+  "_": "dirt_path",
+  "a": "wheat[age=4]",
+  "k": "carrots[age=7]",
+  "o": "oak_log[axis=x]",
+  "w": "water",
+  "z": "oak_log[axis=z]"
+ },
+ "layers": [
+  [
+   "oooooooooooo",
+   "zFFFFwFFFFFz",
+   "zFFFFwFFFFFz",
+   "zFFFFwFFFFFz",
+   "zFFFFwFFFFFz",
+   "zFFFFwFFFFFz",
+   "zFFFFwFFFFFz",
+   "ooooooRooooo",
+   "     _J_    "
+  ],
+  [
+   "            ",
+   " WWaW kkkkk ",
+   " WaWW kkkkk ",
+   " WWWW kkkkk ",
+   " aWWW kkkkk ",
+   " WWWa kkkkk ",
+   " WWWW kkkkk ",
+   "......  ....",
+   "            "
+  ]
+ ]
+}

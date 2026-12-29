@@ -1,0 +1,31 @@
+{
+ "key": {
+  "J": {
+   "block": "jigsaw[orientation=south_up]",
+   "name": "demo:door",
+   "pool": "minecraft:empty",
+   "final": "dirt_path"
+  },
+  "c": "cobblestone",
+  "f": "oak_fence",
+  "l": "lantern[hanging=false]"
+ },
+ "layers": [
+  [
+   "c",
+   "J"
+  ],
+  [
+   "f",
+   " "
+  ],
+  [
+   "f",
+   " "
+  ],
+  [
+   "l",
+   " "
+  ]
+ ]
+}

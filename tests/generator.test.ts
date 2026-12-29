@@ -105,8 +105,9 @@ test('三段任务：下界（地物、雕刻器不同）', { skip: vanilla ? fa
 })
 
 test('三段任务：demo 地形（没有地物；也没有结构的时候只要原型）', () => {
-  // v34 起主世界总有要塞，装饰这一步要放它；把要塞关掉，就和以前一样只要原型
-  const none = { name: 'none', files: { 'data/minecraft/worldgen/structure_set/strongholds.json': { structures: [], placement: { type: 'minecraft:random_spread', spacing: 2, separation: 1, salt: 0 } } } }
+  // v34 起主世界总有要塞、v40 起还有村庄，装饰这一步要放它们；都关掉，就和以前一样只要原型
+  const off = { structures: [], placement: { type: 'minecraft:random_spread', spacing: 2, separation: 1, salt: 0 } }
+  const none = { name: 'none', files: { 'data/minecraft/worldgen/structure_set/strongholds.json': off, 'data/demo/worldgen/structure_set/villages.json': off } }
   assert.equal(compare([builtinPack(), none as never], 'demo:overworld_lite', CHUNKS.slice(0, 3)).decoCount, 0)
   assert.ok(compare([builtinPack()], 'demo:overworld_lite', CHUNKS.slice(0, 1)).decoCount > 0)
 })

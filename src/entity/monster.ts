@@ -9,7 +9,7 @@ import { attributeValue, enchantKnockback } from '../items/enchant'
 import { approachDeg, Mob, visibility, type MobPlayer, type MobWorld } from './mob'
 import { awayFrom, standable } from './path'
 import { inRain } from '../player/living'
-import { MOB_NAMES, WEAPONS, type MobKind, type MonsterKind } from './types'
+import { MOB_NAMES, WEAPONS, type FolkKind, type MobKind, type MonsterKind } from './types'
 
 /**
  * 怪物（v11.1）：僵尸、骷髅、苦力怕、蜘蛛。身体、受伤、走路和动物共用（mob.ts），这里是它们的 AI 和特有的东西。
@@ -90,7 +90,7 @@ export interface HostileWorld {
 
 const f32 = Math.fround
 /** 挨了别的生物的打会还手的（v31）：用 Monster 自己这套 AI 的几种 */
-const FIGHTS_BACK = /^(zombie|skeleton|creeper|spider|wither_skeleton|shulker)$/
+const FIGHTS_BACK = /^(zombie|zombie_villager|skeleton|creeper|spider|wither_skeleton|shulker)$/
 
 /** 听得见喊（原版 HurtByTargetGoal.alertOthers：AABB.unitCubeFromLowerCorner(自己).inflate(r, 10, r)，碰到就算）：东、南、上三边多一格 */
 export function withinCall(m: Mob, o: Mob, r: number): boolean {
@@ -142,8 +142,21 @@ const dist2 = (a: Vec3, b: Vec3) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z -
 /** 谁怕谁（v39）：苦力怕怕猫和豹猫，骷髅怕狼 */
 const AFRAID: Partial<Record<MobKind, RegExp>> = { creeper: /^(cat|ocelot)$/, skeleton: /^wolf$/ }
 
+/** v40：除了玩家还打谁；true：看不见也找得到 */
+const VICTIMS: Partial<Record<MobKind, [RegExp, boolean][]>> = {
+  zombie: [[/^villager$/, true], [/^iron_golem$/, false]],
+  zombie_villager: [[/^villager$/, true], [/^iron_golem$/, false]],
+  skeleton: [[/^iron_golem$/, false]],
+  wither_skeleton: [[/^iron_golem$/, false]],
+  spider: [[/^iron_golem$/, false]]
+}
+
 export class Monster extends Mob {
-  declare readonly kind: MonsterKind
+  declare readonly kind: MonsterKind | FolkKind
+  /** v40：是坏人；村民和铁傀儡借用这里的身体，但不是怪物 */
+  get evil(): boolean {
+    return true
+  }
   /** 有目标：foe 是 null 就是玩家 */
   hasTarget = false
   /** v31：目标是别的生物（挨了它的打；凋灵骷髅见了猪灵） */
@@ -192,13 +205,17 @@ export class Monster extends Mob {
   /** 活了多少 tick（原版 tickCount：目标的 Goal 每 2 tick 才检查一次） */
   protected ticks = 0
 
-  constructor(kind: MonsterKind, x: number, y: number, z: number, yaw = 0) {
+  constructor(kind: MonsterKind | FolkKind, x: number, y: number, z: number, yaw = 0) {
     super(kind, x, y, z, yaw)
     this.vitals.armor = this.type.attributes?.armor ?? 0
   }
 
   get name(): string {
     return MOB_NAMES[this.kind]
+  }
+  /** 僵尸、僵尸村民 */
+  get zombie(): boolean {
+    return this.kind === 'zombie' || this.kind === 'zombie_villager'
   }
 
   /** 移动速度属性（小僵尸 × 1.5，原版 SPEED_MODIFIER_BABY，ADD_MULTIPLIED_BASE 0.5） */
@@ -241,7 +258,7 @@ export class Monster extends Mob {
     if (this.magic(world) > 0.5) this.noActionTime += 2
 
     // 太阳晒（僵尸、骷髅）
-    if ((this.kind === 'zombie' || this.kind === 'skeleton') && h.isDay && !b.inWater && !inRain(b, world)) {
+    if ((this.zombie || this.kind === 'skeleton') && h.isDay && !b.inWater && !inRain(b, world)) {
       const f = this.magic(world)
       const p = b.pos
       if (f > 0.5 && f32(world.random() * 30) < f32(f32(f - 0.4) * 2) && (h.light(Math.floor(p.x), Math.floor(p.y + b.body.eye), Math.floor(p.z))?.sky ?? 0) >= 15)
@@ -396,26 +413,36 @@ export class Monster extends Mob {
       }
       return
     }
-    if (this.kind === 'wither_skeleton' && this.ticks % 2 === 0 && this.spotPiglin(world, h)) return
-    if (!ok || this.ticks % 2 !== 0 || world.random() >= 1 / 5) return
-    if (this.kind === 'spider' && this.magic(world) >= 0.5) return
-    if (!this.notices(p!)) return
+    if (this.kind === 'wither_skeleton' && this.ticks % 2 === 0 && this.spotOther(world, h, /^piglin/)) return
+    // v40：先看有没有玩家，没有再找村民、铁傀儡
+    if (this.spotPlayer(world, h, p, ok) || !(this.kind in VICTIMS) || this.ticks % 2 !== 0) return
+    for (const [who, blind] of VICTIMS[this.kind]!) if (this.spotOther(world, h, who, blind)) return
+  }
+
+  private spotPlayer(world: MobWorld, h: HostileWorld, p: MobPlayer | null, ok: boolean): boolean {
+    const range = this.followRange()
+    if (!ok || this.ticks % 2 !== 0 || world.random() >= 1 / 5) return false
+    if (this.kind === 'spider' && this.magic(world) >= 0.5) return false
+    if (!this.notices(p!)) return false
     // v26：隐身的走近了才看得见（原版 TargetingConditions：最少 2 格）
     const vis = Math.max(range * visibility(p!, this.kind), 2)
-    if (dist2(this.body.pos, p!) > vis * vis || !this.sees(world, h, p!)) return
+    if (dist2(this.body.pos, p!) > vis * vis || !this.sees(world, h, p!)) return false
     this.hasTarget = true
     this.unseen = 0
     this.memory = 60
+    return true
   }
 
-  /** v31：凋灵骷髅见了猪灵也打（原版 WitherSkeleton 的第二个 NearestAttackableTargetGoal） */
-  private spotPiglin(world: MobWorld, h: HostileWorld): boolean {
+  /** v31：凋灵骷髅见了猪灵也打（原版 WitherSkeleton 的第二个 NearestAttackableTargetGoal）；v40：僵尸找村民（隔着墙也知道）、铁傀儡 */
+  private spotOther(world: MobWorld, h: HostileWorld, who: RegExp, blind = false): boolean {
     if (!world.nearMobs || world.random() >= 1 / 5) return false
     const { x, y, z } = this.pos
-    const near = world.nearMobs(new AABB(x - 16, y - 4, z - 16, x + 16, y + 4, z + 16)).filter((m) => /^piglin/.test(m.kind) && !m.dead && dist2(m.pos, this.pos) <= 256)
+    const r = this.followRange()
+    if (this.kind === 'spider' && this.magic(world) >= 0.5) return false
+    const near = world.nearMobs(new AABB(x - r, y - 4, z - r, x + r, y + 4, z + r)).filter((m) => who.test(m.kind) && !m.dead && dist2(m.pos, this.pos) <= r * r)
     near.sort((a, b) => dist2(a.pos, this.pos) - dist2(b.pos, this.pos))
     this.foe = near[0] ?? null
-    if (!this.foe || !this.sees(world, h, this.quarry(world)!)) {
+    if (!this.foe || (!blind && !this.sees(world, h, this.quarry(world)!))) {
       this.foe = null
       return false
     }
@@ -473,7 +500,7 @@ export class Monster extends Mob {
     this.pathRecalc = Math.max(this.pathRecalc - 1, 0)
     const seen = this.sees(world, h, p)
     // 蜘蛛看不见也追（原版 SpiderAttackGoal：followingTargetEvenIfNotSeen）
-    if ((seen || this.kind === 'spider') && this.pathRecalc <= 0 && (!this.pathedTarget || dist2(this.pathedTarget, p) >= 1 || r() < 0.05)) {
+    if ((seen || this.kind === 'spider' || (this.foe && !this.pathedTarget)) && this.pathRecalc <= 0 && (!this.pathedTarget || dist2(this.pathedTarget, p) >= 1 || r() < 0.05)) {
       this.pathedTarget = { x: p.x, y: p.y, z: p.z }
       this.pathRecalc = 4 + Math.floor(r() * 7)
       const d = dist2(b.pos, p)
@@ -483,7 +510,7 @@ export class Monster extends Mob {
     }
     this.attackCooldown = Math.max(this.attackCooldown - 1, 0)
     // 僵尸举手（原版 ZombieAttackGoal：开始 5 tick 后、冷却过半时举高）
-    if (this.kind === 'zombie' || this.kind === 'zombified_piglin') {
+    if (this.zombie || this.kind === 'zombified_piglin') {
       this.raiseArmTicks++
       this.aggressive = this.raiseArmTicks >= 5 && this.attackCooldown < 10
     }
@@ -529,7 +556,7 @@ export class Monster extends Mob {
     }
     if (!h.attackPlayer(this, damage)) return
     if (this.kind === 'wither_skeleton') h.afflict?.('wither', 0, 200)
-    if (this.kind === 'zombie' && this.vitals.onFire) {
+    if (this.zombie && this.vitals.onFire) {
       const f = { peaceful: 0, easy: 0.75, normal: 1.5, hard: 2.25 }[h.difficulty]
       if (world.random() < f * 0.3) h.ignitePlayer(2 * Math.floor(f) * 20)
     }

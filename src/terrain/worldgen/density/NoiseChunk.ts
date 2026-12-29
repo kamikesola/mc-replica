@@ -61,6 +61,11 @@ export class NoiseChunk {
     return fn.mapAll(this.visitor)
   }
 
+  /** 只求一格（v40：村庄拼路的时候问某一列地面多高） */
+  at(ctx: FunctionContext): number {
+    return this.fn.compute(ctx)
+  }
+
   /**
    * 逐方块求值整块区域，回调参数是 (x, y, z, density)。
    * 顺序：x → z → y（从下往上），与 cache_2d 的单列缓存配合最好。

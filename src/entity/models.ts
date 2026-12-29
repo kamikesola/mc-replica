@@ -1,4 +1,5 @@
 import { PET_MODELS, PET_SCALE } from './petModels'
+import { FOLK_MODELS } from '../village/models'
 import type { MobKind } from './types'
 
 /**
@@ -121,6 +122,7 @@ const silverfishZ = (i: number): number => {
 
 export const MODELS: Record<MobKind, ModelDef> = {
   ...PET_MODELS, // v39
+  ...FOLK_MODELS, // v40
   // 原版 PigModel：腿高 6，头上多一个鼻子
   pig: {
     texture: 'entity/pig/pig',
@@ -370,7 +372,7 @@ export const PLAYER_MODEL: ModelDef = {
 }
 
 /** 画的时候放大多少（v30，原版 WitherSkeletonRenderer 1.2、GhastModel 4.5）；碰撞箱在 entities.json 里，本来就是大的 */
-export const MODEL_SCALE: Partial<Record<MobKind, number>> = { wither_skeleton: 1.2, ghast: 4.5, ...PET_SCALE }
+export const MODEL_SCALE: Partial<Record<MobKind, number>> = { wither_skeleton: 1.2, ghast: 4.5, villager: 0.9375, ...PET_SCALE }
 
 /**
  * 烈焰人的 12 根烟杆在哪（v29，原版 BlazeModel.setupAnim），单位 1/16 格。

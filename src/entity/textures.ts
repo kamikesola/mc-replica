@@ -1,5 +1,6 @@
 import { isGearTexture, paintGear } from './gearArt'
 import { isPetTexture, paintPet } from './petArt'
+import { isFolkTexture, paintFolk } from '../village/art'
 import { cubeFaces, type Cube, type ModelDef } from './models'
 
 /**
@@ -69,8 +70,8 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
     return canvas as HTMLCanvasElement
   }
   // v39：马、狼、猫
-  if (isPetTexture(def.texture)) {
-    paintPet(def, (x, y, c, k = 1, a = 255) => x < w && y < h && img.data.set([Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k), a], (y * w + x) * 4), noise)
+  if (isPetTexture(def.texture) || isFolkTexture(def.texture)) {
+    ;(isPetTexture(def.texture) ? paintPet : paintFolk)(def, (x, y, c, k = 1, a = 255) => x < w && y < h && img.data.set([Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k), a], (y * w + x) * 4), noise)
     g.putImageData(img, 0, 0)
     return canvas as HTMLCanvasElement
   }

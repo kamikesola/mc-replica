@@ -14,6 +14,7 @@ import DATA from './entities.json'
  * v34：蠹虫（只从刷怪笼和虫蛀的石头里出来）。
  * v36：潜影贝（只在末地城里，跟着结构放）。
  * v39：马、驴、骡、狼、猫、豹猫的血量、速度、爱吃什么。
+ * v40：村民、铁傀儡、僵尸村民。
  */
 export interface EntityTypeInfo {
   width: number
@@ -55,11 +56,14 @@ export const ARROW_SIZE = (DATA as unknown as { arrow: { width: number; height: 
 /** 我们做了的动物（v11）：能看见、能打、会走 */
 export const ANIMAL_KINDS = ['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'wolf', 'cat', 'ocelot'] as const
 /** 我们做了的怪物（v11.1；v27 加了史莱姆、女巫、末影人，v29 加了烈焰人；v30 加了下界的四种，v31 加了猪灵和疣猪兽）：晚上、暗处自己生成，会打玩家 */
-export const MONSTER_KINDS = ['zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish', 'shulker'] as const
-export const MOB_KINDS = [...ANIMAL_KINDS, ...MONSTER_KINDS] as const
+export const MONSTER_KINDS = ['zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish', 'shulker', 'zombie_villager'] as const
+/** v40：村里的，不是动物也不是怪物 */
+export const FOLK_KINDS = ['villager', 'iron_golem'] as const
+export const MOB_KINDS = [...ANIMAL_KINDS, ...MONSTER_KINDS, ...FOLK_KINDS] as const
 export type AnimalKind = (typeof ANIMAL_KINDS)[number]
 export type MonsterKind = (typeof MONSTER_KINDS)[number]
-export type MobKind = AnimalKind | MonsterKind
+export type FolkKind = (typeof FOLK_KINDS)[number]
+export type MobKind = AnimalKind | MonsterKind | FolkKind
 export const isMobKind = (t: string): t is MobKind => (MOB_KINDS as readonly string[]).includes(t)
 export const isAnimalKind = (t: string): t is AnimalKind => (ANIMAL_KINDS as readonly string[]).includes(t)
 export const isMonsterKind = (t: string): t is MonsterKind => (MONSTER_KINDS as readonly string[]).includes(t)
@@ -93,11 +97,14 @@ export const MOB_NAMES: Record<MobKind, string> = {
   hoglin: '疣猪兽',
   zoglin: '僵尸疣猪兽',
   silverfish: '蠹虫',
-  shulker: '潜影贝'
+  shulker: '潜影贝',
+  zombie_villager: '僵尸村民',
+  villager: '村民',
+  iron_golem: '铁傀儡'
 }
 
 /** 小的眼睛多高：这几种原版单独写了，别的是大的一半（v31） */
-export const BABY_EYE: Partial<Record<MobKind, number>> = { zombie: 0.93, zombified_piglin: 0.97, piglin: 0.97 }
+export const BABY_EYE: Partial<Record<MobKind, number>> = { zombie: 0.93, zombie_villager: 0.93, zombified_piglin: 0.97, piglin: 0.97 }
 
 /** 手里拿着什么（v30）：打人的伤害加上它的；被玩家打死有 8.5% 的概率掉下来 */
 export const HOLDING: Partial<Record<MobKind, string>> = { skeleton: 'minecraft:bow', zombified_piglin: 'minecraft:golden_sword', wither_skeleton: 'minecraft:stone_sword' }

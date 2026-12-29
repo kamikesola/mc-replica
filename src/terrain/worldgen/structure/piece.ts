@@ -95,6 +95,8 @@ export interface StructureLevel {
   minY: number
   get(x: number, y: number, z: number): number
   set(x: number, y: number, z: number, state: number): void
+  /** 地面第一格空的有多高（原版 WORLD_SURFACE_WG）；沿着地面铺的零件要用（v40） */
+  ground?(x: number, z: number): number
 }
 
 /** 在一块的坐标系里摆方块；出了 box 的不放 */

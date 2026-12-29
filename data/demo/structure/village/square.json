@@ -1,0 +1,121 @@
+{
+ "key": {
+  "#": "oak_planks",
+  "=": "spruce_slab[type=bottom]",
+  "B": "bell[attachment=ceiling,facing=north]",
+  "C": {
+   "block": "jigsaw[orientation=up_south]",
+   "name": "demo:spot",
+   "pool": "demo:village/cats",
+   "final": "dirt_path",
+   "joint": "rollable"
+  },
+  "E": {
+   "block": "jigsaw[orientation=east_up]",
+   "name": "demo:street",
+   "pool": "demo:village/streets",
+   "final": "dirt_path"
+  },
+  "G": {
+   "block": "jigsaw[orientation=up_south]",
+   "name": "demo:spot",
+   "pool": "demo:village/golem",
+   "final": "dirt_path",
+   "joint": "rollable"
+  },
+  "N": {
+   "block": "jigsaw[orientation=north_up]",
+   "name": "demo:street",
+   "pool": "demo:village/streets",
+   "final": "dirt_path"
+  },
+  "S": "spruce_planks",
+  "W": {
+   "block": "jigsaw[orientation=west_up]",
+   "name": "demo:street",
+   "pool": "demo:village/streets",
+   "final": "dirt_path"
+  },
+  "Z": {
+   "block": "jigsaw[orientation=south_up]",
+   "name": "demo:street",
+   "pool": "demo:village/streets",
+   "final": "dirt_path"
+  },
+  "^": "spruce_stairs[facing=north]",
+  "_": "dirt_path",
+  "f": "oak_fence",
+  "l": "lantern[hanging=false]",
+  "p": "poppy",
+  "s": "stone_bricks",
+  "v": "spruce_stairs[facing=south]",
+  "y": "dandelion"
+ },
+ "layers": [
+  [
+   "    _N_    ",
+   "  _______  ",
+   " _________ ",
+   " _________ ",
+   "____sss____",
+   "W___s#s___E",
+   "____sss____",
+   " _________ ",
+   " _G__C____ ",
+   "  _______  ",
+   "    _Z_    "
+  ],
+  [
+   "           ",
+   "           ",
+   "  p     y  ",
+   "           ",
+   "    f.f    ",
+   "    ...    ",
+   "    f.f    ",
+   "           ",
+   "  y     p  ",
+   "           ",
+   "           "
+  ],
+  [
+   "           ",
+   "           ",
+   "           ",
+   "           ",
+   "    f.f    ",
+   "    .B.    ",
+   "    f.f    ",
+   "           ",
+   "           ",
+   "           ",
+   "           "
+  ],
+  [
+   "           ",
+   "           ",
+   "           ",
+   "    vvv    ",
+   "   =S#S=   ",
+   "   =###=   ",
+   "   =S#S=   ",
+   "    ^^^    ",
+   "           ",
+   "           ",
+   "           "
+  ],
+  [
+   "           ",
+   "           ",
+   "           ",
+   "           ",
+   "    ===    ",
+   "    =l=    ",
+   "    ===    ",
+   "           ",
+   "           ",
+   "           ",
+   "           "
+  ]
+ ]
+}

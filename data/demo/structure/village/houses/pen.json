@@ -1,0 +1,55 @@
+{
+ "key": {
+  "A": {
+   "block": "jigsaw[orientation=up_south]",
+   "name": "demo:spot",
+   "pool": "demo:village/herd",
+   "final": "grass_block",
+   "joint": "rollable"
+  },
+  "G": "oak_fence_gate[facing=south]",
+  "J": {
+   "block": "jigsaw[orientation=south_up]",
+   "name": "demo:door",
+   "pool": "minecraft:empty",
+   "final": "dirt_path"
+  },
+  "_": "dirt_path",
+  "f": "oak_fence",
+  "g": "grass_block",
+  "h": "hay_block[axis=y]",
+  "l": "lantern[hanging=false]"
+ },
+ "layers": [
+  [
+   "ggggggggg",
+   "ggggggggg",
+   "gggAgAggg",
+   "ggggggggg",
+   "gggAggggg",
+   "ggggggggg",
+   "ggggggggg",
+   "   _J_   "
+  ],
+  [
+   "fffffffff",
+   "f.......f",
+   "f.......f",
+   "f.......f",
+   "fh......f",
+   "fh......f",
+   "ffffGffff",
+   "         "
+  ],
+  [
+   "l       l",
+   "         ",
+   "         ",
+   "         ",
+   "         ",
+   " h       ",
+   "l       l",
+   "         "
+  ]
+ ]
+}

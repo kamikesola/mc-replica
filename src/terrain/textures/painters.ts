@@ -13,6 +13,7 @@
  */
 
 import { modTextures, type ModTextureDef } from '../../mod/content'
+import { WORKSHOP, type WorkshopTexture } from './workshop'
 
 export const TEX = 16
 
@@ -1498,6 +1499,9 @@ const stainedGlass = (col: number) => (c: Canvas, r: () => number) => {
 }
 const GLASS = Object.fromEntries((Object.entries(CONCRETE_COLORS) as [Dye, number][]).map(([n, col]) => [`${n}_stained_glass`, stainedGlass(col)])) as Record<`${Dye}_stained_glass`, (c: Canvas, r: () => number) => void>
 
+/** v40：村子里干活的方块 */
+const workshop = Object.fromEntries(Object.entries(WORKSHOP).map(([n, at]) => [n, (c: Canvas, r: () => number) => c.fill((x, y) => shade(hex(at(x, y)), 0.95 + r() * 0.1))])) as Record<WorkshopTexture, (c: Canvas, r: () => number) => void>
+
 export const PAINTERS = {
   stone,
   deepslate,
@@ -1865,7 +1869,8 @@ export const PAINTERS = {
   redstone_mid: (c, r) => speckle(c, hex(0x9c1209), 0.18, r),
   redstone_high: (c, r) => speckle(c, hex(0xbc180a), 0.18, r),
   redstone_off: (c, r) => speckle(c, hex(0x5a0a06), 0.18, r),
-  ...CROPS
+  ...CROPS,
+  ...workshop
 } satisfies Record<string, (c: Canvas, r: () => number) => void>
 
 export type TextureName = keyof typeof PAINTERS

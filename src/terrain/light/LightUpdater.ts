@@ -1,4 +1,4 @@
-import { columnSource, LIGHT_BLOCK, LIGHT_EMISSION, OCCLUDE_DOWN } from './LightEngine'
+import { columnSource, LIGHT_BLOCK, LIGHT_EMISSION, shut, FACES } from './LightEngine'
 
 /**
  * 挖 / 放方块后的光照增量更新（v6，主线程）。
@@ -32,13 +32,15 @@ const DIRS = [
   [0, 1, 0],
   [0, -1, 0]
 ] as const
+/** DIRS 里的第几个在挡光表里是哪个方向（见 LightEngine.shut） */
+const WAY = [5, 4, 3, 2, 1, 0]
 
 /**
  * 方块 (x, y, z) 从 oldBlock 变成了 newBlock（已经写进世界）之后，更新两种光。
  * 光照属性没变（比如石头换成泥土）时什么都不做。
  */
 export function updateLight(w: LightWorld, x: number, y: number, z: number, oldBlock: number, newBlock: number): void {
-  if (LIGHT_BLOCK[oldBlock] === LIGHT_BLOCK[newBlock] && LIGHT_EMISSION[oldBlock] === LIGHT_EMISSION[newBlock] && OCCLUDE_DOWN[oldBlock] === OCCLUDE_DOWN[newBlock]) return
+  if (LIGHT_BLOCK[oldBlock] === LIGHT_BLOCK[newBlock] && LIGHT_EMISSION[oldBlock] === LIGHT_EMISSION[newBlock] && FACES[oldBlock] === FACES[newBlock]) return
   if (w.get(x, y, z) < 0) return
   channel(w, x, y, z, oldBlock, false)
   if (w.hasSky) channel(w, x, y, z, oldBlock, true)
@@ -104,6 +106,17 @@ function channel(w: LightWorld, x: number, y: number, z: number, oldBlock: numbe
     inc.push(x, y, z)
   }
 
+  // 换成了按形状挡光的（v40）：从这一格穿过那几个面出去的光断了，先熄掉旁边的，等会儿再照
+  const self = w.block(x, y, z)
+  if (FACES[self])
+    DIRS.forEach(([dx, dy, dz], i) => {
+      const [nx, ny, nz] = [x + dx, y + dy, z + dz]
+      const nl = get(nx, ny, nz)
+      if (nl <= 0 || isSource(nx, ny, nz) || !shut(FACES, self, w.block(nx, ny, nz), WAY[i])) return
+      set(nx, ny, nz, 0)
+      dec.push(nx, ny, nz, nl)
+    })
+
   // ---- 1. 熄灭
   for (let k = 0; k < dec.length; k += 4) {
     const qx = dec[k]
@@ -142,15 +155,15 @@ function channel(w: LightWorld, x: number, y: number, z: number, oldBlock: numbe
     const ql = get(qx, qy, qz)
     if (ql <= 1) continue
     const qb = w.block(qx, qy, qz)
-    for (const [dx, dy, dz] of DIRS) {
+    for (let i = 0; i < 6; i++) {
+      const [dx, dy, dz] = DIRS[i]
       const nx = qx + dx
       const ny = qy + dy
       const nz = qz + dz
       const nl = get(nx, ny, nz)
       if (nl < 0 || ql - 1 <= nl) continue
       const nb = w.block(nx, ny, nz)
-      // 底面挡光的方块（雪层）：光不能从它往下走，也不能从下面走进它
-      if ((dy === -1 && OCCLUDE_DOWN[qb]) || (dy === 1 && OCCLUDE_DOWN[nb])) continue
+      if (shut(FACES, qb, nb, WAY[i])) continue // 两个面合起来挡住了
       const v = ql - Math.max(1, LIGHT_BLOCK[nb])
       if (v > nl) {
         set(nx, ny, nz, v)

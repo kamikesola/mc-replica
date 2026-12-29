@@ -1,0 +1,19 @@
+{
+ "key": {
+  "N": {
+   "block": "jigsaw[orientation=north_up]",
+   "name": "demo:street",
+   "pool": "demo:village/streets",
+   "final": "dirt_path"
+  },
+  "_": "dirt_path"
+ },
+ "layers": [
+  [
+   "_N_",
+   "___",
+   "___",
+   "___"
+  ]
+ ]
+}

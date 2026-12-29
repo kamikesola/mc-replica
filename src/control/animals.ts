@@ -8,6 +8,10 @@ import { Piglin } from '../entity/piglins'
 import { Slime } from '../entity/slime'
 import { Tamable } from '../entity/tamable'
 import { Wolf } from '../entity/wolf'
+import { PROFESSIONS } from '../village/professions'
+import { Villager } from '../village/villager'
+import { ZombieVillager } from '../village/zombieVillager'
+import { tradeInfo } from './village'
 import { ItemEntity } from '../items/entities'
 import type { ItemStack } from '../items/items'
 import type { MobHandle } from '../mod/script'
@@ -25,6 +29,8 @@ export interface AnimalsHost {
   /** 坐上去、打开它背的东西 */
   mount(h: Horse): void
   open(h: Horse): void
+  /** v40：村民、铁傀儡、僵尸村民（control/village.ts） */
+  folk?(m: Mob): boolean
 }
 
 /** 这个人叫什么（认主的动物记着）。以后联机，每个玩家一个 */
@@ -61,6 +67,7 @@ export class Animals {
   use(m: Mob): boolean {
     if (m.dead) return false
     if (m instanceof Critter) return this.critter(m)
+    if (this.h.folk?.(m)) return true
     const { me } = this
     const held = me.held
     if (!held) return false
@@ -115,9 +122,9 @@ export class Animals {
     this.sparkle(a, 'heart', 7)
   }
   /** 冒小心心、绿星星、烟（game.ts 画） */
-  onSparkle: ((x: number, y: number, z: number, kind: 'heart' | 'happy' | 'smoke') => void) | null = null
+  onSparkle: ((x: number, y: number, z: number, kind: 'heart' | 'happy' | 'smoke' | 'angry') => void) | null = null
   /** 原版 getRandomX(1) / getRandomY() + 0.5 / getRandomZ(1)：身体周围随机的位置 */
-  sparkle(m: Mob, kind: 'heart' | 'happy' | 'smoke', n: number): void {
+  sparkle(m: Mob, kind: 'heart' | 'happy' | 'smoke' | 'angry', n: number): void {
     const { width, height } = m.body.body
     const r = () => (Math.random() * 2 - 1) * width
     for (let i = 0; i < n; i++) this.onSparkle?.(m.pos.x + r(), m.pos.y + Math.random() * height + 0.5, m.pos.z + r(), kind)
@@ -184,6 +191,18 @@ export class Animals {
       get stats() {
         return m instanceof Horse ? { ...m.stats } : null
       },
+      // v40
+      get profession() {
+        return m instanceof Villager || m instanceof ZombieVillager ? m.job : null
+      },
+      get level() {
+        return m instanceof Villager || m instanceof ZombieVillager ? m.level : null
+      },
+      get trades() {
+        return m instanceof Villager ? m.offers().map(tradeInfo) : null
+      },
+      setProfession: (job: string) => alive() && m instanceof Villager && PROFESSIONS.has(job) && (m.hire(job, world()), true),
+      reputation: () => (m instanceof Villager ? m.gossip.reputation(PLAYER_ID) : null),
       setTame: () => {
         if (!alive() || !(m instanceof Horse || m instanceof Tamable)) return false
         if (m instanceof Horse ? m.tamed : m.tame) return true

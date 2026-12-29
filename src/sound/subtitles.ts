@@ -12,6 +12,14 @@ export type MobNames = Record<string, string>
 const MORE: MobNames = { ender_dragon: '末影龙' }
 
 const WORDS: [RegExp, string][] = [
+  // v40
+  [/bell\.use/, '钟响了'],
+  [/iron_golem\.repair/, '修好铁傀儡'],
+  [/iron_golem\.damage/, '铁傀儡裂开了'],
+  [/zombie_villager\.cure$/, '僵尸村民发抖'],
+  [/zombie_villager\.converted/, '村民治好了'],
+  [/zombie\.infect/, '僵尸咬了村民'],
+  [/villager\.work_/, '村民在干活'],
   // v39
   [/horse\.gallop/, '马蹄声'],
   [/horse\.saddle/, '装上鞍'],
@@ -94,6 +102,9 @@ const WORDS: [RegExp, string][] = [
   [/elytra/, '风声']
 ]
 const DOES: [RegExp, string][] = [
+  [/^yes$/, '答应了'],
+  [/^no$/, '不答应'],
+  [/^trade$/, '讨价还价'],
   [/hurt/, '受伤'],
   [/death/, '死了'],
   [/angry|scream|warn|attack|stare/, '发怒'],

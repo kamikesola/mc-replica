@@ -1,0 +1,118 @@
+{
+ "key": {
+  "#": "oak_planks",
+  "-": "glass_pane[east=true,west=true]",
+  "A": "yellow_bed[facing=north,part=foot]",
+  "B": "yellow_bed[facing=north,part=head]",
+  "D": "oak_door[facing=north,half=upper,hinge=left]",
+  "J": {
+   "block": "jigsaw[orientation=south_up]",
+   "name": "demo:door",
+   "pool": "minecraft:empty",
+   "final": "dirt_path"
+  },
+  "L": "oak_log[axis=y]",
+  "O": "white_bed[facing=north,part=foot]",
+  "P": "white_bed[facing=north,part=head]",
+  "Q": {
+   "block": "chest[facing=south]",
+   "loot": "minecraft:chests/village/village_plains_house"
+  },
+  "V": {
+   "block": "jigsaw[orientation=up_south]",
+   "name": "demo:spot",
+   "pool": "demo:village/people",
+   "final": "oak_planks",
+   "joint": "rollable"
+  },
+  "^": "spruce_stairs[facing=north]",
+  "c": "cobblestone",
+  "d": "oak_door[facing=north,half=lower,hinge=left]",
+  "f": "oak_fence",
+  "n": "wall_torch[facing=south]",
+  "v": "spruce_stairs[facing=south]",
+  "|": "glass_pane[north=true,south=true]"
+ },
+ "layers": [
+  [
+   "         ",
+   "ccccccccc",
+   "c#######c",
+   "c#######c",
+   "c##V#V##c",
+   "c#######c",
+   "ccccccccc",
+   "    J    "
+  ],
+  [
+   "         ",
+   "LcccccccL",
+   "cB..Q..Pc",
+   "cA.....Oc",
+   "c.......c",
+   "c.f.....c",
+   "LcccdcccL",
+   "         "
+  ],
+  [
+   "         ",
+   "L#-##-##L",
+   "#...n...#",
+   "|.......|",
+   "#.......#",
+   "#.......#",
+   "L#-#D###L",
+   "         "
+  ],
+  [
+   "         ",
+   "L#######L",
+   "#.......#",
+   "#.......#",
+   "#.......#",
+   "#.......#",
+   "L#######L",
+   "         "
+  ],
+  [
+   "vvvvvvvvv",
+   "#.......#",
+   "#.......#",
+   "#.......#",
+   "#.......#",
+   "#.......#",
+   "#.......#",
+   "^^^^^^^^^"
+  ],
+  [
+   "         ",
+   "vvvvvvvvv",
+   "#.......#",
+   "#.......#",
+   "#.......#",
+   "#.......#",
+   "^^^^^^^^^",
+   "         "
+  ],
+  [
+   "         ",
+   "         ",
+   "vvvvvvvvv",
+   "#.......#",
+   "#.......#",
+   "^^^^^^^^^",
+   "         ",
+   "         "
+  ],
+  [
+   "         ",
+   "         ",
+   "         ",
+   "vvvvvvvvv",
+   "^^^^^^^^^",
+   "         ",
+   "         ",
+   "         "
+  ]
+ ]
+}

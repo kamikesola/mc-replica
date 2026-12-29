@@ -1,3 +1,4 @@
+import { tint } from '../items/dye'
 import { itemArt } from './itemArt'
 import { BLOCKS, NAME_BY_BLOCK, propOf, withState, type BlockType } from '../terrain/blocks'
 import { boxesOf } from '../terrain/mesh/boxes'
@@ -135,16 +136,43 @@ export function blockIcon(type: BlockType): string {
 const itemCache = new Map<string, Promise<string>>()
 
 /** 一样的图标用一样的 key：药水、药箭按颜色分（v26） */
-export const iconKey = (st: ItemStack): string => (st.charged ? 'minecraft:crossbow_arrow' : isPotionItem(st.item) ? `${st.item}#${potionColor(st)}` : st.trim && trimPalette(st) ? `${st.item}~${st.trim.pattern}~${st.trim.material}` : st.item)
+export const iconKey = (st: ItemStack): string => (st.dye !== undefined ? `${st.item}%${st.dye}` : st.charged ? 'minecraft:crossbow_arrow' : isPotionItem(st.item) ? `${st.item}#${potionColor(st)}` : st.trim && trimPalette(st) ? `${st.item}~${st.trim.pattern}~${st.trim.material}` : st.item)
 
 /** 一组东西的图标（v26）：药水按里面的颜色画 */
 export function stackIcon(st: ItemStack, pack: LoadedPack | null): Promise<string> {
   if (st.charged) return itemIcon('minecraft:crossbow_arrow', pack) // v31：上好弦的弩
+  if (st.dye !== undefined) return dyedIcon(st, pack) // v40
   if (st.trim && trimPalette(st)) return trimmedIcon(st, pack) // v33
   if (!isPotionItem(st.item)) return itemIcon(st.item, pack)
   const key = iconKey(st)
   let r = itemCache.get(key)
   if (!r) itemCache.set(key, (r = makeItemIcon(st.item, pack, potionColor(st)).catch(() => letterIcon(st.item))))
+  return r
+}
+
+/** 染过的皮甲（v40） */
+function dyedIcon(st: ItemStack, pack: LoadedPack | null): Promise<string> {
+  const key = iconKey(st)
+  let r = itemCache.get(key)
+  if (r) return r
+  r = itemIcon(st.item, pack).then(
+    (url) =>
+      new Promise<string>((done) => {
+        const img = new Image()
+        img.onerror = () => done(url)
+        img.onload = () => {
+          const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height })
+          const g = c.getContext('2d')!
+          g.drawImage(img, 0, 0)
+          const d = g.getImageData(0, 0, c.width, c.height)
+          tint(d.data, st.dye!)
+          g.putImageData(d, 0, 0)
+          done(c.toDataURL())
+        }
+        img.src = url
+      })
+  )
+  itemCache.set(key, r)
   return r
 }
 

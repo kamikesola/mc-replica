@@ -1,0 +1,23 @@
+{
+ "key": {
+  "J": {
+   "block": "jigsaw[orientation=down_south]",
+   "name": "demo:spot",
+   "pool": "minecraft:empty",
+   "final": "air",
+   "joint": "rollable"
+  },
+  "M": {
+   "mob": "villager",
+   "job": "nitwit"
+  }
+ },
+ "layers": [
+  [
+   "J"
+  ],
+  [
+   "M"
+  ]
+ ]
+}

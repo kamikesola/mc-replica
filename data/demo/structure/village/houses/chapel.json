@@ -1,0 +1,155 @@
+{
+ "key": {
+  "-": "glass_pane[east=true,west=true]",
+  "=": "spruce_slab[type=bottom]",
+  "A": "purple_bed[facing=north,part=foot]",
+  "B": "purple_bed[facing=north,part=head]",
+  "D": "oak_door[facing=north,half=upper,hinge=left]",
+  "J": {
+   "block": "jigsaw[orientation=south_up]",
+   "name": "demo:door",
+   "pool": "minecraft:empty",
+   "final": "dirt_path"
+  },
+  "L": "oak_log[axis=y]",
+  "R": "brewing_stand",
+  "U": {
+   "block": "jigsaw[orientation=up_south]",
+   "name": "demo:spot",
+   "pool": "demo:village/people",
+   "final": "stone_bricks",
+   "joint": "rollable"
+  },
+  "^": "spruce_stairs[facing=north]",
+  "d": "oak_door[facing=north,half=lower,hinge=left]",
+  "f": "oak_fence",
+  "l": "lantern[hanging=false]",
+  "n": "wall_torch[facing=south]",
+  "s": "stone_bricks",
+  "v": "spruce_stairs[facing=south]",
+  "|": "glass_pane[north=true,south=true]"
+ },
+ "layers": [
+  [
+   "       ",
+   "sssssss",
+   "sssssss",
+   "sssssss",
+   "sssUsss",
+   "sssssss",
+   "sssssss",
+   "sssssss",
+   "   J   "
+  ],
+  [
+   "       ",
+   "LsssssL",
+   "sB.R..s",
+   "sA....s",
+   "s.....s",
+   "sf...fs",
+   "s.....s",
+   "LssdssL",
+   "       "
+  ],
+  [
+   "       ",
+   "Ls-sssL",
+   "s.....s",
+   "|.....|",
+   "s.....s",
+   "sl...ls",
+   "s.....s",
+   "LssDssL",
+   "       "
+  ],
+  [
+   "       ",
+   "LsssssL",
+   "s..n..s",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "LsssssL",
+   "       "
+  ],
+  [
+   "       ",
+   "LsssssL",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "LsssssL",
+   "       "
+  ],
+  [
+   "       ",
+   "LsssssL",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "LsssssL",
+   "       "
+  ],
+  [
+   "vvvvvvv",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "^^^^^^^"
+  ],
+  [
+   "       ",
+   "vvvvvvv",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "^^^^^^^",
+   "       "
+  ],
+  [
+   "       ",
+   "       ",
+   "vvvvvvv",
+   "s.....s",
+   "s.....s",
+   "s.....s",
+   "^^^^^^^",
+   "       ",
+   "       "
+  ],
+  [
+   "       ",
+   "       ",
+   "       ",
+   "vvvvvvv",
+   "s.....s",
+   "^^^^^^^",
+   "       ",
+   "       ",
+   "       "
+  ],
+  [
+   "       ",
+   "       ",
+   "       ",
+   "       ",
+   "=======",
+   "       ",
+   "       ",
+   "       ",
+   "       "
+  ]
+ ]
+}

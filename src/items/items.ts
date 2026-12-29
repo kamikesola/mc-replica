@@ -33,6 +33,10 @@ export interface ItemStack {
   contents?: (ItemStack | null)[]
   /** v36：烟花火箭几级（1..3），没写是 1 */
   flight?: number
+  /** v40：皮甲染成什么颜色（0xRRGGBB） */
+  dye?: number
+  /** v40：迷之炖菜吃下去有什么效果：[效果, 多少 tick] */
+  stew?: [string, number]
 }
 
 /** 原版全部物品 → 最大堆叠数（tools/vanilla/gen-items.py，来自数据报告） */

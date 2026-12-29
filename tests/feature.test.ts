@@ -85,7 +85,7 @@ test('IntProvider / HeightProvider 的范围', () => {
 // ---------------------------------------------------------------- 和原版逐格对照
 
 function compare(kind: string, pack: PackInput | null) {
-  const wg = new Worldgen(pack ? [vanilla!, pack] : [vanilla!])
+  const wg = new Worldgen([vanilla!, noStructures(), ...(pack ? [pack] : [])]) // 对照的存档没开结构（v40 起会造村庄了）
   wg.setSeed(42n)
   const src = chunkSource(wg, 'minecraft:overworld', wg.getSettings('minecraft:overworld'))
   const want = fixture[kind]

@@ -503,6 +503,19 @@ const PROC_TEXTURES: [RegExp, TextureName, TextureName?][] = [
   // v33：工作台、锻造台以前画成一整块木板
   [/^crafting_table$/, 'crafting_table_top', 'crafting_table_side'],
   [/^smithing_table$/, 'smithing_table_top', 'smithing_table_side'],
+  // v40：村子里干活的方块
+  [/^composter$/, 'composter_top', 'composter_side'],
+  [/^lectern$/, 'lectern_top', 'lectern_side'],
+  [/^grindstone$/, 'grindstone_wheel'],
+  [/^stonecutter$/, 'stonecutter_top', 'stonecutter_side'],
+  [/^loom$/, 'loom_top', 'loom_side'],
+  [/^fletching_table$/, 'fletching_top', 'fletching_side'],
+  [/^cartography_table$/, 'cartography_top', 'cartography_side'],
+  [/^blast_furnace$/, 'blast_top', 'blast_side'],
+  [/^smoker$/, 'smoker_top', 'smoker_side'],
+  [/^barrel$/, 'barrel_top', 'barrel_side'],
+  [/cauldron$/, 'cauldron_inner', 'cauldron_side'],
+  [/^bell$/, 'bell'],
   [/^enchanting_table$/, 'enchanting_table_top', 'enchanting_table_side'],
   [/^redstone_block$/, 'redstone_on'],
   // v29
@@ -594,7 +607,7 @@ for (const d of modBlocks()) {
 
 const CROP_TEXTURE = /^minecraft:(wheat|carrots|potatoes|beetroots|nether_wart|(?:attached_)?(?:melon|pumpkin)_stem)$/
 /** v22：用小盒子拼出来的方块（mesh/boxes.ts） */
-const BOXES = /^minecraft:((soul_)?lantern|chain|\w+_(stairs|fence|fence_gate|wall|pane)|iron_bars|spawner|hopper|brewing_stand|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block|nether_portal|\w+_door|end_portal_frame|end_portal|dragon_egg|end_rod|ender_chest|(\w+_)?shulker_box|\w+_banner|\w+_(skull|head))$/
+const BOXES = /^minecraft:((soul_)?lantern|chain|\w+_(stairs|fence|fence_gate|wall|pane)|iron_bars|spawner|hopper|brewing_stand|composter|lectern|grindstone|stonecutter|bell|(water_|lava_|powder_snow_)?cauldron|(chipped_|damaged_)?anvil|(soul_|redstone_)?(wall_)?torch|lever|\w+_button|redstone_wire|repeater|comparator|cake|\w+_pressure_plate|(sticky_)?piston|piston_head|honey_block|nether_portal|\w+_door|end_portal_frame|end_portal|dragon_egg|end_rod|ender_chest|(\w+_)?shulker_box|\w+_banner|\w+_(skull|head))$/
 // v13：没有资源包时床和梯子的画法（原版的床是方块实体，没有方块模型；梯子原来画成了十字）
 BLOCKS.forEach((info, b) => {
   const name = NAME_BY_BLOCK[b] ?? ''
@@ -730,6 +743,16 @@ export const FACE_TEXTURES: Uint16Array = (() => {
       const vertical = i === 2 || i === 3
       if (vertical) faces = faces.map(() => 'machine_top')
       faces[i] = (front === 'furnace' ? (p('lit') === 'true' ? 'furnace_front_on' : 'furnace_front') : `${front}_front${vertical ? '_vertical' : ''}`) as TextureName
+    }
+    // v40：高炉、烟熏炉、织布机的正面；木桶的两头
+    const work = /^minecraft:(blast_furnace|smoker|loom|barrel)$/.exec(NAME_BY_BLOCK[BLOCK_OF[s]] ?? '')?.[1]
+    if (work) {
+      const i = MUSHROOM_FACES.indexOf(p('facing') ?? 'north')
+      if (work === 'barrel') {
+        faces = faces.map(() => 'barrel_side')
+        faces[i ^ 1] = 'barrel_top'
+        faces[i] = p('open') === 'true' ? 'barrel_open' : 'barrel_top'
+      } else faces[i] = work === 'loom' ? 'loom_front' : (`${work === 'smoker' ? 'smoker' : 'blast'}_front${p('lit') === 'true' ? '_on' : ''}` as TextureName)
     }
     // v23：侦测器：脸朝 facing，反面是输出；阳光探测器反过来是深色的；红石灯亮不亮
     const name = NAME_BY_BLOCK[BLOCK_OF[s]]

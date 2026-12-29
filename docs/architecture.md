@@ -238,6 +238,34 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 传送门自己刷怪：`growth.ts` 把 `nether_portal` 算进随机刻 → `terrain.hooks.portalMob` → `Control.portalMob`，规则是 `portal.ts` 的 `portalSpawn`
 - 手里拿什么、加多少伤害：`types.ts` 的 `HOLDING`、`WEAPONS`；掉不掉：`heldDrop`
 
+### 村庄、村民、交易（v40）
+
+```text
+village/villager.ts    Villager 继承 BrainMob：兜里的东西、睡觉、生孩子、变僵尸村民、存档
+village/life.ts        村民会做的每一件事（行为）和看见什么（感觉），wire() 把它们装进大脑
+village/village.ts     VillageWorld：村民要世界帮的忙；plan() 几点该干什么；judge() 做了什么名声怎么变
+village/poi.ts         Poi：床、钟、工作方块在哪，占着几个位子（原版 PoiManager）            按区块，区块卸了就忘
+village/professions.ts 15 种职业、哪里人、升级要多少经验；addProfession 加新的
+village/trades.ts      Listing（可能挂出来的）→ Offer（一条买卖）；price() 现在要几个         不认识村民
+village/shop.ts        Shop：一个村民的铺子。补货、抢手程度、升级、关张
+village/gossip.ts      Gossip：对谁有好感、恶感，过一天淡一点，村民之间互相传
+village/golem.ts       IronGolem；golemAt 看铁块和南瓜摆得对不对
+village/zombieVillager.ts  治好要多久；models.ts、art.ts、render.ts 样子和贴图
+village/modTrades.ts   读 mod 的 villager_profession、villager_trade
+control/village.ts     玩家这边：右键开张、敲钟、搭铁傀儡，实现 VillageWorld
+items/tradeMenu.ts     交易界面的格子；ui/trade.ts 画出来
+control/mobSight.ts    生物看见的世界（以前是 Control.mobWorld）
+```
+
+- 村民用 v31 的大脑：一个活动是一组行为，几点钟换哪个活动由 `plan` 说。害怕、躲起来不看钟点，随时插进来
+- 加一种会做的事：在 `life.ts` 写一个行为，放进 `wire` 里它该在的那个活动
+- 床和工作方块是抢的。`Poi.take` 占一个位子，`leave` 让出来。村民死了、变了、方块拆了都要让
+- 价钱里只有“特价”跟人有关。开界面的时候按这个人的名声算好（`Shop.greet`），关上就清掉。以后两个人先后来买，各算各的
+- 名声记的是名字，和狼、猫的主人一样
+- `trades.json` 是 `gen-trades.py` 从原版服务端里读出来的，不是手抄的
+- 生物在 `tick` 里把自己变成另一种（治好了、被咬了），新的要等这一轮走完才加进名单，见 `EntityManager.ticking`
+- `demo:village` 的房子是 `data/demo/structure/village/` 里的文字模板，和 v32 的哨站一样写法
+
 ### 马、狼、猫（v39）
 
 ```text
@@ -405,7 +433,12 @@ Template     每一块：格子、箱子、生物、处理器          template.
 - 模板里的生物走 `Decoration.mobs` → `ChunkData.mobs` → `Chunk.made`，区块第一次点亮时 `EntityManager.putMade` 放下。放过没有，和动物用同一个记录（`wantsSpawn`）
 - `demo:` 开头的结构集只在 `demo:` 的世界设置里生效，原版的世界不会多出东西
 - `Terrain.place`（`/place`、脚本）：Worker 用 `Structures.buildAt` 在一片空气里造好，主线程写进世界
-- 还不会的写法一律不造：`terrain_adaptation`、`use_expansion_hack`、`pool_aliases`。零件里的 `terrain_matching`、地物当空的
+- v40 多会了几样，都是村庄要的：
+  - `project_start_to_heightmap`：第一块放在地面上。地面多高由 `groundSampler` 用密度函数现算，不用先把区块生成出来
+  - `terrain_matching`：路和庄稼地一格一格贴着地面铺（`StructureLevel.ground`）
+  - `terrain_adaptation`：`beard.ts` 在密度里加一点或减一点，房子底下有土、门口不埋住。它在“原型”那一步就要知道附近有哪些村庄
+  - `use_expansion_hack`、零件里的地物（树、干草堆）
+- 还不会的写法一律不造：`pool_aliases`
 
 加一个处理器：`template.ts` 的 `processors` 里加一个 `case`，返回 `(状态, 这一格) => 新状态`，不放返回 -1。
 
@@ -681,7 +714,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 | | `raycast.ts` | DDA 射线选方块 |
 | `terrain/` | `index.ts` | 区块加载 / 卸载、`getBlock` / `setBlock`、改动记录、主线程重建网格 |
 | | `chunk/Chunk.ts` | 一根区块柱：24 个 section + 每个 section 的网格；不压缩的方块 flat、光照 light（v6） |
-| | `light/LightEngine.ts` | 光照引擎（v6）：光照属性表、天空光源、按亮度分桶的扩散、区块光照、网格用的光照邻域 |
+| | `light/LightEngine.ts` | 光照引擎（v6）：光照属性表、每个面挡住哪几块（v40，`FACES`）、天空光源、按亮度分桶的扩散、区块光照、网格用的光照邻域 |
 | | `light/LightUpdater.ts` | 挖放方块后的增量更新（v6）：熄灭 + 点亮 |
 | | `light/lightProps.json` | 每种方块的 [lightBlock, lightEmission]，`tools/vanilla/gen-blocks.py` 从原版 jar 导出（v8.1 起所有方块，按状态） |
 | | `chunk/Section.ts` | 16³ 的一段，非空气计数 |
@@ -775,6 +808,8 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 | `tests/dragon35.test.ts` | 25 段飞行、30 条路、24 串挨打、8 次撞方块、10 次扇翅膀、8 个种子的折跃门顺序、20 座折跃门通到哪、复活的每一步，和原版服务端对照；一整场战斗，复活到一半停下（v35）。折跃门通到哪要有原版数据才跑 |
 | `tests/city36.test.ts` | 60 座末地城怎么拼、8 座的每一格、171 个地方有没有城，潜影贝贴哪一面、开壳、开火、导弹怎么拐，16 段滑翔，9 次烟花，25 个宝箱，和原版服务端对照；鞘翅的耐久和撞墙、区块没生成时停下、展示框、潜影盒、烟花的配方（v36）。每一格和有没有城要有原版数据才跑 |
 | `tests/boat38.test.ts` | 28 段船（漂、划、上岸、冰上、河里、沉下去），60 次下船站哪，17 种坐法，13 段三叉戟，4 次打中生物，96 次挡，40 次激流，15 次互相推开，和原版服务端对照（v38） |
+| `tests/village40.test.ts` | 100 个格子里有没有村庄、每一块在哪，30 个盖好的区块的每一格、箱子、生物，78 个村民从新手到大师挂出来的买卖，60 串价钱，40 串名声，40 间铺子几天的买卖，65 个群系的人穿什么，一天的安排，全部方块状态六个面挡不挡光，和原版服务端对照；公开版的村庄（v40）。前两项要有原版数据才跑 |
+| `tests/villagePlay40.test.ts` | 接到游戏里的那一层：找工作、上班、睡觉、开门、种地、生孩子、敲钟、逃跑、叫铁傀儡、交易界面、升级、补货、名声、搭铁傀儡、变僵尸村民和治好、存档、mod（v40） |
 | `tests/pets39.test.ts` | 19 段骑马，40 次下马，404 次右键，40 窝宝宝，36 匹刚生成的马，65 个群系的狼，40 次挨打，30 次摔，36 次骑野马，26 次传送，17 段蹄声，和原版服务端逐个对照（v39） |
 | `tests/petsPlay39.test.ts` | 接到游戏里的那一层：骑、跳跃条、马背上的格子、认主、坐下、帮主人打、谁怕谁、睡觉送礼物、豹猫怎么刷、目标系统、存档、mod（v39） |
 | `tests/hands38.test.ts` | 接到游戏里的那一层：副手、换手、先用哪只手、放船坐船划船、动物上船、打坏、存档、读档坐回去、盾被打掉、忠诚、引雷、发射器、mod（v38） |

@@ -44,21 +44,23 @@ const CAT: Record<string, { fur: RGB; mark: RGB; belly: RGB; eye: RGB; how: 'str
 }
 const METAL: Record<string, [RGB, RGB]> = { leather: [[134, 82, 48], [98, 58, 32]], iron: [[206, 208, 212], [150, 152, 158]], gold: [[250, 214, 72], [206, 156, 40]], diamond: [[96, 224, 214], [48, 160, 158]] }
 
-type Put = (x: number, y: number, c: RGB, k?: number, a?: number) => void
+export type Put = (x: number, y: number, c: RGB, k?: number, a?: number) => void
 type C = ModelDef['parts'][number]['cubes'][number]
+
+/** 一块方块的六个面：哪个面、在面上第几列第几行、面多大、在贴图上哪里 */
+export function eachPixel(def: ModelDef, c: C, f: (face: 'top' | 'bottom' | 'left' | 'front' | 'right' | 'back', i: number, j: number, w: number, h: number, x: number, y: number) => void): void {
+  const [tw, th] = def.size
+  const [u, v, , , , w0, h0, d0] = c
+  const [w, h, d] = [Math.ceil(w0), Math.ceil(h0), Math.ceil(d0)]
+  const faces = [['top', u + d, v, w, d], ['bottom', u + d + w, v, w, d], ['left', u, v + d, d, h], ['front', u + d, v + d, w, h], ['right', u + d + w, v + d, d, h], ['back', u + d + w + d, v + d, w, h]] as const
+  for (const [face, x0, y0, fw, fh] of faces) for (let j = 0; j < fh; j++) for (let i = 0; i < fw; i++) if (x0 + i < tw && y0 + j < th) f(face, i, j, fw, fh, x0 + i, y0 + j)
+}
 
 export const isPetTexture = (t: string): boolean => /^entity\/(horse|wolf|cat|equipment)\//.test(t)
 
 export function paintPet(def: ModelDef, put: Put, noise: (x: number, y: number) => number): void {
   const [, dir, name, last] = def.texture.split('/')
-  const [tw, th] = def.size
-  /** 一块方块的六个面：哪个面、在贴图上的左上角、多大 */
-  const each = (c: C, f: (face: 'top' | 'bottom' | 'left' | 'front' | 'right' | 'back', i: number, j: number, w: number, h: number, x: number, y: number) => void) => {
-    const [u, v, , , , w0, h0, d0] = c
-    const [w, h, d] = [Math.ceil(w0), Math.ceil(h0), Math.ceil(d0)]
-    const faces = [['top', u + d, v, w, d], ['bottom', u + d + w, v, w, d], ['left', u, v + d, d, h], ['front', u + d, v + d, w, h], ['right', u + d + w, v + d, d, h], ['back', u + d + w + d, v + d, w, h]] as const
-    for (const [face, x0, y0, fw, fh] of faces) for (let j = 0; j < fh; j++) for (let i = 0; i < fw; i++) if (x0 + i < tw && y0 + j < th) f(face, i, j, fw, fh, x0 + i, y0 + j)
-  }
+  const each = (c: C, f: Parameters<typeof eachPixel>[2]) => eachPixel(def, c, f)
   const g = (x: number, y: number) => 0.94 + noise(x, y) * 0.12
 
   if (dir === 'equipment') {

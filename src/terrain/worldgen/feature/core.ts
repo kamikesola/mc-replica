@@ -64,19 +64,33 @@ export const isAir = (b: string) => AIR.has(nm(b))
 export const isWater = (b: string) => nm(b) === 'minecraft:water'
 
 /** 不是“实心”的（原版 legacySolid：碰撞箱为空，或者包围盒平均边长 < 0.73 且不满一格高）：植物、地毯、藤蔓…… */
+// v40：从原版导出来的全部方块（以前只写了地物用得到的那些）
 const NON_SOLID = new Set(
-  [
-    'water', 'lava', 'short_grass', 'tall_grass', 'fern', 'large_fern', 'dead_bush', 'seagrass', 'tall_seagrass', 'vine', 'glow_lichen',
-    'moss_carpet', 'pale_moss_carpet', 'pale_hanging_moss', 'mangrove_propagule', 'cocoa', 'hanging_roots', 'cave_vines', 'cave_vines_plant',
-    'oak_sapling', 'spruce_sapling', 'birch_sapling', 'jungle_sapling', 'acacia_sapling', 'dark_oak_sapling', 'cherry_sapling', 'pale_oak_sapling',
-    'dandelion', 'poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy',
-    'cornflower', 'lily_of_the_valley', 'closed_eyeblossom', 'open_eyeblossom', 'sunflower', 'lilac', 'rose_bush', 'peony',
-    'brown_mushroom', 'red_mushroom', 'sugar_cane', 'kelp', 'kelp_plant', 'lily_pad', 'sweet_berry_bush', 'bamboo_sapling', 'pink_petals',
-    'sea_pickle', 'spore_blossom', 'small_dripleaf', 'big_dripleaf_stem', 'small_amethyst_bud', 'medium_amethyst_bud', 'large_amethyst_bud',
-    'amethyst_cluster', 'sculk_vein', 'fire', 'soul_fire',
-    'crimson_fungus', 'warped_fungus', 'crimson_roots', 'warped_roots', 'nether_sprouts', 'weeping_vines', 'weeping_vines_plant', 'twisting_vines', 'twisting_vines_plant', 'bubble_column',
-    ...['tube', 'brain', 'bubble', 'fire', 'horn'].flatMap((c) => [`${c}_coral`, `${c}_coral_fan`, `${c}_coral_wall_fan`])
-  ].map((n) => `minecraft:${n}`)
+  (
+    'oak_sapling spruce_sapling birch_sapling jungle_sapling acacia_sapling cherry_sapling dark_oak_sapling pale_oak_sapling mangrove_propagule water lava ' +
+    'powered_rail detector_rail cobweb short_grass fern dead_bush seagrass tall_seagrass dandelion torchflower poppy blue_orchid allium azure_bluet ' +
+    'red_tulip orange_tulip white_tulip pink_tulip oxeye_daisy cornflower wither_rose lily_of_the_valley brown_mushroom red_mushroom torch wall_torch fire ' +
+    'soul_fire redstone_wire wheat ladder rail lever redstone_torch redstone_wall_torch stone_button snow sugar_cane soul_torch soul_wall_torch ' +
+    'nether_portal repeater attached_pumpkin_stem attached_melon_stem pumpkin_stem melon_stem vine glow_lichen resin_clump lily_pad nether_wart end_portal ' +
+    'cocoa tripwire_hook tripwire flower_pot potted_torchflower potted_oak_sapling potted_spruce_sapling potted_birch_sapling potted_jungle_sapling ' +
+    'potted_acacia_sapling potted_cherry_sapling potted_dark_oak_sapling potted_pale_oak_sapling potted_mangrove_propagule potted_fern potted_dandelion ' +
+    'potted_poppy potted_blue_orchid potted_allium potted_azure_bluet potted_red_tulip potted_orange_tulip potted_white_tulip potted_pink_tulip ' +
+    'potted_oxeye_daisy potted_cornflower potted_lily_of_the_valley potted_wither_rose potted_red_mushroom potted_brown_mushroom potted_dead_bush ' +
+    'potted_cactus carrots potatoes oak_button spruce_button birch_button jungle_button acacia_button cherry_button dark_oak_button pale_oak_button ' +
+    'mangrove_button bamboo_button skeleton_skull skeleton_wall_skull wither_skeleton_skull wither_skeleton_wall_skull zombie_head zombie_wall_head ' +
+    'player_head player_wall_head creeper_head creeper_wall_head dragon_head dragon_wall_head piglin_head piglin_wall_head comparator activator_rail light ' +
+    'white_carpet orange_carpet magenta_carpet light_blue_carpet yellow_carpet lime_carpet pink_carpet gray_carpet light_gray_carpet cyan_carpet ' +
+    'purple_carpet blue_carpet brown_carpet green_carpet red_carpet black_carpet sunflower lilac rose_bush peony tall_grass large_fern end_rod chorus_plant ' +
+    'chorus_flower torchflower_crop pitcher_crop pitcher_plant beetroots end_gateway structure_void kelp kelp_plant tube_coral brain_coral bubble_coral ' +
+    'fire_coral horn_coral tube_coral_fan brain_coral_fan bubble_coral_fan fire_coral_fan horn_coral_fan tube_coral_wall_fan brain_coral_wall_fan ' +
+    'bubble_coral_wall_fan fire_coral_wall_fan horn_coral_wall_fan sea_pickle bamboo_sapling potted_bamboo bubble_column scaffolding sweet_berry_bush ' +
+    'warped_fungus warped_roots nether_sprouts crimson_fungus weeping_vines weeping_vines_plant twisting_vines twisting_vines_plant crimson_roots ' +
+    'crimson_button warped_button potted_crimson_fungus potted_warped_fungus potted_crimson_roots potted_warped_roots polished_blackstone_button candle ' +
+    'white_candle orange_candle magenta_candle light_blue_candle yellow_candle lime_candle pink_candle gray_candle light_gray_candle cyan_candle ' +
+    'purple_candle blue_candle brown_candle green_candle red_candle black_candle powder_snow cave_vines cave_vines_plant spore_blossom azalea ' +
+    'flowering_azalea moss_carpet pink_petals big_dripleaf big_dripleaf_stem small_dripleaf hanging_roots potted_azalea_bush potted_flowering_azalea_bush ' +
+    'frogspawn heavy_core pale_moss_carpet pale_hanging_moss open_eyeblossom closed_eyeblossom potted_open_eyeblossom potted_closed_eyeblossom'
+  ).split(' ').map((n) => `minecraft:${n}`)
 )
 
 /** 原版 BlockState.blocksMotion（旧的“实心”）：挡住移动。雪层原版标了 forceSolidOn，算实心 */
@@ -99,13 +113,13 @@ export const isSturdy = (b: string) => blocksMotion(b) && !PARTIAL.has(nm(b)) &&
 /** 原版 isSolidRender：不透光的完整方块（蘑菇要长在上面） */
 export const isSolidRender = (b: string) => isSturdy(b) && !inTag(b, 'minecraft:ice') && nm(b) !== 'minecraft:glass' && nm(b) !== 'minecraft:mangrove_roots'
 
-/** 一直“含水”的方块（海草、海带、珊瑚……）：原版里它们和水源在同一格 */
+/** 一直“含水”的方块（海草、海带、珊瑚……）：原版里它们和水源在同一格。海泡菜也有干的（v40：沙漠村庄的屋子里拿它当摆设），不算 */
 export const ALWAYS_WATERLOGGED = new Set(
-  ['seagrass', 'tall_seagrass', 'kelp', 'kelp_plant', 'sea_pickle', 'bubble_column', ...['tube', 'brain', 'bubble', 'fire', 'horn'].flatMap((c) => [`${c}_coral`, `${c}_coral_fan`, `${c}_coral_wall_fan`])].map((n) => `minecraft:${n}`)
+  ['seagrass', 'tall_seagrass', 'kelp', 'kelp_plant', 'bubble_column', ...['tube', 'brain', 'bubble', 'fire', 'horn'].flatMap((c) => [`${c}_coral`, `${c}_coral_fan`, `${c}_coral_wall_fan`])].map((n) => `minecraft:${n}`)
 )
 
 /** 原版 getFluidState：这一格有没有水（水方块或者含水的方块） */
-export const hasWater = (b: string) => nm(b) === 'minecraft:water' || ALWAYS_WATERLOGGED.has(nm(b)) || b.includes('waterlogged=true')
+export const hasWater = (b: string) => nm(b) === 'minecraft:water' || ALWAYS_WATERLOGGED.has(nm(b)) || b.includes('waterlogged=true') || (nm(b) === 'minecraft:sea_pickle' && !b.includes('waterlogged=false'))
 /** 原版 BlockState.liquid()：是流体方块本身（不含“含水”） */
 export const isLiquid = (b: string) => nm(b) === 'minecraft:water' || nm(b) === 'minecraft:lava'
 

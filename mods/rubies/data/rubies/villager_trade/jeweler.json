@@ -1,0 +1,9 @@
+[
+  {"profession": "rubies:jeweler", "level": 1, "want": {"id": "rubies:ruby", "count": 3}, "give": {"id": "minecraft:emerald", "count": 1}, "max_uses": 16, "xp": 2},
+  {"profession": "rubies:jeweler", "level": 1, "want": {"id": "minecraft:emerald", "count": 2}, "give": {"id": "minecraft:gold_ingot", "count": 1}, "max_uses": 12, "xp": 1},
+  {"profession": "rubies:jeweler", "level": 2, "want": {"id": "minecraft:amethyst_shard", "count": 8}, "give": {"id": "minecraft:emerald", "count": 1}, "max_uses": 16, "xp": 10},
+  {"profession": "rubies:jeweler", "level": 2, "want": {"id": "minecraft:emerald", "count": 5}, "and": {"id": "minecraft:clock", "count": 1}, "give": {"id": "rubies:ruby", "count": 4}, "max_uses": 12, "xp": 5},
+  {"profession": "rubies:jeweler", "level": 3, "want": {"id": "minecraft:emerald", "count": 12}, "give": {"id": "rubies:ruby_lamp", "count": 1}, "max_uses": 12, "xp": 10, "price_multiplier": 0.2},
+  {"profession": "rubies:jeweler", "level": 4, "want": {"id": "minecraft:diamond", "count": 1}, "give": {"id": "minecraft:emerald", "count": 1}, "max_uses": 12, "xp": 30, "price_multiplier": 0.2},
+  {"profession": "rubies:jeweler", "level": 5, "want": {"id": "minecraft:emerald", "count": 24}, "and": {"id": "rubies:ruby", "count": 2}, "give": {"id": "minecraft:diamond_pickaxe", "count": 1, "enchantments": {"minecraft:fortune": 2, "minecraft:efficiency": 3}}, "max_uses": 3, "xp": 30, "price_multiplier": 0.2}
+]

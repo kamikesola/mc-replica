@@ -1,5 +1,5 @@
-import { BLOCK_BY_NAME, BLOCK_OF, BlockType, FLUIDS, FluidKind, fullStateName, NAME_BY_STATE, propOf, STATE_COUNT, stateOf, withState } from './blocks'
-import { LIGHT_BLOCK, OCCLUDE_DOWN } from './light/LightEngine'
+import { BLOCK_BY_NAME, BLOCK_OF, BlockType, FLUIDS, FluidKind, NAME_BY_STATE, propOf, STATE_COUNT, stateOf, withState } from './blocks'
+import { LIGHT_BLOCK, FACES } from './light/LightEngine'
 import { isSolidBlock, survives } from './plants'
 import { advanceTree, isGrowingSapling } from './saplings'
 import { inTag } from './worldgen/feature/tags'
@@ -79,7 +79,7 @@ for (let s = 0; s < STATE_COUNT; s++) {
 const short = (s: number) => NAME_BY_STATE[s].slice(10)
 
 /** 从上面照下来的光，被 s 的底面整个挡住吗（原版 LightEngine.getLightBlockInto 里按形状判断的那部分） */
-const occludesBelow = (s: number) => OCCLUDE_DOWN[s] === 1 || /^minecraft:(dirt_path|farmland)|_stairs\[.*half=bottom/.test(fullStateName(s))
+const occludesBelow = (s: number) => (FACES[s] & 15) === 15
 
 const HORIZONTAL: [number, number, string][] = [[0, -1, 'north'], [1, 0, 'east'], [0, 1, 'south'], [-1, 0, 'west']]
 const SIX: [number, number, number][] = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]

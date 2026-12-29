@@ -119,12 +119,28 @@ export const VOICES: Record<string, Voice> = {
     t.hiss({ dur: 2.2 * h.long, lo: 120, hi: [[0, 700], [0.2, 2600], [1, 500]], shape, gain: 0.35 })
     t.echo(0.5, 2.6, 0.7)
   },
+  // v40：村民闭着嘴用鼻子哼：一两声，往上挑还是往下掉看意思；铁傀儡疼了是铁皮响
+  villager: (t, h) => {
+    const n = h.long > 0.7 ? (t.r() < 0.5 ? 2 : 1) : 1
+    let at = 0
+    for (let i = 0; i < n; i++) {
+      const dur = t.any(0.26, 0.4) * h.long * (i ? 0.75 : 1)
+      const f = t.near(150 * h.up, 0.1) * (i ? 1.12 : 1)
+      t.throat({ t: at, dur, f0: [[0, f * 0.86], [0.35, f * 1.12], [1, f * (1 - 0.35 * h.fall)]], mouth: [[270, 70, 1], [[[0, 880], [0.4, 1180], [1, 940]], 140, 0.7], [2250, 260, 0.35]], rough: 0.12, breath: 0.06, shape: [[0, 0], [0.15, 1], [0.7, 0.75], [1, 0]] })
+      at += dur + 0.07
+    }
+  },
+  iron_golem: (t, h) => {
+    t.ring({ f: t.near(190 * h.up, 0.12), partials: [1, 1.47, 2.31, 3.9, 5.3], decay: 0.35 * h.long + 0.15, damp: 0.7, gain: 1 })
+    t.hiss({ dur: 0.12, lo: 300, hi: 3800, fall: 2, gain: 0.5 })
+    if (h.fall > 0.8) for (let i = 1; i < 6; i++) t.ring({ t: i * t.any(0.09, 0.14), f: t.any(160, 420), partials: [1, 1.52, 2.7], decay: 0.3, gain: 0.8 - i * 0.1 })
+  },
   player: call({ f: 175, dur: 0.24, mouth: [[640, 140, 1], [1180, 180, 0.7], [2600, 300, 0.25]], breath: 0.22, rough: 0.25, rise: 1.25 })
 }
 /** 没做过的生物：按原名挑个像的（以后加了新生物，先有声音，再细调） */
 export const LIKE: [RegExp, string][] = [
   [/wither|warden|ravager/, 'ender_dragon'],
-  [/husk|drowned|villager|illager|vindicator|evoker|pillager/, 'zombie'],
+  [/husk|drowned|zombie_villager|illager|vindicator|evoker|pillager/, 'zombie'],
   [/stray|bogged|skeleton/, 'skeleton'],
   [/llama|camel|goat|mooshroom/, 'cow'],
   [/horse/, 'horse'],
@@ -135,6 +151,6 @@ export const LIKE: [RegExp, string][] = [
 ]
 /** 每种叫法：多长、多高、往下掉多少 */
 export const MOODS: Record<string, [long: number, up: number, fall: number]> = {
-  ambient: [1, 1, 0.3], hurt: [0.45, 1.3, 0.5], hurt_closed: [0.3, 1.5, 0.3], death: [1.25, 0.95, 1], angry: [0.9, 1.2, 0.1], attack: [0.6, 1.25, 0.2], retreat: [0.8, 1.35, 0.3],
+  yes: [0.9, 1.15, -0.5], no: [0.9, 0.95, 1], trade: [0.75, 1.05, -0.1], ambient: [1, 1, 0.3], hurt: [0.45, 1.3, 0.5], hurt_closed: [0.3, 1.5, 0.3], death: [1.25, 0.95, 1], angry: [0.9, 1.2, 0.1], attack: [0.6, 1.25, 0.2], retreat: [0.8, 1.35, 0.3],
   admiring_item: [0.8, 1.45, -0.2], jealous: [0.7, 1.3, -0.3], celebrate: [1.4, 1.4, -0.2], converted_to_zombified: [1.6, 0.8, 0.8], scream: [1, 1.7, 0], stare: [2.6, 1.25, -0.4], warn: [0.8, 1.25, 0], growl: [1.25, 1, 0.3], stray_ambient: [0.9, 1.05, 0.5], beg_for_food: [0.7, 1.4, -0.4], milk: [0, 0, 0]
 }

@@ -18,9 +18,9 @@ datapacks/
       configured_feature/...  ← v5：地物（矿石、树……）
       placed_feature/...      ← v5：地物的放置规则
       configured_carver/...   ← v5.1：雕刻器（洞穴、峡谷）
-      processor_list/...      ← v5.2：结构处理器（化石、堡垒遗迹）
-      template_pool/...       ← v32：零件池（堡垒遗迹）
-    structure/...             ← v5.2：结构模板（化石；v32 堡垒遗迹；v36 末地城），用下面的命令从 jar 里转
+      processor_list/...      ← v5.2：结构处理器（化石、堡垒遗迹、村庄）
+      template_pool/...       ← v32：零件池（堡垒遗迹、村庄）
+    structure/...             ← v5.2：结构模板（化石；v32 堡垒遗迹；v36 末地城；v40 村庄），用下面的命令从 jar 里转
     loot_table/blocks/...     ← v10：方块的战利品表（生存模式挖掉方块掉什么），从 jar 的 data/minecraft/loot_table/blocks/ 拷
     loot_table/entities/...   ← v11：动物死了掉什么（羊按颜色有子目录 entities/sheep/），从 jar 的 data/minecraft/loot_table/entities/ 拷
     loot_table/shearing/...   ← v11：剪羊毛掉什么
@@ -47,8 +47,9 @@ datapacks/
 npx tsx tools/vanilla/structures-to-json.ts server.jar datapacks/vanilla/structure
 ```
 
-会转 `fossil`、`nether_fossils`、`bastion`、`end_city` 四个文件夹，一共 217 个。没有 `bastion` 的话，堡垒遗迹的位置就空着。
+会转 `fossil`、`nether_fossils`、`bastion`、`end_city`、`village` 五个文件夹，一共 700 个。没有 `bastion` 的话，堡垒遗迹的位置就空着。
 没有 `end_city` 的话，末地城用的是我们自己画的零件：形状一样，里面不一样。v36 以前转过的，再跑一次就有了。
+村庄（v40）也一样：没有 `village` 这个文件夹，原版的世界里就没有村庄。以前转过的，把上面的命令再跑一次。
 
 ## 核对生物群系（可选）
 

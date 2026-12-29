@@ -1,4 +1,5 @@
-import { fullStateName, NAME_BY_STATE, STATE_COUNT, STATES } from '../blocks'
+import { NAME_BY_STATE, propOf, STATE_COUNT, STATES } from '../blocks'
+import { collisionBoxes } from '../../control/shapes'
 import PROPS from './lightProps.json'
 import { vanillaIndex } from '../states'
 import { modBlock } from '../../mod/content'
@@ -19,9 +20,9 @@ import { modBlock } from '../../mod/content'
  *   天空光  每一列从世界顶往下，第一个 lightBlock ≠ 0 的方块之上全是 15（原版 ChunkSkyLightSources）。
  *           注意水面：水的 lightBlock 是 1，所以最上面一格水是 14，往下每格再减 1
  *
- * 形状遮挡：原版有几种不完整的方块按形状挡光（useShapeForLightOcclusion）。我们用到的只有底面是完整的一种情况——
- * 雪层、下半台阶、幽匿感测体 / 尖啸体：光不能从它往下走，也不能从下面走进它（树叶上的雪层下面会暗 1 级）；
- * 天空光的光源也停在它这一格。侧面只有一部分，挡不住；顶面是空的。
+ * 形状遮挡：原版有几种不完整的方块按形状挡光（useShapeForLightOcclusion）：台阶、楼梯、雪层、耕地、土径、活塞……
+ * 光从一格走到旁边一格，要穿过两格挨着的那两个面；两个面合起来盖满了就过不去。所以楼梯铺的屋顶不漏光（v40；以前只认底面完整的雪层和下半台阶），
+ * 树叶上的雪层下面会暗 1 级。天空光往下找光源也按这个算。
  *
  * 实现：按亮度分桶的广度优先（先处理 15 的，再 14 的……）。代价都是正整数，所以一格第一次被取出来时亮度就是最终值，
  * 每格最多展开一次。
@@ -49,10 +50,40 @@ for (let s = 0; s < STATE_COUNT; s++) {
   LIGHT_EMISSION[s] = v[1]
 }
 
-/** 底面完整、按形状挡光的状态（原版 useShapeForLightOcclusion，见上）：雪层 1..7 层、下半台阶、幽匿感测体 / 尖啸体 */
-export const OCCLUDE_DOWN = new Uint8Array(STATE_COUNT)
-for (let s = 0; s < STATE_COUNT; s++)
-  if (/^minecraft:snow(\[layers=[1-7]\])?$|_slab\[type=bottom|^minecraft:(calibrated_)?sculk_sensor|^minecraft:sculk_shrieker/.test(fullStateName(s))) OCCLUDE_DOWN[s] = 1
+/**
+ * 按形状挡光的状态，六个面各挡住哪几个四分之一（v40，原版 getFaceOcclusionShape）：一个面 4 位，顺序是下、上、北、南、西、东。
+ * 台阶、楼梯的面都是整整的几个四分之一；从碰撞箱算出来，和原版每一个状态对过。
+ */
+export const FACES = new Uint32Array(STATE_COUNT)
+const SHAPED = /_stairs$|_slab$|^minecraft:(snow|farmland|dirt_path|piston|sticky_piston|piston_head|enchanting_table|end_portal_frame|daylight_detector|lectern|stonecutter|sculk_sensor|calibrated_sculk_sensor|sculk_shrieker)$/
+for (let s = 0; s < STATE_COUNT; s++) {
+  const name = NAME_BY_STATE[s]
+  if (!SHAPED.test(name)) continue
+  if (/_slab$/.test(name) && propOf(s, 'type') === 'double') continue
+  if (/piston$/.test(name) && propOf(s, 'extended') !== 'true') continue
+  if (name === 'minecraft:piston_head') {
+    FACES[s] = 15 << (['down', 'up', 'north', 'south', 'west', 'east'].indexOf(propOf(s, 'facing')!) * 4)
+    continue
+  }
+  // 雪层的碰撞箱比看见的矮一层
+  const boxes = name === 'minecraft:snow' ? [{ minX: 0, minY: 0, minZ: 0, maxX: 1, maxY: Number(propOf(s, 'layers')) / 8, maxZ: 1 }] : collisionBoxes(s)
+  let bits = 0
+  for (const b of boxes) {
+    const [lo, hi] = [[b.minX, b.minY, b.minZ], [b.maxX, b.maxY, b.maxZ]]
+    for (let d = 0; d < 6; d++) {
+      const a = [1, 2, 0][d >> 1]
+      if (d & 1 ? hi[a] < 1 : lo[a] > 0) continue
+      const [u, v] = [a === 0 ? 1 : 0, a === 2 ? 1 : 2]
+      for (let i = 0; i < 4; i++) {
+        const [p, q] = [(i & 1) / 2, (i >> 1) / 2]
+        if (lo[u] <= p && hi[u] >= p + 0.5 && lo[v] <= q && hi[v] >= q + 0.5) bits |= 1 << (d * 4 + i)
+      }
+    }
+  }
+  FACES[s] = bits
+}
+/** 光从 a 往 d 走进 b，被两个面合起来挡住了吗。d：0 下、1 上、2 北、3 南、4 西、5 东 */
+export const shut = (f: Uint32Array, a: number, b: number, d: number): boolean => (((f[a] >>> (d * 4)) | (f[b] >>> ((d ^ 1) * 4))) & 15) === 15
 
 /**
  * 一个区域的光照。
@@ -60,7 +91,7 @@ for (let s = 0; s < STATE_COUNT; s++)
  * @param sky   是否有天空光（原版 dimension_type 的 has_skylight：主世界有，下界和末地没有）
  * @returns     每格一个字节：低 4 位天空光，高 4 位方块光
  */
-export function lightRegion(grid: Uint16Array, W: number, D: number, H: number, sky: boolean, lb = LIGHT_BLOCK, em = LIGHT_EMISSION, occ = OCCLUDE_DOWN): Uint8Array {
+export function lightRegion(grid: Uint16Array, W: number, D: number, H: number, sky: boolean, lb = LIGHT_BLOCK, em = LIGHT_EMISSION, occ = FACES): Uint8Array {
   const out = new Uint8Array(grid.length)
   const level = new Uint8Array(grid.length)
   const buckets = new Buckets()
@@ -105,9 +136,9 @@ export function lightRegion(grid: Uint16Array, W: number, D: number, H: number, 
 
 /**
  * 每一列的天空光源下界：从上往下第一个 lightBlock ≠ 0 的方块的上面一格；整列都透明则是 0。
- * 底面挡光的方块（雪层）：光源停在它这一格
+ * 底面挡光的方块（雪层、楼梯）：光源停在它这一格
  */
-export function skySources(grid: Uint16Array, W: number, D: number, H: number, lb = LIGHT_BLOCK, occ = OCCLUDE_DOWN): Int16Array {
+export function skySources(grid: Uint16Array, W: number, D: number, H: number, lb = LIGHT_BLOCK, occ = FACES): Int16Array {
   const src = new Int16Array(W * D)
   for (let z = 0; z < D; z++)
     for (let x = 0; x < W; x++) src[z * W + x] = columnSource(grid, (y) => (y * D + z) * W + x, H, lb, occ)
@@ -115,14 +146,14 @@ export function skySources(grid: Uint16Array, W: number, D: number, H: number, l
 }
 
 /** 一列的天空光源下界（at(y) 给出这一列第 y 格的下标） */
-export function columnSource(grid: Uint16Array, at: (y: number) => number, H: number, lb = LIGHT_BLOCK, occ = OCCLUDE_DOWN): number {
+export function columnSource(grid: Uint16Array, at: (y: number) => number, H: number, lb = LIGHT_BLOCK, occ = FACES): number {
   let y = H - 1
-  while (y >= 0 && lb[grid[at(y)]] === 0 && (y === H - 1 || !occ[grid[at(y + 1)]])) y--
+  while (y >= 0 && lb[grid[at(y)]] === 0 && (y === H - 1 || !shut(occ, grid[at(y + 1)], grid[at(y)], 0))) y--
   return y + 1
 }
 
 /** 按亮度从高到低扩散（原版 LightEngine.propagateIncrease） */
-function spread(grid: Uint16Array, level: Uint8Array, buckets: Buckets, W: number, D: number, H: number, lb: Uint8Array, occ: Uint8Array): void {
+function spread(grid: Uint16Array, level: Uint8Array, buckets: Buckets, W: number, D: number, H: number, lb: Uint8Array, occ: Uint32Array): void {
   const plane = W * D
   for (let l = 15; l >= 2; l--) {
     const q = buckets.take(l)
@@ -132,12 +163,13 @@ function spread(grid: Uint16Array, level: Uint8Array, buckets: Buckets, W: numbe
       const x = i % W
       const z = Math.floor(i / W) % D
       const y = Math.floor(i / plane)
-      if (x > 0) relax(i - 1)
-      if (x < W - 1) relax(i + 1)
-      if (z > 0) relax(i - W)
-      if (z < D - 1) relax(i + W)
-      if (y > 0 && !occ[grid[i]]) relax(i - plane) // 往下：从底面挡光的方块出不去
-      if (y < H - 1 && !occ[grid[i + plane]]) relax(i + plane) // 往上：进不了底面挡光的方块
+      const b = grid[i]
+      if (x > 0 && !shut(occ, b, grid[i - 1], 4)) relax(i - 1)
+      if (x < W - 1 && !shut(occ, b, grid[i + 1], 5)) relax(i + 1)
+      if (z > 0 && !shut(occ, b, grid[i - W], 2)) relax(i - W)
+      if (z < D - 1 && !shut(occ, b, grid[i + W], 3)) relax(i + W)
+      if (y > 0 && !shut(occ, b, grid[i - plane], 0)) relax(i - plane)
+      if (y < H - 1 && !shut(occ, b, grid[i + plane], 1)) relax(i + plane)
     }
     function relax(n: number) {
       if (l - 1 <= level[n]) return
@@ -179,7 +211,7 @@ export const LP = 18
  * 输出中心区块加四周一圈（18×18 列）的光照。
  * 光最多传 15 格，3×3 足够让中心区块和它外面的一圈都是精确值。
  */
-export function lightChunk(chunks: Uint16Array[], H: number, sky: boolean, lb = LIGHT_BLOCK, em = LIGHT_EMISSION, occ = OCCLUDE_DOWN): Uint8Array {
+export function lightChunk(chunks: Uint16Array[], H: number, sky: boolean, lb = LIGHT_BLOCK, em = LIGHT_EMISSION, occ = FACES): Uint8Array {
   const W = 48
   const grid = new Uint16Array(W * W * H)
   for (let dz = 0; dz < 3; dz++)

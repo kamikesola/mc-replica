@@ -35,10 +35,10 @@ import { destroyProgress } from '../items/mining'
 import { canBreakInCreative, damageOnAttack, damageTool, isCorrectTool, miningSpeed } from '../items/tools'
 import { blockOfItem, itemOfBlock, maxStack, type ItemStack } from '../items/items'
 import { builtinLoot } from '../items/builtinLoot'
+import { MobSight } from './mobSight'
+import { Village } from './village'
 import { Animals, PLAYER_ID } from './animals'
-import { GIFTS } from '../entity/cat'
-import { timeOfDay } from '../sky/formulas'
-import { BARTER, hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
+import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
 import { facingOf, fitsHead, isMovingState, movingShape, PISTON_HEAD, type PushBody } from '../terrain/piston'
 import { chestPartnerDir, DIR_NAMES, DIR_VEC, type Dir, dirOf, inTag, opposite, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
 import { bestNeighborSignal, isConductor, targetPower, toggleWire, TOUCHABLE, useRedstone } from '../terrain/redstone'
@@ -60,7 +60,7 @@ import { landing } from '../entity/teleport'
 import { Arrow, type ArrowTarget, type ArrowWorld } from '../entity/arrow'
 import { armorSlotOf, armorStats, hurtArmor } from '../items/armor'
 import { bowFov } from '../items/bow'
-import { angerNearby, guarded, Piglin, SAFE_ARMOR } from '../entity/piglins'
+import { angerNearby, guarded, Piglin } from '../entity/piglins'
 import { Experience } from '../player/xp'
 import { blockXp, ExperienceOrb } from '../entity/orb'
 import { ignitable, isFire } from '../terrain/fire'
@@ -68,7 +68,7 @@ import { survives } from '../terrain/plants'
 import type { WeatherKind } from '../weather/cycle'
 import type { LightningBolt } from '../weather/lightning'
 import { catOn } from '../entity/cat'
-import { isAnimalKind, isMobKind, isMonsterKind } from '../entity/types'
+import { isMobKind, isMonsterKind } from '../entity/types'
 import { type HookFx } from '../entity/fishing'
 import { BOAT_SIZE, type Boat } from '../entity/boat'
 import { CART_SIZE, type Minecart } from '../entity/cart'
@@ -100,7 +100,7 @@ import type { Sight } from '../sky'
 import { cos as mthCos } from '../terrain/worldgen/math/Mth'
 import { blockLootTable } from '../mod/content'
 import { RANDOM_TICKING } from '../terrain/growth'
-import { blockInfo, itemInfo, stacksFromScript, NOT_PET, type MobHandle, type Face, type GameBridge, type ScriptHost } from '../mod/script'
+import { blockInfo, itemInfo, NOT_PET, type MobHandle, type Face, type GameBridge, type ScriptHost } from '../mod/script'
 import {
   bedAt,
   bedWorks,
@@ -223,6 +223,9 @@ export default class Control implements Me {
   readonly vehicles: Vehicles
   /** v39：右键生物、认主、给 mod 的生物（animals.ts） */
   readonly animals: Animals
+  /** v40：村民、钟、铁傀儡；生物看到的世界 */
+  readonly village: Village
+  readonly mobSight: MobSight
   readonly guard: Guard
   readonly spear: Spear
   /** 攻击冷却（v11，原版 attackStrengthTicker）：上次攻击 / 换物品以后过了多少 tick */
@@ -384,7 +387,16 @@ export default class Control implements Me {
       useUpIgniter: (st) => this.useUpIgniter(st),
       swap: (to) => this.swapHeld(to),
       mount: (h) => this.vehicles.mount(h),
-      open: (h) => this.vehicles.openHorse(h)
+      open: (h) => this.vehicles.openHorse(h),
+      folk: (m) => this.village.use(m)
+    })
+    this.village = new Village(this, { id: PLAYER_ID, world: () => this.mobWorld(), shape: this.world.shape }) // v40
+    this.mobSight = new MobSight(this, {
+      world: this.world,
+      animals: this.animals,
+      village: this.village,
+      hostile: () => this.hostileWorld(),
+      now: () => ({ difficulty: this.difficulty, look: this.lookDirection, knockbackResistance: this.knockbackResistance, sleeping: !!this.sleeping, sleepCounter: this.sleepCounter, griefing: this.mobGriefing })
     })
     this.guard = new Guard(this, {
       raised: () => (this.using?.kind === 'block' ? { slot: this.using.slot, ticks: this.using.ticks! } : null),
@@ -757,7 +769,7 @@ export default class Control implements Me {
         if (kind === 'ender_dragon') return this.dragons.summon(x, y, z), true
         if (kind === 'firework_rocket') return !!this.flight.launch({ x, y, z }, { item: ROCKET, count: 1 }) // v36
         if (kind === 'end_crystal') return !!this.dragons.crystals.push(new Crystal(x, y, z))
-        if (!isAnimalKind(kind) && !isMonsterKind(kind)) return false
+        if (!isMobKind(kind)) return false
         const m = this.entities.summon(kind, x, y, z, Math.random() * 360)
         if (opts?.size !== undefined && m instanceof Slime) m.setSize(opts.size)
         if (opts?.carrying !== undefined && m instanceof Enderman) m.carried = opts.carrying
@@ -1207,6 +1219,7 @@ export default class Control implements Me {
     if (!this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) {
       const s = this.terrain.getBlock(t.x, t.y, t.z)
       // v9.1：拉杆、按钮、中继器
+      if (this.village.useBell(t.x, t.y, t.z, t, this.eyePosition.y + this.lookDirection.y * t.distance)) return true // v40
       // v13：床 → 睡觉（或者在下界、末地爆炸）
       if (s !== null && isBed(s)) {
         this.useBed(t.x, t.y, t.z)
@@ -1312,6 +1325,7 @@ export default class Control implements Me {
       if (this.scripts.emit('placeBlock', { x, y, z, block: blockInfo(s), item: this.heldInfo() }).cancelled) return true
     }
     for (const [x, y, z, s] of result) this.terrain.updateBlock(x, y, z, s)
+    this.village.build(result[0][0], result[0][1], result[0][2]) // v40：搭好了铁傀儡
     this.terrain.redstone.placed(result[0][0], result[0][1], result[0][2])
     if (held?.item === 'minecraft:powder_snow_bucket') soundAt('item.bucket.empty_powder_snow', result[0][0], result[0][1], result[0][2])
     else placed(...result[0]) // v37
@@ -1467,6 +1481,7 @@ export default class Control implements Me {
   private eaten(st: ItemStack, food: FoodInfo, slot: number): void {
     this.drink(st)
     this.vitals.eat(food)
+    if (st.stew) this.vitals.addEffect(st.stew[0].replace('minecraft:', ''), 0, st.stew[1]) // v40
     if (food.teleport) {
       this.teleportRandomly(food.teleport)
       this.cooldowns.set('minecraft:chorus_fruit', 20) // v27
@@ -1621,7 +1636,7 @@ export default class Control implements Me {
     }
     if (this.sleeping || this.vitals.dead) return
     // 史莱姆不算（原版只看 Monster 类，史莱姆不是）
-    const monsters = this.entities.mobs.filter((m) => m instanceof Monster && m.kind !== 'slime' && !m.dead).map((m) => AABB.body(m.pos, m.body.body.width, m.body.body.height))
+    const monsters = this.entities.mobs.filter((m) => m instanceof Monster && m.evil && m.kind !== 'slime' && !m.dead).map((m) => AABB.body(m.pos, m.body.body.width, m.body.body.height))
     const { problem, setSpawn } = checkSleep(this.world, b, { natural: true, isDay: this.isDay, creative: this.mode === 'creative', pos: this.player.pos, monsters })
     if (setSpawn) this.setRespawn(b.head)
     if (problem) {
@@ -2620,88 +2635,9 @@ export default class Control implements Me {
     return this.melee.strength
   }
 
-  /** 动物看到的世界（v11）：方块、玩家在哪、手上拿着什么 */
+  /** 动物看到的世界（v11）：见 control/mobSight.ts */
   private mobWorld(): MobWorld {
-    const p = this.player.pos
-    return {
-      ...this.world,
-      minY: this.world.minY,
-      player: {
-        x: p.x,
-        y: p.y,
-        z: p.z,
-        eyeY: p.y + this.eye,
-        held: this.held?.item ?? null,
-        off: this.inventory.offhand?.item ?? null,
-        alive: !this.vitals.dead,
-        // v11.1：怪物只打生存模式的玩家；潜行时发现距离 × 0.8
-        targetable: this.mode === 'survival' && !this.vitals.dead && this.difficulty !== 'peaceful',
-        sneaking: this.player.pose === 'crouching',
-        invisible: this.vitals.effects.has('invisibility'),
-        armorPieces: this.inventory.armor.filter(Boolean).length,
-        head: this.inventory.armor[3]?.item ?? null,
-        width: this.player.body.width,
-        height: this.player.body.height,
-        // v27：末影人看他往哪看，女巫看他的血和效果
-        look: this.lookDirection,
-        health: this.vitals.health,
-        velocity: this.player.velocity,
-        hasEffect: (id) => this.vitals.effects.has(id),
-        gold: this.inventory.armor.some((s) => !!s && SAFE_ARMOR.has(s.item)),
-        knockbackResistance: this.knockbackResistance,
-        id: PLAYER_ID,
-        sleeping: this.sleeping ? this.sleepCounter : undefined,
-        slept: this.sleepCounter,
-        attacker: this.animals.attacker,
-        struck: this.animals.struck
-      },
-      // v31
-      nearMobs: (box) => this.entities.mobs.filter((m) => !m.dead && box.intersects(AABB.body(m.pos, m.body.body.width, m.body.body.height))),
-      items: (box) => this.drops.filter((d) => !d.removed && box.intersects(d.box)),
-      piglinSafe: this.terrain.dimension === 'nether',
-      gameTime: this.terrain.gameTick,
-      toss: (st, from, v) => void this.drops.push(new ItemEntity(st, from, v, 10)),
-      spill: (st, at) => void this.drops.push(new ItemEntity(st, at, { x: Math.random() * 0.2 - 0.1, y: 0.2, z: Math.random() * 0.2 - 0.1 }, 10)),
-      barter: (m) => this.barter(m),
-      hostile: this.hostileWorld(),
-      griefing: this.mobGriefing,
-      crowded: (box, except) =>
-        this.entities.mobs.some((m) => m !== except && !m.dead && box.intersects(AABB.body(m.pos, m.body.body.width, m.body.body.height))) || this.entities.carts.some((c) => !c.removed && box.intersects(c.box)),
-      love: { mate: (m) => this.entities.findMate(m), breed: (a, b) => this.animals.breed(a, b) },
-      sparkle: (m, kind, n) => this.animals.sparkle(m, kind, n),
-      // v39
-      mayTame: (m) => this.animals.mayTame(m),
-      opened: (x, y, z) => this.terrain.isOpened(x, y, z),
-      timeOfDay: timeOfDay(this.terrain.dayTime),
-      gift: (at) => void this.catGift(at),
-      setBlock: (x, y, z, s) => this.terrain.updateBlock(x, y, z, s),
-      grass: GRASS,
-      drop: (item, x, y, z) => this.drops.push(new ItemEntity({ item, count: 1 }, { x, y, z }, { x: (Math.random() - Math.random()) * 0.1, y: 0.2, z: (Math.random() - Math.random()) * 0.1 }, 10)),
-      random: Math.random,
-      adultNear: (m) => {
-        let best: Mob | null = null
-        let bd = 64
-        for (const o of this.entities.mobs) {
-          if (o === m || o.kind !== m.kind || o.isBaby || o.dead) continue
-          const d = (o.pos.x - m.pos.x) ** 2 + (o.pos.y - m.pos.y) ** 2 + (o.pos.z - m.pos.z) ** 2
-          if (d < bd) {
-            bd = d
-            best = o
-          }
-        }
-        return best?.pos ?? null
-      }
-    }
-  }
-
-  /** 猪灵看完金锭了，扔回来什么（v31）；mod 能改 */
-  private barter(m: Mob): ItemStack[] {
-    let items = lootTables.gift(BARTER) ?? []
-    if (this.scripts?.listens('barter')) {
-      const e = this.scripts.emit('barter', { x: m.pos.x, y: m.pos.y, z: m.pos.z, items: items.map((st) => itemInfo(st)!) })
-      items = e.cancelled ? [] : stacksFromScript(e.items, items)
-    }
-    return items
+    return this.mobSight.world()
   }
 
   // ---------------------------------------------------------------- 经验、繁殖、扔东西（v18）
@@ -2741,15 +2677,6 @@ export default class Control implements Me {
       points -= Math.trunc((points * n) / can)
     }
     return 0
-  }
-
-  /** 猫早上叼来一样东西（v39）；有原版数据就用原版的表 */
-  private async catGift(at: Vec3): Promise<void> {
-    await loadLootTable('minecraft:gameplay/cat_morning_gift')
-    const got = lootTables.gift('minecraft:gameplay/cat_morning_gift')
-    let n = Math.floor(Math.random() * GIFTS.reduce((s, [, w]) => s + w, 0))
-    const own = GIFTS.find(([, w]) => (n -= w) < 0)!
-    for (const st of got ?? [{ item: `minecraft:${own[0]}`, count: 1 }]) this.animals.gift(at, st)
   }
 
   /** 手上是鸡蛋、雪球、附魔之瓶（v26：喷溅药水、滞留药水）就扔出去（原版 Projectile.spawnProjectileFromRotation）：从眼睛下面 0.1 格，加上玩家自己的速度 */
@@ -3185,7 +3112,7 @@ export default class Control implements Me {
   /** 刷怪蛋（v22）：放在 (x, y, z) 这一格；只认得做了的那几种生物 */
   private useSpawnEgg(item: string, x: number, y: number, z: number): boolean {
     const kind = /^minecraft:(\w+)_spawn_egg$/.exec(item)?.[1]
-    if (!kind || (!isAnimalKind(kind) && !isMonsterKind(kind))) return false
+    if (!kind || !isMobKind(kind)) return false
     if (isMonsterKind(kind) && this.difficulty === 'peaceful' && kind !== 'piglin' && kind !== 'hoglin') return true
     this.entities.summon(kind, x + 0.5, y, z + 0.5, Math.random() * 360)
     return true
@@ -3743,9 +3670,6 @@ const edible = (st: ItemStack | null): FoodInfo | undefined => (!st ? undefined 
 const NO_SIGHT: Sight = { nightVision: 0, blind: null }
 
 /** 弓能用的箭 */
-
-/** 羊吃草：草方块变成泥土 */
-const GRASS = { tall: BlockType.short_grass, dirt: BlockType.dirt }
 
 /** 准星点中的面 → 方向名（v16，给 mod 脚本） */
 function faceOf(nx: number, ny: number, nz: number): Face {

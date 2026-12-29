@@ -28,6 +28,10 @@ import { Hoglin, Zoglin } from './hoglin'
 import { Piglin, PiglinKin } from './piglins'
 import type { SpawnerEntity } from '../items/containers'
 import { Witch } from './witch'
+import { tint } from '../items/dye'
+import { placeFolk, poseFolk, shown } from '../village/render'
+import { IronGolem } from '../village/golem'
+import { Villager } from '../village/villager'
 import { isPet, petKey, petLayers, petSkin, posePet, wetShade } from './petRender'
 import { paintTexture } from './textures'
 import { MASK_H, MASK_W, trimMask, trimShades } from './trimArt'
@@ -75,6 +79,8 @@ interface Built {
   /** v27：女巫嘴边的药瓶；末影人抱着的方块 */
   held?: THREE.Object3D
   carried?: { key: number; mesh: THREE.Mesh | null; at: THREE.Group }
+  /** v40：村民举着的东西 */
+  offer?: THREE.Mesh
   /** v39：马的花纹和马铠、狼猫的项圈……：套在外面的几层，姿势和身子一样；乘上什么颜色 */
   coats: { parts: Map<string, THREE.Object3D>; mat: THREE.MeshBasicMaterial; color?: readonly number[] }[]
 }
@@ -235,11 +241,29 @@ export class MobRenderer {
           on.get(part)?.add(...o.children)
         }
       }
-      add(overlayMaterial(this.texture(def), overlay), 0)
+      add(overlayMaterial(st.dye === undefined ? this.texture(def) : this.dyed(def, st.dye), overlay), 0)
       const trim = this.trimTexture(st, i === 1)
       if (trim) add(overlayMaterial(trim, overlay), 1) // 和盔甲一模一样的位置，后画就盖在上面（深度相等也算通过）
     })
     return out
+  }
+
+  /** 染过的皮甲（v40） */
+  private dyed(def: ModelDef, rgb: number): THREE.Texture {
+    const key = `dyed|${def.texture}|${rgb}`
+    let t = this.textures.get(key)
+    if (t) return t
+    const img = this.texture(def).image as CanvasImageSource & { width: number; height: number }
+    const canvas = Object.assign(document.createElement('canvas'), { width: img.width || 64, height: img.height || 32 })
+    const g = canvas.getContext('2d')!
+    g.drawImage(img, 0, 0)
+    const d = g.getImageData(0, 0, canvas.width, canvas.height)
+    tint(d.data, rgb)
+    g.putImageData(d, 0, 0)
+    t = pixelTexture(canvas)
+    t.flipY = false
+    this.textures.set(key, t)
+    return t
   }
 
   /** 纹饰的贴图：深浅图 + 材料的颜色 */
@@ -411,6 +435,7 @@ export class MobRenderer {
     const pitch = (lerp(m.prevPitch, m.pitch) * Math.PI) / 180
     const age = m.vitals.tickCount + t
     let whole: THREE.Object3D | null = b.root
+    placeFolk(m, b.root, (x, y, z) => this.terrain.getBlock(x, y, z) ?? 0, pos, speed) // v40
     for (const parts of [b.parts, b.fur, ...b.coats.map((c) => c.parts)]) {
       if (!parts) continue
       for (const part of parts.values()) {
@@ -433,7 +458,7 @@ export class MobRenderer {
         parts.get('right_wing')!.rotation.z = flap
         parts.get('left_wing')!.rotation.z = -flap
         for (const n of ['beak', 'red_thing']) parts.get(n)!.rotation.copy(head!.rotation)
-      } else if (/^(zombie|skeleton|zombified_piglin|wither_skeleton)$/.test(m.kind)) {
+      } else if (/^(zombie|zombie_villager|skeleton|zombified_piglin|wither_skeleton)$/.test(m.kind)) {
         this.humanoid(parts, mon!, swing, pos, speed, age, t)
       } else if (m instanceof PiglinKin) {
         this.piglin(parts, m, swing, pos, speed, age, t)
@@ -454,6 +479,8 @@ export class MobRenderer {
       } else if (isPet(m)) {
         posePet(m, parts, whole, { pos, speed, headYaw, pitch, age, t })
         whole = null
+      } else if (m instanceof Villager || m instanceof IronGolem) {
+        poseFolk(m, parts, { pos, speed, headYaw, pitch, age, t })
       } else if (m instanceof Witch) {
         this.witch(b, m, swing, age)
       } else if (m instanceof Enderman) {
@@ -510,6 +537,7 @@ export class MobRenderer {
       const hat = parts.get('hat')
       if (hat) hat.scale.copy(head!.scale)
     }
+    this.offered(b, shown(m))
     if (b.fur) b.fur.get('head')!.parent!.visible = !m.sheared
 
     // 亮度 + 受伤变红 / 苦力怕闪白
@@ -684,6 +712,23 @@ export class MobRenderer {
       body.position.y += (Math.sin(f * 40) * 0.35) / 16
     }
     bobArms(ra, la, age)
+  }
+
+  /** 村民举在手里给你看的（v40，原版 CrossedArmsItemLayer） */
+  private offered(b: Built, item: string | null): void {
+    const arms = b.parts.get('arms')
+    if (!arms || (!item && !b.offer)) return
+    if (!b.offer) {
+      b.offer = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.1, side: THREE.DoubleSide }))
+      b.offer.position.set(0, 3.5 / 16, -5 / 16)
+      b.offer.rotation.x = Math.PI + 0.75
+      arms.add(b.offer)
+      b.materials[0].addEventListener('dispose', () => (b.offer!.material as THREE.Material).dispose())
+    }
+    b.offer.visible = !!item
+    const mat = b.offer.material as THREE.MeshBasicMaterial
+    if (item) mat.map = stackTexture(this.textures, { item, count: 1 }, this.terrain)
+    mat.color.copy(b.materials[0].color)
   }
 
   /** 女巫（v27，原版 WitchModel.setupAnim） */
@@ -1185,12 +1230,15 @@ export class SparkleFx {
     scene.add(this.group)
   }
 
-  add(x: number, y: number, z: number, kind: 'heart' | 'happy'): void {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: kind === 'heart' ? this.heart : this.happy, alphaTest: 0.1 }))
+  /** v40：生气（原版 angry_villager）：一小团灰黑的云 */
+  private readonly angry = pixelTexture(paintArt(['.xx...xx.', 'xooxxxoox', '.xoooox..', '..xooox..', '.xoxxxoox', 'xox...xx.', '.x.......'], { x: '#3a3436', o: '#6e6266' }))
+
+  add(x: number, y: number, z: number, kind: 'heart' | 'happy' | 'angry'): void {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this[kind], alphaTest: 0.1 }))
     sprite.position.set(x, y, z)
-    sprite.scale.setScalar(kind === 'heart' ? 0.3 : 0.18)
+    sprite.scale.setScalar(kind === 'happy' ? 0.18 : 0.3)
     this.group.add(sprite)
-    this.list.push({ sprite, age: 0, vy: kind === 'heart' ? 0.1 : 0.02 })
+    this.list.push({ sprite, age: 0, vy: kind === 'happy' ? 0.02 : 0.1 })
   }
 
   /** dt：经过了多少 tick */

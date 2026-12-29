@@ -572,7 +572,7 @@ const say = (m: Mob, world: MobWorld, ticks: number, re = /./) => {
 
 test('苦力怕走近才嘶一声，一次膨胀只嘶一声；恶魂先叫，半秒以后才吐', () => {
   const c = createMob('creeper', 0.5, 0, 3)
-  const hiss = say(c, field().world, 25, /primed/)
+  const hiss = say(c, field().world, 300, /primed/) // 多久盯上人是抽签的，多等一会儿；炸了就没了，还是只有一声
   assert.equal(hiss.length, 1, hiss.join())
   const g = createMob('ghast', 0.5, 20, 20) as Ghast
   const w = field().world

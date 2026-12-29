@@ -26,6 +26,7 @@
  *   mc.on('useCart', ...)                            右键矿车、船（v38），坐上去、打开箱子之前：cancel 就不做（v25）
  *   mc.on('board', ...)、mc.on('shield', ...)、mc.on('trident', ...)   船要捎上一只生物；盾牌要挡住一下；三叉戟要扔出去（e.riptide：是激流）；cancel 就不做（v38）
  *   mc.on('tame', ...)、mc.on('mount', ...)           马、狼、猫要认主了；要骑上马了，e.tame 是驯服了没有：cancel 就不认、不上去（v39）
+ *   mc.on('tradeOpen', ...)、mc.on('trade', ...)、mc.on('hire', ...)   要和村民做买卖了（cancel 就不开张）；做成一笔：e.paid、e.got；村民找到了工作：e.profession（v40）
  *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）；刷怪笼刷的 e.spawner 是笼子的位置（v29）
  *   mc.on('convert', ...)                            一种生物要变成另一种（猪被雷劈成僵尸猪灵）：e.from、e.to、e.x / y / z，cancel 就不变（v30）
  *   mc.on('barter', ...)                             猪灵看完金锭，要扔东西回来了：e.x / y / z、e.items（能改），cancel 就什么都没有（v31）
@@ -131,6 +132,14 @@ export interface MobHandle {
   setTame(): boolean
   sit(on?: boolean): boolean
   setStats(s: { speed?: number; jump?: number; health?: number }): boolean
+  /** v40：村民、僵尸村民是干什么的、几级；村民挂着的买卖；别的是 null */
+  readonly profession: string | null
+  readonly level: number | null
+  readonly trades: TradeInfo[] | null
+  /** v40：换个职业（原来挂着的都没了）；不是村民、没有这种职业返回 false */
+  setProfession(id: string): boolean
+  /** v40：玩家在这个村民心里的名声；不是村民是 null */
+  reputation(): number | null
   /** 惹它：盯上玩家（僵尸猪灵还会喊同伴）。不会打人的动物、创造模式返回 false */
   provoke(): boolean
   /** 让它算了 */
@@ -142,8 +151,16 @@ export interface MobHandle {
   remove(): void
 }
 
-/** 不是宠物的生物（v39） */
-export const NOT_PET = { tame: false, sitting: false, variant: null, stats: null, setTame: () => false, sit: () => false, setStats: () => false }
+/** v40：一条买卖：要什么、还要什么、给什么 */
+export interface TradeInfo {
+  want: ItemInfo
+  and: ItemInfo | null
+  give: ItemInfo
+  uses: number
+  maxUses: number
+}
+/** 不是宠物、不是村民的生物（v39、v40） */
+export const NOT_PET = { profession: null, level: null, trades: null, setProfession: () => false, reputation: () => null, tame: false, sitting: false, variant: null, stats: null, setTame: () => false, sit: () => false, setStats: () => false }
 
 /** 一辆矿车（v25）、一条船（v38）：读到的都是现在的；车没了以后 removed 是 true，再推也没用 */
 export interface CartHandle {
@@ -310,6 +327,12 @@ interface EventFields {
   tame: Cancellable & { entity: string; x: number; y: number; z: number }
   /** v39：要骑上马了；tame：驯服了没有 */
   mount: Cancellable & { entity: string; x: number; y: number; z: number; tame: boolean }
+  /** v40：要和村民做买卖了；cancel 就不开张 */
+  tradeOpen: Cancellable & { entity: string; profession: string; level: number; x: number; y: number; z: number }
+  /** v40：做成了一笔：付了什么、得了什么 */
+  trade: { entity: string; profession: string; level: number; x: number; y: number; z: number; paid: ItemInfo[]; got: ItemInfo }
+  /** v40：一个村民找到了工作 */
+  hire: { entity: string; profession: string; x: number; y: number; z: number }
   /** v38：举着的盾要挡住一下：damage 是多少伤害、type 是哪种、attacker 是谁；cancel 就是没挡住 */
   shield: Cancellable & { damage: number; type: string; attacker: string | null }
   /** v38：三叉戟要扔出去、或者要把人推出去（riptide）了 */
@@ -326,7 +349,7 @@ export type ScriptEvents = { [K in EventName]: EventFields[K] & { player: Script
 type Payload<K extends EventName> = Omit<EventFields[K], 'cancelled' | 'cancel'> & { player?: boolean }
 
 /** 只有玩家会做的 */
-const BY_PLAYER = new Set<EventName>(['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident', 'tame', 'mount'])
+const BY_PLAYER = new Set<EventName>(['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade'])
 /** 是不是玩家做的：游戏这边说了算；没说的看是哪种事件、写的是谁 */
 function byPlayer(name: EventName, p: { player?: boolean; entity?: string; by?: string | null; byPlayer?: boolean }): boolean {
   return p.player ?? (BY_PLAYER.has(name) || p.byPlayer === true || p.entity === 'minecraft:player' || p.by === 'minecraft:player')
@@ -344,7 +367,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'tame', 'mount', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
+const EVENTS: EventName[] = ['sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade', 'hire', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
 
 // ---------------------------------------------------------------- 工具
 
@@ -838,12 +861,12 @@ export class ScriptHost {
       'locate',
       async (args) => {
         const name = args[0] === 'structure' ? args[1] : args[0]
-        if (!name) throw new Error('用法：/locate structure <结构>，比如 stronghold、end_city、fortress、bastion_remnant')
-        const id = withNs(name)
+        if (!name) throw new Error('用法：/locate structure <结构>，比如 #village、stronghold、end_city、fortress、bastion_remnant')
+        const id = /^#?(minecraft:)?village$/.test(name) ? '#minecraft:village' : withNs(name)
         const p = g.player()
         const r = await g.locate(p.x, p.z, id)
-        if (!r) return `这个维度附近没有 ${id}（主世界有要塞 stronghold；末地外面的岛上有末地城 end_city；下界有下界要塞 fortress；堡垒遗迹 bastion_remnant 要有原版数据，公开版里是哨站 demo:outpost）`
-        return `最近的 ${id} 在 [${r.x}, ~, ${r.z}]，${Math.round(Math.hypot(r.x - p.x, r.z - p.z))} 格外`
+        if (!r) return `这个维度附近没有 ${id}（主世界有村庄 #village、要塞 stronghold；末地外面的岛上有末地城 end_city；下界有下界要塞 fortress；堡垒遗迹 bastion_remnant 要有原版数据，公开版里是哨站 demo:outpost）`
+        return `最近的 ${id.startsWith('#') ? r.id : id} 在 [${r.x}, ~, ${r.z}]，${Math.round(Math.hypot(r.x - p.x, r.z - p.z))} 格外`
       },
       { usage: 'structure <结构>', description: '找最近的结构' }
     )

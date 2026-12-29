@@ -11,7 +11,7 @@ export function soundIds(): string[] {
   }
   add(DATA.types)
   add(DATA.sets)
-  const kinds = 'chicken cow pig sheep zombie skeleton creeper spider slime witch enderman blaze zombified_piglin wither_skeleton magma_cube ghast piglin piglin_brute hoglin zoglin silverfish shulker'.split(' ')
+  const kinds = 'chicken cow pig sheep zombie skeleton creeper spider slime witch enderman blaze zombified_piglin wither_skeleton magma_cube ghast piglin piglin_brute hoglin zoglin silverfish shulker villager zombie_villager iron_golem'.split(' ')
   for (const k of kinds) add((DATA.mobs as Record<string, unknown>)[k])
   const walk = (dir: string): void => {
     for (const f of readdirSync(dir)) {
@@ -41,5 +41,10 @@ export function soundIds(): string[] {
   for (const x of ['piglin', 'piglin_brute', 'hoglin']) out.add(`entity.${x}.converted_to_zombified`)
   for (const n of [1, 2, 3]) out.add(`item.trident.riptide_${n}`)
   for (const b of ['nether_wastes', 'crimson_forest', 'warped_forest', 'soul_sand_valley', 'basalt_deltas']) for (const x of ['loop', 'mood']) out.add(`ambient.${b}.${x}`)
+  for (const x of ['armorer', 'butcher', 'cartographer', 'cleric', 'farmer', 'fisherman', 'fletcher', 'leatherworker', 'librarian', 'mason', 'shepherd', 'toolsmith', 'weaponsmith']) out.add(`entity.villager.work_${x}`)
+  for (const x of ['ambient', 'trade', 'yes', 'no']) out.add(`entity.villager.${x}`)
+  for (const x of ['attack', 'damage', 'repair', 'step']) out.add(`entity.iron_golem.${x}`)
+  for (const x of ['cure', 'converted', 'step']) out.add(`entity.zombie_villager.${x}`)
+  out.add('entity.zombie.infect')
   return [...out].filter((s) => !s.endsWith('.')).sort()
 }

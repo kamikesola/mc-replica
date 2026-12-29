@@ -10,6 +10,8 @@ import type { ItemStack } from '../items/items'
 
 type M = BrainMob
 type T<E> = Tick<E>
+/** 记着的一个地方 */
+export type Place = 'home' | 'job_site' | 'meeting_point'
 
 const visible = <E>(t: T<E>): Visible => t.brain.get('visible_mobs') ?? NOBODY
 /** a..b 秒里随机（原版 TimeUtil.rangeOfSeconds） */
@@ -73,7 +75,7 @@ export const look = (): Behavior<M> =>
   })
 
 /** 走过去（MoveToTargetSink）。目标动了 2 格以上就重新找路；走不到记下从什么时候开始走不到 */
-export function walk(): Behavior<M> {
+export function walk([min, max]: readonly [number, number] = [150, 250]): Behavior<M> {
   let cooldown = 0
   let last: Vec3 | null = null
   const block = (p: Vec3): Vec3 => ({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) })
@@ -92,7 +94,7 @@ export function walk(): Behavior<M> {
     const side = t.mob.toward(t.world, 10, 7, at.x - t.mob.pos.x, at.z - t.mob.pos.z)
     return !!side && t.mob.routeTo(t.world, side, w.speed) !== null
   }
-  return lasting<M>({ walk_target: true }, [150, 250], {
+  return lasting<M>({ walk_target: true }, [min, max], {
     can: (t) => {
       if (cooldown > 0) {
         cooldown--
@@ -136,11 +138,11 @@ export const stroll = (speed: number, h = 10, v = 7): Behavior<M> =>
     if (at) walkTo(t, { at }, speed, 0)
     return true
   })
-/** 离家不到 far 格：每 80 tick 往家走一趟（StrollToPoi） */
-export function strollHome(speed: number, close: number, far: number): Behavior<M> {
+/** 离家不到 far 格：每 80 tick 往家走一趟（StrollToPoi）。of：不是家，是别的记着的地方（v40：工作的地方、钟） */
+export function strollHome(speed: number, close: number, far: number, of: Place = 'home'): Behavior<M> {
   let again = 0
   return once((t) => {
-    const h = t.brain.get('home')
+    const h = t.brain.get(of)
     if (!h || t.mob.dist2To({ x: h.x + 0.5, y: h.y + 0.5, z: h.z + 0.5 }) >= far * far) return false
     if (t.now <= again) return true
     walkTo(t, { at: { x: h.x + 0.5, y: h.y, z: h.z + 0.5 } }, speed, close)
@@ -149,10 +151,10 @@ export function strollHome(speed: number, close: number, far: number): Behavior<
   })
 }
 /** 在家附近：每 180 tick 在旁边溜达一下（StrollAroundPoi） */
-export function strollAround(speed: number, within: number): Behavior<M> {
+export function strollAround(speed: number, within: number, of: Place = 'home'): Behavior<M> {
   let again = 0
   return once((t) => {
-    const h = t.brain.get('home')
+    const h = t.brain.get(of)
     if (!h || t.mob.dist2To({ x: h.x + 0.5, y: h.y + 0.5, z: h.z + 0.5 }) >= within * within) return false
     if (t.now <= again) return true
     const at = t.mob.somewhere(t.world, 8, 6)

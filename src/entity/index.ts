@@ -34,6 +34,9 @@ import { naturalSize, Slime } from './slime'
 import { HOLDING, isAnimalKind, isMobKind, type MobKind } from './types'
 import type { MadeMob } from '../terrain/worldgen/structure/piece'
 import { Hoglin } from './hoglin'
+import { NONE, type VillagerType } from '../village/professions'
+import { dress, Villager } from '../village/villager'
+import { ZombieVillager } from '../village/zombieVillager'
 
 /**
  * 所有动物（v11）：生成、每 tick、按区块存取、掉东西。
@@ -65,6 +68,7 @@ export class EntityManager {
   private spawned = new Set<string>()
   /** 这次保存以后动物进出过的区块（要重新存） */
   private touched = new Set<string>()
+  private ticking = false
 
   constructor(
     private readonly env: {
@@ -198,6 +202,19 @@ export class EntityManager {
       m.outfit(Math.random, true)
     } else m.outfit(Math.random)
     if (m instanceof Hoglin) m.cannotBeHunted = !!n.CannotBeHunted
+    if (m instanceof Cat) m.variant = String((n as { variant?: string }).variant ?? '').replace('minecraft:', '') || CAT_VARIANTS[Math.floor(Math.random() * CAT_VARIANTS.length)]
+    // v40：村民是哪里人、干什么的；生下来就在工作方块旁边的，不用走过去就上岗
+    if (m instanceof Villager || m instanceof ZombieVillager) {
+      const d = (n as { VillagerData?: { profession?: string; level?: number; type?: string } }).VillagerData
+      // 村民穿模板里写的（原版只在刷怪蛋、命令、刷怪笼的时候看群系），僵尸村民看群系
+      const type = d?.type?.replace('minecraft:', '') as VillagerType | undefined
+      if (type) m instanceof Villager ? (m.type_ = type) : (m.data.type = type)
+      if (!type || m instanceof ZombieVillager) dress(m, this.env.biome?.(s.x, s.y, s.z))
+      if (m instanceof Villager) {
+        if (d?.profession && d.profession !== NONE) m.hire(d.profession, null)
+        m.fresh = true
+      } else if (d?.profession) m.data.job = d.profession
+    }
     if (m instanceof Slime) m.setSize(Number(n.Size ?? 0) + 1)
     if (kind === 'sheep') m.color = Number(n.Color ?? 0)
     m.kept = !!n.PersistenceRequired
@@ -213,11 +230,17 @@ export class EntityManager {
     if (m instanceof Slime) m.setSize(naturalSize(Math.random))
     m.outfit(Math.random)
     if (m instanceof Wolf) m.variant = wolfOf(this.env.biome?.(x, y, z))
+    dress(m, this.env.biome?.(x, y, z)) // v40
     if (m instanceof Cat) m.variant = CAT_VARIANTS[Math.floor(Math.random() * CAT_VARIANTS.length)]
     this.mobs.push(m)
     return m
   }
 
+  /** v40：多了一只（生的、叫来的、搭的） */
+  adopt(m: Mob): void {
+    this.mobs.push(m)
+    this.touch(m)
+  }
   /** v29：刷怪笼刷出来的（已经在 mobs 里了）：记下它在哪个区块，好存档 */
   touch(m: Mob): void {
     this.touched.add(chunkKey(m.pos))
@@ -247,7 +270,11 @@ export class EntityManager {
       }
     }
     for (const st of m.belongings) this.spawnAt(m.pos, st)
-    this.mobs = this.mobs.map((x) => (x === m ? o : x))
+    if (this.ticking) {
+      // v40：正在一只一只过（咬死的村民、治好的僵尸村民）：名单不能换，新的接在后面，旧的过完这一 tick 就没了
+      this.mobs.push(o)
+      m.removed = true
+    } else this.mobs = this.mobs.map((x) => (x === m ? o : x))
     this.touched.add(chunkKey(m.pos))
     return o
   }
@@ -269,6 +296,7 @@ export class EntityManager {
       this.stored.set(key, [])
     }
     const alive: Mob[] = []
+    this.ticking = true
     for (const m of this.mobs) {
       const key = chunkKey(m.pos)
       const [cx, cz] = keyXZ(key)
@@ -311,6 +339,7 @@ export class EntityManager {
       if (nk !== key) this.touched.add(key).add(nk)
       alive.push(m)
     }
+    this.ticking = false
     this.mobs = alive
     // v31：离开下界的猪灵、疣猪兽变了；刚变过去有 10 秒反胃
     for (const m of alive) {
@@ -320,7 +349,8 @@ export class EntityManager {
         m.stay()
         continue
       }
-      this.convert(m, to, m.kept).vitals.addEffect('nausea', 0, 200)
+      const o = this.convert(m, to, m.kept)
+      if (/piglin|hoglin/.test(m.kind)) o.vitals.addEffect('nausea', 0, 200)
     }
     crowd(this.mobs, this.env.cartWorld?.()?.player() ?? null) // v38
     this.fleet.tick()
@@ -380,7 +410,11 @@ export class EntityManager {
     }
     // v11.1：刷怪
     const nw = this.env.natural?.()
-    if (nw) for (const m of spawnMonsters(nw)) this.touched.add(chunkKey(m.pos))
+    if (nw)
+      for (const m of spawnMonsters(nw)) {
+        dress(m, this.env.biome?.(m.pos.x, m.pos.y, m.pos.z)) // v40
+        this.touched.add(chunkKey(m.pos))
+      }
   }
 
   // ---------------------------------------------------------------- 矿车、船（v25、v38，见 fleet.ts）
@@ -417,7 +451,7 @@ export class EntityManager {
   /** 现在有多少只怪物（F3 用） */
   get monsterCount(): number {
     let n = 0
-    for (const m of this.mobs) if (m instanceof Monster && !m.dead) n++
+    for (const m of this.mobs) if (m instanceof Monster && m.evil && !m.dead) n++
     return n
   }
 
@@ -475,7 +509,7 @@ export class EntityManager {
 
   /** 死了：按战利品表掉东西（没有战利品表时用一张最简单的表代替） */
   private async dropLoot(m: Mob): Promise<void> {
-    if (m.isBaby && (!(m instanceof Monster) || m instanceof Hoglin)) return // 幼崽不掉东西（原版 Animal 的 shouldDropLoot；小僵尸照样掉）
+    if (m.isBaby && (!(m instanceof Monster) || m instanceof Hoglin || !m.evil)) return // 幼崽不掉东西（原版 Animal 的 shouldDropLoot；小僵尸照样掉）
     const ctx = { kind: m.kind, onFire: m.onFire, color: DYE[m.color], sheared: m.sheared, killedByPlayer: m.killedByPlayer, weapon: m.hitWith?.weapon, melee: m.hitWith?.melee, size: m instanceof Slime ? m.size : undefined }
     let stacks: ItemStack[] | null = null
     const loot = this.env.loot
@@ -584,7 +618,7 @@ function fallbackDrops(m: Mob): ItemStack[] {
     if (!m.sheared) out.push({ item: `minecraft:${DYE[m.color]}_wool`, count: 1 })
   }
   // v11.1：怪物（稀有掉落：被玩家打死时 2.5% 的概率掉铁锭 / 胡萝卜 / 马铃薯之一）
-  if (m.kind === 'zombie') {
+  if (m.kind === 'zombie' || m.kind === 'zombie_villager') {
     out.push({ item: 'minecraft:rotten_flesh', count: n(0, 2) })
     if (m.killedByPlayer && Math.random() < (looting ? 0.025 + looting * 0.01 : 0.025)) out.push({ item: ['minecraft:iron_ingot', 'minecraft:carrot', hot ? 'minecraft:baked_potato' : 'minecraft:potato'][Math.floor(Math.random() * 3)], count: 1 })
   }
@@ -618,6 +652,7 @@ function fallbackDrops(m: Mob): ItemStack[] {
   // v31：猪灵只掉身上的（gearDrops）
   if (m.kind === 'hoglin') out.push({ item: meat('minecraft:porkchop', 'minecraft:cooked_porkchop'), count: n(2, 4) }, { item: 'minecraft:leather', count: n(0, 1) })
   if (m.kind === 'zoglin') out.push({ item: 'minecraft:rotten_flesh', count: n(1, 3) })
+  if (m.kind === 'iron_golem') out.push({ item: 'minecraft:poppy', count: Math.floor(Math.random() * 3) }, { item: 'minecraft:iron_ingot', count: 3 + Math.floor(Math.random() * 3) }) // v40
   // v36：一半的机会一个壳，抢夺每级多 6.25%
   if (m.kind === 'shulker' && Math.random() < 0.5 + looting * 0.0625) out.push({ item: 'minecraft:shulker_shell', count: 1 })
   return out.filter((s) => s.count > 0)

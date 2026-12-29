@@ -94,13 +94,17 @@ export abstract class BrainMob extends Monster {
 
   // ---------------------------------------------------------------- 走
 
+  /** 最远走到几格以外 */
+  protected get pathRange(): number {
+    return Math.max(this.followRange(), 16)
+  }
   /** 找一条路到那一格（空中的点先落到地上，原版 GroundPathNavigation.createPath）；返回走不走得到头，找不到路是 null */
   routeTo(world: MobWorld, at: Vec3, speed: number): boolean | null {
     const to: PathNode = { x: Math.floor(at.x), y: Math.floor(at.y + 0.01), z: Math.floor(at.z) }
     if (world.shape(to.x, to.y, to.z).length === 0) while (to.y > world.minY && world.shape(to.x, to.y - 1, to.z).length === 0 && !standable(world, to.x, to.y, to.z, 1)) to.y--
-    if (!this.navigate(world, to, speed)) return null
+    if (!this.navigate(world, to, speed, this.opensDoors ? 1500 : undefined)) return null
     // 原版只搜走得到 followRange 格以内的（至少 16 格）。这里的路是横平竖直的：没掉头的一段算斜着走的长度
-    const limit = Math.max(this.followRange(), 16)
+    const limit = this.pathRange
     let done = 0
     let [x, z] = [Math.floor(this.pos.x), Math.floor(this.pos.z)]
     let leg = { x: 0, z: 0 }

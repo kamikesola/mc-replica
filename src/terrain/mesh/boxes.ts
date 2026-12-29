@@ -88,6 +88,37 @@ function make(s: number): Box[] {
     })
     return out
   }
+  // v40：村子里干活的方块（尺寸照原版的模型）
+  if (name === 'composter') {
+    const n = Number(p('level'))
+    const wall = [[0, 2, 0, 16, 16, 2], [0, 2, 14, 16, 16, 16], [0, 2, 2, 2, 16, 14], [14, 2, 2, 16, 16, 14]].map((b) => at(b, 'composter_side', [0, 1, 4, 5]))
+    const top = [[0, 0, 0, 16, 16, 2], [0, 0, 14, 16, 16, 16], [0, 0, 2, 2, 16, 14], [14, 0, 2, 16, 16, 14]].map((b) => at(b, 'composter_top', [3]))
+    return [at([0, 0, 0, 16, 2, 16], 'composter_side', [0, 1, 2, 4, 5]), ...wall, ...top, at([2, 0, 2, 14, n ? Math.min(1 + n * 2, 15) : 2, 14], n ? 'compost' : 'composter_top', [3])]
+  }
+  if (name === 'lectern') {
+    // 底座、柱子，斜着的台面用三级小台阶代替；朝着 facing 的那边低
+    const slope = [0, 1, 2, 3].map((i) => at([0, 11 + i, 1 + i * 3.5, 16, 13 + i, 4.5 + i * 3.5], 'lectern_side'))
+    const book = p('has_book') === 'false' ? [] : [0, 1, 2, 3].map((i) => at([2, 13 + i, 1.5 + i * 3.3, 14, 13.6 + i, 4.8 + i * 3.3], 'lectern_top', [3]))
+    return turn([at([0, 0, 0, 16, 2, 16], 'lectern_side'), at([4, 2, 4, 12, 13, 12], 'bookshelf', SIDE4), ...slope, ...book], facing)
+  }
+  if (name === 'stonecutter') return turn([at([0, 0, 0, 16, 9, 16], 'stonecutter_side', [0, 1, 2, 4, 5]), at([0, 0, 0, 16, 9, 16], 'stonecutter_top', [3]), at([2, 9, 7.9, 14, 14, 8.1], 'saw', [3, 4, 5]), at([4, 14, 7.9, 12, 16, 8.1], 'saw')], facing)
+  if (name === 'grindstone') {
+    const legs = [at([2, 0, 6, 4, 7, 10], 'log'), at([12, 0, 6, 14, 7, 10], 'log'), at([2, 7, 5, 4, 13, 11], 'planks'), at([12, 7, 5, 14, 13, 11], 'planks')]
+    return turn(attach([...legs, at([4, 4, 2, 12, 16, 14], 'grindstone_wheel')], p('face')), facing)
+  }
+  if (name.endsWith('cauldron')) {
+    const feet = [[0, 0], [12, 0], [0, 12], [12, 12]].map(([x, z]) => at([x, 0, z, x + 4, 3, z + 4], 'cauldron_side'))
+    const wall = [[0, 3, 0, 16, 16, 2], [0, 3, 14, 16, 16, 16], [0, 3, 2, 2, 16, 14], [14, 3, 2, 16, 16, 14]].map((b) => at(b, 'cauldron_side'))
+    const full = name === 'cauldron' ? [] : [at([2, 4, 2, 14, name === 'lava_cauldron' ? 15 : 6 + 3 * Number(p('level')), 14], name === 'lava_cauldron' ? 'lava' : name === 'water_cauldron' ? 'light_blue_concrete' : 'snow', [3])]
+    return [...feet, ...wall, at([2, 3, 2, 14, 4, 14], 'cauldron_inner', [2, 3]), ...full]
+  }
+  if (name === 'bell') {
+    const how = p('attachment')
+    const body = [at([5, 6, 5, 11, 13, 11], 'bell'), at([4, 4, 4, 12, 6, 12], 'bell')]
+    if (how === 'floor') return turn([...body, at([0, 0, 6, 2, 16, 10], 'cobblestone'), at([14, 0, 6, 16, 16, 10], 'cobblestone'), at([2, 13, 7, 14, 15, 9], 'log')], facing)
+    if (how === 'ceiling') return turn([...body, at([7, 13, 7, 9, 16, 9], 'log')], facing)
+    return turn([...body, at([7, 13, how === 'double_wall' ? 0 : 0, 9, 15, how === 'double_wall' ? 16 : 13], 'log')], facing)
+  }
   if (name.endsWith('anvil')) {
     const b = [at([2, 0, 2, 14, 4, 14], 'anvil'), at([4, 4, 3, 12, 5, 13], 'anvil'), at([6, 5, 4, 10, 10, 12], 'anvil', SIDE4), at([3, 10, 0, 13, 16, 16], 'anvil', [0, 1, 2, 4, 5]), at([3, 10, 0, 13, 16, 16], `${name}_top` as TextureName, [3])]
     return turn(b, facing)

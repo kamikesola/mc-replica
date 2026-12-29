@@ -7,6 +7,7 @@ import { woolColor, type ModelDef } from './models'
 import { CAT_COLLAR, catTexture, crackLayer, horseLayer, horseModel, WOLF_ARMOR_LAYER, WOLF_COLLAR, wolfTexture } from './petModels'
 import { Tamable } from './tamable'
 import { cracks, Wolf } from './wolf'
+import { folkKey, folkLayers } from '../village/render'
 
 /**
  * 马、狼、猫怎么画（v39）：花色、身上套的几层（花纹、马铠、项圈、狼铠），走路、坐下、抬腿、吃草的姿势（原版各 Model.setupAnim）。
@@ -24,7 +25,7 @@ export const petKey = (m: Mob): string =>
       ? `${m.variant},${m.tame},${m.angry && !m.tame},${m.collar},${m.armor ? cracks(m.armor) : ''}`
       : m instanceof Cat
         ? `${m.variant},${m.tame},${m.collar}`
-        : ''
+        : folkKey(m)
 
 /** 身子用哪张贴图；null 是这种生物没有花色 */
 export function petSkin(m: Mob): ModelDef | null {
@@ -34,7 +35,7 @@ export function petSkin(m: Mob): ModelDef | null {
 }
 /** 套在外面的几层；color：乘上什么颜色（项圈） */
 export function petLayers(m: Mob): { def: ModelDef; color?: readonly number[] }[] {
-  const out: { def: ModelDef; color?: readonly number[] }[] = []
+  const out: { def: ModelDef; color?: readonly number[] }[] = folkLayers(m)
   if (m instanceof Horse) {
     if (m.kind === 'horse' && m.marks) out.push({ def: horseLayer(`entity/horse/horse_markings_${MARK_FILES[m.marks]}`, 0.005) })
     const metal = m.armor && HORSE_ARMOR[m.armor.item] && METAL[m.armor.item.replace('minecraft:', '').replace('_horse_armor', '')]

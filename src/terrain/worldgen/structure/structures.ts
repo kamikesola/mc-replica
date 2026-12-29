@@ -11,7 +11,7 @@ import { END_CITY_KEEP, layEndCity, placeCity, type CityPiece } from './endCity'
 import { layFortress, placePiece, type FortressPiece } from './fortress'
 import { Jigsaw, originOf, placeJigsaw, type JigsawDef, type JigsawPiece } from './jigsaw'
 import { inside, intersects, type Box, type MadeMob, type StructureLevel, type StructureNotes } from './piece'
-import { buryBeard, type Beard } from './beard'
+import { beardAround, type Beard } from './beard'
 import { Rings, type RingPlacement } from './rings'
 import { layStronghold, placeStrongholdPiece, type StrongholdPiece } from './stronghold'
 import { placeTemplate } from './template'
@@ -92,16 +92,27 @@ const BIOME_TAGS: Record<string, string[]> = {
   'minecraft:stronghold_biased_to': LAND,
   'minecraft:is_end': ['the_end', 'end_highlands', 'end_midlands', 'small_end_islands', 'end_barrens'].map((b) => `minecraft:${b}`),
   'minecraft:has_structure/end_city': ['minecraft:end_highlands', 'minecraft:end_midlands'],
+  'minecraft:has_structure/village_plains': ['minecraft:plains', 'minecraft:meadow'],
+  'minecraft:has_structure/village_desert': ['minecraft:desert'],
+  'minecraft:has_structure/village_savanna': ['minecraft:savanna'],
+  'minecraft:has_structure/village_snowy': ['minecraft:snowy_plains'],
+  'minecraft:has_structure/village_taiga': ['minecraft:taiga'],
   'minecraft:is_nether': NETHER,
   'minecraft:has_structure/nether_fortress': NETHER,
   'minecraft:has_structure/bastion_remnant': NETHER.filter((b) => b !== 'minecraft:basalt_deltas')
 }
 /** 末影之眼找哪些结构（原版的结构标签；mod 能往里加） */
 export const EYE_TARGETS = '#minecraft:eye_of_ender_located'
-const STRUCTURE_TAGS: Record<string, string[]> = { 'minecraft:eye_of_ender_located': ['minecraft:stronghold'] }
+const STRUCTURE_TAGS: Record<string, string[]> = {
+  'minecraft:eye_of_ender_located': ['minecraft:stronghold'],
+  // v40：五种村庄；公开版里是自己盖的那座
+  'minecraft:village': [...['plains', 'desert', 'savanna', 'snowy', 'taiga'].map((k) => `minecraft:village_${k}`), 'demo:village']
+}
 const FORTRESS = 'minecraft:fortress'
 const BASTION = 'minecraft:bastion_remnant'
 const JIGSAW = 'minecraft:jigsaw'
+/** 零件拼得起来，可是里面住的、埋的还没做（掠夺者、可疑的沙子）：先不造 */
+const LATER = /^(minecraft:)?(pillager_outpost|trail_ruins)\//
 const STRONGHOLD = 'minecraft:stronghold'
 const END_CITY = 'minecraft:end_city'
 const BRICKS = parseState('minecraft:nether_bricks')!
@@ -271,8 +282,9 @@ export class Structures {
 
   /** 拼得出来：有第一块的池子 */
   private canBuild(d: StructureDef): boolean {
-    // 用到了还没做的（村庄、前哨站、远古城市、试炼密室），造出来也是错的，不如不造
-    if (d.use_expansion_hack || d.pool_aliases?.length || (d.terrain_adaptation ?? 'none') !== 'none') return false
+    if (LATER.test(d.start_pool ?? '')) return false
+    // 用到了还没做的（远古城市、试炼密室），造出来也是错的，不如不造
+    if (d.pool_aliases?.length || !/^(none|beard_thin|bury)$/.test(d.terrain_adaptation ?? 'none')) return false
     return !!d.start_pool && !!this.jigsaw.pool(full(d.start_pool))?.list.some((e) => e.template)
   }
 
@@ -412,7 +424,7 @@ export class Structures {
    */
   buildAt(kind: 'structure' | 'template', id: string, x: number, y: number, z: number, rot: Rot = 0): Built | null {
     const cells = new Map<string, number>()
-    const level: StructureLevel = { minY: this.jigsaw.minY, get: (a, b, c) => cells.get(`${a},${b},${c}`) ?? 0, set: (a, b, c, s) => void cells.set(`${a},${b},${c}`, s) }
+    const level: StructureLevel = { minY: this.jigsaw.minY, get: (a, b, c) => cells.get(`${a},${b},${c}`) ?? 0, set: (a, b, c, s) => void cells.set(`${a},${b},${c}`, s), ground: (a, c) => this.surface?.(a, c) ?? y }
     const out: Built = { cells: new Int32Array(0), legs: new Int32Array(0), blocks: [], mobs: [] }
     let boxes: Box[] | null = null
     const notes: StructureNotes = {
@@ -458,7 +470,7 @@ export class Structures {
         const s = this.startAt(x, z)
         if (!s || out.includes(s)) continue
         // 会推开地形的，盒子四面各大 12 格（原版 Structure.adjustBoundingBox）
-        const grow = this.buries(s) ? 12 : 0
+        const grow = this.adapts(s) !== 'none' ? 12 : 0
         if (intersects(s.box, { ...box, x0: box.x0 - grow, z0: box.z0 - grow, x1: box.x1 + grow, z1: box.z1 + grow })) out.push(s)
       }
     return out
@@ -469,14 +481,16 @@ export class Structures {
     return this.sets.find((s) => full(s.id) === set)?.rings?.near(0, 0, 1e6) ?? []
   }
 
-  private buries(s: StructureStart): boolean {
-    return this.defs.get(s.id)?.terrain_adaptation === 'bury'
+  private adapts(s: StructureStart): string {
+    return this.defs.get(s.id)?.terrain_adaptation ?? 'none'
   }
 
   /** 这个区块的地形要给结构让多少（v34）；大部分区块是 null */
   beardAt(cx: number, cz: number): Beard | null {
-    const near = this.sets.length ? this.touching(cx, cz).filter((s) => this.buries(s)) : []
-    return near.length ? buryBeard(near.flatMap((s) => s.pieces.map((p) => p.box)), cx, cz) : null
+    if (!this.sets.length) return null
+    const near = this.touching(cx, cz)
+    const of = (how: string) => near.filter((s) => this.adapts(s) === how).flatMap((s) => s.pieces.map((p) => ('element' in p ? { box: p.box, delta: p.delta, rigid: p.element.rigid, junctions: p.junctions } : p)))
+    return near.length ? beardAround(of('bury'), of('beard_thin'), cx, cz) : null
   }
 
   /** 这个区块里放得下哪些结构、在哪一步（没有返回空的） */
@@ -490,7 +504,7 @@ export class Structures {
   }
 
   /** 把这一步的结构落在区块 (cx, cz) 里的部分放进世界（原版 applyBiomeDecoration 里、放这一步的地物之前） */
-  place(starts: readonly StructureStart[], cx: number, cz: number, height: number, level: StructureLevel, r: WorldgenRandom, decorationSeed: bigint, notes: StructureNotes): void {
+  place(starts: readonly StructureStart[], cx: number, cz: number, height: number, level: StructureLevel, r: WorldgenRandom, decorationSeed: bigint, notes: StructureNotes, feature?: (id: string, r: WorldgenRandom, x: number, y: number, z: number) => void): void {
     const limit: Box = { x0: cx * 16, y0: level.minY + 1, z0: cz * 16, x1: cx * 16 + 15, y1: level.minY + height - 1, z1: cz * 16 + 15 }
     const byIndex = [...starts].sort((a, b) => this.order.get(a.id)!.index - this.order.get(b.id)!.index)
     let last = ''
@@ -499,7 +513,7 @@ export class Structures {
       if (s.id !== last) r.setFeatureSeed(decorationSeed, index, step)
       last = s.id
       const origin = originOf(s)
-      for (const p of s.pieces) if (intersects(p.box, limit)) 'city' in p ? placeCity(p, level, limit, r, origin, notes) : 'element' in p ? placeJigsaw(p, level, limit, r, origin, notes) : 'door' in p ? placeStrongholdPiece(p, level, limit, r, notes) : placePiece(p, level, limit, r, notes)
+      for (const p of s.pieces) if (intersects(p.box, limit)) 'city' in p ? placeCity(p, level, limit, r, origin, notes) : 'element' in p ? placeJigsaw(p, level, limit, r, origin, notes, feature && ((f, x, y, z) => feature(f, r, x, y, z))) : 'door' in p ? placeStrongholdPiece(p, level, limit, r, notes) : placePiece(p, level, limit, r, notes)
     }
   }
 

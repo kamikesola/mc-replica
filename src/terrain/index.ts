@@ -14,6 +14,7 @@ import type { ChunkData, WorldInfo } from './worker/protocol'
 import { bakeAll, setModels } from './models'
 import { loadPackTextures, loadResourcePack, type LoadedPack } from './models/pack'
 import { regionChunk } from '../save/anvil'
+import { Poi } from '../village/poi'
 import type { AABB } from '../control/physics'
 import { isMovingState, type Cell, type Moving, type PushBody } from './piston'
 import { neighborUpdates, type Dir, type PlaceWorld } from './placement'
@@ -422,6 +423,8 @@ export default class Terrain {
   dayTime = 0
   /** 这次打开以后跑了多少 tick（v20：雨、云的动画；昼夜循环关了也照走） */
   gameTick = 0
+  /** v40：床、工作方块、钟都在哪 */
+  readonly poi = new Poi()
   /** 原版游戏规则 doDaylightCycle */
   daylightCycle = true
   /** 维度的固定时间（下界 18000、末地 6000），主世界 null */
@@ -511,6 +514,7 @@ export default class Terrain {
   reload(): void {
     for (const c of this.chunks.values()) c.dispose(this.scene)
     this.chunks.clear()
+    this.poi.clear()
     this.loading.clear()
     this.gen.reset(this.info?.features ?? true)
     this.generation++
@@ -552,6 +556,7 @@ export default class Terrain {
       if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > this.distance + 2 && !kept(c.cx, c.cz, 2)) {
         c.dispose(this.scene)
         this.chunks.delete(key)
+        this.poi.drop(c.cx, c.cz)
       }
     }
 
@@ -869,6 +874,8 @@ export default class Terrain {
         if (isHopper(type)) this.blockEntities.getOrCreate(data.cx * 16 + lx, y, data.cz * 16 + lz, 'minecraft:hopper') // v22：以前放的漏斗没有记录
       }
 
+    this.poi.scan(chunk) // v40：玩家改过的也写回去了才看
+
     // 含水层边上的水 / 岩浆：加载后马上更新一次，让它们流进旁边的洞里（原版的区块后处理）
     for (const i of data.fluidUpdates) {
       const x = data.cx * 16 + (i & 15)
@@ -1002,6 +1009,7 @@ export default class Terrain {
     if (old !== type) {
       this.falling.changed(x, y, z)
       this.redstone.observed(x, y, z, old) // v23：侦测器
+      this.poi.changed(x, y, z, old, type) // v40
     }
     return true
   }

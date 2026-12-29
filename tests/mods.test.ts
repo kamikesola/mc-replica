@@ -325,3 +325,26 @@ test('v37：mod 方块写了 sound 的用那种声音，没写的像石头', asy
   assert.equal(of('rubies:ruby_block'), 'block.metal.break')
   assert.equal(of('rubies:ruby_ore'), 'block.stone.break')
 })
+
+test('mod 的村民职业和买卖（v40）：工作方块认得出来，挂出来的就是写的那几条；写错的说清楚错在哪', async () => {
+  const { professionAt, professionOf } = await import('../src/village/professions')
+  const { readProfession, readTrade } = await import('../src/village/modTrades')
+  const { newOffers, price } = await import('../src/village/trades')
+  const { enchantLevel } = await import('../src/items/enchant')
+  assert.equal(professionAt('rubies:ruby_lamp'), 'rubies:jeweler')
+  assert.equal(professionOf('rubies:jeweler').name, '珠宝匠')
+  const r = { nextInt: () => 0, nextFloat: () => 0 }
+  const show = (l: number) => newOffers('rubies:jeweler', l, { type: 'plains' }, r).map((o) => `${price(o)} ${o.a.item}${o.b ? ` + ${o.b.count} ${o.b.item}` : ''} → ${o.sell.count} ${o.sell.item} ×${o.max}`)
+  assert.deepEqual(show(1), ['3 rubies:ruby → 1 minecraft:emerald ×16', '2 minecraft:emerald → 1 minecraft:gold_ingot ×12'])
+  assert.deepEqual(show(5), ['24 minecraft:emerald + 2 rubies:ruby → 1 minecraft:diamond_pickaxe ×3'])
+  const pick = newOffers('rubies:jeweler', 5, { type: 'plains' }, r)[0].sell
+  assert.equal(enchantLevel(pick, 'minecraft:fortune'), 2)
+  assert.throws(() => readProfession('x:y', { station: 'minecraft:lectern' }), /已经是别的职业/)
+  assert.throws(() => readProfession('x:y', { name: 'y' }), /station/)
+  assert.throws(() => readProfession('x:y', { station: 'minecraft:stone', color: 'red' }), /#rrggbb/)
+  const ok = { profession: 'minecraft:mason', want: { id: 'minecraft:emerald' }, give: { id: 'minecraft:stone' } }
+  assert.throws(() => readTrade({ ...ok, profession: 'x:y' }), /没有 x:y 这种职业/)
+  assert.throws(() => readTrade({ ...ok, level: 6 }), /level 要是 1–5/)
+  assert.throws(() => readTrade({ ...ok, give: { id: 'x:y' } }), /give 没有 x:y/)
+  assert.throws(() => readTrade({ ...ok, give: { id: 'minecraft:stone', enchantments: { 'x:z': 1 } } }), /x:z 这种附魔/)
+})

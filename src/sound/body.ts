@@ -43,6 +43,8 @@ export interface Voice {
   fall: [small: string, big: string]
   /** 脚步声固定的（猪、僵尸……） */
   step?: string
+  /** 走路多大声（v40：铁傀儡 1，别的 0.15） */
+  stepAt?: number
   source: Source
   player?: boolean
 }
@@ -107,7 +109,7 @@ export class BodyNoise {
       const t = soundOf(b)
       this.say(p, t.step, f32(t.volume * f32(k)), f32(t.pitch * f32(pitch)))
     }
-    if (this.voice.step) return this.say(p, this.voice.step, 0.15)
+    if (this.voice.step) return this.say(p, this.voice.step, this.voice.stepAt ?? 0.15)
     // v39：马蹄声：踩着什么有关系，声音是自己的
     const above0 = w.block(at[0], at[1] + 1, at[2])
     const t = soundOf(name(above0) === 'minecraft:snow' ? above0 : state)

@@ -67,6 +67,8 @@ export type Pose = keyof typeof POSES
 export default class Player {
   /** v30：恶魂那样飘着的（原版 FlyingMob）：没有重力，速度每 tick × 0.91 */
   drifting = false
+  /** v41：正往哪里飞（原版 FlyingMoveControl 的 setNoGravity）：这一 tick 没有重力，别的和掉下来一样 */
+  hovering = false
   /** v30：岩浆怪：跳得比别人高多少；在岩浆里一蹦有多快（null：和大家一样慢慢往上游） */
   jumpExtra = 0
   lavaJump: number | null = null

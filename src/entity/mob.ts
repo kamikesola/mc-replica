@@ -91,6 +91,8 @@ export interface MobSave {
   villager?: import('../village/villager').VillagerSave
   golem?: { made: boolean; anger?: number }
   curing?: { left: number; by: string | null }
+  /** v41：刚叫出来的凋灵还有多少 tick 伤不到 */
+  invul?: number
 }
 
 /** 手里、身上的东西（v31）。armor 的顺序和玩家的一样：脚、腿、胸、头。sure：捡来的，死了一定掉、不磨损 */
@@ -209,7 +211,7 @@ export interface MobWorld extends LivingWorld {
   gameTime?: number
   /** v31：扔一个东西出去；掉在脚下 */
   toss?(st: ItemStack, from: Vec3, velocity: Vec3): void
-  spill?(st: ItemStack, at: Vec3): void
+  spill?(st: ItemStack, at: Vec3, lasting?: boolean): void
   /** v31：和猪灵换东西，换来什么 */
   barter?(m: Mob, paid: ItemStack): ItemStack[]
   /** v39：要认主了，返回 false 就不认（mod 拦下了） */
@@ -222,6 +224,10 @@ export interface MobWorld extends LivingWorld {
   village?: import('../village/village').VillageWorld
   /** v39：猫叼来一样东西，放在这里 */
   gift?(at: Vec3): void
+  /** v41：到处都听得见的一声（凋灵出来了） */
+  boom?(sound: string): void
+  /** v41：凋灵在这里弄死了一个：种一朵凋灵玫瑰，种不下就掉一朵 */
+  grave?(at: Vec3): void
 }
 
 export interface HurtBy {
@@ -283,6 +289,8 @@ export class Mob {
   hurtByPlayer = -1
   /** 最近一次被玩家或者怪物（箭、爆炸）伤到多久了：动物恐慌看它 */
   hurtByMob = -1
+  /** v41：最后打它的那只 */
+  private lastMob: Mob | null = null
   /** 倒地动画放完了，可以删掉了 */
   removed = false
   /** v19：最后被玩家用什么打的（抢夺、火焰附加掉熟肉看它） */
@@ -324,7 +332,7 @@ export class Mob {
     this.vitals.fireImmune = t.fireImmune ?? false // v29
     this.vitals.fireTicks = -1
     // v26：治疗药水打亡灵会疼；蜘蛛不怕中毒
-    this.vitals.undead = /^(zombie|zombie_villager|skeleton|zombified_piglin|wither_skeleton|zoglin)$/.test(kind)
+    this.vitals.undead = /^(zombie|zombie_villager|skeleton|zombified_piglin|wither_skeleton|zoglin|wither)$/.test(kind)
     if (kind === 'spider') this.vitals.immuneTo = ['poison']
     if (kind === 'wither_skeleton') this.vitals.immuneTo = ['wither'] // v30
     this.vitals.maxHealth = t.attributes!.max_health
@@ -447,6 +455,7 @@ export class Mob {
 
     if (this.eatTick > 0) this.eatTick--
     this.afterTick(world)
+    if (v.dead && this.deathTime === 0 && this.hurtByPlayer < 0 && this.hurtByMob >= 0) this.lastMob?.killed(this.pos) // v41：算谁弄死的
     if (v.dead && ++this.deathTime >= 20) this.removed = true
   }
 
@@ -766,6 +775,7 @@ export class Mob {
     const fresh = this.vitals.hurtTime === 10
     if (opts.byPlayer) this.hurtByPlayer = 0
     if (opts.byPlayer || opts.by) this.hurtByMob = 0
+    if (opts.byMob) this.lastMob = opts.byMob
     this.onHurt(opts.byPlayer ?? false, !!(opts.byPlayer || opts.by), opts.byMob)
     if (opts.from && fresh) {
       let dx = opts.from.x - this.body.pos.x
@@ -785,6 +795,14 @@ export class Mob {
     this.goal = null
     this.path = null
   }
+
+  /** v41：不坐船坐车，也不走传送门（凋灵） */
+  get aloof(): boolean {
+    return false
+  }
+
+  /** v41：弄死了一个，在哪（凋灵要种玫瑰） */
+  killed(_at: Vec3): void {}
 
   /** v27：死的那一刻，战利品表以外还掉什么（末影人手里的方块） */
   dropsOnDeath(_world: MobWorld): void {}

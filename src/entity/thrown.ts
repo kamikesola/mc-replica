@@ -19,11 +19,13 @@ import { boxContains, clipBlocks, type ClipHit, segmentBox } from './clip'
  *
  * v36：潜影贝的导弹也算扔出来的，可是自己会拐弯：entity/shulker.ts 的 ShulkerBullet。
  *
+ * v41：凋灵的头颅：飞法和火球一样，蓝的那种慢得多；砸到了怎样在 control/projectiles.ts 的 skull。
+ *
  * v26：喷溅药水、滞留药水：砸碎以后的事在 entity/splash.ts。
  * v27：末影珍珠：和雪球一样飞，砸到哪人就到哪（control/index.ts 的 pearlHit）。
  */
 
-export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball' | 'fireball' | 'splash_potion' | 'lingering_potion' | 'ender_pearl' | 'dragon_fireball' | 'shulker_bullet'
+export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball' | 'fireball' | 'splash_potion' | 'lingering_potion' | 'ender_pearl' | 'dragon_fireball' | 'shulker_bullet' | 'wither_skull'
 
 /** 扔的力度、往上抬多少度、重力（原版 EggItem / SnowballItem / ExperienceBottleItem 和各自的 getDefaultGravity） */
 export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: number; size?: number }> = {
@@ -36,12 +38,13 @@ export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: 
   splash_potion: { speed: 0.5, lift: 20, gravity: 0.05 },
   lingering_potion: { speed: 0.5, lift: 20, gravity: 0.05 },
   ender_pearl: { speed: 1.5, lift: 0, gravity: 0.03 },
-  shulker_bullet: { speed: 0, lift: 0, gravity: 0, size: 0.3125 }
+  shulker_bullet: { speed: 0, lift: 0, gravity: 0, size: 0.3125 },
+  wither_skull: { speed: 1, lift: 0, gravity: 0, size: 0.3125 }
 }
 
 export const thrownKind = (item: string | undefined): ThrownKind | null => {
   const n = item?.replace('minecraft:', '')
-  return n && !/fireball$|bullet$/.test(n) && n in THROWN ? (n as ThrownKind) : null
+  return n && !/fireball$|bullet$|^wither_skull$/.test(n) && n in THROWN ? (n as ThrownKind) : null
 }
 
 export interface ThrownTarget {
@@ -81,6 +84,8 @@ export class ThrownItem {
   private wet = false
   /** v30：大火球炸多大（原版 ExplosionPower） */
   power = 1
+  /** v41：蓝色的凋灵头颅（原版 dangerous）：飞得慢，炸得开硬方块 */
+  blue = false
 
   constructor(
     readonly kind: ThrownKind,
@@ -96,12 +101,12 @@ export class ThrownItem {
   }
 
   get item(): string {
-    return this.kind === 'dragon_fireball' || this.kind === 'shulker_bullet' ? this.kind : this.isFire ? 'minecraft:fire_charge' : `minecraft:${this.kind}`
+    return this.kind === 'dragon_fireball' || this.kind === 'shulker_bullet' || this.kind === 'wither_skull' ? this.kind : this.isFire ? 'minecraft:fire_charge' : `minecraft:${this.kind}`
   }
 
   /** 火球：没有重力，越飞越快 */
   get isFire(): boolean {
-    return this.kind === 'small_fireball' || this.kind === 'fireball' || this.kind === 'dragon_fireball'
+    return this.kind === 'small_fireball' || this.kind === 'fireball' || this.kind === 'dragon_fireball' || this.kind === 'wither_skull'
   }
 
   /** v30：打回去（原版 ProjectileDeflection.AIM_DEFLECT）：朝着打它的人看的方向飞，从此算他的；速度从 1 重新加起 */
@@ -137,7 +142,7 @@ export class ThrownItem {
     this.prevPos = { ...this.pos }
     const v = this.velocity
     const ball = this.isFire
-    const drag = f32(this.wet ? 0.8 : ball ? 0.95 : 0.99)
+    const drag = f32(this.wet ? 0.8 : this.blue ? 0.73 : ball ? 0.95 : 0.99)
     // 火焰弹：沿着飞的方向加速
     const push = ball ? 0.1 / (Math.hypot(v.x, v.y, v.z) || 1) : 0
     v.x = (v.x + v.x * push) * drag

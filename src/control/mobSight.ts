@@ -13,12 +13,14 @@ import { BlockType } from '../terrain/blocks'
 import { PLAYER_ID, type Animals } from './animals'
 import type { Me } from './me'
 import { AABB, type Vec3 } from './physics'
+import type { Bosses } from './bosses'
 import type { Village } from './village'
 
 export interface SightHost {
   world: LivingWorld
   animals: Animals
   village: Village
+  bosses: Bosses
   hostile(): HostileWorld
   /** 这一刻的玩家 */
   now(): { difficulty: Difficulty; look: Vec3; knockbackResistance: number; sleeping: boolean; sleepCounter: number; griefing: boolean }
@@ -78,7 +80,11 @@ export class MobSight {
       piglinSafe: terrain.dimension === 'nether',
       gameTime: terrain.gameTick,
       toss: (st, from, v) => void drops.push(new ItemEntity(st, from, v, 10)),
-      spill: (st, at) => void drops.push(new ItemEntity(st, at, { x: Math.random() * 0.2 - 0.1, y: 0.2, z: Math.random() * 0.2 - 0.1 }, 10)),
+      spill: (st, at, lasting) => {
+        const d = new ItemEntity(st, at, { x: Math.random() * 0.2 - 0.1, y: 0.2, z: Math.random() * 0.2 - 0.1 }, 10)
+        if (lasting) d.age = -6000 // v41：下界之星在地上放 10 分钟（原版 setExtendedLifetime）
+        drops.push(d)
+      },
       barter: (m) => this.barter(m),
       hostile: h.hostile(),
       griefing: n.griefing,
@@ -92,6 +98,8 @@ export class MobSight {
       timeOfDay: timeOfDay(terrain.dayTime),
       gift: (at) => void this.catGift(at),
       village: h.village, // v40
+      boom: h.bosses.boom, // v41
+      grave: h.bosses.grave,
       setBlock: (x, y, z, s) => terrain.updateBlock(x, y, z, s),
       grass: GRASS,
       drop: (item, x, y, z) => drops.push(new ItemEntity({ item, count: 1 }, { x, y, z }, { x: (Math.random() - Math.random()) * 0.1, y: 0.2, z: (Math.random() - Math.random()) * 0.1 }, 10)),

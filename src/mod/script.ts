@@ -27,6 +27,8 @@
  *   mc.on('board', ...)、mc.on('shield', ...)、mc.on('trident', ...)   船要捎上一只生物；盾牌要挡住一下；三叉戟要扔出去（e.riptide：是激流）；cancel 就不做（v38）
  *   mc.on('tame', ...)、mc.on('mount', ...)           马、狼、猫要认主了；要骑上马了，e.tame 是驯服了没有：cancel 就不认、不上去（v39）
  *   mc.on('tradeOpen', ...)、mc.on('trade', ...)、mc.on('hire', ...)   要和村民做买卖了（cancel 就不开张）；做成一笔：e.paid、e.got；村民找到了工作：e.profession（v40）
+ *   mc.on('witherSummon', ...)、mc.on('beacon', ...)   要叫出凋灵了；信标要给玩家效果了：e.levels、e.effects（能改）；cancel 就不做（v41）
+ *   mc.bossBar('mymod:raid', { text, progress, color })   屏幕上面加一条血条，写 null 拿掉（v41）
  *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）；刷怪笼刷的 e.spawner 是笼子的位置（v29）
  *   mc.on('convert', ...)                            一种生物要变成另一种（猪被雷劈成僵尸猪灵）：e.from、e.to、e.x / y / z，cancel 就不变（v30）
  *   mc.on('barter', ...)                             猪灵看完金锭，要扔东西回来了：e.x / y / z、e.items（能改），cancel 就什么都没有（v31）
@@ -47,6 +49,7 @@
  *
  * 游戏这边只通过 GameBridge 和脚本打交道（control/index.ts 实现），测试里用一个假的世界。
  */
+import { BAR_COLORS, type BarColor } from '../control/bars'
 import { SOURCES, type Source } from '../sound/bus'
 import { ITEM_TAGS } from '../items/recipes'
 import { parseTrim, trimLines } from '../items/trims'
@@ -224,6 +227,11 @@ export interface GameBridge {
   /** v29：这一格的刷怪笼；不是刷怪笼返回 null。setSpawner：改成刷这种，不行返回 false */
   spawner(x: number, y: number, z: number): { mob: string; delay: number } | null
   setSpawner(x: number, y: number, z: number, kind: string): boolean
+  /** v41：这一格的信标（几层、选了什么）；不是信标返回 null。setBeacon：不用付钱直接换，不是信标返回 false */
+  beacon?(x: number, y: number, z: number): { levels: number; primary: string | null; secondary: string | null } | null
+  setBeacon?(x: number, y: number, z: number, primary: string | null, secondary: string | null): boolean
+  /** v41：屏幕上面的血条；null 是拿掉 */
+  bossBar?(id: string, bar: { text: string; progress: number; color: BarColor } | null): void
   /** v30：这一点周围的生物，近的在前；吐一颗火球（power 是 null 就是小的） */
   mobs(x: number, y: number, z: number, radius: number): MobHandle[]
   fireball(x: number, y: number, z: number, dir: { x: number; y: number; z: number }, power: number | null): void
@@ -332,6 +340,9 @@ interface EventFields {
   /** v40：做成了一笔：付了什么、得了什么 */
   trade: { entity: string; profession: string; level: number; x: number; y: number; z: number; paid: ItemInfo[]; got: ItemInfo }
   /** v40：一个村民找到了工作 */
+  /** v41：要叫出凋灵了；信标要给效果了（一次一个玩家），effects 能改、能清空 */
+  witherSummon: Cancellable & { x: number; y: number; z: number }
+  beacon: Cancellable & { x: number; y: number; z: number; levels: number; effects: { id: string; amplifier: number; seconds: number }[] }
   hire: { entity: string; profession: string; x: number; y: number; z: number }
   /** v38：举着的盾要挡住一下：damage 是多少伤害、type 是哪种、attacker 是谁；cancel 就是没挡住 */
   shield: Cancellable & { damage: number; type: string; attacker: string | null }
@@ -349,7 +360,7 @@ export type ScriptEvents = { [K in EventName]: EventFields[K] & { player: Script
 type Payload<K extends EventName> = Omit<EventFields[K], 'cancelled' | 'cancel'> & { player?: boolean }
 
 /** 只有玩家会做的 */
-const BY_PLAYER = new Set<EventName>(['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade'])
+const BY_PLAYER = new Set<EventName>(['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade', 'witherSummon', 'beacon'])
 /** 是不是玩家做的：游戏这边说了算；没说的看是哪种事件、写的是谁 */
 function byPlayer(name: EventName, p: { player?: boolean; entity?: string; by?: string | null; byPlayer?: boolean }): boolean {
   return p.player ?? (BY_PLAYER.has(name) || p.byPlayer === true || p.entity === 'minecraft:player' || p.by === 'minecraft:player')
@@ -367,7 +378,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade', 'hire', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
+const EVENTS: EventName[] = ['witherSummon', 'beacon', 'sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade', 'hire', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
 
 // ---------------------------------------------------------------- 工具
 
@@ -966,6 +977,16 @@ export class ScriptHost {
         const more = { size: opts.size === undefined ? undefined : slimeSize(opts.size), carrying: opts.carrying === undefined ? undefined : stateFrom(opts.carrying) }
         if (!g.summon(String(kind).replace('minecraft:', ''), num(x, 'x'), num(y, 'y'), num(z, 'z'), more)) throw new Error(`没有这种生物：${kind}`)
       },
+      // v41
+      getBeacon(x: number, y: number, z: number): { levels: number; primary: string | null; secondary: string | null } | null {
+        const b = g.beacon?.(Math.floor(x), Math.floor(y), Math.floor(z)) ?? null
+        const full = (e: string | null) => (e === null ? null : `minecraft:${e}`)
+        return b && { levels: b.levels, primary: full(b.primary), secondary: full(b.secondary) }
+      },
+      setBeacon(x: number, y: number, z: number, primary: string | null, secondary: string | null = null) {
+        const id = (e: string | null) => (e === null ? null : effectId(e))
+        if (!g.setBeacon?.(Math.floor(x), Math.floor(y), Math.floor(z), id(primary), id(secondary))) throw new Error(`(${x}, ${y}, ${z}) 不是信标`)
+      },
       // v29：刷怪笼、结构
       getSpawner(x: number, y: number, z: number): { entity: string; delay: number } | null {
         const s = g.spawner(Math.floor(x), Math.floor(y), Math.floor(z))
@@ -1071,6 +1092,14 @@ export class ScriptHost {
         if (typeof fn !== 'function') throw new Error(`mc.onSignal('${id}', …) 的第二个参数要是函数`)
         host.signals.set(b, [...(host.signals.get(b) ?? []), { mod, fn }])
         g.listenSignal(b)
+      },
+      // v41
+      bossBar(id: string, bar: { text?: string; progress?: number; color?: BarColor } | null) {
+        const key = String(id).includes(':') ? String(id) : `${mod}:${id}`
+        if (!bar) return g.bossBar?.(key, null)
+        const color = bar.color ?? 'white'
+        if (!BAR_COLORS.includes(color)) throw new Error(`血条没有这种颜色：${color}（有 ${BAR_COLORS.join('、')}）`)
+        g.bossBar?.(key, { text: String(bar.text ?? ''), progress: Math.min(Math.max(num(bar.progress ?? 1, '血条多长'), 0), 1), color })
       },
       command(name: string, fn: CommandFn, opts?: { usage?: string; description?: string }) {
         if (typeof fn !== 'function') throw new Error(`mc.command('${name}', …) 的第二个参数要是函数`)

@@ -55,6 +55,8 @@ export const WORKSHOP = {
   // 炼药锅
   cauldron_side: (x, y) => (y < 2 ? 0x5a5c62 : (x * 3 + y * 5) % 11 === 0 ? 0x33353a : 0x44464c),
   cauldron_inner: (x, y) => ((x * 5 + y * 7) % 9 === 0 ? 0x2a2c30 : 0x35373c),
+  // v41：信标中间那颗：四边亮，往里一圈深一圈浅
+  beacon_core: (x, y) => [0xffffff, 0xc8fbff, 0x7fe6ee, 0x4cc4d6, 0x7fe6ee, 0xc8fbff, 0xeafeff, 0xffffff][rim(x, y)],
   // 钟
   bell: (x, y) => (y % 7 === 0 ? 0xffe98a : (x + y) % 9 === 0 ? 0xc99a28 : 0xeec23e)
 } satisfies Record<string, At>

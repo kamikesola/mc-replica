@@ -886,6 +886,31 @@
    },
    "health": 20.0
   },
+  "wither": {
+   "width": 0.9,
+   "height": 3.5,
+   "eyeHeight": 2.975,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "any"
+   },
+   "fireImmune": true,
+   "attributes": {
+    "max_health": 300.0,
+    "movement_speed": 0.6000000238418579,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 2.0,
+    "armor": 4.0,
+    "follow_range": 40.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 300.0
+  },
   "villager": {
    "width": 0.6,
    "height": 1.95,

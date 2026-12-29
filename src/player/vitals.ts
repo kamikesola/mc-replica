@@ -187,6 +187,10 @@ export class Vitals {
   undead = false
   /** v26：别的加不上的效果（蜘蛛不怕中毒） */
   immuneTo: readonly string[] = []
+  /** v41：这种伤害伤得到吗；不管从哪来的都先问它（凋灵） */
+  ward: ((type: string) => boolean) | null = null
+  /** v41：什么效果都加不上（凋灵） */
+  effectProof = false
   /** v27：这种伤害打几折（女巫不太怕魔法）；没有就是照扣 */
   resist: ((type: string) => number) | null = null
   /** 摔不伤（v11：鸡） */
@@ -275,7 +279,7 @@ export class Vitals {
    * v38 blow：从哪来的（盾牌看它在不在前面）
    */
   hurt(type: string, amount: number, by?: string, blow?: Blow): boolean {
-    if (this.dead || this.isInvulnerableTo(type)) return false
+    if (this.dead || this.isInvulnerableTo(type) || this.ward?.(type) === false) return false
     if (this.isPlayer) {
       const sc = DAMAGE[type]?.scaling
       if (sc === 'always' || (sc === 'when_caused_by_living_non_player' && by)) amount = scaleForDifficulty(amount, this.difficulty)
@@ -387,7 +391,7 @@ export class Vitals {
 
   /** v26：这种效果加得上吗（原版 canBeAffected） */
   canHave(id: string): boolean {
-    return !(this.undead && (id === 'poison' || id === 'regeneration')) && !this.immuneTo.includes(id)
+    return !this.effectProof && !(this.undead && (id === 'poison' || id === 'regeneration')) && !this.immuneTo.includes(id)
   }
 
   /**

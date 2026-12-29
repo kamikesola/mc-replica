@@ -119,6 +119,14 @@ export const VOICES: Record<string, Voice> = {
     t.hiss({ dur: 2.2 * h.long, lo: 120, hi: [[0, 700], [0.2, 2600], [1, 500]], shape, gain: 0.35 })
     t.echo(0.5, 2.6, 0.7)
   },
+  // v41：凋灵：三个嗓子一起，各差一点点，空空的，底下有风
+  wither: (t, h) => {
+    const f = t.near(82, 0.08) * h.up
+    const shape: Curve = [[0, 0], [0.18, 1], [0.6, 0.7], [1, 0]]
+    ;[1, 1.19, 0.75].forEach((k, i) => t.throat({ t: i * 0.05, dur: 1.5 * h.long, f0: [[0, f * k * 0.9], [0.25, f * k * 1.25], [1, f * k * (0.85 - 0.25 * h.fall)]], mouth: [[[[0, 380], [0.3, 640], [1, 400]], 90, 1], [1450 + i * 180, 160, 0.5]], rough: 0.65, breath: 0.35, shape, gain: 0.7 }))
+    t.hiss({ dur: 1.5 * h.long, lo: 300, hi: [[0, 900], [0.3, 2300], [1, 600]], shape, gain: 0.25 })
+    t.echo(0.5, 2, 0.7)
+  },
   // v40：村民闭着嘴用鼻子哼：一两声，往上挑还是往下掉看意思；铁傀儡疼了是铁皮响
   villager: (t, h) => {
     const n = h.long > 0.7 ? (t.r() < 0.5 ? 2 : 1) : 1

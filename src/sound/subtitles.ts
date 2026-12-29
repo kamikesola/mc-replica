@@ -12,6 +12,14 @@ export type MobNames = Record<string, string>
 const MORE: MobNames = { ender_dragon: '末影龙' }
 
 const WORDS: [RegExp, string][] = [
+  // v41
+  [/wither\.spawn/, '凋灵出来了'],
+  [/wither\.shoot/, '凋灵吐出头颅'],
+  [/wither\.break_block/, '凋灵撞碎了方块'],
+  [/beacon\.activate/, '信标亮了'],
+  [/beacon\.deactivate/, '信标灭了'],
+  [/beacon\.power_select/, '信标的效果选好了'],
+  [/beacon\.ambient/, '信标嗡嗡响'],
   // v40
   [/bell\.use/, '钟响了'],
   [/iron_golem\.repair/, '修好铁傀儡'],

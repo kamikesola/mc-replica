@@ -238,6 +238,29 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 传送门自己刷怪：`growth.ts` 把 `nether_portal` 算进随机刻 → `terrain.hooks.portalMob` → `Control.portalMob`，规则是 `portal.ts` 的 `portalSpawn`
 - 手里拿什么、加多少伤害：`types.ts` 的 `HOLDING`、`WEAPONS`；掉不掉：`heldDrop`
 
+### 凋灵、信标（v41）
+
+```text
+wither/wither.ts       Wither 继承 Monster：飞、三个头、撞方块、什么伤得到。随机数走 this.dice，测试里换掉
+wither/summon.ts       findPattern 找一个摊平的图案（原版 BlockPattern）；witherAt 灵魂沙和头搭对了没有
+wither/models.ts、art.ts、render.ts   样子；SkullRenderer 画飞着的头颅
+beacon/beacon.ts       几层、给什么、一 tick 做什么；读 mod 的 beacon_effect                 不认识玩家
+beacon/beam.ts         光柱一段一段的颜色和长短
+beacon/render.ts       画光柱
+items/beaconMenu.ts    界面的格子和选什么；ui/beacon.ts 画出来
+control/bosses.ts      放上最后一个头 → 叫凋灵；凋灵玫瑰；屏幕上面有哪几条血条
+control/beacons.ts     信标给附近的人加效果，右键打开界面
+control/blast.ts       爆炸（以前在 control/index.ts）
+control/bars.ts        一条血条长什么样；ui/bars.ts 画出来
+```
+
+- 凋灵两边的头不走目标系统，和原版一样写在 `think` 里：各自记着盯着谁、第几 tick 再想、闲了几回。中间的头用怪物共用的 `foe`
+- 伤不伤得到分两层。`Vitals.ward` 问“这种伤害行不行”，卡在墙里、掉出世界也要过它；`hurtBy` 再看是谁打的
+- 死了算谁的：`Mob` 记着最后打它的那只（100 tick 内），死的时候叫它一声 `killed`。凋灵玫瑰靠这个
+- `Blast` 只认 `BlastHost`。`cap` 给每一格的抗性封顶，蓝头颅用；`mob` 是算在谁头上
+- 信标的光柱每 tick 往上看 10 格，放在 `WeakMap` 里，不存档。存的只有层数和两个效果
+- 要加血条：往 `Bosses.bars` 里加，或者放进 `extra`（mod 就是这样）
+
 ### 村庄、村民、交易（v40）
 
 ```text
@@ -808,6 +831,8 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 | `tests/dragon35.test.ts` | 25 段飞行、30 条路、24 串挨打、8 次撞方块、10 次扇翅膀、8 个种子的折跃门顺序、20 座折跃门通到哪、复活的每一步，和原版服务端对照；一整场战斗，复活到一半停下（v35）。折跃门通到哪要有原版数据才跑 |
 | `tests/city36.test.ts` | 60 座末地城怎么拼、8 座的每一格、171 个地方有没有城，潜影贝贴哪一面、开壳、开火、导弹怎么拐，16 段滑翔，9 次烟花，25 个宝箱，和原版服务端对照；鞘翅的耐久和撞墙、区块没生成时停下、展示框、潜影盒、烟花的配方（v36）。每一格和有没有城要有原版数据才跑 |
 | `tests/boat38.test.ts` | 28 段船（漂、划、上岸、冰上、河里、沉下去），60 次下船站哪，17 种坐法，13 段三叉戟，4 次打中生物，96 次挡，40 次激流，15 次互相推开，和原版服务端对照（v38） |
+| `tests/wither41.test.ts` | 26 段凋灵打架的每一 tick（在哪、三个头盯着谁往哪转、什么时候往哪吐），88 次挨打，撞碎哪些方块，头颅怎么飞，25 种搭法，25 个底座，26 根光柱，每种状态挡不挡光柱，108 个人得到什么 |
+| `tests/witherPlay41.test.ts` | 接到游戏里的那一层：叫出来、11 秒以后炸、打谁、头颅砸中（和原版对照）、蓝头颅、凋灵玫瑰、下界之星、存档；信标亮和灭、付钱、升到 II、mod 事件；爆炸点火、掉东西 |
 | `tests/village40.test.ts` | 100 个格子里有没有村庄、每一块在哪，30 个盖好的区块的每一格、箱子、生物，78 个村民从新手到大师挂出来的买卖，60 串价钱，40 串名声，40 间铺子几天的买卖，65 个群系的人穿什么，一天的安排，全部方块状态六个面挡不挡光，和原版服务端对照；公开版的村庄（v40）。前两项要有原版数据才跑 |
 | `tests/villagePlay40.test.ts` | 接到游戏里的那一层：找工作、上班、睡觉、开门、种地、生孩子、敲钟、逃跑、叫铁傀儡、交易界面、升级、补货、名声、搭铁傀儡、变僵尸村民和治好、存档、mod（v40） |
 | `tests/pets39.test.ts` | 19 段骑马，40 次下马，404 次右键，40 窝宝宝，36 匹刚生成的马，65 个群系的狼，40 次挨打，30 次摔，36 次骑野马，26 次传送，17 段蹄声，和原版服务端逐个对照（v39） |

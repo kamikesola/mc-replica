@@ -33,6 +33,7 @@ import { type Dimension, dimensionOf, fixedTime, sunAngle, timeOfDay } from '../
 import { BlockEntities } from './blockEntities'
 import type { MadeMob } from './worldgen/structure/piece'
 import type { Rot } from './turnState'
+import type { BeaconEntity } from '../beacon/beacon'
 import { brewTick, createBlockEntity, furnaceTick, isContainer, type BlockEntity, type ChestEntity, type SpawnerEntity } from '../items/containers'
 import type { ItemStack } from '../items/items'
 import { containerAt, hopperTick, type HopperWorld } from '../items/hopper'
@@ -43,6 +44,7 @@ import * as heard from '../sound/blocks'
 export { BlockType } from './blocks'
 
 const SPAWNER = BLOCK_BY_NAME['minecraft:spawner']
+const BEACON = BLOCK_BY_NAME['minecraft:beacon']
 const isHopper = (s: number) => NAME_BY_STATE[s] === 'minecraft:hopper'
 
 /**
@@ -148,6 +150,7 @@ export default class Terrain {
   /** 画的时候用：在动的方块和它们的格子 */
   readonly movings: { x: number; y: number; z: number; m: Moving }[] = []
   /** v29：加载着的刷怪笼（画里面转的小怪用） */
+  readonly beacons: { x: number; y: number; z: number; be: BeaconEntity }[] = []
   readonly cages: { x: number; y: number; z: number; be: SpawnerEntity }[] = []
 
   /** v23：玩家开着的箱子（陷阱箱会发信号） */
@@ -363,6 +366,8 @@ export default class Terrain {
     carts: null as ((x: number, y: number, z: number) => { count: number; fullness: number }) | null,
     cartViews: null as HopperWorld['carts'] | null,
     /** v26：酿造台酿好了一次；left 是掉出来的空瓶（龙息） */
+    /** v41：信标每 tick 看一次 */
+    beacon: null as ((x: number, y: number, z: number, be: BeaconEntity) => void) | null,
     brewed: null as ((x: number, y: number, z: number, left: ItemStack | null) => void) | null,
     /** v29：刷怪笼的一个 tick（生物在 Control 那边）；第一次打开战利品箱 */
     cage: null as ((x: number, y: number, z: number, be: SpawnerEntity) => void) | null,
@@ -739,6 +744,7 @@ export default class Terrain {
   private tickBlockEntities(): void {
     this.movings.length = 0
     this.cages.length = 0
+    this.beacons.length = 0
     for (const [x, y, z, be, key] of this.blockEntities.entries()) {
       if (be.kind === 'chest' || be.kind === 'comparator') continue
       const s = this.getBlock(x, y, z)
@@ -756,6 +762,16 @@ export default class Terrain {
         }
         this.cages.push({ x, y, z, be })
         this.hooks.cage?.(x, y, z, be)
+        continue
+      }
+      if (be.kind === 'beacon') {
+        if (BLOCK_OF[s] !== BEACON) {
+          this.blockEntities.remove(x, y, z)
+          heard.event('beaconOff', x, y, z)
+          continue
+        }
+        this.beacons.push({ x, y, z, be })
+        this.hooks.beacon?.(x, y, z, be)
         continue
       }
       if (be.kind === 'hopper') {
@@ -875,6 +891,12 @@ export default class Terrain {
       }
 
     this.poi.scan(chunk) // v40：玩家改过的也写回去了才看
+    // v41：结构里摆的、以前放的信标都没有记录
+    chunk.sections.forEach((s, sy) => {
+      const b = s.blocks
+      if (b.palette.length && !b.palette.some((v) => BLOCK_OF[v] === BEACON)) return
+      for (let i = 0; i < 4096; i++) if (BLOCK_OF[b.get(i)] === BEACON) this.blockEntities.getOrCreate(data.cx * 16 + (i & 15), chunk.minY + sy * 16 + (i >> 8), data.cz * 16 + ((i >> 4) & 15), 'minecraft:beacon')
+    })
 
     // 含水层边上的水 / 岩浆：加载后马上更新一次，让它们流进旁边的洞里（原版的区块后处理）
     for (const i of data.fluidUpdates) {
@@ -985,6 +1007,7 @@ export default class Terrain {
       this.blockEntities.remove(x, y, z)
       // v22：漏斗没人打开过也要干活
       if (isHopper(type)) this.blockEntities.getOrCreate(x, y, z, 'minecraft:hopper')
+      if (BLOCK_OF[type] === BEACON) this.blockEntities.getOrCreate(x, y, z, 'minecraft:beacon') // v41
       if (BLOCK_OF[type] === SPAWNER) this.blockEntities.getOrCreate(x, y, z, 'minecraft:spawner') // v29：空的笼子，用刷怪蛋点一下才知道刷什么
     }
     // 光照（v6）：区块已经点亮了才增量更新；没点亮的，点亮时会用新的方块算

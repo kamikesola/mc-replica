@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>mc-replica v40</title>
+    <title>mc-replica v41</title>
   </head>
   <body>
     <!-- 游戏画面（canvas）由 Core 插入到 body 里；下面是 UI，由 src/ui 控制 -->
@@ -11,7 +11,7 @@
     <!-- 菜单：没锁定鼠标时显示 -->
     <div id="menu">
       <div class="panel">
-        <h1>mc-replica <span class="ver">v40</span></h1>
+        <h1>mc-replica <span class="ver">v41</span></h1>
         <p class="sub">用 TypeScript 复刻 Minecraft Java 版 1.21.4 · 地形来自原版密度函数</p>
         <p id="worldInfo" class="info"></p>
 
@@ -93,7 +93,7 @@
         <div class="keys">
           <span><b>WASD</b> 移动</span><span><b>空格</b> 跳 / 上升</span><span><b>Shift</b> 潜行 / 下降 / 下车、下船、下马</span>
           <span><b>双击 W / R</b> 疾跑</span><span><b>双击空格</b> 飞行（创造）</span><span><b>F</b> 主手副手对换</span><span><b>左键</b> 挖 / 打生物</span>
-          <span><b>右键</b> 放 / 开门 / 扳拉杆 / 睡觉 / 按住吃东西、喝药水 / 扔药水 / 按住拉弓 / 穿盔甲 / 剪羊毛 / 挤牛奶 / 坐矿车、坐船、骑马 / 喂动物、叫狼猫坐下 / 和村民做买卖 / 敲钟 / 按住举盾 / 按住再松开扔三叉戟</span><span><b>坐船时 WASD</b> 划船</span><span><b>骑马时按住空格</b> 攒力气，松开跳</span><span><b>Shift + 右键马</b> 看它背的东西</span><span><b>对着梯子按 W</b> 往上爬</span><span><b>Shift + 右键</b> 只放</span><span><b>中键</b> 选方块</span><span><b>E</b> 背包</span><span><b>Q</b> 扔</span><span><b>1–9 / 滚轮</b> 选方块</span><span><b>F5</b> 第三人称</span><span><b>F3</b> 调试</span>
+          <span><b>右键</b> 放 / 开门 / 扳拉杆 / 开信标 / 睡觉 / 按住吃东西、喝药水 / 扔药水 / 按住拉弓 / 穿盔甲 / 剪羊毛 / 挤牛奶 / 坐矿车、坐船、骑马 / 喂动物、叫狼猫坐下 / 和村民做买卖 / 敲钟 / 按住举盾 / 按住再松开扔三叉戟</span><span><b>坐船时 WASD</b> 划船</span><span><b>骑马时按住空格</b> 攒力气，松开跳</span><span><b>Shift + 右键马</b> 看它背的东西</span><span><b>对着梯子按 W</b> 往上爬</span><span><b>Shift + 右键</b> 只放</span><span><b>中键</b> 选方块</span><span><b>E</b> 背包</span><span><b>Q</b> 扔</span><span><b>1–9 / 滚轮</b> 选方块</span><span><b>F5</b> 第三人称</span><span><b>F3</b> 调试</span>
           <span><b>M</b> 噪声图（N 换字段，+/- 缩放）</span><span><b>G</b> 贪婪网格开关</span>
           <span><b>K</b> 线框</span><span><b>Esc</b> 菜单</span>
         </div>
@@ -105,7 +105,7 @@
     <div id="hotbarWrap"><div id="actionBar"></div><div id="slotName"></div><canvas id="vitalsHud" width="182" height="76"></canvas><div id="hotbarRow"><div id="offhandSlot" class="slot hidden" title="副手（F 换手）"><img alt="" /><b></b></div><div id="hotbar"></div></div></div>
     <div id="useBar" class="hidden"><i></i></div>
     <!-- v11：攻击冷却（准星下面的小条，原版 attack indicator） -->
-    <div id="bossBar" class="hidden"><span></span><canvas width="182" height="5"></canvas></div>
+    <div id="bossBars"></div>
     <div id="attackBar" class="hidden"><i></i></div>
     <!-- v10.4：身上着火时屏幕下面的火光；右上角的药水效果；死亡界面 -->
     <div id="fireOverlay" class="hidden"></div>
@@ -213,6 +213,16 @@
             <div class="xp"><i id="tradeXp"></i><i id="tradeNext"></i></div>
             <p id="tradeHint"></p>
           </div>
+        </div>
+        <!-- v41：信标：挑效果、放一个锭、确定 -->
+        <div id="beaconArea" class="station hidden">
+          <div id="beaconPick"></div>
+          <div class="pay">
+            <div class="slot" data-m="0"><img alt="" /><b></b></div>
+            <button id="beaconOk">确定</button>
+            <span>铁锭、金锭、绿宝石、钻石、下界合金锭，随便放一个</span>
+          </div>
+          <p id="beaconHint"></p>
         </div>
         <!-- v33：锻造台：模板、底子、材料 → 结果，旁边试穿 -->
         <div id="smithArea" class="station hidden">

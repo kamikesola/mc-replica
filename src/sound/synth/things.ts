@@ -91,6 +91,14 @@ export const THINGS: [RegExp, seconds: number, make: Make, variants?: number][] 
   [/enchantment_table\.use/, 2, (t) => { [523, 622, 784, 932, 1175, 1568].forEach((f, i) => bell(t, i * 0.09, f * t.near(1, 0.01), 1.1, 0.5)); whoosh(t, 500, 5000, 1.3, 0, 0.25); t.echo(0.5, 1.6) }],
   [/brewing_stand\.brew/, 1.2, (t) => { bubbles(t, 0.9, 40, 260, 900); t.hiss({ dur: 0.9, lo: 1800, hi: 6000, shape: [[0, 0], [0.3, 0.5], [1, 0]], gain: 0.4 }) }],
   [/composter|bone_meal/, 0.35, (t) => m('crisp', 1, 0.6)(t), 2],
+  // v41：凋灵出来了（一口低钟，拖着长长的尾巴）；吐头颅；撞碎方块。信标：亮起来、嗡嗡、选好了、灭了
+  [/wither\.spawn/, 5.5, (t) => { [55, 58.3, 82.5, 110].forEach((f, i) => t.ring({ t: i * 0.04, f, partials: [1, 2.01, 2.9, 4.2, 5.4], decay: 4.4, damp: 0.5, gain: 0.9 })); t.throat({ t: 0.3, dur: 3.2, f0: [[0, 60], [0.3, 104], [1, 48]], mouth: [[[[0, 320], [0.3, 760], [1, 300]], 120, 1], [1500, 260, 0.4]], rough: 0.8, breath: 0.4, shape: [[0, 0], [0.2, 1], [1, 0]], gain: 0.8 }); explosion(t, 1.6, 700); t.echo(0.6, 3.6, 0.75) }],
+  [/wither\.shoot/, 0.9, (t) => { whoosh(t, 110, 1500, 0.7); m('bone', 0.8, 0.3)(t); t.throat({ dur: 0.45, f0: [[0, 190], [1, 90]], mouth: [[520, 130, 1], [1300, 220, 0.5]], rough: 0.7, breath: 0.4, gain: 0.6 }) }, 2],
+  [/wither\.break_block/, 1, (t) => { m('brick', 1.2, 0.9)(t); m('gravel', 1.1, 0.9)(t); t.hiss({ dur: 0.3, lo: 50, hi: 600, fall: 2, gain: 1.2 }) }, 2],
+  [/beacon\.activate/, 2.6, (t) => { [220, 330, 440, 660].forEach((f, i) => t.ring({ t: i * 0.16, f, partials: [1, 2, 3], decay: 1.8, bend: [[0, 0.8], [0.3, 1], [1, 1]], gain: 0.5 })); whoosh(t, 200, 3600, 1.4, 0, 0.35); t.echo(0.45, 1.8) }],
+  [/beacon\.deactivate/, 2.2, (t) => { [440, 330, 220].forEach((f, i) => t.ring({ t: i * 0.16, f, partials: [1, 2, 3], decay: 1.3, bend: [[0, 1], [1, 0.6]], gain: 0.5 })); t.hiss({ dur: 1.4, lo: 150, hi: [[0, 2600], [1, 300]], shape: [[0, 0.8], [1, 0]], gain: 0.3 }); t.echo(0.4, 1.6) }],
+  [/beacon\.power_select/, 1.8, (t) => { [659, 988, 1319].forEach((f, i) => bell(t, i * 0.07, f, 1.3, 0.7)); whoosh(t, 400, 4200, 0.9, 0, 0.25); t.echo(0.5, 1.6) }],
+  [/beacon\.ambient/, 3, (t) => { for (const f of [110, 165.4, 220.6]) t.ring({ t: 0.2, f, partials: [1, 2], decay: 2.2, bend: [[0, 0.98], [0.5, 1.02], [1, 0.98]], gain: 0.5 }); t.hiss({ dur: 3, lo: 180, hi: 1100, shape: [[0, 0], [0.5, 1], [1, 0]], gain: 0.4 }) }],
   // v40：村子
   [/bell\.use/, 3.2, (t) => { t.ring({ f: t.near(612, 0.01), partials: [0.5, 1, 1.19, 1.5, 2, 2.74, 3.76], decay: 2.6, damp: 0.8, gain: 1 }); t.hiss({ dur: 0.02, lo: 900, hi: 7000, gain: 0.5 }); t.echo(0.25, 1.4) }, 2],
   [/iron_golem\.repair/, 0.7, (t) => { for (const at of [0, 0.13]) t.ring({ t: at, f: t.near(880, 0.08), partials: [1, 1.5, 2.6, 4.2], decay: 0.4, gain: 0.8 }); m('gravel', 0.4, 0.2)(t) }, 2],

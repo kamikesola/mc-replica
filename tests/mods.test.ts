@@ -348,3 +348,12 @@ test('mod 的村民职业和买卖（v40）：工作方块认得出来，挂出�
   assert.throws(() => readTrade({ ...ok, give: { id: 'x:y' } }), /give 没有 x:y/)
   assert.throws(() => readTrade({ ...ok, give: { id: 'minecraft:stone', enchantments: { 'x:z': 1 } } }), /x:z 这种附魔/)
 })
+
+test('mod 的信标（v41）：红宝石块能垫、红宝石能付，2 层多一种效果；写错的说清楚错在哪', async () => {
+  const { isBase, isPayment, readEffect, TIERS } = await import('../src/beacon/beacon')
+  assert.ok(isBase('rubies:ruby_block') && isBase('minecraft:iron_block') && !isBase('rubies:ruby_ore'))
+  assert.ok(isPayment('rubies:ruby') && isPayment('minecraft:iron_ingot') && !isPayment('minecraft:stick'))
+  assert.deepEqual(TIERS[1], ['resistance', 'jump_boost', 'night_vision'])
+  assert.throws(() => readEffect({ effect: 'x:y', level: 1 }), /药水效果/)
+  assert.throws(() => readEffect({ effect: 'speed', level: 5 }), /1–4/)
+})

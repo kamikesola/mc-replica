@@ -2,7 +2,7 @@ import { sound, soundAt, tossPitch, within, wobble } from '../sound/bus'
 import { broke, chipped, event, placed } from '../sound/blocks'
 import { BodyNoise, PLAYER_VOICE } from '../sound/body'
 import { SelfNoise } from '../sound/self'
-import { boom, gotXp, ladled, picked, snapped } from '../sound/things'
+import { gotXp, ladled, picked, snapped } from '../sound/things'
 import * as THREE from 'three'
 import type { PlayerSave, RespawnPoint } from '../save/store'
 import { END_PORTAL, END_SPAWN, complete, emptyFrame, platform, withEye } from '../terrain/endPortal'
@@ -15,6 +15,7 @@ import { lookAround, type Mote } from './nearby'
 import { Archery } from './archery'
 import { Melee } from './melee'
 import type { Me } from './me'
+import { Blast } from './blast'
 import { Projectiles } from './projectiles'
 import { Crystal } from '../entity/dragon/crystal'
 import type { Dragon, DragonPart } from '../entity/dragon/dragon'
@@ -30,12 +31,14 @@ import Player, { PHYSICS } from '../player'
 import type Terrain from '../terrain'
 import { BLOCK_OF, BLOCKS, BlockType, FLUIDS, FluidKind, HARDNESS, HOTBAR, NAME_BY_BLOCK, NAME_BY_STATE, NEEDS_TOOL, parseState, propOf, SOLID, withState } from '../terrain/blocks'
 import { dropContents, ItemEntity, popResource, scatterItem, throwItem } from '../items/entities'
-import { forOffhand, Inventory, OFFHAND, sameItem, withCount } from '../items/inventory'
+import { forOffhand, Inventory, OFFHAND, withCount } from '../items/inventory'
 import { destroyProgress } from '../items/mining'
 import { canBreakInCreative, damageOnAttack, damageTool, isCorrectTool, miningSpeed } from '../items/tools'
-import { blockOfItem, itemOfBlock, maxStack, type ItemStack } from '../items/items'
+import { blockOfItem, itemOfBlock, type ItemStack } from '../items/items'
 import { builtinLoot } from '../items/builtinLoot'
 import { MobSight } from './mobSight'
+import { Beacons } from './beacons'
+import { Bosses } from './bosses'
 import { Village } from './village'
 import { Animals, PLAYER_ID } from './animals'
 import { hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
@@ -81,7 +84,7 @@ import { isRail, isSlope, shapeOf } from '../terrain/rails'
 import { FALLING_SIZE, FallingBlock, type FallingBlockWorld } from '../entity/fallingBlock'
 import { dispense, facingDir, toMud, type DispenseWorld } from '../items/dispenser'
 import { containerAt, addItem } from '../items/hopper'
-import { chainFuse, TNT_POWER, TNT_SIZE, type PrimedTnt } from '../entity/tnt'
+import { TNT_POWER, TNT_SIZE, type PrimedTnt } from '../entity/tnt'
 import { bucketLiquid, holdsWater, isSource, pour, scoop, useCauldron } from '../items/bucket'
 import { hitFace, THROWN, ThrownItem, thrownKind } from '../entity/thrown'
 import type { Drenched } from '../entity/splash'
@@ -90,8 +93,8 @@ import { GLASS_BOTTLE, isPotionItem, potionColor, potionEffects, potionOf, potio
 import { attributeValue, enchantAttributes, enchantBlockXp, enchantDamage, enchantLevel, hasEnchantEffect, postAttack, xpRepair, type EnchantContext, type Equipment } from '../items/enchant'
 import type { NaturalWorld, SpawnCost } from '../entity/natural'
 import { type CreatureSpawner, validSpawnOn } from '../entity/spawn'
-import { explodedBlocks, explosionHit } from '../entity/explosion'
 import { lineOfSight } from '../entity/clip'
+import { explosionHit } from '../entity/explosion'
 import { type Dimension, fixedTime, moonPhase, serverSkyDarken } from '../sky/formulas'
 import { type Axis, type Box, isPortal, nearest, PORTAL_COOLDOWN, PORTAL_DELAY, portalSpawn, PortalTimer, type PortalFrame, type Pos, rectangleAt, scaled, searchRadius } from '../terrain/portal'
 import { type Arrival, type ArrivalWorld, comeOut, type Entry, entryOf, otherSide, PortalArrival, type Traveler } from './travel'
@@ -208,6 +211,7 @@ export default class Control implements Me {
   readonly dragons: Dragons
   /** v36：飞着的东西砸到了会怎样（control/projectiles.ts）；鞘翅和烟花（flight.ts）；展示框（frames.ts） */
   readonly projectiles: Projectiles
+  private readonly blast: Blast
   readonly flight: Flight
   readonly frames: Frames
   /** v37：打、射箭、钓鱼（control/melee.ts、archery.ts、angler.ts） */
@@ -225,6 +229,8 @@ export default class Control implements Me {
   readonly animals: Animals
   /** v40：村民、钟、铁傀儡；生物看到的世界 */
   readonly village: Village
+  readonly bosses: Bosses
+  readonly beacons = new Beacons(this)
   readonly mobSight: MobSight
   readonly guard: Guard
   readonly spear: Spear
@@ -367,7 +373,7 @@ export default class Control implements Me {
         input: () => this.readInput(),
         reach: () => this.reach,
         outline,
-        explode: (at: Vec3, power: number, spared?: (x: number, y: number, z: number) => boolean) => this.explode(null, at.x, at.y, at.z, power, { damage: 'explosion', decay: this.tntDecay, spared }),
+        explode: (at: Vec3, power: number, spared?: (x: number, y: number, z: number) => boolean) => this.blast.explode(null, at.x, at.y, at.z, power, { damage: 'explosion', decay: this.tntDecay, spared }),
         annoy: () => this.annoyPiglins(true),
         crush: (x: number, y: number, z: number) => {
           const s = terrain.getBlock(x, y, z)
@@ -391,10 +397,12 @@ export default class Control implements Me {
       folk: (m) => this.village.use(m)
     })
     this.village = new Village(this, { id: PLAYER_ID, world: () => this.mobWorld(), shape: this.world.shape }) // v40
+    this.bosses = new Bosses(this, { difficulty: () => this.difficulty, griefing: () => this.mobGriefing, dragon: () => this.dragons.bar, puff: (x, y, z) => this.onPuff?.(x, y, z, 'smoke'), swirl: (x, y, z, color) => this.onSwirl?.(x, y, z, color, false) }) // v41
     this.mobSight = new MobSight(this, {
       world: this.world,
       animals: this.animals,
       village: this.village,
+      bosses: this.bosses,
       hostile: () => this.hostileWorld(),
       now: () => ({ difficulty: this.difficulty, look: this.lookDirection, knockbackResistance: this.knockbackResistance, sleeping: !!this.sleeping, sleepCounter: this.sleepCounter, griefing: this.mobGriefing })
     })
@@ -434,7 +442,7 @@ export default class Control implements Me {
       body: () => ({ pos: this.player.pos, velocity: this.player.velocity, width: this.player.body.width, height: this.player.body.height }),
       hurtPlayer: (name, type, amount, from) => void this.hurtByMob({ name }, type, amount, from),
       griefing: () => this.mobGriefing,
-      explode: (x, y, z, r, o) => this.explode(null, x, y, z, r, { keepBlocks: !o.blocks, damage: o.byPlayer ? 'player_explosion' : 'explosion', byPlayer: o.byPlayer, from: o.source }),
+      explode: (x, y, z, r, o) => this.blast.explode(null, x, y, z, r, { keepBlocks: !o.blocks, damage: o.byPlayer ? 'player_explosion' : 'explosion', byPlayer: o.byPlayer, from: o.source }),
       boom: (x, y, z, r) => this.onExplode?.(x, y, z, r),
       occupied: (box) => {
         for (const b of this.bodies()) if (b.box.intersects(box)) return true
@@ -443,6 +451,34 @@ export default class Control implements Me {
     })
     this.frames = new Frames({ terrain, shape: this.world.shape, scripts: () => this.scripts, drop: (at, st) => void this.drops.push(new ItemEntity(st, at, { x: Math.random() * 0.2 - 0.1, y: 0.2, z: Math.random() * 0.2 - 0.1 }, 10)) })
     this.flight = new Flight({ shape: this.world.shape, loaded: (x, z) => !!terrain.getChunk(x, z), scripts: () => this.scripts, targets: () => [...(this.vitals.dead ? [] : [this.playerArrowTarget()]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget)] })
+    const me = this
+    this.blast = new Blast({
+      terrain,
+      world: this.world,
+      entities: this.entities,
+      player,
+      get drops() {
+        return me.drops
+      },
+      set drops(list) {
+        me.drops = list
+      },
+      eye: () => this.eye,
+      creative: () => this.mode === 'creative',
+      enchantMods: () => this.enchantMods,
+      dragons: () => this.dragons,
+      frames: () => this.frames,
+      vehicles: () => this.vehicles,
+      hurtPlayer: (by, type, amount, from, mob, blow) => this.hurtByMob(by, type, amount, from, mob, blow),
+      set: this.setAndUpdate,
+      loot: async (names) => {
+        if (!hasLootTables()) return null
+        await Promise.all(names.map((n) => loadLootTable(blockLootTable(n))))
+        return (s, r) => lootTables.blockDrops(s, undefined, r)
+      },
+      dropFurnaceXp: (be, x, y, z) => this.dropFurnaceXp(be, x, y, z),
+      seen: (x, y, z, r) => this.onExplode?.(x, y, z, r)
+    })
     this.projectiles = new Projectiles({
       terrain,
       entities: this.entities,
@@ -461,7 +497,7 @@ export default class Control implements Me {
       others: () => [...this.vehicles.targets(), ...this.frames.targets((o) => !!o && o === this.playerTargetCache)],
       drenched: (owner, cloud) => this.drenched(owner, cloud),
       hurtPlayer: (name, type, amount, from, by, blow) => this.hurtByMob({ name }, type, amount, from, by, blow),
-      explode: (x, y, z, r, o) => this.explode(null, x, y, z, r, o),
+      explode: (x, y, z, r, o) => this.blast.explode(null, x, y, z, r, o),
       set: this.setAndUpdate,
       prime: (x, y, z) => this.primeAt(x, y, z),
       bullseye: (h, at, ticks) => this.hitTarget(h, at, ticks),
@@ -513,6 +549,7 @@ export default class Control implements Me {
         return this.entities.fleet.all.filter((c) => !c.removed && c.items.length && c.box.intersects(box)).map((c) => c.view(() => {})) // v38：带箱子的船也算
       },
       // v26：酿好了；龙息剩的空瓶掉出来
+      beacon: this.beacons.tick, // v41
       brewed: (x: number, y: number, z: number, left: ItemStack | null) => {
         if (left) this.drops.push(...dropContents(x, y, z, left))
         if (this.scripts?.listens('brew')) {
@@ -742,6 +779,10 @@ export default class Control implements Me {
         return be?.kind === 'spawner' ? be : null
       },
       setSpawner: (x, y, z, kind) => isMobKind(kind) && this.setCage(x, y, z, kind),
+      // v41
+      beacon: (x, y, z) => this.beacons.at(x, y, z),
+      setBeacon: (x, y, z, primary, secondary) => this.beacons.set(x, y, z, primary, secondary),
+      bossBar: (id, bar) => void (bar ? this.bosses.extra.set(id, { id, ...bar }) : this.bosses.extra.delete(id)),
       // v30
       mobs: (x, y, z, r) => {
         const far = (p: Vec3) => Math.hypot(p.x - x, p.y - y, p.z - z)
@@ -755,7 +796,7 @@ export default class Control implements Me {
         if (power !== null) t.power = power
         this.entities.thrown.push(t)
       },
-      explode: (x, y, z, power, fire) => this.explode(null, x, y, z, power, { fire, damage: 'explosion' }),
+      explode: (x, y, z, power, fire) => this.blast.explode(null, x, y, z, power, { fire, damage: 'explosion' }),
       summon: (kind, x, y, z, opts) => {
         // v21：点着的 TNT 也能放
         if (kind === 'tnt') {
@@ -1220,6 +1261,7 @@ export default class Control implements Me {
       const s = this.terrain.getBlock(t.x, t.y, t.z)
       // v9.1：拉杆、按钮、中继器
       if (this.village.useBell(t.x, t.y, t.z, t, this.eyePosition.y + this.lookDirection.y * t.distance)) return true // v40
+      if (this.beacons.use(t.x, t.y, t.z)) return true // v41
       // v13：床 → 睡觉（或者在下界、末地爆炸）
       if (s !== null && isBed(s)) {
         this.useBed(t.x, t.y, t.z)
@@ -1327,6 +1369,7 @@ export default class Control implements Me {
     for (const [x, y, z, s] of result) this.terrain.updateBlock(x, y, z, s)
     this.village.build(result[0][0], result[0][1], result[0][2]) // v40：搭好了铁傀儡
     this.terrain.redstone.placed(result[0][0], result[0][1], result[0][2])
+    this.bosses.summon(result[0][0], result[0][1], result[0][2]) // v41
     if (held?.item === 'minecraft:powder_snow_bucket') soundAt('item.bucket.empty_powder_snow', result[0][0], result[0][1], result[0][2])
     else placed(...result[0]) // v37
     // v36：潜影盒里的东西跟着放下去
@@ -1545,6 +1588,7 @@ export default class Control implements Me {
     this.vehicles.leave()
     // 先让 UI 关掉背包（手上、合成格子里的东西放回背包），再一起撒出去
     this.onDeath?.(deathMessage(this.vitals.lastDamage, this.vitals.lastAttacker, this.vitals.lastClimbable))
+    this.animals.attacker?.who.killed(this.player.pos) // v41：死在凋灵手里，开一朵凋灵玫瑰
     const eye = this.eyePosition
     for (const slots of [this.inventory.slots, this.inventory.armor])
       slots.forEach((st, i) => {
@@ -1627,7 +1671,7 @@ export default class Control implements Me {
       const [fx, fy, fz] = footOf(b)
       this.setAndUpdate(b.head[0], b.head[1], b.head[2], BlockType.air)
       if (isBed(this.world.block(fx, fy, fz))) this.setAndUpdate(fx, fy, fz, BlockType.air)
-      this.explode(null, b.head[0] + 0.5, b.head[1] + 0.5, b.head[2] + 0.5, 5, { fire: true, damage: 'bad_respawn_point' })
+      this.blast.explode(null, b.head[0] + 0.5, b.head[1] + 0.5, b.head[2] + 0.5, 5, { fire: true, damage: 'bad_respawn_point' })
       return
     }
     if (b.occupied) {
@@ -2017,7 +2061,7 @@ export default class Control implements Me {
     if (!this.terrain.world) return
     const entry = (p: Vec3): Entry & { by: 'end' } => ({ x: p.x, y: p.y, z: p.z, axis: 'x', rel: { x: 0, y: 0, z: 0 }, by: 'end' })
     for (const m of this.entities.mobs) {
-      if (!gone.has(m) || m.riding || m.dead || this.travelers.length >= 256 || !this.mayCross(`minecraft:${m.kind}`, to)) continue
+      if (!gone.has(m) || m.riding || m.aloof || m.dead || this.travelers.length >= 256 || !this.mayCross(`minecraft:${m.kind}`, to)) continue
       this.travelers.push({ ...entry(m.pos), to, mob: m.toJSON() })
       this.entities.take(m)
     }
@@ -2078,7 +2122,7 @@ export default class Control implements Me {
         this.drops = this.drops.filter((d) => d !== walker)
       } else {
         const m = walker as Mob
-        if (m.dead || m.riding || this.travelers.length >= 256 || !this.entities.mobs.includes(m)) return
+        if (m.dead || m.riding || m.aloof || this.travelers.length >= 256 || !this.entities.mobs.includes(m)) return
         this.travelers.push({ ...at(m.pos), mob: m.toJSON() })
         this.entities.take(m)
       }
@@ -2271,7 +2315,7 @@ export default class Control implements Me {
     }
     for (const m of this.entities.mobs) {
       const t = this.timers.get(m)
-      if (!t?.tick(0, !m.riding && !m.dead) || !to || !this.terrain.world || this.travelers.length >= 256) continue
+      if (!t?.tick(0, !m.riding && !m.dead && !m.aloof) || !to || !this.terrain.world || this.travelers.length >= 256) continue
       const entry = entryOf(this.terrain.portalWorld, t.entry!, m.pos, m.body.body)
       if (!entry || !this.mayCross(`minecraft:${m.kind}`, to)) continue
       this.travelers.push({ ...entry, to, mob: m.toJSON() })
@@ -2417,6 +2461,7 @@ export default class Control implements Me {
       this.attackTicker = 0
     }
     this.dragons.tick() // v35
+    this.bosses.tick() // v41
     this.entities.tick()
     this.flight.tick() // v36：烟花推人是在人动完以后
     this.frames.tick()
@@ -2933,7 +2978,7 @@ export default class Control implements Me {
   /** 引线到头（原版 PrimedTnt.explode）：4 级，炸掉的方块全都掉东西（游戏规则 tntExplosionDropDecay 默认关） */
   private explodeTnt(t: PrimedTnt): void {
     const { x, y, z } = t.center
-    this.explode(null, x, y, z, TNT_POWER, { damage: t.byPlayer ? 'player_explosion' : 'explosion', decay: this.tntDecay })
+    this.blast.explode(null, x, y, z, TNT_POWER, { damage: t.byPlayer ? 'player_explosion' : 'explosion', decay: this.tntDecay })
   }
   private tntDecay = false
 
@@ -3225,12 +3270,12 @@ export default class Control implements Me {
         if (this.mode === 'survival') this.vitals.addEffect(id, amp, ticks)
       },
       shoot: (a) => this.entities.arrows.push(a),
-      explode: (m, x, y, z, r) => this.explode(m, x, y, z, r, { keepBlocks: !this.mobGriefing }),
+      explode: (m, x, y, z, r) => this.blast.explode(m, x, y, z, r, { keepBlocks: !this.mobGriefing }),
       // v34
       breakAt: (x, y, z) => {
         const s = this.terrain.getBlock(x, y, z)
         if (s === null) return
-        this.setAndUpdate(x, y, z, BlockType.air)
+        this.setAndUpdate(x, y, z, propOf(s, 'waterlogged') === 'true' ? BlockType.water : BlockType.air) // v41：含水的留下水
         void this.dropLoot(x, y, z, s)
       },
       // v27
@@ -3388,152 +3433,6 @@ export default class Control implements Me {
       },
       targets: () => [...(this.vitals.dead ? [] : [player]), ...this.entities.mobs.filter((m) => !m.dead).map(mobTarget), ...this.vehicles.targets(), ...this.frames.targets((o) => !!o && o === this.playerTargetCache), ...this.projectiles.targets(), ...this.dragons.targets()]
     }
-  }
-
-  /**
-   * 爆炸（v11.1，原版 ServerExplosion.explode；数在 entity/explosion.ts）：
-   * 先算哪些方块会炸掉，再伤到周围的生物（伤害、往外推），最后把方块炸掉、按战利品表掉东西（每样 1 / 半径 的概率留下）。
-   * 地上的物品被炸到也会没（原版物品只有 5 点生命值）
-   *
-   * v13：source 可以是 null（下界的床），damage 是伤害类型（苦力怕 player_explosion，床 bad_respawn_point）；
-   * decay = false（v21，TNT）：炸掉的方块全都掉东西，不按 1 / 半径 丢掉
-   * by、byPlayer（v30）：没有 source 但是知道算谁的（恶魂的火球；玩家打回去的）
-   * fire：炸掉的每一格，1/3 的概率在“这格是空气、下面是实心方块”时点火（原版 createFire；下面是灵魂沙、灵魂土就是灵魂火）
-   */
-  private explode(source: Monster | null, x: number, y: number, z: number, r: number, opts: { fire?: boolean; damage?: string; decay?: boolean; keepBlocks?: boolean; by?: string; byPlayer?: boolean; /** v35：自己炸的水晶 */ from?: object; spared?(x: number, y: number, z: number): boolean } = {}): void {
-    const damage = opts.damage ?? 'player_explosion'
-    const by = source?.name ?? opts.by ?? ''
-    const info = this.terrain.info
-    const center = { x, y, z }
-    const blocks = opts.keepBlocks ? [] : explodedBlocks({ block: this.world.block, minY: info?.minY ?? -64, maxY: (info?.minY ?? -64) + (info?.height ?? 384), spared: opts.spared }, x, y, z, r, Math.random)
-    const shape = this.world.shape
-    // 玩家：创造模式不受伤；在飞的创造模式玩家也不会被推
-    const p = this.player
-    const hp = explosionHit(shape, center, r, p.pos, p.pos.y + this.eye, p.body.width, p.body.height)
-    if (hp) {
-      this.hurtByMob(source ?? { name: by }, damage, hp.damage, null, source, { at: center })
-      if (!(this.mode === 'creative' && p.flying)) {
-        // v19：爆炸保护：推得轻一些
-        const k = 1 - Math.min(Math.max(attributeValue(this.enchantMods, 'explosion_knockback_resistance', 0), 0), 1)
-        p.velocity.x += hp.push.x * k
-        p.velocity.y += hp.push.y * k
-        p.velocity.z += hp.push.z * k
-      }
-    }
-    for (const m of this.entities.mobs) {
-      if (m === source || m.dead) continue
-      const b = m.body.body
-      const h = explosionHit(shape, center, r, m.pos, m.pos.y + b.eye, b.width, b.height)
-      if (!h) continue
-      m.hurtBy(damage, h.damage, { by: by || undefined, byPlayer: opts.byPlayer })
-      // v20：闪电苦力怕炸死的第一只怪物掉头（原版 Creeper.canDropMobsSkull）
-      const head = ({ zombie: 'zombie_head', skeleton: 'skeleton_skull', wither_skeleton: 'wither_skeleton_skull', creeper: 'creeper_head' } as Record<string, string>)[m.kind]
-      if (m.dead && source?.powered && !source.droppedHead && head) {
-        source.droppedHead = true
-        this.drops.push(popResource(Math.floor(m.pos.x), Math.floor(m.pos.y), Math.floor(m.pos.z), { item: `minecraft:${head}`, count: 1 }))
-      }
-      m.body.velocity.x += h.push.x
-      m.body.velocity.y += h.push.y
-      m.body.velocity.z += h.push.z
-    }
-    this.dragons.blast(center, r, damage, { source: opts.from, byPlayer: opts.byPlayer }) // v35
-    this.frames.blast(center, r, (at) => lineOfSight(shape, center, at)) // v36
-    // v21：点着的 TNT 不怕炸，只会被推开（方向按脚下算，它没有眼睛）；经验球和掉落物一样只有 5 点生命值
-    for (const t of this.entities.tnts) {
-      const h = t.removed ? null : explosionHit(shape, center, r, t.pos, t.pos.y, TNT_SIZE.width, TNT_SIZE.height)
-      if (!h) continue
-      t.velocity.x += h.push.x
-      t.velocity.y += h.push.y
-      t.velocity.z += h.push.z
-    }
-    // v22：正在掉的沙子也一样
-    for (const f of this.entities.falling) {
-      const h = f.removed ? null : explosionHit(shape, center, r, f.pos, f.pos.y + FALLING_SIZE.height * 0.85, FALLING_SIZE.width, FALLING_SIZE.height)
-      if (!h) continue
-      f.velocity.x += h.push.x
-      f.velocity.y += h.push.y
-      f.velocity.z += h.push.z
-    }
-    this.vehicles.blast(center, r) // v25：车船会被炸碎；TNT 矿车会被引着
-    for (const o of this.entities.orbs) {
-      const h = explosionHit(shape, center, r, o.pos, o.pos.y + 0.425, 0.5, 0.5)
-      if (h && h.damage >= 5) o.removed = true
-    }
-    this.drops = this.drops.filter((d) => {
-      const h = explosionHit(shape, center, r, d.pos, d.pos.y + 0.2125, 0.25, 0.25)
-      if (!h) return true
-      if (h.damage >= 5) {
-        d.removed = true
-        return false
-      }
-      d.vel.x += h.push.x
-      d.vel.y += h.push.y
-      d.vel.z += h.push.z
-      return true
-    })
-    // 方块：打乱顺序（原版 Util.shuffle），炸掉、掉东西
-    for (let i = blocks.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1))
-      ;[blocks[i], blocks[j]] = [blocks[j], blocks[i]]
-    }
-    const lost: [number, number, number, number][] = []
-    for (const [bx, by, bz] of blocks) {
-      const s = this.terrain.getBlock(bx, by, bz)
-      if (s === null || s === BlockType.air || !BLOCKS[BLOCK_OF[s]].breakable) continue
-      const be = this.terrain.blockEntities.remove(bx, by, bz)
-      const box = isBox(NAME_BY_STATE[s])
-      if (box) this.drops.push(popResource(bx, by, bz, packBox(NAME_BY_STATE[s], be))) // v36
-      else if (be) for (const st of be.items) if (st) this.drops.push(...dropContents(bx, by, bz, st))
-      if (be?.kind === 'furnace') this.dropFurnaceXp(be, bx + 0.5, by + 0.5, bz + 0.5)
-      // 网格等这一帧结束一起重建（v21：TNT 一炸两三百格）
-      this.terrain.updateBlock(bx, by, bz, BlockType.air, false)
-      // v21：旁边的 TNT 点着，引线很短，也不掉东西（原版 TntBlock.wasExploded）
-      if (NAME_BY_STATE[s] === 'minecraft:tnt') this.entities.primeTnt(bx, by, bz, chainFuse(), opts.damage === 'player_explosion', true)
-      else if (!box) lost.push([bx, by, bz, s])
-    }
-    void this.dropExploded(lost, opts.decay === false ? undefined : r)
-    if (opts.fire)
-      for (const [bx, by, bz] of blocks) {
-        if (Math.floor(Math.random() * 3) !== 0) continue
-        const below = this.terrain.getBlock(bx, by - 1, bz)
-        if (this.terrain.getBlock(bx, by, bz) !== BlockType.air || below === null || !SOLID[below]) continue
-        const soul = /soul_(sand|soil)$/.test(NAME_BY_BLOCK[BLOCK_OF[below]])
-        this.setAndUpdate(bx, by, bz, parseState(soul ? 'minecraft:soul_fire' : 'minecraft:fire')!)
-      }
-    this.onExplode?.(x, y, z, r)
-    boom(center) // v37
-  }
-
-  /**
-   * 炸掉的方块掉东西：r 给了就每样 1 / r 的概率留下。同样的东西先并成一堆再掉（原版 addOrAppendStack，一堆最多 16 个），
-   * 不然 TNT 炸一下石头地上就是一百多个掉落物
-   */
-  private async dropExploded(lost: [number, number, number, number][], r?: number): Promise<void> {
-    const loot = hasLootTables()
-    if (loot) await Promise.all([...new Set(lost.map(([, , , s]) => blockLootTable(NAME_BY_BLOCK[BLOCK_OF[s]])))].map(loadLootTable))
-    const keep = () => r === undefined || Math.random() <= 1 / r
-    const piles: { at: [number, number, number]; st: ItemStack }[] = []
-    for (const [x, y, z, s] of lost) {
-      let stacks = loot ? lootTables.blockDrops(s, undefined, r) : null
-      stacks ??= builtinLoot(s, undefined)?.filter(keep) ?? null
-      if (stacks === null) {
-        const item = itemOfBlock(s)
-        stacks = item && keep() ? [{ item, count: 1 }] : []
-      }
-      for (const st of stacks) {
-        let left = st.count
-        const max = Math.min(16, maxStack(st.item))
-        for (const p of piles) {
-          if (left <= 0) break
-          const n = sameItem(p.st, st) ? Math.min(left, max - p.st.count) : 0
-          if (n <= 0) continue
-          p.st = withCount(p.st, p.st.count + n)
-          left -= n
-        }
-        if (left > 0) piles.push({ at: [x, y, z], st: withCount(st, left) })
-      }
-    }
-    for (const { at, st } of piles) this.drops.push(popResource(...at, st))
   }
 
   /** 刷怪看到的世界（还没出生、没有地形信息时不刷） */

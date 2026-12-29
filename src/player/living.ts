@@ -272,6 +272,8 @@ function afterMove(p: Player, v: Vitals, sneaking: boolean, world: LivingWorld):
       const dz = Math.abs(p.pos.z - p.prevPos.z)
       if (Number(propOf(s, 'age')) > 0 && (dx >= 0.003 || dz >= 0.003)) v.hurt('sweet_berry_bush', 1)
     }
+    // v41：凋灵玫瑰：碰着就凋零 2 秒
+    else if (n === 'minecraft:wither_rose' && v.difficulty !== 'peaceful') v.addEffect('wither', 0, 40)
     if (n === 'minecraft:lava') touchingFire = true
   }
   if (!touchingFire && v.fireTicks <= 0) v.fireTicks = -v.fireImmuneTicks

@@ -21,6 +21,8 @@ import { StationMenu, type StationKind } from '../items/station'
 import type { AABB } from '../control/physics'
 import { HorseMenu } from '../items/horseMenu'
 import { TradeMenu } from '../items/tradeMenu'
+import { BeaconMenu } from '../items/beaconMenu'
+import { renderBeacon } from './beacon'
 import { renderTrades, tradeTitle } from './trade'
 import type { Horse } from '../entity/horse'
 import { MOB_NAMES } from '../entity/types'
@@ -437,6 +439,17 @@ export default class UI {
     this.control.vehicles.onOpen = (c) => this.openCart(c)
     this.control.vehicles.onOpenHorse = (h) => this.openHorse(h)
     this.control.village.onOpen = (m) => this.openTrade(m)
+    // v41
+    this.control.beacons.onOpen = (m, x, y, z) => this.openBeacon(m, x, y, z)
+    $('beaconPick').addEventListener('mousedown', (e) => {
+      const b = (e.target as HTMLElement).closest('button')
+      if (!b || !(this.container instanceof BeaconMenu)) return
+      this.container.pick(b.dataset.e!, !!b.dataset.s)
+      this.renderInventory()
+    })
+    $('beaconOk').addEventListener('click', () => {
+      if (this.container instanceof BeaconMenu && this.container.confirm()) this.closeInventory(true)
+    })
     $('tradeList').addEventListener('mousedown', (e) => {
       const row = (e.target as HTMLElement).closest<HTMLElement>('.offer')
       if (!row || !(this.container instanceof TradeMenu)) return
@@ -581,7 +594,7 @@ export default class UI {
   }
 
   /** 打开着的容器界面；null = 没打开（背包 / 工作台用合成格子） */
-  private container: ContainerMenu | StationMenu | HorseMenu | TradeMenu | null = null
+  private container: ContainerMenu | StationMenu | HorseMenu | TradeMenu | BeaconMenu | null = null
   private containerTick = -1
   /** 容器的方块实体和位置（检查还在不在、标记要存档） */
   private containerParts: BlockEntity[] = []
@@ -665,6 +678,14 @@ export default class UI {
     this.openInventory(2, tradeTitle(m))
   }
 
+  /** 信标（v41） */
+  openBeacon(m: BeaconMenu, x: number, y: number, z: number) {
+    this.containerParts = [m.be]
+    this.containerAt = [[x, y, z]]
+    this.container = m
+    this.openInventory(2, '信标')
+  }
+
   /** 容器还能不能用（原版 Container.stillValid：方块实体还在、离得不太远：方块到眼睛 8.5 格以内） */
   private containerValid(): boolean {
     const eye = this.control.eyePosition
@@ -697,7 +718,7 @@ export default class UI {
         const left = c.inventory.addStack(st)
         if (left) c.throwStack({ ...st, count: left })
       }
-    if (this.container instanceof TradeMenu) for (const st of this.container.close()) c.throwStack(st)
+    if (this.container instanceof TradeMenu || this.container instanceof BeaconMenu) for (const st of this.container.close()) c.throwStack(st)
     for (const [x, y, z] of this.containerAt) {
       const s = t.getBlock(x, y, z)
       if (s !== null && NAME_BY_BLOCK[BLOCK_OF[s]] === 'minecraft:barrel') t.updateBlock(x, y, z, withState(s, { open: false }))
@@ -728,6 +749,7 @@ export default class UI {
     $('smithArea').classList.toggle('hidden', menu?.kind !== 'smithing_table')
     $('horseArea').classList.toggle('hidden', menu?.kind !== 'horse')
     $('tradeArea').classList.toggle('hidden', menu?.kind !== 'trade')
+    $('beaconArea').classList.toggle('hidden', menu?.kind !== 'beacon')
     this.placeDoll(menu?.kind === 'smithing_table' ? 'smithDoll' : width === 2 && !menu ? 'dollBox' : null)
     $('anvilName').classList.toggle('hidden', menu?.kind !== 'anvil')
     // v22：发射器 3×3，漏斗一排 5 个
@@ -771,13 +793,14 @@ export default class UI {
     if (menu) {
       const items = menu.slots.slice(0, menu.size).map((s) => s.items[s.index])
       // 按格子的编号排（酿造台的燃料画在最左边，却是第 4 格）
-      const els = [...document.querySelectorAll<HTMLElement>({ chest: '#containerGrid .slot', furnace: '#furnaceArea .slot', brewing: '#brewingArea .slot', enchanting_table: '#enchantArea .slot', anvil: '#combineArea .slot', grindstone: '#combineArea .slot', smithing_table: '#smithArea .slot', horse: '#horseArea .slot', trade: '#tradeArea .deal .slot' }[menu.kind])].sort((a, b) => Number(a.dataset.m) - Number(b.dataset.m))
+      const els = [...document.querySelectorAll<HTMLElement>({ chest: '#containerGrid .slot', furnace: '#furnaceArea .slot', brewing: '#brewingArea .slot', enchanting_table: '#enchantArea .slot', anvil: '#combineArea .slot', grindstone: '#combineArea .slot', smithing_table: '#smithArea .slot', horse: '#horseArea .slot', trade: '#tradeArea .deal .slot', beacon: '#beaconArea .slot' }[menu.kind])].sort((a, b) => Number(a.dataset.m) - Number(b.dataset.m))
       this.fillSlots(els, els.map((e) => items[Number(e.dataset.m)]))
       if (menu instanceof StationMenu) this.renderStation(menu)
       if (menu instanceof TradeMenu) {
         $('invTitle').textContent = tradeTitle(menu)
         renderTrades(menu, (els, stacks) => this.fillSlots(els, stacks))
       }
+      if (menu instanceof BeaconMenu) renderBeacon(menu)
       if (menu.kind === 'brewing') {
         const b = this.containerParts[0] as BrewingEntity
         $('brewFuel').style.width = `${Math.round((b.fuel / BREW_FUEL) * 100)}%`
@@ -1052,7 +1075,7 @@ export default class UI {
     if (this.inventoryOpen && this.container) {
       if (!this.containerValid()) this.closeInventory(true)
       // v22：开着的箱子、漏斗里的东西也会自己动（漏斗在搬）
-      else if (this.container instanceof ContainerMenu && this.containerTick !== this.terrain.gameTick) {
+      else if ((this.container instanceof ContainerMenu || this.container instanceof BeaconMenu) && this.containerTick !== this.terrain.gameTick) {
         this.containerTick = this.terrain.gameTick
         this.renderInventory()
       }

@@ -167,6 +167,7 @@ export function itemFromNbt(n: NbtCompound): ItemStack | null {
  * 熔炉：Items（0 原料、1 燃料、2 产物）和四个计时；1.21.4 的名字是 lit_time_remaining / lit_total_time /
  * cooking_time_spent / cooking_total_time，更早的是 BurnTime / CookTime / CookTimeTotal（没有 lit_total_time）。
  * 还没打开过的战利品箱（v29）：LootTable、LootTableSeed，打开时再摇；我们没有的表就是空的。
+ * 信标（v41）：primary_effect、secondary_effect、Levels。
  * 刷怪笼（v29）：SpawnData.entity.id、Delay（别的参数都按默认的）。
  */
 export function blockEntityFromNbt(n: NbtCompound): [number, number, number, BlockEntity] | null {
@@ -195,6 +196,13 @@ export function blockEntityFromNbt(n: NbtCompound): [number, number, number, Blo
   if (be.kind === 'spawner') {
     be.mob = String(((n.SpawnData as NbtCompound | undefined)?.entity as NbtCompound | undefined)?.id ?? '')
     be.delay = Number(n.Delay ?? 20)
+  }
+  // v41：信标：选的两个效果、几层
+  if (be.kind === 'beacon') {
+    const effect = (v: unknown) => (typeof v === 'string' ? v.replace('minecraft:', '') : null)
+    be.primary = effect(n.primary_effect)
+    be.secondary = effect(n.secondary_effect)
+    be.levels = Number(n.Levels ?? 0)
   }
   if (be.kind === 'chest' && typeof n.LootTable === 'string') be.loot = { table: n.LootTable, seed: String(n.LootTableSeed ?? 0) }
   if (be.kind === 'hopper') be.cooldown = Number(n.TransferCooldown ?? -1)

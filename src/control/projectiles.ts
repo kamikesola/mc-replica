@@ -14,6 +14,8 @@ import type { Vitals } from '../player/vitals'
 import type Terrain from '../terrain'
 import { BlockType, NAME_BY_STATE, propOf, withState } from '../terrain/blocks'
 import { fireState, isFire } from '../terrain/fire'
+import { breakable } from '../wither/wither'
+import type { BlastOptions } from './blast'
 import type { Dragons } from './dragons'
 import type { Blow } from './guard'
 import { rayBox } from '../entity/clip'
@@ -49,7 +51,7 @@ export interface ProjectilesHost {
   /** 会沾上药水的 */
   drenched(owner: ThrownItem['owner'], cloud?: boolean): Drenched[]
   hurtPlayer(name: string, type: string, amount: number, from: { x: number; z: number } | null, by: Mob | null, blow?: Blow): boolean
-  explode(x: number, y: number, z: number, r: number, o: { fire: boolean; keepBlocks: boolean; by: string; byPlayer: boolean }): void
+  explode(x: number, y: number, z: number, r: number, o: BlastOptions): void
   set(x: number, y: number, z: number, s: number): void
   prime(x: number, y: number, z: number): void
   /** 标靶亮起来 */
@@ -105,6 +107,7 @@ export class Projectiles {
         if (t.kind === 'dragon_fireball') sound('entity.dragon_fireball.explode', t.pos, 1, within(0.9, 0.1), 'hostile')
         if (t.kind === 'small_fireball') this.smallFireball(hit, t)
         if (t.kind === 'fireball') this.bigFireball(hit, t)
+        if (t.kind === 'wither_skull') this.skull(hit, t)
         if (t.kind === 'dragon_fireball') h.dragons().fireball(t.pos, h.drenched(null, true))
         if (t.stack) this.shatter(t, hit)
         if (t.kind === 'ender_pearl') h.pearl(t)
@@ -201,6 +204,29 @@ export class Projectiles {
       else h.hurtPlayer(name, 'fireball', 6, null, by, { at: t.pos, by, projectile: true })
     }
     h.explode(t.pos.x, t.pos.y, t.pos.z, t.power, { fire: h.griefing(), keepBlocks: !h.griefing(), by: name, byPlayer })
+  }
+
+  /**
+   * 凋灵的头颅（v41，原版 WitherSkull）：8 点伤害，打死了凋灵回 5 点血；普通难度凋零 II 10 秒，困难 40 秒。
+   * 然后炸一下（1 级）；蓝色的把撞得碎的方块都当成 0.8 的抗性，黑曜石也炸得开
+   */
+  private skull(at: ThrownHit, t: ThrownItem): void {
+    const { h } = this
+    if (!('target' in at) && h.terrain.getBlock(at.x, at.y, at.z) === null) return
+    const by = mobOf(t.owner)
+    const name = by instanceof Monster ? by.name : ''
+    if ('target' in at && !this.onDragon(at, 8, t) && !rides(at.target)) {
+      const m = mobOf(at.target)
+      const v = m?.vitals ?? h.vitals
+      const [type, n] = by ? (['wither_skull', 8] as const) : (['magic', 5] as const)
+      if (m ? m.hurtBy(type, n, { by: name || undefined, byMob: by ?? undefined }) : h.hurtPlayer(name, type, n, null, by, { at: t.pos, by, projectile: true })) {
+        if (v.dead) by?.vitals.heal(5)
+        const seconds = { peaceful: 0, easy: 0, normal: 10, hard: 40 }[h.vitals.difficulty]
+        if (seconds) v.addEffect('wither', 1, seconds * 20)
+      }
+    }
+    const cap = t.blue ? (x: number, y: number, z: number) => (breakable(NAME_BY_STATE[h.terrain.getBlock(x, y, z) ?? 0]) ? 0.8 : Infinity) : undefined
+    h.explode(t.pos.x, t.pos.y, t.pos.z, 1, { fire: false, keepBlocks: !h.griefing(), by: name, byPlayer: false, mob: by ?? undefined, cap })
   }
 
   /** v35：火球打在龙、水晶、展示框上（水晶在 hurtByThrown 里已经炸了） */

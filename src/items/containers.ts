@@ -1,3 +1,4 @@
+import { newBeacon, type BeaconEntity } from '../beacon/beacon'
 import type { Moving } from '../terrain/piston'
 import { maxStack, type ItemStack } from './items'
 import { sameItem, withCount } from './inventory'
@@ -84,7 +85,7 @@ export interface SpawnerEntity {
 }
 
 /** 正在被活塞推着走的方块（v24），见 terrain/piston.ts */
-export type BlockEntity = SpawnerEntity | ChestEntity | FurnaceEntity | HopperEntity | ComparatorEntity | BrewingEntity | Moving
+export type BlockEntity = BeaconEntity | SpawnerEntity | ChestEntity | FurnaceEntity | HopperEntity | ComparatorEntity | BrewingEntity | Moving
 
 /** 哪些方块有方块实体（按方块名，不带 minecraft:） */
 const FURNACE_KIND: Record<string, CookingKind> = { furnace: 'smelting', blast_furnace: 'blasting', smoker: 'smoking' }
@@ -104,6 +105,7 @@ export function createBlockEntity(blockName: string): BlockEntity | null {
   if (DISPENSERS.has(n)) return { kind: 'chest', items: new Array(9).fill(null) }
   if (n === 'hopper') return { kind: 'hopper', items: new Array(5).fill(null), cooldown: -1 }
   if (n === 'spawner') return { kind: 'spawner', items: [], mob: '', delay: 20 }
+  if (n === 'beacon') return newBeacon() // v41
   if (n === 'comparator') return { kind: 'comparator', items: [], output: 0 }
   if (n === 'brewing_stand') return { kind: 'brewing', items: new Array(5).fill(null), brewTime: 0, fuel: 0, ingredient: null }
   const cooking = FURNACE_KIND[n]

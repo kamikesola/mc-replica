@@ -41,6 +41,8 @@ const SHAPES: Record<string, string[]> = {
   raft: ['................', '................', '...........k....', '..........kstk..', '.........kstk...', '........kstk....', '.kkkkkkkstkkkkk.', 'kllmkllstlkllmk.', 'kllmklstmklllmk.', 'kmmdkstmdkmmmdk.', 'kddkkddddkkdddk.', '.kk..kkkk..kkk..', '....kk..........', '................', '................', '................'],
   chest_raft: ['................', '.....eeeeee.....', '....ecccccce....', '....ecchhcce....', '....eeehheee....', '....ecccccce....', '.kkkeccccccekkk.', 'kllmkeeeeeekllmk', 'kllmkllmmkllllmk', 'kmmdkmmmdkmmmmdk', 'kddkkddddkkddddk', '.kk..kkkk..kkkk.', '................', '................', '................', '................'],
   // v35：末影水晶：玻璃框里一块亮的芯，下面是石头底座
+  star: ['................', '.......kk.......', '.......kk.......', '......kllk......', '......kllk......', '.....kklmkk.....', '.kkkkkllmmkkkkk.', 'kllllllccmmmmmdk', 'kllllmmccmmmdddk', '.kkkkkmmmdkkkkk.', '.....kkmdkk.....', '......kmdk......', '......kmdk......', '.......kk.......', '.......kk.......', '................'],
+  beacon: ['kkkkkkkkkkkkkkkk', 'kg............gk', 'k.g..........g.k', 'k..llllllllll..k', 'k..lmmmmmmmml..k', 'k..lmddddddml..k', 'k..lmdllllmml..k', 'k..lmdllllmml..k', 'k..lmdllllmml..k', 'k..lmmmmmmmml..k', 'k..llllllllll..k', 'k.oooooooooooo.k', 'k.opoopoopoopo.k', 'k.oooooooooooo.k', 'kg............gk', 'kkkkkkkkkkkkkkkk'],
   crystal: ['.......kk.......', '.....kkllkk.....', '...kkllllmmkk...', '..kllkkkkkkmdk..', '..kllkccwckmdk..', '..klkkcwwckkdk..', '..klkcwwcckmdk..', '..klkcwcccrmdk..', '..klkkccrrkkdk..', '..kmmkkkkkkddk..', '...kkmmmmddkk...', '.....kkmdkk.....', '....s..kk..t....', '...kssssttttk...', '...kstttttttk...', '....kkkkkkkk....'],
   lump: ['................', '................', '................', '......kkkk......', '....kkllmmkk....', '...kllllmmmmk...', '..klllmmmmmddk..', '..kllmmmkmmmdk..', '..klmmmmmmmddk..', '...kmmkmmmddk...', '...kmmmmmdddk...', '....kkddddkk....', '......kkkk......', '................', '................', '................'],
   stick: ['................', '................', '.............ss.', '............sst.', '...........sst..', '..........sst...', '.........sst....', '........sst.....', '.......sst......', '......sst.......', '.....sst........', '....sst.........', '...sst..........', '..sst...........', '..tt............', '................'],
@@ -247,6 +249,10 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   zombie_head: ['skull', ['#78a85c', '#5c8c48', '#446a34', '#1e3416'], { w: '#101010', y: '#33502a' }],
   creeper_head: ['skull', ['#86d070', '#58a848', '#3c7c30', '#183c12'], { w: '#101010', y: '#101010' }],
   end_crystal: ['crystal', ['#f4ecff', '#d2bdf2', '#a58ccc', '#4e3a72'], { c: '#ee6fd0', w: '#ffffff', r: '#b83a9c', s: '#6a6870', t: '#46444c' }], // v35
+  // v41
+  nether_star: ['star', ['#ffffff', '#e6f2ee', '#a9c8c4', '#4f6f70'], { c: '#fff6b8' }],
+  wither_spawn_egg: egg('#141414', '#4d72a0'),
+  beacon: ['beacon', ['#e8ffff', '#8feaf0', '#46b8c8', '#5a7c84'], { g: '#c8e4ea', o: '#1c1430', p: '#38265c' }],
   // v39
   ...dyes(),
   wolf_armor: ['wolf_armor', ['#c89484', '#a06a60', '#744842', '#3a2220']],

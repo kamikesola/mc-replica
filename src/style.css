@@ -901,7 +901,7 @@ canvas {
   pointer-events: none;
 }
 /* v35：末影龙的血条 */
-#bossBar {
+#bossBars {
   position: fixed;
   left: 50%;
   top: 14px;
@@ -909,15 +909,16 @@ canvas {
   text-align: center;
   pointer-events: none;
 }
-#bossBar span {
+#bossBars span {
   display: block;
   margin-bottom: 4px;
-  color: #ff6bd2;
+  color: #fff;
   font-size: 15px;
-  text-shadow: 1px 1px 0 #3a0a2c;
+  text-shadow: 1px 1px 0 #000;
 }
-#bossBar canvas {
+#bossBars canvas {
   display: block;
+  margin-bottom: 8px;
   width: min(546px, 80vw);
   height: 15px;
   image-rendering: pixelated;
@@ -1151,4 +1152,63 @@ canvas {
   margin-top: 8px;
   font-size: 13px;
   max-width: 210px;
+}
+
+/* v41：信标 */
+#beaconPick {
+  display: flex;
+  gap: 28px;
+}
+#beaconPick .row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+#beaconPick span {
+  width: 42px;
+  font-size: 13px;
+}
+#beaconPick .far {
+  opacity: 0.45;
+}
+#beaconPick .more {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#beaconPick .more span {
+  width: auto;
+}
+#beaconArea button {
+  min-width: 92px;
+  padding: 6px 10px;
+  border: 2px solid #6b6b6b;
+  background: #3c3c3c;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+#beaconArea button:hover:not(:disabled) {
+  border-color: #fff;
+}
+#beaconArea button.on {
+  border-color: #7fe0d0;
+  background: #21655d;
+}
+#beaconArea button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#beaconArea .pay {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+#beaconHint {
+  margin: 8px 0 0;
+  font-size: 13px;
 }

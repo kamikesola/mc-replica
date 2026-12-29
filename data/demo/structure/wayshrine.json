@@ -1,0 +1,38 @@
+{
+ "key": {
+  "s": "stone_bricks",
+  "I": "iron_block",
+  "B": "beacon",
+  "w": "cobblestone_wall",
+  "l": "lantern[hanging=false]"
+ },
+ "layers": [
+  [
+   "sssssss",
+   "sIIIIIs",
+   "sIIIIIs",
+   "sIIIIIs",
+   "sIIIIIs",
+   "sIIIIIs",
+   "sssssss"
+  ],
+  [
+   "w     w",
+   "       ",
+   "  III  ",
+   "  III  ",
+   "  III  ",
+   "       ",
+   "w     w"
+  ],
+  [
+   "l     l",
+   "       ",
+   "       ",
+   "   B   ",
+   "       ",
+   "       ",
+   "l     l"
+  ]
+ ]
+}

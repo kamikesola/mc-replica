@@ -106,6 +106,8 @@ const EVENTS: Record<string, (at: P) => void> = {
   'anvil.land': (p) => soundAt('block.anvil.land', ...p, 0.3, within(0.9, 0.1)),
   /** 发射器喷火焰弹、烟花 */
   fireball: (p) => soundAt('entity.blaze.shoot', ...p, 2, wobble(0.2), 'hostile'),
+  /** v41 */
+  beaconOff: (p) => soundAt('block.beacon.deactivate', ...p),
   brew: (p) => soundAt('block.brewing_stand.brew', ...p),
   grind: (p) => soundAt('block.grindstone.use', ...p, 1, within(0.9, 0.1)),
   smith: (p) => soundAt('block.smithing_table.use', ...p, 1, within(0.9, 0.1)),

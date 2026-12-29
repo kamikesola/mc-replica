@@ -132,7 +132,7 @@ export class Fleet {
       eject: (b: Boat) => {
         for (const who of [...b.riders]) this.eject(b, who, env)
       },
-      board: (b: Boat, who: object) => who instanceof Mob && !SWIMMER.test(who.kind) && (env.mayBoard?.(b, who) ?? true)
+      board: (b: Boat, who: object) => who instanceof Mob && !who.aloof && !SWIMMER.test(who.kind) && (env.mayBoard?.(b, who) ?? true)
     }
     this.boats = this.advance(this.boats, (b) => b.tick({ ...bw, boats: this.boats }), () => this.boats)
     this.seat(env)
@@ -210,7 +210,7 @@ export class Fleet {
     for (const m of this.host.mobs) {
       if (m.dead) continue
       const box = AABB.body(m.pos, m.body.body.width, m.body.body.height)
-      if (box.intersects(region)) yield { key: m, box, pos: m.pos, velocity: m.body.velocity, rides: true, riding: !!m.riding, tired: m.boardingCooldown > 0 }
+      if (box.intersects(region)) yield { key: m, box, pos: m.pos, velocity: m.body.velocity, rides: !m.aloof, riding: !!m.riding, tired: m.boardingCooldown > 0 }
     }
   }
   private cartWorld(env: RideWorld): CartWorld {

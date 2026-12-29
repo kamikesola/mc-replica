@@ -239,7 +239,7 @@ function moveRelative(p: Player, speed: number, left: number, forward: number, y
 }
 
 /** 现在的重力（原版 getEffectiveGravity）：v26：缓降时往下掉只有 0.01 */
-const gravityOf = (p: Player): number => (p.slowFalling && p.velocity.y <= 0 ? 0.01 : P.GRAVITY)
+const gravityOf = (p: Player): number => (p.hovering ? 0 : p.slowFalling && p.velocity.y <= 0 ? 0.01 : P.GRAVITY)
 
 /** 多浅算“站在水里、岩浆里”（原版 getFluidJumpThreshold）；v30：眼睛不到 0.4 格高的（最小的史莱姆、岩浆怪）是 0 */
 const shallow = (p: Player): number => (p.body.eye < 0.4 ? 0 : P.WATER_JUMP_THRESHOLD)

@@ -919,3 +919,40 @@ test('v37：mc.world.playSound、/playsound、sound 事件；mod 方块的 sound
   host.load([scriptMod('wrong', `mc.world.playSound('a.b', 0, 0, 0, { source: 'music' })`)])
   assert.match(w.messages.at(-1)!.join(), /类别只有/)
 })
+
+test('v41：getBeacon / setBeacon、bossBar；witherSummon、beacon 事件', () => {
+  const w = fakeWorld()
+  const be = { levels: 3, primary: 'speed' as string | null, secondary: null as string | null }
+  const bars = new Map<string, unknown>()
+  Object.assign(w.bridge, {
+    beacon: (x: number) => (x === 1 ? be : null),
+    setBeacon: (x: number, _y: number, _z: number, primary: string | null, secondary: string | null) => x === 1 && !!Object.assign(be, { primary, secondary }),
+    bossBar: (id: string, bar: unknown) => void (bar ? bars.set(id, bar) : bars.delete(id))
+  })
+  const host = new ScriptHost(w.bridge)
+  host.load([
+    scriptMod(
+      'm',
+      `mc.message(JSON.stringify([mc.world.getBeacon(1.5, 2, 3), mc.world.getBeacon(9, 2, 3)]))
+       mc.world.setBeacon(1, 2, 3, 'minecraft:haste', 'regeneration')
+       mc.bossBar('raid', { text: '来了', progress: 3, color: 'red' })
+       mc.bossBar('other:x', { text: 'x' })
+       mc.on('witherSummon', (e) => { if (e.y < 60) e.cancel() })
+       mc.on('beacon', (e) => { e.effects = e.effects.filter((x) => x.id !== 'minecraft:haste') })
+       mc.command('done', () => { mc.bossBar('raid', null); return 'ok' })`
+    )
+  ])
+  assert.deepEqual(JSON.parse(w.messages[0][1]), [{ levels: 3, primary: 'minecraft:speed', secondary: null }, null])
+  assert.deepEqual([be.primary, be.secondary], ['haste', 'regeneration'])
+  assert.deepEqual([...bars], [['m:raid', { text: '来了', progress: 1, color: 'red' }], ['other:x', { text: 'x', progress: 1, color: 'white' }]])
+  host.input('/done')
+  assert.deepEqual([...bars.keys()], ['other:x'])
+  assert.deepEqual([50, 70].map((y) => host.emit('witherSummon', { x: 0, y, z: 0 }).cancelled), [true, false])
+  const give = (id: string) => ({ id, amplifier: 0, seconds: 11 })
+  assert.deepEqual(host.emit('beacon', { x: 0, y: 0, z: 0, levels: 1, effects: [give('minecraft:haste'), give('minecraft:speed')] }).effects, [give('minecraft:speed')])
+  let n = 0
+  for (const [bad, why] of [["mc.world.setBeacon(9, 2, 3, 'speed')", /不是信标/], ["mc.world.setBeacon(1, 2, 3, 'nope')", /nope/], ["mc.bossBar('a', { color: 'plaid' })", /没有这种颜色/]] as const) {
+    host.load([scriptMod(`wrong${n++}`, bad)])
+    assert.match(w.messages.at(-1)!.join(), why)
+  }
+})

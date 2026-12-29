@@ -1,5 +1,6 @@
 import { PET_MODELS, PET_SCALE } from './petModels'
 import { FOLK_MODELS } from '../village/models'
+import { WITHER_MODEL } from '../wither/models'
 import type { MobKind } from './types'
 
 /**
@@ -123,6 +124,7 @@ const silverfishZ = (i: number): number => {
 export const MODELS: Record<MobKind, ModelDef> = {
   ...PET_MODELS, // v39
   ...FOLK_MODELS, // v40
+  wither: WITHER_MODEL, // v41
   // 原版 PigModel：腿高 6，头上多一个鼻子
   pig: {
     texture: 'entity/pig/pig',

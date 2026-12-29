@@ -101,6 +101,8 @@ function make(s: number): Box[] {
     const book = p('has_book') === 'false' ? [] : [0, 1, 2, 3].map((i) => at([2, 13 + i, 1.5 + i * 3.3, 14, 13.6 + i, 4.8 + i * 3.3], 'lectern_top', [3]))
     return turn([at([0, 0, 0, 16, 2, 16], 'lectern_side'), at([4, 2, 4, 12, 13, 12], 'bookshelf', SIDE4), ...slope, ...book], facing)
   }
+  // v41：玻璃罩子里一块黑曜石底座，上面一颗发光的（尺寸照原版的模型）
+  if (name === 'beacon') return [at([0, 0, 0, 16, 16, 16], 'beacon_glass'), at([2, 0.1, 2, 14, 3, 14], 'obsidian'), at([3, 3, 3, 13, 14, 13], 'beacon_core')]
   if (name === 'stonecutter') return turn([at([0, 0, 0, 16, 9, 16], 'stonecutter_side', [0, 1, 2, 4, 5]), at([0, 0, 0, 16, 9, 16], 'stonecutter_top', [3]), at([2, 9, 7.9, 14, 14, 8.1], 'saw', [3, 4, 5]), at([4, 14, 7.9, 12, 16, 8.1], 'saw')], facing)
   if (name === 'grindstone') {
     const legs = [at([2, 0, 6, 4, 7, 10], 'log'), at([12, 0, 6, 14, 7, 10], 'log'), at([2, 7, 5, 4, 13, 11], 'planks'), at([12, 7, 5, 14, 13, 11], 'planks')]

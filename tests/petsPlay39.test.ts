@@ -769,8 +769,10 @@ test('自己找吃的：野狼咬羊、狼见了骷髅就咬（认了主的也�
     if (tame) (m as Wolf).tameTo(PLAYER_ID)
     g.player.pos = { x: 12.5, y: 0, z: 14.5 }
     const p = g.add(prey, 14.5, 10.5)
-    g.run(60)
-    return m.foe === p || p.vitals.health < p.vitals.maxHealth
+    // 骷髅怕狼，会跑掉：只看这段时间里盯上过没有
+    let once = false
+    g.run(100, () => void (once ||= m.foe === p))
+    return once || p.vitals.health < p.vitals.maxHealth
   }
   assert.deepEqual([chase('wolf', 'sheep'), chase('wolf', 'sheep', true), chase('wolf', 'skeleton', true), chase('wolf', 'cow'), chase('ocelot', 'chicken')], [true, false, true, false, true])
 })

@@ -216,7 +216,11 @@ export interface LightmapInput {
   weather?: WeatherLevels
   /** v26：夜视（0..1）：把每种颜色按比例提到最亮 */
   nightVision?: number
+  /** v41：附近有凋灵（0..1）：什么都发暗、发红 */
+  gloom?: number
 }
+/** 凋灵把每种颜色压到几成 */
+export const GLOOM: Rgb = [0.7, 0.6, 0.6]
 
 /**
  * 光照贴图 16×16（原版 1.21.4 LightTexture.updateLightTexture + shaders/core/lightmap.fsh）。
@@ -244,6 +248,7 @@ export function lightmap(p: LightmapInput, out = new Uint8Array(16 * 16 * 3)): U
         c = c.map((v, i) => clamp(lerp(0.25, v, [0.99, 1.12, 1.0][i]), 0, 1)) as Rgb
       } else {
         c = c.map((v, i) => lerp(0.04, v + skyCol[i] * sk, 0.75)) as Rgb
+        if (p.gloom) c = c.map((v, i) => lerp(p.gloom!, v, v * GLOOM[i])) as Rgb
         c = c.map((v) => clamp(v, 0, 1)) as Rgb
       }
       if (p.nightVision) {

@@ -4,6 +4,7 @@ import {
   CLEAR,
   dimensionOf,
   fogColor,
+  GLOOM,
   lightmap,
   moonPhase,
   nextFlicker,
@@ -160,6 +161,15 @@ export default class Sky {
     this.scene.add(this.celestial)
   }
 
+  private gloom = 0
+  private gloomAt = 0
+  private fade(on: boolean): number {
+    const now = performance.now()
+    const s = Math.min((now - this.gloomAt) / 1000, 0.25)
+    this.gloomAt = now
+    return (this.gloom = Math.min(Math.max(this.gloom + (on ? s : -s / 4), 0), 1))
+  }
+
   /**
    * 每帧：按时间更新天空、光照贴图、雾。返回地形要用的雾参数。
    * @param dayTime   游戏时间（刻，带小数：两刻之间插值）
@@ -168,18 +178,20 @@ export default class Sky {
    * @param w         雨、雷的程度，闪电（v20）
    * @param sight     夜视、失明（v26）
    * @param thick     和末影龙打的时候（v35）：雾和下界一样浓
+   * @param gloomy    附近有凋灵（v41）：1 秒暗下来，走了 4 秒亮回去
    */
-  update(dayTime: number, camera: THREE.PerspectiveCamera, chunks: number, minY: number, w: WeatherLevels = CLEAR, sight: Sight = CLEAR_SIGHT, thick = false): { color: Rgb; start: number; end: number; lightmap: Uint8Array } {
+  update(dayTime: number, camera: THREE.PerspectiveCamera, chunks: number, minY: number, w: WeatherLevels = CLEAR, sight: Sight = CLEAR_SIGHT, thick = false, gloomy = false): { color: Rgb; start: number; end: number; lightmap: Uint8Array } {
     const t = timeOfDay(dayTime)
     const R = chunks * 16
     // 光照贴图
     this.flicker = nextFlicker(this.flicker)
-    lightmap({ dim: this.dim, t, flicker: this.flicker, gamma: this.gamma, weather: w, nightVision: sight.nightVision }, this.lm)
+    lightmap({ dim: this.dim, t, flicker: this.flicker, gamma: this.gamma, weather: w, nightVision: sight.nightVision, gloom: this.fade(gloomy) }, this.lm)
     // 天空色、雾色
     const look = new THREE.Vector3()
     camera.getWorldDirection(look)
     const sky = this.dim === 'overworld' ? skyColor(this.biomeSky, t, w) : ([0, 0, 0] as Rgb)
     this.fog = fogColor(this.dim, this.biomeFog, sky, t, [look.x, look.y, look.z], chunks, camera.position.y, minY, w)
+    if (this.gloom > 0) this.fog = this.fog.map((c, i) => c * (1 - this.gloom + GLOOM[i] * this.gloom)) as Rgb // v41
     // v26：夜视：雾按比例提到最亮（原版 FogRenderer）
     if (sight.nightVision > 0) {
       const max = Math.max(...this.fog)

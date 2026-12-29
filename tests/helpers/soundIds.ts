@@ -11,7 +11,7 @@ export function soundIds(): string[] {
   }
   add(DATA.types)
   add(DATA.sets)
-  const kinds = 'chicken cow pig sheep zombie skeleton creeper spider slime witch enderman blaze zombified_piglin wither_skeleton magma_cube ghast piglin piglin_brute hoglin zoglin silverfish shulker villager zombie_villager iron_golem'.split(' ')
+  const kinds = 'chicken cow pig sheep zombie skeleton creeper spider slime witch enderman blaze zombified_piglin wither_skeleton magma_cube ghast piglin piglin_brute hoglin zoglin silverfish shulker villager zombie_villager iron_golem wither'.split(' ')
   for (const k of kinds) add((DATA.mobs as Record<string, unknown>)[k])
   const walk = (dir: string): void => {
     for (const f of readdirSync(dir)) {
@@ -21,7 +21,7 @@ export function soundIds(): string[] {
         const src = readFileSync(p, 'utf8')
         for (const m of src.matchAll(/['"`]((?:block|entity|item|ambient|weather|enchant)\.[a-z_]+(?:\.[a-z_]+)+)['"`]/g)) out.add(m[1])
         // 生物那边省掉了 entity.
-        if (p.includes('/entity/')) for (const m of src.matchAll(/noise\.(?:at|call)\(['"]([a-z_]+\.[a-z_]+)['"]/g)) out.add(`entity.${m[1]}`)
+        if (/\/(entity|village|wither)\//.test(p)) for (const m of src.matchAll(/noise\.(?:at|call)\(['"]([a-z_]+\.[a-z_]+)['"]/g)) out.add(`entity.${m[1]}`)
       }
     }
   }

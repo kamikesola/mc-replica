@@ -151,6 +151,10 @@ gems/
   | `price_multiplier` | 抢手、名声对价钱影响多大，不写是 0.05。原版的装备是 0.2 |
 
   写错的那一条会跳过，浏览器控制台里说错在哪
+- **信标**（v41），都不用写脚本，例子在 [rubies](rubies/data)：
+  - 效果 `beacon_effect/<名字>.json`：`{ "effect": "minecraft:night_vision", "level": 2 }`，底座 2 层就能选夜视。`level` 写 4，是放进右边“再加一个”的那一排。原版没有这种文件，格式是自己定的
+  - 能垫在下面的方块：`minecraft/tags/block/beacon_base_blocks.json`。能付的东西：`minecraft/tags/item/beacon_payment_items.json`。这两个是原版的标签
+- **凋灵**（v41）用的也是原版的方块标签：`wither_summon_base_blocks` 能搭身子的，`wither_immune` 撞不碎、蓝头颅也炸不开的
 - **盔甲纹饰**（v33）：完整的例子是 [rubies](rubies/data/rubies) 的“棱面”样式和红宝石材料
   - 材料 `trim_material/ruby.json`：`{ "asset_name": "ruby", "ingredient": "rubies:ruby", "description": { "text": "红宝石质", "color": "#d8283c" } }`。
     图案按 `color` 上色。还要在 `minecraft/tags/item/trim_materials.json` 里加上 `rubies:ruby`，锻造台才收
@@ -330,6 +334,8 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `tradeOpen` | 右键村民，要做买卖了（v40） | `entity` `profession`（`'minecraft:farmer'`……） `level` `x` `y` `z` | 能：不开张 |
 | `trade` | 做成了一笔（v40） | 同上，还有 `paid`（付了什么，一个或两个物品） `got`（得了什么） | 不能 |
 | `hire` | 一个村民找到了工作（v40） | `entity` `profession` `x` `y` `z` | 不能 |
+| `witherSummon` | 灵魂沙和头搭好了，凋灵要出来了（v41；`/summon` 不算） | `x` `y` `z` | 能：不出来，搭的东西还在 |
+| `beacon` | 信标要给一个玩家效果了，4 秒一次（v41） | `x` `y` `z` `levels` `effects`（每个是 `{ id, amplifier, seconds }`，可以改、可以加、可以清空） | 能：这次不给 |
 | `trident` | 三叉戟要扔出去了（v38） | `item` `riptide`（`true` 是激流，扔的是人） | 能：不扔 |
 | `spawn` | 要自己刷出一只怪物了（v27；刷怪蛋、`/summon`、存档里的不算） | `entity`（`'minecraft:slime'`……） `x y z` `spawner`（刷怪笼刷的是笼子的 `{ x, y, z }`，自己刷的是 `null`，v29） | 能：不刷 |
 | `teleport` | 要传送了：末影人躲东西、追人，紫颂果，末影珍珠（v27；`/tp` 不算） | `entity`（玩家是 `'minecraft:player'`） `from` `to`（各有 `x y z`） | 能：留在原地 |
@@ -376,6 +382,9 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.world.time` | 时间（tick，能写） |
 | `mc.world.randomTickSpeed` | 随机刻速度（能写） |
 | `mc.world.dimension` | 玩家在哪个维度：`'overworld'` `'nether'` `'end'`（v28） |
+| `mc.world.getBeacon(x, y, z)` | 这一格的信标：`{ levels, primary, secondary }`；不是信标返回 `null`（v41） |
+| `mc.world.setBeacon(x, y, z, primary, secondary?)` | 换信标的效果，不用付钱；写 `null` 是不要（v41） |
+| `mc.bossBar(id, { text, progress, color })` | 屏幕上面加一条血条，同一个 `id` 再写一次就是改它，写 `null` 拿掉（v41）。`progress` 是 0 到 1，`color` 有 `pink` `blue` `red` `green` `yellow` `purple` `white` |
 | `mc.world.getSpawner(x, y, z)` | 这一格的刷怪笼：`{ entity, delay }`；不是刷怪笼返回 `null`（v29） |
 | `mc.world.setSpawner(x, y, z, 生物, { delay }?)` | 改成刷这一种；`delay` 是还有多少 tick 刷下一批（v29） |
 | `mc.world.findStructure(结构, x, z)` | 离这里最近的结构，返回 `Promise`：`{ id, x, z }`，这个维度没有就是 `null`（v29） |

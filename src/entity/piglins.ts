@@ -525,7 +525,7 @@ const sensePiglin: Sensor<Piglin> = (t) => {
     } else if (k === 'piglin_brute') kin.push(f)
     else if (k === 'piglin') {
       if (!f.isBaby) kin.push(f)
-    } else if (k === 'wither_skeleton') nemesis ??= f
+    } else if (isNemesis(k)) nemesis ??= f
     else if (zombified(f)) undead ??= f
   }
   b.set('nearest_visible_nemesis', nemesis)
@@ -539,11 +539,13 @@ const sensePiglin: Sensor<Piglin> = (t) => {
   b.set('visible_adult_piglin_count', kin.length)
   b.set('visible_adult_hoglin_count', hogs)
 }
+/** 见了就打：凋灵骷髅、凋灵（v41） */
+const isNemesis = (k: string): boolean => k === 'wither_skeleton' || k === 'wither'
 const adultsNear = (list: readonly Foe[]): Mob[] => list.filter((f): f is PiglinKin => f instanceof PiglinKin && !f.isBaby)
 
 /** 原版 PiglinBruteSpecificSensor */
 const senseBrute: Sensor<PiglinBrute> = ({ brain: b }) => {
-  b.set('nearest_visible_nemesis', b.get('visible_mobs')?.find((f) => kindOf(f) === 'wither_skeleton') as Mob | undefined)
+  b.set('nearest_visible_nemesis', b.get('visible_mobs')?.find((f) => isNemesis(kindOf(f))) as Mob | undefined)
   b.set('nearby_adult_piglins', adultsNear(b.get('mobs') ?? []))
 }
 

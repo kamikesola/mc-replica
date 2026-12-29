@@ -34,6 +34,9 @@ import { IronGolem } from '../village/golem'
 import { Villager } from '../village/villager'
 import { isPet, petKey, petLayers, petSkin, posePet, wetShade } from './petRender'
 import { paintTexture } from './textures'
+import { WITHER_ARMOR } from '../wither/models'
+import { armorDrift, poseWither, witherScale, witherSkin } from '../wither/render'
+import { Wither } from '../wither/wither'
 import { MASK_H, MASK_W, trimMask, trimShades } from './trimArt'
 import { armorAsset, trimPalette } from '../items/trims'
 
@@ -403,17 +406,20 @@ export class MobRenderer {
     }
     const mon = m instanceof Monster ? m : null
     // v20：闪电苦力怕：外面再套一层，叠加混合、不受光照，贴图斜着滚（原版 EnergySwirlLayer：每 tick 0.01）
-    if (m.powered && !b.fur) {
-      const tex = this.texture(CREEPER_ARMOR).clone()
+    const armored = m instanceof Wither && m.shielded
+    if ((m.powered || armored) && !b.fur) {
+      const armor = armored ? WITHER_ARMOR : CREEPER_ARMOR // v41：凋灵血剩一半也有
+      const tex = this.texture(armor).clone()
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping
       tex.needsUpdate = true
       const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0x808080, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })
-      const f = this.buildModel(CREEPER_ARMOR, mat)
+      const f = this.buildModel(armor, mat)
       b.flip.add(f.root)
       b.fur = f.parts
       b.extra.push(mat)
     }
     if (m.powered) b.extra[b.extra.length - 1]?.map?.offset.setScalar(((m.vitals.tickCount + t) * 0.01) % 1)
+    if (armored) b.extra[b.extra.length - 1]?.map?.offset.set(...armorDrift(m.vitals.tickCount + t))
 
     // 苦力怕膨胀（原版 CreeperRenderer.scale / getWhiteOverlayProgress）
     let white = 0
@@ -490,6 +496,10 @@ export class MobRenderer {
           const [rx, ry, rz] = blazeRod(i, age)
           parts.get(`rod${i}`)!.position.set(rx / 16, ry / 16, rz / 16)
         }
+      } else if (m instanceof Wither) {
+        poseWither(m, parts, { yaw, headYaw, pitch, age, t }) // v41
+        b.materials[0].map = this.texture(witherSkin(m))
+        b.root.scale.setScalar(witherScale(m, t))
       } else if (m.kind === 'slime') {
         // 没有手脚
       } else if (m.kind === 'silverfish') {
@@ -538,12 +548,12 @@ export class MobRenderer {
       if (hat) hat.scale.copy(head!.scale)
     }
     this.offered(b, shown(m))
-    if (b.fur) b.fur.get('head')!.parent!.visible = !m.sheared
+    if (b.fur) b.fur.get('head')!.parent!.visible = !m.sheared && !(m instanceof Wither && !armored)
 
     // 亮度 + 受伤变红 / 苦力怕闪白
     const l = at ? this.terrain.lightAt(...at) : this.terrain.lightAt(Math.floor(x), Math.floor(y + p.body.eye), Math.floor(z))
     // v29：烈焰人自己是亮的（原版 BlazeRenderer.getBlockLightLevel）
-    const i = ((l?.sky ?? 15) * 16 + (m.kind === 'blaze' || m.kind === 'magma_cube' ? 15 : (l?.block ?? 0))) * 3
+    const i = ((l?.sky ?? 15) * 16 + (/^(blaze|magma_cube|wither)$/.test(m.kind) ? 15 : (l?.block ?? 0))) * 3
     this.flames(b, m, at !== undefined)
     const rgb = [lightmap[i] / 255, lightmap[i + 1] / 255, lightmap[i + 2] / 255]
     const wet = wetShade(m, t)
@@ -1160,7 +1170,7 @@ export class ThrownRenderer {
   }
 
   update(all: Flying[], t: number, lightmap: Uint8Array): void {
-    const list = all.filter((o) => o.kind !== 'shulker_bullet') // v36：导弹有自己的模型（cityRender.ts）
+    const list = all.filter((o) => !/^(shulker_bullet|wither_skull)$/.test(o.kind)) // v36、v41：导弹、头颅有自己的模型（cityRender.ts、wither/render.ts）
     const alive = new Set(list)
     for (const [o, sp] of this.sprites) {
       if (alive.has(o)) continue

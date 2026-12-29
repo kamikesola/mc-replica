@@ -28,6 +28,8 @@ import { BoatRenderer, FirstPersonShield, TridentRenderer } from './entity/gearR
 import { ArrowRenderer, CartRenderer, ExplosionFx, FallingRenderer, HookRenderer, MobRenderer, OrbRenderer, PistonRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
 import { CityRenderer } from './entity/cityRender'
 import { DragonRenderer } from './entity/dragon/render'
+import { SkullRenderer } from './wither/render'
+import { BeamRenderer } from './beacon/render'
 import { PlayerRenderer } from './entity/playerRender'
 import { WorldSave } from './save/WorldSave'
 import { type Dimension, dimensionOf } from './save/dimension'
@@ -222,6 +224,9 @@ const orbs = new OrbRenderer(core.scene, terrain)
 const thrown = new ThrownRenderer(core.scene, terrain)
 const sparkles = new SparkleFx(core.scene)
 control.animals.onSparkle = (x, y, z, kind) => (kind === 'smoke' ? puffs.add(x, y, z, 'smoke') : sparkles.add(x, y, z, kind))
+// v41：凋灵的头颅、信标的光柱
+const skulls = new SkullRenderer(core.scene, mobs)
+const beams = new BeamRenderer(core.scene, terrain)
 // v19：横扫的刀光
 const sweeps = new SweepFx(core.scene)
 control.melee.onSweep = (x, y, z) => sweeps.add(x, y, z)
@@ -271,7 +276,7 @@ const clock = new THREE.Clock()
   // 天空、光照贴图、雾（v6）
   refreshBiomeColors(performance.now())
   const levels = terrain.weather.levels(control.partialTick)
-  const f = sky.update(terrain.renderTime(control.partialTick), camera, terrain.distance, terrain.info?.minY ?? -64, levels, control.sight, control.dragons.bar !== null)
+  const f = sky.update(terrain.renderTime(control.partialTick), camera, terrain.distance, terrain.info?.minY ?? -64, levels, control.sight, control.dragons.bar !== null, control.bosses.gloomy)
   // v10：地上的物品、挖方块的裂纹
   items.update(control.drops, control.partialTick, f.lightmap)
   mobs.update(control.entities.mobs, control.partialTick, f.lightmap)
@@ -282,6 +287,8 @@ const clock = new THREE.Clock()
   arrows.update(control.entities.arrows, control.partialTick, f.lightmap)
   explosions.update(dt * 20)
   orbs.update(control.entities.orbs, control.partialTick, f.lightmap)
+  skulls.update(control.entities.thrown, control.partialTick, f.lightmap)
+  beams.update(camera.position, terrain.gameTick, control.partialTick)
   thrown.update([...control.entities.thrown, ...control.entities.eyes], control.partialTick, f.lightmap)
   sparkles.update(dt * 20)
   sweeps.update(dt * 20)

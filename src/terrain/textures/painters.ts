@@ -1762,6 +1762,19 @@ export const PAINTERS = {
   gold_block: metalBlock(0xfff39a, 0xf6cf3c, 0xc48a1e),
   iron_block: metalBlock(0xf4f4f4, 0xdcdcdc, 0xa4a4a4),
   diamond_block: metalBlock(0xc4fff6, 0x62e2d8, 0x2c9e9a),
+  emerald_block: metalBlock(0xa6f7c0, 0x36c868, 0x178240),
+  netherite_block: metalBlock(0x6a6468, 0x464246, 0x2a2629),
+  wither_rose: flower(0x2a2428),
+  // 信标的玻璃罩子：只有边框和两道反光，中间是空的
+  beacon_glass: (c: Canvas) => {
+    for (let y = 0; y < TEX; y++)
+      for (let x = 0; x < TEX; x++) {
+        const e = Math.min(x, y, 15 - x, 15 - y)
+        c.set(x, y, [180, 216, 222], 0)
+        if (e === 0) c.set(x, y, hex((x + y) % 5 ? 0xb4d8de : 0xd8eef2), 255)
+        else if ((x + y === 7 && x > 1 && y > 1) || (x + y === 9 && x > 3 && y > 3)) c.set(x, y, hex(0xe6f6f8), 255)
+      }
+  },
   raw_gold_block: rocky(0xdca032, 0.78, 1.25),
   crying_obsidian: cryingObsidian,
   gilded_blackstone: gildedBlackstone,
@@ -1998,7 +2011,7 @@ export const TINT_BY_LAYER: Uint8Array = (() => {
   t[TEXTURE_LAYER.water] = Tint.water
   for (const n of ['jungle_leaves', 'acacia_leaves', 'dark_oak_leaves', 'mangrove_leaves'] as const) t[TEXTURE_LAYER[n]] = Tint.foliage
   t[TEXTURE_LAYER.vine] = Tint.foliage | CUTOUT
-  for (const n of ['spawner', 'pale_hanging_moss', 'mangrove_propagule', 'cocoa'] as const) t[TEXTURE_LAYER[n]] = CUTOUT
+  for (const n of ['wither_rose', 'beacon_glass', 'spawner', 'pale_hanging_moss', 'mangrove_propagule', 'cocoa'] as const) t[TEXTURE_LAYER[n]] = CUTOUT
   for (const n of ['cave_vines_lit', 'cave_vines_plant_lit', 'tall_flower_bottom'] as const) t[TEXTURE_LAYER[n]] = CUTOUT
   // v5.1
   for (const n of Object.keys(CROPS) as CropTexture[]) t[TEXTURE_LAYER[n]] = CUTOUT // v17

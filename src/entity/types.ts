@@ -15,6 +15,7 @@ import DATA from './entities.json'
  * v36：潜影贝（只在末地城里，跟着结构放）。
  * v39：马、驴、骡、狼、猫、豹猫的血量、速度、爱吃什么。
  * v40：村民、铁傀儡、僵尸村民。
+ * v41：凋灵（自己不会刷，要人叫出来）。
  */
 export interface EntityTypeInfo {
   width: number
@@ -56,7 +57,7 @@ export const ARROW_SIZE = (DATA as unknown as { arrow: { width: number; height: 
 /** 我们做了的动物（v11）：能看见、能打、会走 */
 export const ANIMAL_KINDS = ['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'wolf', 'cat', 'ocelot'] as const
 /** 我们做了的怪物（v11.1；v27 加了史莱姆、女巫、末影人，v29 加了烈焰人；v30 加了下界的四种，v31 加了猪灵和疣猪兽）：晚上、暗处自己生成，会打玩家 */
-export const MONSTER_KINDS = ['zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish', 'shulker', 'zombie_villager'] as const
+export const MONSTER_KINDS = ['zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish', 'shulker', 'zombie_villager', 'wither'] as const
 /** v40：村里的，不是动物也不是怪物 */
 export const FOLK_KINDS = ['villager', 'iron_golem'] as const
 export const MOB_KINDS = [...ANIMAL_KINDS, ...MONSTER_KINDS, ...FOLK_KINDS] as const
@@ -99,6 +100,7 @@ export const MOB_NAMES: Record<MobKind, string> = {
   silverfish: '蠹虫',
   shulker: '潜影贝',
   zombie_villager: '僵尸村民',
+  wither: '凋灵',
   villager: '村民',
   iron_golem: '铁傀儡'
 }

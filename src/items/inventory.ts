@@ -58,28 +58,44 @@ export function clickSlot(slots: (ItemStack | null)[], i: number, cursor: ItemSt
   return s
 }
 
+/** 背包的格子数；副手（v38）接在后面 */
+export const MAIN = 36
+export const OFFHAND = 36
+/** 默认放在副手的（原版 equippable 的 slot = offhand） */
+export const forOffhand = (item: string | undefined): boolean => item === 'minecraft:shield'
+
 /**
- * 背包（v10，原版 Inventory 的物品部分）：36 格，0..8 是物品栏（屏幕底下那一排），9..35 是背包里的三排。
+ * 背包（v10，原版 Inventory 的物品部分）：36 格，0..8 是物品栏（屏幕底下那一排），9..35 是背包里的三排；第 36 格是副手（v38）。
  *
  * 捡东西时（原版 Inventory.add）：先往已经有同种物品、还没满的格子里塞（从物品栏开始），再放进第一个空格，
  * 还放不下的留在地上。
  */
 export class Inventory {
-  readonly slots: (ItemStack | null)[] = new Array(36).fill(null)
+  readonly slots: (ItemStack | null)[] = new Array(MAIN + 1).fill(null)
   /** 身上穿的（v12，原版 Inventory.armor）：0 脚、1 腿、2 胸、3 头 */
   readonly armor: (ItemStack | null)[] = new Array(4).fill(null)
   /** v19：脱不下来的（绑定诅咒；创造模式能脱），Control 设 */
   stuckOn: (st: ItemStack) => boolean = () => false
+
+  get offhand(): ItemStack | null {
+    return this.slots[OFFHAND]
+  }
 
   /** 放进去，返回放不下的个数 */
   add(item: string, count: number): number {
     return this.addStack({ item, count })
   }
 
-  /** 同上，v10.1：带耐久的工具也能放 */
-  addStack(st: ItemStack, from = 0, to = 36): number {
+  /** 同上，v10.1：带耐久的工具也能放；v38：捡起来的先往副手里同样的那组上叠（原版 getSlotWithRemainingSpace） */
+  addStack(st: ItemStack, from = 0, to = MAIN): number {
     const max = maxStack(st.item)
     let count = st.count
+    const off = this.slots[OFFHAND]
+    if (from === 0 && to === MAIN && off && sameItem(off, st) && off.count < max) {
+      const n = Math.min(count, max - off.count)
+      off.count += n
+      count -= n
+    }
     for (let i = from; i < to && count > 0; i++) {
       const s = this.slots[i]
       if (s && sameItem(s, st) && s.count < max) {
@@ -101,7 +117,7 @@ export class Inventory {
   canAdd(st: ItemStack): boolean {
     const max = maxStack(st.item)
     let room = 0
-    for (const s of this.slots) room += !s ? max : sameItem(s, st) ? max - s.count : 0
+    this.slots.forEach((s, i) => (room += !s ? (i < MAIN ? max : 0) : sameItem(s, st) ? max - s.count : 0))
     return room >= st.count
   }
 
@@ -133,7 +149,19 @@ export class Inventory {
       this.slots[i] = s.count > 1 ? withCount(s, s.count - 1) : null
       return
     }
+    // v38：盾牌先去副手；副手里的挪回背包
+    if (forOffhand(s.item) && !this.slots[OFFHAND]) {
+      this.slots[OFFHAND] = s
+      this.slots[i] = null
+      return
+    }
     this.slots[i] = null
+    if (i === OFFHAND) {
+      let left = this.addStack(s, 9, MAIN)
+      if (left) left = this.addStack(withCount(s, left), 0, 9)
+      if (left) this.slots[i] = withCount(s, left)
+      return
+    }
     const left = i < 9 ? this.addStack(s, 9, 36) : this.addStack(s, 0, 9)
     if (left) this.slots[i] = withCount(s, left)
   }
@@ -181,13 +209,20 @@ export class Inventory {
     return true
   }
 
-  /** 存档用：前 36 个是背包，后 4 个是身上穿的（v12；以前的存档只有 36 个） */
+  /** 两只手换一下（原版 F 键，SWAP_ITEM_WITH_OFFHAND） */
+  swapHands(slot: number): void {
+    const s = this.slots
+    ;[s[slot], s[OFFHAND]] = [s[OFFHAND], s[slot]]
+  }
+
+  /** 存档用：前 36 个是背包，接着 4 个是身上穿的（v12；以前的存档只有 36 个），最后是副手（v38） */
   toJSON(): (ItemStack | null)[] {
-    return [...this.slots, ...this.armor].map((s) => (s ? { ...s } : null))
+    return [...this.slots.slice(0, MAIN), ...this.armor, this.slots[OFFHAND]].map((s) => (s ? { ...s } : null))
   }
 
   load(slots: (ItemStack | null)[] | undefined): void {
     for (let i = 0; i < 36; i++) this.slots[i] = slots?.[i] ? { ...slots[i]! } : null
     for (let i = 0; i < 4; i++) this.armor[i] = slots?.[36 + i] ? { ...slots[36 + i]! } : null
+    this.slots[OFFHAND] = slots?.[40] ? { ...slots[40]! } : null
   }
 }

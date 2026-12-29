@@ -8,7 +8,9 @@ import { isFire } from '../terrain/fire'
 import { addItem, takeFrom, view, type ContainerView, type HopperWorld } from '../items/hopper'
 import { maxStack, type ItemStack } from '../items/items'
 import type { HopperEntity } from '../items/containers'
+import { nudge } from './crowd'
 import type { MobSave } from './mob'
+import type { Vehicle } from './vehicle'
 import { bodyBox, fluidPush, type Mover, type MoverSize, type MoverWorld } from './move'
 
 /**
@@ -86,7 +88,7 @@ const wrap = (d: number) => {
   return d >= 180 ? f32(d - 360) : d < -180 ? f32(d + 360) : d
 }
 
-export class Minecart implements Mover {
+export class Minecart implements Mover, Vehicle {
   pos: Vec3
   prevPos: Vec3
   velocity: Vec3 = { x: 0, y: 0, z: 0 }
@@ -148,6 +150,12 @@ export class Minecart implements Mover {
 
   get box(): AABB {
     return bodyBox(this.pos, CART_SIZE)
+  }
+  get riders(): readonly object[] {
+    return this.rider ? [this.rider] : []
+  }
+  drop(who: object): void {
+    if (this.rider === who) this.rider = null
   }
   /** 比较器读到的 */
   get fullness(): number {
@@ -575,29 +583,28 @@ export class Minecart implements Mover {
   }
 }
 
-/** 生物、玩家挤到矿车（原版 Entity.push(Entity)，b 是被挤的那个） */
+/** 生物、玩家挤到矿车（b 是被挤的那个） */
 function pushBodies(b: CartBody, c: Minecart): void {
-  let x = c.pos.x - b.pos.x
-  let z = c.pos.z - b.pos.z
-  let d = Math.max(Math.abs(x), Math.abs(z))
-  if (d < f32(0.01)) return
-  d = Math.sqrt(d)
-  const k = Math.min(1 / d, 1)
-  x = (x / d) * k * f32(0.05)
-  z = (z / d) * k * f32(0.05)
-  if (!b.riding) {
-    b.velocity.x -= x
-    b.velocity.z -= z
-  }
-  if (!c.rider) {
-    c.velocity.x += x
-    c.velocity.z += z
-  }
+  nudge({ pos: b.pos, velocity: b.velocity, fixed: b.riding }, { pos: c.pos, velocity: c.velocity, fixed: !!c.rider })
 }
 
 /** 车头朝着的那一边（原版 OldMinecartBehavior.getMotionDirection）：南 西 北 东 = 0..3 */
 const heading = (c: Minecart) => (Math.floor(c.yaw / 90 + 0.5) + (c.flipped ? 3 : 1)) & 3
 const FLAT: [number, number][] = [[0, 1], [-1, 0], [0, -1], [1, 0]]
+
+/** 这一格里能站在多高（原版 getBlockFloorHeight）：里面的方块顶多高，空的就看下面那格有没有伸上来；没地方站是 −Infinity */
+export function floorHeight(w: MoverWorld, x: number, y: number, z: number): number {
+  // 梯子、藤蔓、开着的活板门不算能站的
+  const top = (yy: number) => {
+    const s = w.block(x, yy, z)
+    if (inTag('climbable', s) || (/_trapdoor$/.test(NAME_BY_STATE[s]) && propOf(s, 'open') === 'true')) return -Infinity
+    return w.shape(x, yy, z).reduce((m, b) => Math.max(m, b.maxY), -Infinity)
+  }
+  const own = top(y)
+  if (own !== -Infinity) return own
+  const under = top(y - 1)
+  return under >= 1 ? under - 1 : -Infinity
+}
 
 /**
  * 下车站哪（原版 AbstractMinecart.getDismountLocationForPassenger + DismountHelper）：先右手边、左手边，再斜着，最后前后；
@@ -609,22 +616,12 @@ export function dismountSpot(w: MoverWorld, c: Minecart, width: number, heights:
   const add = (a: [number, number], b: [number, number]): [number, number] => [a[0] + b[0], a[1] + b[1]]
   const spots = [cw, ccw, add(back, cw), add(back, ccw), add(ahead, cw), add(ahead, ccw), back, ahead]
   const [bx, by, bz] = [Math.floor(c.pos.x), Math.floor(c.pos.y), Math.floor(c.pos.z)]
-  // 梯子、藤蔓、开着的活板门不算能站的
-  const top = (x: number, y: number, z: number) => {
-    const s = w.block(x, y, z)
-    if (inTag('climbable', s) || (/_trapdoor$/.test(NAME_BY_STATE[s]) && propOf(s, 'open') === 'true')) return -Infinity
-    return w.shape(x, y, z).reduce((m, b) => Math.max(m, b.maxY), -Infinity)
-  }
   const size = Math.min(f32(width), 1)
   for (const height of heights)
     for (const dy of [0, 1, -1])
       for (const [dx, dz] of spots) {
         const [x, y, z] = [bx + dx, by + dy, bz + dz]
-        let floor = top(x, y, z)
-        if (floor === -Infinity) {
-          const under = top(x, y - 1, z)
-          floor = under >= 1 ? under - 1 : -Infinity
-        }
+        const floor = floorHeight(w, x, y, z)
         if (floor === -Infinity || floor >= 1) continue
         const p = { x: x + 0.5, y: y + floor, z: z + 0.5 }
         if (!collides(p, size, height, w.shape)) return p

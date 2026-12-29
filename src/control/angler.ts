@@ -1,4 +1,3 @@
-import { CART_SIZE } from '../entity/cart'
 import { castHook, FishingHook, mathRandom, pullHooked, reelVelocity, type HookFx, type HookTarget, type HookWorld } from '../entity/fishing'
 import { ExperienceOrb } from '../entity/orb'
 import { fishingLuck, fishingSpeed } from '../items/enchant'
@@ -85,7 +84,7 @@ export class Angler {
     const me = this.me
     const h = this.hook
     if (!h) return
-    if (me.vitals.dead || me.held?.item !== 'minecraft:fishing_rod' || h.tooFar(me.player.pos)) {
+    if (me.vitals.dead || ![me.held, me.inventory.offhand].some((st) => st?.item === 'minecraft:fishing_rod') || h.tooFar(me.player.pos)) {
       this.hook = null
       return
     }
@@ -111,15 +110,15 @@ export class Angler {
           height: m.body.body.height,
           gone: () => m.dead || m.removed
         })),
-        ...me.entities.carts.map((c): HookTarget => ({
+        ...me.entities.fleet.all.map((c): HookTarget => ({
           get pos() {
             return c.pos
           },
           get velocity() {
             return c.velocity
           },
-          width: CART_SIZE.width,
-          height: CART_SIZE.height,
+          width: c.box.maxX - c.box.minX,
+          height: c.box.maxY - c.box.minY,
           gone: () => c.removed
         })),
         ...me.drops.map((d): HookTarget => ({ pos: d.pos, velocity: d.vel, width: ItemEntity.SIZE, height: ItemEntity.SIZE, gone: () => d.removed, item: true }))

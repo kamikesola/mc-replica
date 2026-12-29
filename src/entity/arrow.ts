@@ -35,6 +35,8 @@ export interface ArrowTarget {
   kind?: string
   /** 被射中：返回有没有受伤；v27：'missed' 是躲开了（末影人），箭接着飞 */
   hurtByArrow(damage: number, arrow: Arrow): boolean | 'missed'
+  /** v38：坐在哪：和射手坐一条船的，箭刚射出来的时候不会打到（原版 Projectile.canHitEntity） */
+  readonly ride?: object | null
   /** v26：药箭射中了，效果加到它身上（矿车没有） */
   vitals?: Vitals
 }
@@ -67,6 +69,9 @@ export class Arrow {
   /** 插进去时抖一下（原版 shakeTime，7 → 0） */
   shake = 0
   removed = false
+  /** 伤害类型；水里每 tick 剩多少速度（v38：三叉戟不一样） */
+  readonly damageType: string = 'arrow'
+  protected readonly waterDrag: number = Math.fround(0.6)
   /** 还没离开射手的碰撞箱（原版 leftOwner）：这之前射不到射手 */
   private leftOwner = false
   /** 能不能捡（v12，原版 Pickup）：骷髅的不能；玩家生存模式射的能；创造模式射的只有创造模式的人碰到会消失 */
@@ -135,8 +140,7 @@ export class Arrow {
         this.velocity = { x: Math.random() * 0.2, y: Math.random() * 0.2, z: Math.random() * 0.2 }
         this.life = 0
       } else {
-        if (++this.life >= 1200) this.removed = true
-        if (this.life >= 600) this.tip = null
+        this.rest()
         return
       }
     }
@@ -149,14 +153,13 @@ export class Arrow {
     // 这一 tick 走的是 tick 开始时的速度；水里的阻力改的是下一 tick 的速度
     const to = { x: from.x + v.x, y: from.y + v.y, z: from.z + v.z }
     if (inWater) {
-      // 原版 getWaterInertia() 是 float 0.6F
-      v.x *= Math.fround(0.6)
-      v.y *= Math.fround(0.6)
-      v.z *= Math.fround(0.6)
+      v.x *= this.waterDrag
+      v.y *= this.waterDrag
+      v.z *= this.waterDrag
     }
     const block = clipBlocks(world.shape, from, to)
     const end = block ? { x: block.x, y: block.y, z: block.z } : to
-    let hit = this.findTarget(world, from, end)
+    let hit = this.strikes ? this.findTarget(world, from, end) : null
     // v31：穿透的箭打中了接着飞，同一 tick 可能打中好几只
     while (hit && this.pierce > 0 && !this.removed) {
       this.hitTarget(hit.target)
@@ -193,6 +196,20 @@ export class Arrow {
     }
   }
 
+  /** 插在地里过了 1 tick（原版 tickDespawn）：1 分钟消失，半分钟药没了 */
+  protected rest(): void {
+    if (++this.life >= 1200) this.removed = true
+    if (this.life >= 600) this.tip = null
+  }
+  /** 还能不能射中生物 */
+  protected get strikes(): boolean {
+    return true
+  }
+  /** 扎进方块的声音 */
+  protected thud(): void {
+    struck(this.pos, this.weapon?.item === 'minecraft:crossbow')
+  }
+
   /** 原版 updateRotation：朝向慢慢转到速度方向（每 tick 走 20%） */
   private updateRotation(): void {
     const v = this.velocity
@@ -210,7 +227,7 @@ export class Arrow {
     let best: { target: ArrowTarget; at: Vec3 } | null = null
     let bestT = Infinity
     for (const t of world.targets()) {
-      if ((t === this.owner && !this.leftOwner) || this.pierced.has(t)) continue
+      if ((!this.leftOwner && this.owner && (t === this.owner || (!!t.ride && t.ride === this.owner.ride))) || this.pierced.has(t)) continue
       const h = t.width / 2 + 0.3
       const box = t.box?.inflate(0.3, 0.3, 0.3) ?? new AABB(t.pos.x - h, t.pos.y - 0.3, t.pos.z - h, t.pos.x + h, t.pos.y + t.height + 0.3, t.pos.z + h)
       const k = boxContains(box, from) ? 0 : segmentBox(from, dx, dy, dz, box)
@@ -222,7 +239,7 @@ export class Arrow {
     return best
   }
 
-  private hitTarget(t: ArrowTarget): void {
+  protected hitTarget(t: ArrowTarget): void {
     if (this.pierce > 0) {
       if (this.pierced.size > this.pierce) {
         this.removed = true
@@ -253,13 +270,13 @@ export class Arrow {
 
   /** v19：附魔的条件看这些 */
   context(victim: string | undefined): EnchantContext {
-    return { damage: 'arrow', direct: false, victim, attacker: this.fromPlayer ? 'player' : undefined, directAttacker: 'arrow' }
+    return { damage: this.damageType, direct: false, victim, attacker: this.fromPlayer ? 'player' : undefined, directAttacker: this.damageType }
   }
 
   /** 原版 onHitBlock：往回退 0.05 格（按速度的符号），速度清零，插进去，抖 7 tick */
   private hitBlock(x: number, y: number, z: number, state: number, world?: ArrowWorld): void {
     world?.onHitBlock?.(this, x, y, z, state)
-    struck(this.pos, this.weapon?.item === 'minecraft:crossbow')
+    this.thud()
     const v = this.velocity
     // 原版 scale(0.05F)：float 的 0.05
     const k = Math.fround(0.05)
@@ -286,7 +303,7 @@ export class Arrow {
 }
 
 /** 原版 Projectile.lerpRotation：角度差先绕到 ±180 以内，再插值 */
-function lerpRot(t: number, from: number, to: number): number {
+export function lerpRot(t: number, from: number, to: number): number {
   while (to - from < -180) from -= 360
   while (to - from >= 180) from += 360
   return from + (to - from) * t

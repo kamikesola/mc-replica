@@ -5,7 +5,8 @@ import { Crystal, CRYSTAL_SIZE, type CrystalSave } from '../entity/dragon/crysta
 import { Dragon, DRAGON_SIZE, type DragonPart, type DragonSave, type DragonWorld, type Touched } from '../entity/dragon/dragon'
 import { DragonFight, type FightSave, type FightWorld, type GateSave } from '../entity/dragon/fight'
 import { explosionHit } from '../entity/explosion'
-import { type EntityManager, rayBox } from '../entity'
+import type { EntityManager } from '../entity'
+import { rayBox } from '../entity/clip'
 import { visibility, type MobPlayer } from '../entity/mob'
 import type { Arrow, ArrowTarget } from '../entity/arrow'
 import { EffectCloud, type Drenched } from '../entity/splash'
@@ -344,7 +345,7 @@ export class Dragons {
         // 扔什么都行，一点伤害没有的雪球也算
         hurtByThrown: (b: ThrownItem) => void (b.kind !== 'dragon_fireball' && this.hitCrystal(o, { byPlayer: !!b.owner }))
       })
-    else t = Object.assign(what, { width: o.width, height: o.height, kind: 'ender_dragon', part: o, hurtByArrow: (n: number, a: Arrow) => o.hurt('arrow', n, { byPlayer: a.fromPlayer }) })
+    else t = Object.assign(what, { width: o.width, height: o.height, kind: 'ender_dragon', part: o, hurtByArrow: (n: number, a: Arrow) => o.hurt(a.damageType, n, { byPlayer: a.fromPlayer }) })
     this.cached.set(o, t)
     return t
   }

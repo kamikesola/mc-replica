@@ -39,6 +39,7 @@ export function soundIds(): string[] {
   for (const x of ['quick_charge_1', 'quick_charge_2', 'quick_charge_3', 'loading_start', 'loading_middle', 'loading_end', 'shoot', 'hit']) out.add(`item.crossbow.${x}`)
   for (const x of ['throw', 'retrieve', 'splash']) out.add(`entity.fishing_bobber.${x}`)
   for (const x of ['piglin', 'piglin_brute', 'hoglin']) out.add(`entity.${x}.converted_to_zombified`)
+  for (const n of [1, 2, 3]) out.add(`item.trident.riptide_${n}`)
   for (const b of ['nether_wastes', 'crimson_forest', 'warped_forest', 'soul_sand_valley', 'basalt_deltas']) for (const x of ['loop', 'mood']) out.add(`ambient.${b}.${x}`)
   return [...out].filter((s) => !s.endsWith('.')).sort()
 }

@@ -133,6 +133,8 @@ export function clipAxis(axis: 0 | 1 | 2, bb: AABB, boxes: readonly AABB[], d: n
 
 /** 按原版顺序（y，然后 x / z 里位移小的先走）裁剪整个位移。对应 Entity.collideWithShapes */
 export function collideWithShapes(m: Vec3, bb: AABB, boxes: readonly AABB[]): Vec3 {
+  // 附近什么都没有：原样走（原版也是；不然小于 1e-7 的一点点会被当成撞到了东西）
+  if (!boxes.length) return { ...m }
   let { x, y, z } = m
   if (y !== 0) {
     y = clipAxis(1, bb, boxes, y)

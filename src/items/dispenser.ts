@@ -1,7 +1,7 @@
 import type { Vec3 } from '../control/physics'
 import { ignitable } from '../terrain/fire'
 import { isRail, isSlope, shapeOf } from '../terrain/rails'
-import { BlockType, NAME_BY_STATE, parseState, propOf, withState } from '../terrain/blocks'
+import { BlockType, FLUIDS, FluidKind, NAME_BY_STATE, parseState, propOf, withState } from '../terrain/blocks'
 import { isBox } from './shulkerBox'
 import { DIR_NAMES, DIR_VEC, Dir, opposite } from '../terrain/placement'
 import { armorSlotOf } from './armor'
@@ -10,7 +10,8 @@ import type { BlockEntity } from './containers'
 import { ItemEntity } from './entities'
 import { damageOnAttack } from './tools'
 import { addItem, type ContainerView } from './hopper'
-import { sameItem, withCount } from './inventory'
+import { isBoatKind } from '../entity/boat'
+import { forOffhand, sameItem, withCount } from './inventory'
 import { maxStack, type ItemStack } from './items'
 import { potionOf, WATER } from './potions'
 
@@ -25,7 +26,8 @@ import { potionOf, WATER } from './potions'
  * 吐东西的速度、箭的散布、每种桶对着 18 种方块会怎样，都和原版服务端对照过（tests/fixtures/machines22.json 的 disp）。
  * v25：矿车放到前面（或者前面下方）的铁轨上
  * v26：喷溅药水、滞留药水、药箭射出去；水瓶把前面的泥土变成泥巴
- * 还没做的：烟花、船、给蜂巢装蜜、造铁傀儡——这些现在都吐在地上。
+ * v38：船放到前面的水上；盾牌给前面的人拿上
+ * 还没做的：给蜂巢装蜜、造铁傀儡——这些现在都吐在地上。
  */
 
 export interface DispenseRandom {
@@ -53,8 +55,8 @@ export interface DispenseWorld {
   equip(x: number, y: number, z: number, st: ItemStack): boolean
   /** 刷怪蛋；不认识的返回 false */
   spawnEgg(item: string, x: number, y: number, z: number): boolean
-  /** 放一辆矿车（v25） */
-  cart(kind: string, x: number, y: number, z: number): void
+  /** 放一辆矿车（v25）、一条船（v38，yaw 是朝向） */
+  vehicle(kind: string, x: number, y: number, z: number, yaw?: number): void
   /** 这一格的方块被水冲掉了，掉东西 */
   washed(x: number, y: number, z: number, s: number): void
   container(x: number, y: number, z: number): ContainerView | null
@@ -243,7 +245,7 @@ export function dispense(w: DispenseWorld, be: BlockEntity, x: number, y: number
     return one
   }
   if (name === 'shears') return w.shear(fx, fy, fz) ? wear() : null
-  if (armorSlotOf(st.item) >= 0) {
+  if (armorSlotOf(st.item) >= 0 || forOffhand(st.item)) {
     if (!w.equip(fx, fy, fz, one)) return spitOut()
     use()
     return one
@@ -257,7 +259,16 @@ export function dispense(w: DispenseWorld, be: BlockEntity, x: number, y: number
     else if (/^minecraft:(cave_|void_)?air$/.test(NAME_BY_STATE[front]) && isRail(under)) up = d === Dir.down || !slope(under) ? -0.9 : -0.4
     else return spitOut()
     use()
-    w.cart(name, x + 0.5 + dx * 1.125, fy + up, z + 0.5 + dz * 1.125)
+    w.vehicle(name, x + 0.5 + dx * 1.125, fy + up, z + 0.5 + dz * 1.125)
+    return one
+  }
+  if (isBoatKind(name)) {
+    // 前面是水：放在水面上；前面是空气、下面是水：放在这一层（原版 BoatDispenseItemBehavior）
+    const wet = (s: number | null) => s !== null && FLUIDS[s].kind === FluidKind.water
+    const up = wet(front) ? 1 : /^minecraft:(cave_|void_)?air$/.test(NAME_BY_STATE[front]) && wet(w.get(fx, fy - 1, fz)) ? 0 : null
+    if (up === null) return spitOut()
+    use()
+    w.vehicle(name, x + 0.5 + dx * 1.25, y + 0.5 + dy * 1.125 + up, z + 0.5 + dz * 1.25, dx > 0 ? 270 : dx < 0 ? 90 : dz < 0 ? 180 : dz > 0 ? 0 : 270)
     return one
   }
   if (name.endsWith('_spawn_egg')) {

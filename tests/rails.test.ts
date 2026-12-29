@@ -235,7 +235,7 @@ test('发射器放矿车：前面是铁轨、前面下方是铁轨；都没有�
     const w = flat({ ...cells, '0,0,0': 'dispenser[facing=east]' })
     const out: (string | number)[] = []
     const be = { kind: 'chest' as const, items: [{ item: `minecraft:${item}`, count: 2 }] }
-    const dw = { get: w.get, random: new LegacyRandomSource(1n), item: () => void out.push('吐'), cart: (k: string, x: number, y: number, z: number) => void out.push(k, x, y, z) } as unknown as DispenseWorld
+    const dw = { get: w.get, random: new LegacyRandomSource(1n), item: () => void out.push('吐'), vehicle: (k: string, x: number, y: number, z: number) => void out.push(k, x, y, z) } as unknown as DispenseWorld
     dispense(dw, be, 0, 0, 0, w.get(0, 0, 0))
     assert.equal(be.items[0].count, 1)
     return out

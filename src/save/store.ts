@@ -1,4 +1,4 @@
-import type { CartSave } from '../entity/cart'
+import type { RideSave } from '../entity/fleet'
 import type { MobSave } from '../entity/mob'
 import type { VitalsSave } from '../player/vitals'
 import type { XpSave } from '../player/xp'
@@ -111,7 +111,7 @@ export interface ChunkEdits {
    */
   strays?: MobSave[]
   /** 矿车（v25） */
-  carts?: CartSave[]
+  carts?: RideSave[]
 }
 
 export interface SaveStore {

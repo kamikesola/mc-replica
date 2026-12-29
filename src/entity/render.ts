@@ -891,7 +891,8 @@ export class ArrowRenderer {
     })
   }
 
-  update(arrows: Arrow[], t: number, lightmap: Uint8Array): void {
+  update(all: Arrow[], t: number, lightmap: Uint8Array): void {
+    const arrows = all.filter((a) => a.damageType === 'arrow') // v38：三叉戟另外画，见 gearRender.ts
     const alive = new Set(arrows)
     for (const [a, g] of this.meshes) {
       if (alive.has(a)) continue

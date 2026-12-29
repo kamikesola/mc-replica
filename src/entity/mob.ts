@@ -2,7 +2,7 @@ import { wobble } from '../sound/bus'
 import { broke } from '../sound/blocks'
 import { idleCall, MobNoise } from '../sound/mobs'
 import Player from '../player'
-import type { Minecart } from './cart'
+import type { Vehicle } from './vehicle'
 import { attributeValue } from '../items/enchant'
 import type { ItemStack } from '../items/items'
 import type { ItemEntity } from '../items/entities'
@@ -121,6 +121,8 @@ export interface MobPlayer {
   z: number
   eyeY: number
   held: string | null
+  /** v38：副手 */
+  off?: string | null
   alive: boolean
   /** 怪物会不会打他（原版 TargetingConditions：活着、不是创造 / 旁观模式） */
   targetable?: boolean
@@ -353,8 +355,8 @@ export class Mob {
     return this.body.pos
   }
 
-  /** 坐在哪辆矿车上（v25）；位置由车定，见 EntityManager.seatRiders */
-  riding: Minecart | null = null
+  /** 坐在哪（v25 矿车，v38 船）；位置由车船定，见 fleet.ts */
+  riding: Vehicle | null = null
   /** 刚下车：还要多少 tick 才会再被捎上（原版 boardingCooldown） */
   boardingCooldown = 0
 
@@ -453,7 +455,8 @@ export class Mob {
     } else this.mate = world.love?.mate(this) ?? null
     // 3. 被诱惑：10 格内的玩家手上拿着爱吃的
     const food = this.type.food ?? []
-    const temptedBy = p && p.alive && p.held && (food.includes(p.held) || (this.kind === 'pig' && p.held === 'minecraft:carrot_on_a_stick')) && dist2(b.pos, p) < 100 ? p : null
+    const tasty = (item: string | null | undefined) => !!item && (food.includes(item) || (this.kind === 'pig' && item === 'minecraft:carrot_on_a_stick'))
+    const temptedBy = p && p.alive && (tasty(p.held) || tasty(p.off)) && dist2(b.pos, p) < 100 ? p : null
 
     let want: Goal = null
     if (panic) want = 'panic'

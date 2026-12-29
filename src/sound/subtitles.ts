@@ -12,6 +12,15 @@ export type MobNames = Record<string, string>
 const MORE: MobNames = { ender_dragon: '末影龙' }
 
 const WORDS: [RegExp, string][] = [
+  // v38
+  [/boat\.paddle/, '划船'],
+  [/shield\.block/, '盾牌挡住了'],
+  [/shield\.break/, '盾牌被打掉了'],
+  [/trident\.thunder/, '三叉戟引来了雷'],
+  [/trident\.riptide/, '三叉戟冲了出去'],
+  [/trident\.return/, '三叉戟飞回来了'],
+  [/trident\.throw/, '扔出三叉戟'],
+  [/trident\.hit/, '三叉戟扎中了'],
   [/^block\..*\.(break|shatter)$/, '方块碎了'],
   [/^block\..*\.place$/, '放下方块'],
   [/^block\..*\.hit$/, '正在挖方块'],

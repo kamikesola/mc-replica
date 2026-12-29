@@ -56,6 +56,16 @@ const flap = (t: Tape, hi: number, dur: number): void => {
 
 /** 从上往下找，第一个对得上的 */
 export const THINGS: [RegExp, seconds: number, make: Make, variants?: number][] = [
+  // v38：船、盾牌、三叉戟
+  [/boat\.paddle_water/, 0.5, (t) => { t.hiss({ dur: 0.34, lo: 260, hi: [[0, 900], [0.3, 3400], [1, 700]], attack: 0.05, fall: 2, gain: 0.7 }); bubbles(t, 0.28, 9, 380, 1300, 0.45); m('wood', 0.4, 0.2)(t) }, 4],
+  [/boat\.paddle_land/, 0.4, (t) => { m('wood', 0.8, 0.3)(t); t.grains({ t: 0.03, dur: 0.24, n: 34, lo: 500, hi: 3200, each: 0.012, gain: 0.7, fall: 1.6 }) }, 3],
+  [/shield\.block/, 0.35, (t) => { m('wood', 1.2, 0.35)(t); t.hiss({ dur: 0.07, lo: 90, hi: 1100, fall: 2.5, gain: 1.4 }); t.ring({ t: 0.004, f: t.near(410, 0.04), partials: [1, 2.6, 4.1], decay: 0.09, gain: 0.5 }) }, 4],
+  [/trident\.throw/, 0.4, (t) => { whoosh(t, 420, 3600, 0.3); t.ring({ t: 0.02, f: t.near(620, 0.03), partials: [1, 2.4, 3.9], decay: 0.16, gain: 0.35 }) }, 2],
+  [/trident\.hit_ground/, 0.6, (t) => { m('metal', 0.9, 0.4)(t); t.hiss({ dur: 0.06, lo: 90, hi: 1500, fall: 2.4, gain: 1.2 }); t.ring({ f: t.near(300, 0.03), partials: [1, 2.7, 5.1], decay: 0.34, gain: 0.45 }) }, 3],
+  [/trident\.hit$/, 0.4, (t) => { t.hiss({ dur: 0.1, lo: 70, hi: 1300, fall: 2.4, gain: 1.4 }); t.ring({ f: t.near(520, 0.04), partials: [1, 2.3, 3.8], decay: 0.14, gain: 0.5 }) }, 3],
+  [/trident\.return/, 0.9, (t) => { for (let i = 0; i < 4; i++) bell(t, i * 0.09, 520 * [1, 1.19, 1.5, 1.78][i], 0.45, 0.4); whoosh(t, 700, 4200, 0.7, 0, 0.4) }, 2],
+  [/trident\.riptide/, 1.2, (t) => { splash(t, 0.8); whoosh(t, 240, 2600, 1, 0, 1.1); bubbles(t, 0.9, 22, 300, 1500, 0.5) }, 2],
+  [/trident\.thunder/, 2.4, (t) => { explosion(t, 1.8, 2600); t.ring({ f: 180, partials: [1, 2.7, 4.4], decay: 1.1, gain: 0.5 }) }],
   // 开关
   [/^block\.(iron|copper)_(door|trapdoor)\.(open|close)/, 0.7, (t) => { creak(t, 90, 140, 0.25, true); m('metal', 1, 0.4)(t); t.hiss({ t: 0.2, dur: 0.12, lo: 80, hi: 1400, gain: 1.2 }) }, 2],
   [/_(door|trapdoor)\.open/, 0.55, (t) => { creak(t, 48, 92, 0.3, false); t.hiss({ dur: 0.05, lo: 100, hi: 1200, gain: 0.7 }) }, 3],

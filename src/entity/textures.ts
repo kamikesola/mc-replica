@@ -1,3 +1,4 @@
+import { isGearTexture, paintGear } from './gearArt'
 import { cubeFaces, type Cube, type ModelDef } from './models'
 
 /**
@@ -5,7 +6,7 @@ import { cubeFaces, type Cube, type ModelDef } from './models'
  * 每个面填底色 + 一点杂色，脸上画眼睛、鼻子；有资源包时 render.ts 会用原版贴图盖掉它。
  */
 
-type RGB = [number, number, number]
+export type RGB = [number, number, number]
 
 const COLORS: Record<string, { base: RGB; parts?: Record<string, RGB> }> = {
   'entity/pig/pig': { base: [244, 182, 186] },
@@ -63,6 +64,12 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
   // v35：末影龙、末影水晶
   if (/^entity\/(enderdragon|end_crystal)\//.test(def.texture)) {
     paintEnd(def, img)
+    g.putImageData(img, 0, 0)
+    return canvas as HTMLCanvasElement
+  }
+  // v38：船、三叉戟、盾牌
+  if (isGearTexture(def.texture)) {
+    paintGear(def, (x, y, c, k = 1, a = 255) => x < w && y < h && img.data.set([Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k), a], (y * w + x) * 4), faceRects, noise)
     g.putImageData(img, 0, 0)
     return canvas as HTMLCanvasElement
   }

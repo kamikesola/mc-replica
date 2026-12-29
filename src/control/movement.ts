@@ -98,7 +98,7 @@ export function beginTick(p: Player, world: MoveWorld): void {
 export function moveTick(p: Player, input: MoveInput, world: MoveWorld): void {
   // ---- 2. 姿势：按着 Shift（且没在飞）就蹲下；站不起来（头顶只有 1.5 格）也保持蹲着
   const wantCrouch = input.sneak && !p.flying
-  if (p.gliding) p.pose = 'gliding'
+  if (p.gliding || p.spinTicks > 0) p.pose = 'gliding'
   else if (p.pose === 'gliding') {
     // v36：落地了：站得下就站起来，不行就蹲着，再不行先趴着
     const fits = (k: 'standing' | 'crouching') => !collides(p.pos, POSES[k].width, POSES[k].height, world.shape)
@@ -493,7 +493,7 @@ export function fluidFlow(world: Pick<MoveWorld, 'block'>, x: number, y: number,
 export function updateFluids(p: Player, world: MoveWorld, push = true): void {
   const b = p.body
   const bb = AABB.body(p.pos, b.width, b.height).deflate(0.001)
-  const pushed = push && !p.flying
+  const pushed = push && !p.flying && !p.afloat
   for (const [kind, scale] of [
     [FluidKind.water, 0.014],
     [FluidKind.lava, world.hot ? 0.007 : 0.0023333333333333335]
@@ -535,7 +535,7 @@ export function updateFluids(p: Player, world: MoveWorld, push = true): void {
       v.y += fy
       v.z += fz
     }
-    if (kind === FluidKind.water) p.waterHeight = depth
+    if (kind === FluidKind.water) p.waterHeight = p.afloat ? 0 : depth
     else p.lavaHeight = depth
   }
   // 眼睛在不在水下 / 岩浆里

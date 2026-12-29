@@ -331,9 +331,9 @@ function itemValue(component: string, st: ItemStack | null | undefined, x: numbe
   return v
 }
 
-export type Slot = 'mainhand' | 'feet' | 'legs' | 'chest' | 'head'
+export type Slot = 'mainhand' | 'offhand' | 'feet' | 'legs' | 'chest' | 'head'
 export type Equipment = Partial<Record<Slot, ItemStack | null>>
-const matches = (e: Enchantment, slot: Slot) => e.slots.some((s) => s === 'any' || s === slot || (s === 'hand' && slot === 'mainhand') || (s === 'armor' && slot !== 'mainhand'))
+const matches = (e: Enchantment, slot: Slot) => e.slots.some((s) => s === 'any' || s === slot || (s === 'hand' && slot.endsWith('hand')) || (s === 'armor' && !slot.endsWith('hand')))
 function* equipped(eq: Equipment): Iterable<[Enchantment, number, Slot, ItemStack]> {
   for (const [slot, st] of Object.entries(eq) as [Slot, ItemStack | null][]) for (const [e, level] of active(st)) if (matches(e, slot)) yield [e, level, slot, st!]
 }

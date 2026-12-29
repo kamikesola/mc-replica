@@ -33,7 +33,7 @@ export const bodyBox = (p: Vec3, { width, height }: MoverSize): AABB => {
   return new AABB(p.x - h, p.y, p.z - h, p.x + h, p.y + f32(height), p.z + h)
 }
 
-const nameAt = (w: MoverWorld, p: Vec3, dy: number) => NAME_BY_BLOCK[BLOCK_OF[w.block(Math.floor(p.x), Math.floor(p.y - dy), Math.floor(p.z))]]
+const nameAt = (w: Pick<MoverWorld, 'block'>, p: Vec3, dy: number) => NAME_BY_BLOCK[BLOCK_OF[w.block(Math.floor(p.x), Math.floor(p.y - dy), Math.floor(p.z))]]
 
 /** 大小；below：往下多远那一格算“脚下”（原版 getBlockPosBelowThatAffectsMyMovement：掉落物、经验球 0.999999，别的 0.500001） */
 export interface MoverSize {
@@ -61,11 +61,12 @@ export function moveEntity(e: Mover, size: MoverSize, w: MoverWorld, stuck: Vec3
 
 /**
  * 走 d 这么远，撞到东西停下，速度跟着变（原版 Entity.move 去掉卡在蜘蛛网里的部分）。
- * 自己走的时候 d 就是速度；被活塞推的时候（v24）d 是推多远，和速度没关系。step：能迈上多高（生物、玩家 0.6）
+ * 自己走的时候 d 就是速度；被活塞推的时候（v24）d 是推多远，和速度没关系。step：能迈上多高（生物、玩家 0.6）；
+ * solid：另外还有哪些挡路的（v38：船被生物、矿车、别的船挡住）
  */
-export function moveBy(e: Mover, size: MoverSize, w: MoverWorld, d: Vec3, step = 0): boolean {
+export function moveBy(e: Mover, size: MoverSize, w: MoverWorld, d: Vec3, step = 0, solid?: readonly AABB[]): boolean {
   const { pos: p, velocity: v } = e
-  const m = collide(bodyBox(p, size), d, w.shape, step, e.onGround)
+  const m = collide(bodyBox(p, size), d, w.shape, step, e.onGround, solid)
   // 被挡住、剩下的又太短（长度² ≤ 1e-7）就干脆不动，所以贴地滑到最后会一下停住
   const moved = m.x * m.x + m.y * m.y + m.z * m.z
   if (moved > 1e-7 || d.x * d.x + d.y * d.y + d.z * d.z - moved < 1e-7) {
@@ -85,20 +86,23 @@ export function moveBy(e: Mover, size: MoverSize, w: MoverWorld, d: Vec3, step =
     const back = under === 'minecraft:slime_block' ? 1 : /_bed$/.test(under) ? 0.66 : 0
     v.y = back && v.y < 0 ? -v.y * back * 0.8 : 0
   }
-  if (e.onGround && under === 'minecraft:slime_block') {
-    // 弹得很低的时候粘一下（原版 SlimeBlock.stepOn）
-    const y = Math.abs(v.y)
-    if (y < 0.1) {
-      v.x *= 0.4 + y * 0.2
-      v.z *= 0.4 + y * 0.2
-    }
-  }
+  sticky(e, w)
   // 灵魂沙、蜂蜜块上走得慢（原版 getBlockSpeedFactor）
   const at = (dy: number) => w.block(Math.floor(p.x), Math.floor(p.y - dy), Math.floor(p.z))
   const k = speedFactor(at(0), at(f32(size.below ?? 0.500001)))
   v.x *= k
   v.z *= k
   return hitX || hitZ
+}
+
+/** 踩在粘液块上、弹得很低的时候粘一下（原版 SlimeBlock.stepOn） */
+export function sticky(e: Mover, w: Pick<MoverWorld, 'block'>): void {
+  if (!e.onGround || nameAt(w, e.pos, 0.2) !== 'minecraft:slime_block') return
+  const v = e.velocity
+  const y = Math.abs(v.y)
+  if (y >= 0.1) return
+  v.x *= 0.4 + y * 0.2
+  v.z *= 0.4 + y * 0.2
 }
 
 /** 能被活塞推的（v24） */

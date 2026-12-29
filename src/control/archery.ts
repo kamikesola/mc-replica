@@ -3,7 +3,7 @@ import { Arrow } from '../entity/arrow'
 import { bowPower } from '../items/bow'
 import { chargeTicks, CROSSBOW_SPEED, pierceLevel, shotAngles } from '../items/crossbow'
 import { ammoUse, enchantLevel, projectileFire } from '../items/enchant'
-import { withCount } from '../items/inventory'
+import { OFFHAND, withCount } from '../items/inventory'
 import type { ItemStack } from '../items/items'
 import { TIPPED_ARROW } from '../items/potions'
 import { sound } from '../sound/bus'
@@ -20,9 +20,10 @@ export class Archery {
   constructor(private readonly me: Me) {}
 
 
-  /** 背包里第一组箭（原版 Player.getProjectile：先看手上，再从第 0 格往后找） */
+  /** 背包里第一组箭（原版 Player.getProjectile：先看副手、主手，再从第 0 格往后找） */
   arrowSlot(): number {
     const me = this.me
+    if (isArrow(me.inventory.offhand?.item)) return OFFHAND
     if (isArrow(me.inventory.slots[me.slot]?.item)) return me.slot
     return me.inventory.slots.findIndex((s) => isArrow(s?.item))
   }

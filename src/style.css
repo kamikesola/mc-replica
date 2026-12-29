@@ -310,7 +310,14 @@ canvas {
   background: rgba(0, 0, 0, 0.45);
   border-radius: 6px;
 }
-#hotbar .slot {
+#hotbarRow {
+  position: relative;
+}
+#offhandSlot.hidden {
+  display: none;
+}
+#hotbar .slot,
+#offhandSlot {
   position: relative;
   width: 44px;
   height: 44px;
@@ -319,8 +326,16 @@ canvas {
   display: grid;
   place-items: center;
 }
+/* v38：副手：有东西才显示，在物品栏左边 */
+#offhandSlot {
+  position: absolute;
+  right: calc(100% + 10px);
+  bottom: 4px;
+  background: rgba(0, 0, 0, 0.45);
+}
 /* v27：物品冷却（末影珍珠、紫颂果） */
-#hotbar .slot::after {
+#hotbar .slot::after,
+#offhandSlot::after {
   content: '';
   position: absolute;
   inset: auto 0 0 0;
@@ -331,7 +346,8 @@ canvas {
 #hotbar .slot.on {
   border-color: #fff;
 }
-#hotbar .slot img {
+#hotbar .slot img,
+#offhandSlot img {
   width: 32px;
   height: 32px;
   image-rendering: pixelated;
@@ -394,6 +410,7 @@ canvas {
 
 /* v10：物品数量、背包 */
 #hotbar .slot b,
+#offhandSlot b,
 #inventory .slot b {
   position: absolute;
   right: 3px;
@@ -458,7 +475,8 @@ canvas {
 #inventory .slot img:not([src]) {
   display: none;
 }
-#hotbar .slot img:not([src]) {
+#hotbar .slot img:not([src]),
+#offhandSlot img:not([src]) {
   visibility: hidden;
 }
 #invCursor {
@@ -507,6 +525,7 @@ canvas {
   inset: 10px;
 }
 #hotbar .slot i,
+#offhandSlot i,
 #inventory .slot i {
   position: absolute;
   left: 7px;

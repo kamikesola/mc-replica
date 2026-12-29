@@ -238,6 +238,28 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 传送门自己刷怪：`growth.ts` 把 `nether_portal` 算进随机刻 → `terrain.hooks.portalMob` → `Control.portalMob`，规则是 `portal.ts` 的 `portalSpawn`
 - 手里拿什么、加多少伤害：`types.ts` 的 `HOLDING`、`WEAPONS`；掉不掉：`heldDrop`
 
+### 船、盾牌、三叉戟（v38）
+
+```text
+entity/vehicle.ts     Vehicle：能坐的东西都有什么（riders、drop、strike…）；谁坐下去沉多少（sitting）
+entity/boat.ts        Boat：在水里、水下、地上、空中，浮多高、滑多远、桨怎么划            只看 BoatWorld
+entity/fleet.ts       Fleet：所有矿车和船。每 tick、谁坐在哪、按区块存取、打坏、下来站哪
+entity/trident.ts     Trident 继承 Arrow：打中弹回来、忠诚往回飞、激流推多快
+entity/crowd.ts       生物、玩家叠在一起互相推开
+control/vehicles.ts   玩家这边：放下、坐上去、划、下来、打坏                               只认 Me
+control/hands.ts      按住右键的事：吃、弓、弩、盾、三叉戟。先主手，没用处才副手
+control/guard.ts      Guard：挡不挡得住、掉多少耐久、被斧头打掉歇多久
+control/spear.ts      Spear：松手扔出去还是把人推出去，引雷，捡回来
+```
+
+- 加一种能坐的东西（v39 的马）：实现 `Vehicle`，人坐上去、下来、镜头、存档坐回去都不用改
+- `riders` 是一个名单，里面可以是 `Mob` 也可以是 `Player`，不假定只有一个玩家。第一个说了算；玩家坐上来排在第一个
+- 船的按键是 `boat.oars`，每 tick 由坐在第一个的人写进去。以后联机，这就是要发给服务器的东西
+- 坐在船上的动物跟着船存（`BoatSave.riders`），不跟着自己的区块存，不然读档会多一头
+- 副手是 `inventory.slots[36]`（`OFFHAND`）。`Hands.both()` 按主手、副手的顺序给；谁先用上就是谁
+- 伤害挡不挡得住，`Vitals.shield` 问 `Guard`。`Vitals` 不认识盾牌，只知道有人说“这下算了”
+- 第一人称的盾牌画在最前面一层很薄的深度里（`depthRange`），怪物贴到脸上也盖不住它
+
 ### 声音（v37）
 
 ```text
@@ -731,6 +753,8 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 | `tests/end34.test.ts` | 61 座要塞怎么拼、5 座的每一格、128 座在哪、6 个生成好的区块、370 种框架摆法、12 只末影之眼逐 tick、蠹虫叫醒哪几块（12 次）往哪钻（40 次）、出生平台、回去的门，和原版服务端对照；简化的末地（v34）。在哪、生成好的区块要有原版数据才跑 |
 | `tests/dragon35.test.ts` | 25 段飞行、30 条路、24 串挨打、8 次撞方块、10 次扇翅膀、8 个种子的折跃门顺序、20 座折跃门通到哪、复活的每一步，和原版服务端对照；一整场战斗，复活到一半停下（v35）。折跃门通到哪要有原版数据才跑 |
 | `tests/city36.test.ts` | 60 座末地城怎么拼、8 座的每一格、171 个地方有没有城，潜影贝贴哪一面、开壳、开火、导弹怎么拐，16 段滑翔，9 次烟花，25 个宝箱，和原版服务端对照；鞘翅的耐久和撞墙、区块没生成时停下、展示框、潜影盒、烟花的配方（v36）。每一格和有没有城要有原版数据才跑 |
+| `tests/boat38.test.ts` | 28 段船（漂、划、上岸、冰上、河里、沉下去），60 次下船站哪，17 种坐法，13 段三叉戟，4 次打中生物，96 次挡，40 次激流，15 次互相推开，和原版服务端对照（v38） |
+| `tests/hands38.test.ts` | 接到游戏里的那一层：副手、换手、先用哪只手、放船坐船划船、动物上船、打坏、存档、读档坐回去、盾被打掉、忠诚、引雷、发射器、mod（v38） |
 | `tests/sound37.test.ts` | 22 段路每一步响什么、多大声，和原版服务端对照；状态变了响哪一声，多久叫一次，周围的声音，远近，`sounds.json`，字幕；每个会响的名字都合得出来、不爆音（v37） |
 | `tests/dragons35.test.ts` | 接到游戏里的那一层：打水晶、放水晶、爆炸、龙息、准星、折跃门、存档、v34 的存档、原版的 `DragonFight`（v35）；`tests/dragonMods35.test.ts` 是 mod 里挖不动的方块 |
 | `tests/structures32.test.ts` | 手画的模板、mod 包里的 `.nbt`、让开要塞、还不会的不造、神坛贴着地面、生物只放一次、存档、`/place` |

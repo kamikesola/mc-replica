@@ -679,7 +679,7 @@ const shooter = (a: Arrow): Mob | undefined => (a.owner as { mob?: Mob } | null)
 
 /** 怪物作为箭的“射手”（射手自己不会被刚射出的箭射中） */
 const targets = new WeakMap<Mob, ReturnType<typeof mobTarget>>()
-export function mobTarget(m: Mob): { pos: Vec3; box: AABB; width: number; height: number; kind: string; mob: Mob; vitals: Vitals; hurtByArrow(d: number, a: Arrow): boolean | 'missed'; hurtByThrown(t: ThrownItem): void } {
+export function mobTarget(m: Mob): { pos: Vec3; box: AABB; width: number; height: number; kind: string; ride: object | null; mob: Mob; vitals: Vitals; hurtByArrow(d: number, a: Arrow): boolean | 'missed'; hurtByThrown(t: ThrownItem): void } {
   let t = targets.get(m)
   if (!t) {
     t = {
@@ -698,14 +698,17 @@ export function mobTarget(m: Mob): { pos: Vec3; box: AABB; width: number; height
       get height() {
         return m.body.body.height
       },
+      get ride() {
+        return m.riding
+      },
       hurtByArrow(d: number, a: Arrow): boolean | 'missed' {
         if (m.dead) return false
-        if (m.dodges) return m.hurtBy('arrow', d, { byPlayer: a.fromPlayer, byMob: shooter(a) }) ? 'missed' : false
+        if (m.dodges) return m.hurtBy(a.damageType, d, { byPlayer: a.fromPlayer, byMob: shooter(a) }) ? 'missed' : false
         const k = a.knockbackDir
         // v19：火矢先点着（没伤到再灭掉）；冲击：往箭飞的方向再推一下（原版 AbstractArrow.doKnockback）
         const fire = m.vitals.fireTicks
         if (a.burning) m.vitals.ignite(100)
-        if (!m.hurtBy('arrow', d, { from: { x: m.pos.x - k.x, z: m.pos.z - k.z }, by: a.ownerName ?? undefined, byPlayer: a.fromPlayer, byMob: shooter(a) })) {
+        if (!m.hurtBy(a.damageType, d, { from: { x: m.pos.x - k.x, z: m.pos.z - k.z }, by: a.ownerName ?? undefined, byPlayer: a.fromPlayer, byMob: shooter(a) })) {
           m.vitals.fireTicks = fire
           return false
         }

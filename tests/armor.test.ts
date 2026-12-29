@@ -79,7 +79,7 @@ test('盔甲掉耐久（原版 doHurtEquipment）：每件 max(1, floor(伤害 /
   assert.equal(damageAfterArmor(30, 20, 0), 24)
 })
 
-test('背包的盔甲格：只放得进对的部位、一格一件；Shift 点直接穿上 / 脱下；右键拿着穿上（和身上的交换）；存档 40 格，旧存档 36 格也能读', () => {
+test('背包的盔甲格：只放得进对的部位、一格一件；Shift 点直接穿上 / 脱下；右键拿着穿上（和身上的交换）；存档 41 格（36 + 4 + 副手），旧存档 36 格也能读', () => {
   const inv = new Inventory()
   // 点盔甲格
   assert.deepEqual(inv.clickArmor(3, { item: 'minecraft:iron_boots', count: 1 }), { item: 'minecraft:iron_boots', count: 1 }, '靴子放不进头')
@@ -102,7 +102,7 @@ test('背包的盔甲格：只放得进对的部位、一格一件；Shift 点�
   assert.ok(!inv.equipFromHand(5), '空格子')
   // 存档
   const saved = inv.toJSON()
-  assert.equal(saved.length, 40)
+  assert.equal(saved.length, 41) // v38：最后一个是副手
   const back = new Inventory()
   back.load(saved)
   assert.deepEqual(back.armor, inv.armor)

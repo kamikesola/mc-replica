@@ -1,5 +1,5 @@
 import { sound } from '../sound/bus'
-import { rayBox } from '../entity'
+import { rayBox } from '../entity/clip'
 import type { ArrowTarget } from '../entity/arrow'
 import { ItemFrame, type FrameSave } from '../entity/itemFrame'
 import type { ThrownTarget } from '../entity/thrown'

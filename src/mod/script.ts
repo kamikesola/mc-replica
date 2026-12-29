@@ -23,7 +23,8 @@
  *   mc.on('glide', ...)、mc.on('itemFrame', ...)      鞘翅要张开；展示框挂、放、转、打：e.action（v36）
  *   mc.on('sound', ...)                              要响一声了：e.id、e.volume、e.pitch 能改，cancel 就不响（v37）
  *   mc.on('splash', ...)                             喷溅药水、滞留药水砸碎：e.item.potion 是哪种，cancel 就什么都没有（v26）
- *   mc.on('useCart', ...)                            右键矿车，坐上去、打开箱子之前：cancel 就不做（v25）
+ *   mc.on('useCart', ...)                            右键矿车、船（v38），坐上去、打开箱子之前：cancel 就不做（v25）
+ *   mc.on('board', ...)、mc.on('shield', ...)、mc.on('trident', ...)   船要捎上一只生物；盾牌要挡住一下；三叉戟要扔出去（e.riptide：是激流）；cancel 就不做（v38）
  *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）；刷怪笼刷的 e.spawner 是笼子的位置（v29）
  *   mc.on('convert', ...)                            一种生物要变成另一种（猪被雷劈成僵尸猪灵）：e.from、e.to、e.x / y / z，cancel 就不变（v30）
  *   mc.on('barter', ...)                             猪灵看完金锭，要扔东西回来了：e.x / y / z、e.items（能改），cancel 就什么都没有（v31）
@@ -35,8 +36,8 @@
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.onSignal('mymod:lamp', (e) => ...)            这种方块收到的红石信号变了：e.power 是 0..15（v23）
  *   mc.command('grow', (args, ctx) => '回复', { usage, description })   v29 起也能返回 Promise（等 Worker 的结果）
- *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / playSound（v37）/ summon（v21 起能放 'tnt'；v27 能写史莱姆多大、末影人拿着什么）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ splashPotion（v26）/ dimension（v28）/ getSpawner / setSpawner / findStructure（v29）/ getMobs / shootFireball（v30）
- *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / effects / addEffect / removeEffect / clearEffects（v26）/ heal / consumeHeld / teleport / changeDimension（v28）/ message ...
+ *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / playSound（v37）/ summon（v21 起能放 'tnt'；v27 能写史莱姆多大、末影人拿着什么）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ getBoats（v38）/ splashPotion（v26）/ dimension（v28）/ getSpawner / setSpawner / findStructure（v29）/ getMobs / shootFireball（v30）
+ *   mc.player.x / y / z / health / food / level / heldItem / offhandItem（v38）/ give / giveXp / giveLevels / enchantHeld / effects / addEffect / removeEffect / clearEffects（v26）/ heal / consumeHeld / teleport / changeDimension（v28）/ message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
  * 这里不防恶意脚本，只防写错：事件里抛错不会让游戏停下，在聊天栏报一次、记在 mod 列表里，别的照常。
@@ -77,6 +78,8 @@ export interface PlayerHandle {
   setVelocity(x: number, y: number, z: number): void
   /** 手上的东西（快捷栏选中的那一格），没有就是 null */
   readonly held: ItemStack | null
+  /** v38：副手 */
+  readonly offhand?: ItemStack | null
   setHealth(h: number): void
   /** 生存模式：手上的东西少 n 个（创造模式不少，和原版一样） */
   consumeHeld(n: number): void
@@ -129,7 +132,7 @@ export interface MobHandle {
   remove(): void
 }
 
-/** 一辆矿车（v25）：读到的都是现在的；车没了以后 removed 是 true，再推也没用 */
+/** 一辆矿车（v25）、一条船（v38）：读到的都是现在的；车没了以后 removed 是 true，再推也没用 */
 export interface CartHandle {
   readonly type: string
   readonly x: number
@@ -140,6 +143,8 @@ export interface CartHandle {
   readonly vz: number
   /** 谁坐在上面：'minecraft:player'、'minecraft:cow'……，空着是 null */
   readonly rider: string | null
+  /** v38：上面坐着的所有人，第一个说了算 */
+  readonly riders: string[]
   readonly removed: boolean
   /** 速度，格 / tick；铁轨上走不过 0.4 */
   setVelocity(x: number, y: number, z: number): void
@@ -202,8 +207,8 @@ export interface GameBridge {
   signalAt(x: number, y: number, z: number): number
   /** v23：这种方块的信号变了要告诉 ScriptHost.signal */
   listenSignal(block: number): void
-  /** v25：这一点周围的矿车，近的在前 */
-  carts(x: number, y: number, z: number, radius: number): CartHandle[]
+  /** v25：这一点周围的矿车，近的在前；boats（v38）：要的是船 */
+  carts(x: number, y: number, z: number, radius: number, boats?: boolean): CartHandle[]
   /** v22：往容器里塞，返回塞不下几个 */
   insert(x: number, y: number, z: number, stack: ItemStack): number
   /** 游戏规则（randomTickSpeed 以外的） */
@@ -286,6 +291,12 @@ interface EventFields {
   portal: Cancellable & { x: number; y: number; z: number; axis: 'x' | 'z'; width: number; height: number }
   dimension: Cancellable & { entity: string; from: Dimension; to: Dimension }
   useCart: Cancellable & { cart: { type: string; x: number; y: number; z: number }; item: ItemInfo | null }
+  /** v38：船要捎上一只生物 */
+  board: Cancellable & { vehicle: { type: string; x: number; y: number; z: number }; entity: string }
+  /** v38：举着的盾要挡住一下：damage 是多少伤害、type 是哪种、attacker 是谁；cancel 就是没挡住 */
+  shield: Cancellable & { damage: number; type: string; attacker: string | null }
+  /** v38：三叉戟要扔出去、或者要把人推出去（riptide）了 */
+  trident: Cancellable & { item: ItemInfo | null; riptide: boolean }
   lightning: Cancellable & { x: number; y: number; z: number }
   dispense: Cancellable & { x: number; y: number; z: number; face: Face; block: BlockInfo; item: ItemInfo; consume: number }
   piston: Cancellable & { x: number; y: number; z: number; face: Face; extending: boolean; blocks: (BlockInfo & { x: number; y: number; z: number })[] }
@@ -298,7 +309,7 @@ export type ScriptEvents = { [K in EventName]: EventFields[K] & { player: Script
 type Payload<K extends EventName> = Omit<EventFields[K], 'cancelled' | 'cancel'> & { player?: boolean }
 
 /** 只有玩家会做的 */
-const BY_PLAYER = new Set<EventName>(['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal'])
+const BY_PLAYER = new Set<EventName>(['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident'])
 /** 是不是玩家做的：游戏这边说了算；没说的看是哪种事件、写的是谁 */
 function byPlayer(name: EventName, p: { player?: boolean; entity?: string; by?: string | null; byPlayer?: boolean }): boolean {
   return p.player ?? (BY_PLAYER.has(name) || p.byPlayer === true || p.entity === 'minecraft:player' || p.by === 'minecraft:player')
@@ -316,7 +327,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
+const EVENTS: EventName[] = ['sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
 
 // ---------------------------------------------------------------- 工具
 
@@ -975,6 +986,10 @@ export class ScriptHost {
       getCarts(x: number, y: number, z: number, radius = 1): CartHandle[] {
         return g.carts(num(x, 'x'), num(y, 'y'), num(z, 'z'), Math.max(0, num(radius, '半径')))
       },
+      // v38
+      getBoats(x: number, y: number, z: number, radius = 1): CartHandle[] {
+        return g.carts(num(x, 'x'), num(y, 'y'), num(z, 'z'), Math.max(0, num(radius, '半径')), true)
+      },
       // v30
       getMobs(x: number, y: number, z: number, radius = 16): MobHandle[] {
         return g.mobs(num(x, 'x'), num(y, 'y'), num(z, 'z'), Math.max(0, num(radius, '半径')))
@@ -1091,6 +1106,10 @@ function playerApi(g: GameBridge) {
     },
     get heldItem(): ItemInfo | null {
       return itemInfo(g.player().held)
+    },
+    /** v38：副手拿着的 */
+    get offhandItem() {
+      return itemInfo(g.player().offhand ?? null)
     },
     give(item: string, count = 1) {
       giveMany(g, parseItem(item), Math.floor(num(count, '数量')))

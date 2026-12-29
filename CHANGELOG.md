@@ -2,6 +2,36 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v38 · 船、盾牌、三叉戟
+
+文章：[docs/articles/v38-船、盾牌、三叉戟.md](docs/articles/v38-船、盾牌、三叉戟.md) · 日志：[docs/notes/v38-notes.md](docs/notes/v38-notes.md)
+
+**新增**
+
+- 船（`src/entity/boat.ts`）：九种木头的船和竹筏，都有带箱子的，一共 20 种。能坐两个，动物碰到船会自己上来。冰上滑得很快
+- 盾牌（`src/control/guard.ts`）：右键举着，挡住前面来的。挡一下掉耐久，被斧头砍中要歇 5 秒
+- 三叉戟（`src/entity/trident.ts`、`src/control/spear.ts`）：扔出去、捅，忠诚、激流、引雷、穿刺都有用
+- 副手：背包里多一格，快捷栏左边看得见。按 F 主手副手对换
+- 生物和人挤在一起会互相推开（`src/entity/crowd.ts`）。以前怪物能走进人身子里
+- `/summon oak_boat`（别的船也行）；F3 多了船的数量；船、盾牌、三叉戟的声音
+- mod：事件 `board`、`shield`、`trident`；`mc.world.getBoats`；`mc.player.offhandItem`；`useCart` 右键船也会发
+- 和原版服务端对照：28 段船，13 段三叉戟，96 次挡，60 次下船，40 次激流，等等
+
+**改动**
+
+- **按键变了**：F 以前是飞，现在是换手。飞用双击空格
+- 矿车和船收在 `src/entity/fleet.ts` 和 `src/control/vehicles.ts`，吃东西、拉弓、举盾这些按住右键的事收在 `src/control/hands.ts`，不再写在 `control/index.ts` 里
+
+**已知问题**
+
+- 溺尸还没做，三叉戟只能从创造模式或者 `/give` 拿
+- 盾牌上不能印旗帜的图案
+- 气泡柱推不动船
+- 第一人称只画盾牌，手和别的东西还是不画
+- 副手拿着方块，第三人称看是一张平的图
+- 很多生物挤在一格里不会挤死
+- 放方块的时候不看那里有没有船和生物
+
 ## v37 · 声音
 
 文章：[docs/articles/v37-声音.md](docs/articles/v37-声音.md) · 日志：[docs/notes/v37-notes.md](docs/notes/v37-notes.md)

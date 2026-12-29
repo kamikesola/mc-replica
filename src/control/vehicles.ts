@@ -1,0 +1,369 @@
+import * as THREE from 'three'
+import type { Arrow, ArrowTarget } from '../entity/arrow'
+import { Boat, isBoatKind } from '../entity/boat'
+import { cartOnRail, isCartKind, Minecart, type CartBody } from '../entity/cart'
+import { clampTurn, leaveSpot, type RideWorld } from '../entity/fleet'
+import { explosionHit } from '../entity/explosion'
+import { Mob } from '../entity/mob'
+import type { ThrownItem } from '../entity/thrown'
+import { sitting, type Vehicle } from '../entity/vehicle'
+import { dropContents, ItemEntity } from '../items/entities'
+import type { CartHandle } from '../mod/script'
+import { POSES } from '../player'
+import type { LivingWorld } from '../player/living'
+import { BlockType, FLUIDS, FluidKind, NAME_BY_STATE } from '../terrain/blocks'
+import { isRail } from '../terrain/rails'
+import { isConductor } from '../terrain/redstone'
+import { fluidHeight, type MoveInput } from './movement'
+import type { Me } from './me'
+import { AABB, collides, noCollision, type ShapeFn, type Vec3 } from './physics'
+import { raycast } from './raycast'
+
+export interface VehiclesHost {
+  world: LivingWorld
+  readonly sneaking: boolean
+  readonly sleeping: boolean
+  input(): MoveInput
+  reach(): number
+  outline(s: number): boolean | number
+  /** 炸（TNT 矿车） */
+  explode(at: Vec3, power: number, spared?: (x: number, y: number, z: number) => boolean): void
+  /** 开箱子被猪灵看见了 */
+  annoy(): void
+  /** 压碎睡莲：掉东西 */
+  crush(x: number, y: number, z: number): void
+  say(text: string): void
+}
+
+/**
+ * 坐车坐船（v25 的矿车，v38 从 Control 里搬出来，加上船）：放下去、右键、坐着跟着走、按键怎么开、下来站哪。
+ * 车船自己怎么动在 entity/cart.ts、boat.ts，谁坐着、存档在 entity/fleet.ts
+ */
+export class Vehicles {
+  constructor(
+    private readonly me: Me,
+    private readonly h: VehiclesHost
+  ) {}
+
+  /** 坐在哪 */
+  riding: Vehicle | null = null
+  /** 准星对着的 */
+  target: Minecart | Boat | null = null
+  /** 打开箱子矿车、漏斗矿车、带箱子的船（UI） */
+  onOpen: ((v: Vehicle) => void) | null = null
+
+  /** 正在划船：两只手都占着，打不了也用不了东西（原版 LocalPlayer.isHandsBusy） */
+  get rowing(): boolean {
+    const b = this.riding
+    const o = b instanceof Boat ? b.oars : null
+    return !!o && (o.left || o.right || o.forward || o.back)
+  }
+
+  // ---------------------------------------------------------------- 给 fleet.ts 的世界
+
+  readonly world = (): RideWorld => {
+    const t = this.me.terrain
+    const p = this.me.player
+    return {
+      ...this.h.world,
+      minY: this.h.world.minY,
+      conductor: (x, y, z) => isConductor(t.getBlock(x, y, z) ?? BlockType.air),
+      touched: (x, y, z, s) => t.redstone.touched(x, y, z, s),
+      hopper: t.hopperWorld,
+      explode: (c, power) => {
+        // 点着的 TNT 矿车不炸铁轨，也不炸铁轨下面的方块（撞上、摔下来炸的没点着，照炸）
+        const track = (x: number, y: number, z: number) => isRail(t.getBlock(x, y, z))
+        this.h.explode(c.pos, power, c.fuse >= 0 ? (x, y, z) => track(x, y, z) || track(x, y + 1, z) : undefined)
+      },
+      broken: (v, item) => {
+        const at = { ...v.pos }
+        if (item) this.me.drops.push(new ItemEntity({ item: `minecraft:${v.kind}`, count: 1 }, at, { x: Math.random() * 0.2 - 0.1, y: 0.2, z: Math.random() * 0.2 - 0.1 }, 10))
+        for (const st of v.items) if (st) this.me.drops.push(...dropContents(at.x, at.y, at.z, st))
+        v.items.fill(null)
+      },
+      crush: (x, y, z) => this.h.crush(x, y, z),
+      mayBoard: (b, m) => {
+        const s = this.me.scripts
+        return !s?.listens('board') || !s.emit('board', { vehicle: { type: `minecraft:${b.kind}`, ...b.pos }, entity: `minecraft:${m.kind}` }).cancelled
+      },
+      player: (): CartBody | null =>
+        this.me.vitals.dead || this.h.sleeping ? null : { key: p, box: AABB.body(p.pos, p.body.width, p.body.height), pos: p.pos, velocity: p.velocity, rides: false, riding: !!this.riding },
+      ejectPlayer: () => this.leave()
+    }
+  }
+
+  // ---------------------------------------------------------------- 放下去
+
+  /** 手上是矿车、对着铁轨：放上去（原版 MinecartItem.useOn） */
+  placeCart(x: number, y: number, z: number): boolean {
+    const me = this.me
+    const kind = me.held?.item.replace('minecraft:', '')
+    const s = me.terrain.getBlock(x, y, z)
+    if (!kind || !isCartKind(kind) || !isRail(s)) return false
+    me.entities.carts.push(cartOnRail(kind, x, y, z, s))
+    if (me.mode === 'survival') me.inventory.take(me.slot, 1)
+    return true
+  }
+
+  /** 手上是船：放在看着的地方，水面也算（原版 BoatItem.use） */
+  placeBoat(): boolean {
+    const me = this.me
+    const kind = me.held?.item.replace('minecraft:', '') ?? ''
+    if (!isBoatKind(kind) || me.useDelay > 0) return false
+    const p = me.player.pos
+    const eye = { x: p.x, y: p.y + me.eye, z: p.z }
+    const d = new THREE.Vector3(0, 0, -1).applyQuaternion(me.head.quaternion)
+    const t = raycast(eye.x, eye.y, eye.z, d.x, d.y, d.z, this.h.reach(), (x, y, z) => {
+      const b = me.terrain.getBlock(x, y, z)
+      if (b === null || b === BlockType.air) return false
+      const wet = FLUIDS[b].kind === FluidKind.none ? 0 : fluidHeight(this.h.world, x, y, z, FLUIDS[b].kind)
+      const solid = /^minecraft:(water|lava)$/.test(NAME_BY_STATE[b]) ? false : this.h.outline(b)
+      return solid === true || Math.max(wet, Number(solid))
+    })
+    if (!t) return false
+    // 眼睛就在谁身体里：放不了
+    const inside = (b: AABB) => eye.x >= b.minX && eye.x <= b.maxX && eye.y >= b.minY && eye.y <= b.maxY && eye.z >= b.minZ && eye.z <= b.maxZ
+    if (me.entities.mobs.some((m) => !m.dead && inside(m.box)) || me.entities.fleet.all.some((v) => v !== this.riding && inside(v.box))) return false
+    const b = this.make(kind, eye.x + d.x * t.distance, eye.y + d.y * t.distance, eye.z + d.z * t.distance, 180 - (me.head.rotation.y * 180) / Math.PI)
+    if (!noCollision(b.box.deflate(1e-7), this.h.world.shape)) return false
+    me.entities.boats.push(b)
+    me.useDelay = 4
+    if (me.mode === 'survival') me.inventory.take(me.slot, 1)
+    return true
+  }
+  private make(kind: string, x: number, y: number, z: number, yaw: number): Boat {
+    const b = new Boat(kind, x, y, z)
+    b.yaw = b.prevYaw = Math.fround(yaw)
+    return b
+  }
+
+  /** /summon、发射器、mod 放一辆；不认识的返回 false */
+  spawn(kind: string, x: number, y: number, z: number, yaw = 0): boolean {
+    if (isCartKind(kind)) this.me.entities.carts.push(new Minecart(kind, x, y, z))
+    else if (isBoatKind(kind)) this.me.entities.boats.push(this.make(kind, x, y, z, yaw))
+    else return false
+    return true
+  }
+
+  // ---------------------------------------------------------------- 右键
+
+  /** 右键：坐上去；箱子、漏斗打开；熔炉矿车加煤、往前推 */
+  interact(v: Minecart | Boat): boolean {
+    const me = this.me
+    const s = me.scripts
+    if (s?.listens('useCart') && s.emit('useCart', { cart: { type: `minecraft:${v.kind}`, ...v.pos }, item: me.heldInfo() }).cancelled) return true
+    const mount = v instanceof Boat ? v.room : v.kind === 'minecart' && !v.rider
+    if (mount && !this.h.sneaking && !this.h.sleeping) {
+      this.ride(v)
+      return true
+    }
+    if (v.items.length) {
+      this.open(v)
+      return true
+    }
+    if (v instanceof Boat || v.kind !== 'furnace_minecart') return false
+    if (/^minecraft:(char)?coal$/.test(me.held?.item ?? '') && v.fuel + 3600 <= 32000) {
+      if (me.mode === 'survival') me.inventory.take(me.slot, 1)
+      v.fuel += 3600
+    }
+    const p = me.player.pos
+    if (v.fuel > 0) v.push = { x: v.pos.x - p.x, z: v.pos.z - p.z }
+    return true
+  }
+  private open(v: Vehicle): void {
+    this.onOpen?.(v)
+    if (v.kind !== 'hopper_minecart') this.h.annoy()
+  }
+  /** 坐在带箱子的船里按 E：开的是船上的箱子（原版 HasCustomInventoryScreen） */
+  openOwn(): boolean {
+    if (!(this.riding instanceof Boat) || !this.riding.items.length) return false
+    this.open(this.riding)
+    return true
+  }
+
+  // ---------------------------------------------------------------- 坐着
+
+  ride(v: Minecart | Boat): void {
+    this.leave()
+    const p = this.me.player
+    if (v instanceof Boat) v.riders.unshift(p) // 玩家总是坐前面，由他来划
+    else v.rider = p
+    this.riding = v
+    p.riding = true
+    p.flying = false
+    p.sprinting = false
+    p.pose = 'standing'
+    this.turning = 0
+    this.sit()
+    this.h.say(v instanceof Boat ? '按左 Shift 键下船' : '按左 Shift 键下车')
+  }
+
+  /** 下来；place 是 false 就留在原地（传送走的） */
+  leave(place = true): void {
+    const v = this.riding
+    if (!v) return
+    const p = this.me.player
+    this.riding = null
+    this.turning = 0
+    p.riding = p.afloat = false
+    if (v instanceof Minecart) v.steer = null
+    else if (v instanceof Boat) {
+      v.oars = null
+      v.rowing[0] = v.rowing[1] = false
+    }
+    v.drop(p)
+    p.velocity = { x: 0, y: 0, z: 0 }
+    if (!place) return
+    if (v.removed) p.pos = { ...p.pos, y: Math.max(p.pos.y, v.pos.y) }
+    else p.pos = leaveSpot(this.h.world, v, p.body.width, [POSES.standing.height, POSES.crouching.height], this.facing).at
+    const shape = this.h.world.shape
+    const bare: ShapeFn = (x, y, z) => shape(x, y, z)
+    if (collides(p.pos, POSES.standing.width, POSES.standing.height, bare)) p.pose = 'crouching'
+  }
+
+  /** 原版的 yRot：0 朝南，顺时针 */
+  private get facing(): number {
+    return 180 - (this.me.head.rotation.y * 180) / Math.PI
+  }
+
+  /** 跟着走（车船动完以后） */
+  sit(): void {
+    const v = this.riding
+    if (!v) return
+    const p = this.me.player
+    if (v.removed || !v.riders.includes(p) || this.me.vitals.dead) return this.leave()
+    p.pos = v.seat(sitting('player'), p)
+    p.velocity = { x: 0, y: 0, z: 0 }
+    p.afloat = v instanceof Boat && !v.under
+    if (!(v instanceof Boat)) return
+    this.look(this.turning)
+    this.turning = v.spin
+  }
+
+  /** 船转了多少还没转给头：两个 tick 之间一点一点转，画面不会一顿一顿 */
+  private turning = 0
+  frame(dt: number): void {
+    const v = this.riding
+    if (!(v instanceof Boat)) return
+    const part = this.turning * Math.min(1, dt / 0.05)
+    this.turning -= part
+    this.look(part)
+    this.me.head.rotation.y = ((180 - clampTurn(this.facing, v.yaw)) * Math.PI) / 180
+  }
+  private look(deg: number): void {
+    if (deg) this.me.head.rotation.y -= (deg * Math.PI) / 180
+  }
+
+  /** 方向键：停着的矿车慢慢推起来；船按左右转、按前后划 */
+  steer(): void {
+    const v = this.riding
+    if (!v) return
+    const { forward: f, left: l, yaw } = this.h.input()
+    if (v instanceof Boat) v.oars = v.riders[0] === this.me.player ? { left: l > 0, right: l < 0, forward: f > 0, back: f < 0 } : null
+    else if (v instanceof Minecart) {
+      const n = Math.max(1, Math.hypot(f, l))
+      v.steer = f || l ? { x: (-Math.sin(yaw) * f - Math.cos(yaw) * l) / n, z: (-Math.cos(yaw) * f + Math.sin(yaw) * l) / n } : null
+    }
+  }
+
+  /** 读档：存的时候坐着，等车船加载好了坐回去 */
+  rideBack = 0
+  sitBack(): void {
+    if (this.rideBack <= 0) return
+    this.rideBack--
+    if (this.riding) return
+    const p = this.me.player.pos
+    const d = (v: Vehicle) => (v.pos.x - p.x) ** 2 + (v.pos.y - p.y) ** 2 + (v.pos.z - p.z) ** 2
+    const near = this.me.entities.fleet.all.filter((v) => (v instanceof Boat ? v.riders.length < v.seats : v.kind === 'minecart' && !v.rider) && d(v) < 4).sort((a, b) => d(a) - d(b))[0]
+    if (!near) return
+    this.rideBack = 0
+    this.ride(near)
+  }
+
+  // ---------------------------------------------------------------- 打、射、炸
+
+  /** 箭、雪球能砸到的 */
+  targets(): ArrowTarget[] {
+    const e = this.me.entities
+    return e.fleet.all
+      .filter((v) => !v.removed && v !== this.riding)
+      .map((v) => {
+        const b = v.box
+        return {
+          pos: v.pos,
+          width: b.maxX - b.minX,
+          height: b.maxY - b.minY,
+          kind: v.kind,
+          hurtByArrow: (d: number, a: Arrow) => {
+            const { x, y, z } = a.velocity
+            e.hurtCart(v, d, a.burning ? { ignites: true, blast: x * x + y * y + z * z } : {})
+            return true
+          },
+          // 火焰弹烧，大火球 6 点（v30），别的只是晃一下
+          hurtByThrown: (t: ThrownItem) => e.hurtCart(v, t.kind === 'small_fireball' ? 5 : t.kind === 'fireball' ? 6 : 0, { ignites: t.isFire })
+        }
+      })
+  }
+
+  /** 炸到了：碎掉、推开；TNT 矿车会被引着 */
+  blast(center: Vec3, r: number): void {
+    const e = this.me.entities
+    for (const v of e.fleet.all) {
+      const b = v.box
+      const height = b.maxY - b.minY
+      const h = v.removed ? null : explosionHit(this.h.world.shape, center, r, v.pos, v.pos.y + height * 0.85, b.maxX - b.minX, height)
+      if (!h) continue
+      e.hurtCart(v, h.damage, { ignites: true })
+      v.velocity.x += h.push.x
+      v.velocity.y += h.push.y
+      v.velocity.z += h.push.z
+    }
+  }
+  /** 被雷劈 */
+  struck(box: AABB): void {
+    for (const v of this.me.entities.fleet.all) if (box.intersects(v.box)) this.me.entities.hurtCart(v, 5)
+  }
+
+  // ---------------------------------------------------------------- 给 mod 脚本的
+
+  handle(v: Minecart | Boat): CartHandle {
+    const riders = () => v.riders.map((r) => (r instanceof Mob ? `minecraft:${r.kind}` : 'minecraft:player'))
+    return Object.freeze({
+      type: `minecraft:${v.kind}`,
+      get x() {
+        return v.pos.x
+      },
+      get y() {
+        return v.pos.y
+      },
+      get z() {
+        return v.pos.z
+      },
+      get vx() {
+        return v.velocity.x
+      },
+      get vy() {
+        return v.velocity.y
+      },
+      get vz() {
+        return v.velocity.z
+      },
+      get rider() {
+        return riders()[0] ?? null
+      },
+      get riders() {
+        return riders()
+      },
+      get removed() {
+        return v.removed
+      },
+      setVelocity: (x: number, y: number, z: number) => {
+        if ([x, y, z].every(Number.isFinite)) v.velocity = { x, y, z }
+      },
+      eject: () => {
+        for (const who of [...v.riders]) if (who === this.me.player) this.leave()
+          else v.drop(who)
+      }
+    })
+  }
+}

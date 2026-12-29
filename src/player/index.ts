@@ -127,6 +127,10 @@ export default class Player {
   climbing = false
   /** 坐在矿车上（v25）：自己走不动，位置由车定（control/index.ts） */
   riding = false
+  /** v38：坐在船里：脚虽然比水面低，但是不算在水里（原版 updateInWaterStateAndDoWaterCurrentPushing） */
+  afloat = false
+  /** v38：激流：还要转多少 tick（原版 autoSpinAttackTicks；control/spear.ts） */
+  spinTicks = 0
   /** 走上多高的台阶不用跳（原版 step_height 属性；v27：末影人是 1） */
   stepHeight: number = PHYSICS.STEP_HEIGHT
   /** 固定的碰撞箱大小（测试里拿玩家的物理模拟原版的猪：宽 0.9 高 0.9 眼高 0.765） */
@@ -185,6 +189,7 @@ export default class Player {
   /** 状态描述（F3 用） */
   get state(): string {
     if (this.gliding) return '滑翔'
+    if (this.spinTicks > 0) return '激流'
     if (this.flying) return this.sprinting ? '飞行（疾跑）' : '飞行'
     const parts: string[] = []
     if (this.inWater) parts.push(this.underWater ? '水下' : '水中')

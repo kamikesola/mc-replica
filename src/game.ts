@@ -24,6 +24,7 @@ import { cloudColor, timeOfDay } from './sky/formulas'
 import { LightningRenderer, RainRenderer } from './weather/render'
 import { IdbStore, MemoryStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
+import { BoatRenderer, FirstPersonShield, TridentRenderer } from './entity/gearRender'
 import { ArrowRenderer, CartRenderer, ExplosionFx, FallingRenderer, HookRenderer, MobRenderer, OrbRenderer, PistonRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
 import { CityRenderer } from './entity/cityRender'
 import { DragonRenderer } from './entity/dragon/render'
@@ -230,6 +231,10 @@ const tnts = new TntRenderer(core.scene, terrain)
 const falling = new FallingRenderer(core.scene, terrain)
 // v25：矿车
 const carts = new CartRenderer(core.scene, terrain, mobs)
+// v38：船、扔出去的三叉戟、第一人称的盾牌
+const boats = new BoatRenderer(core.scene, terrain, mobs)
+const tridents = new TridentRenderer(core.scene, terrain, mobs)
+const shield = new FirstPersonShield(core.scene, terrain, mobs)
 // v24：活塞推着走的方块
 const pistons = new PistonRenderer(core.scene, terrain)
 const hook = new HookRenderer(core.scene, terrain)
@@ -283,6 +288,9 @@ const clock = new THREE.Clock()
   tnts.update(control.entities.tnts, control.partialTick, f.lightmap)
   falling.update(control.entities.falling, control.partialTick)
   carts.update(control.entities.carts, control.partialTick, f.lightmap)
+  boats.update(control.entities.boats, control.partialTick, f.lightmap)
+  tridents.update(control.entities.tridents, control.partialTick, f.lightmap)
+  shield.update(control, camera, dt, f.lightmap)
   pistons.update(control.partialTick)
   hook.update(control.angler.hook, control.partialTick, camera, f.lightmap, self.hand())
   puffs.update(dt * 20)

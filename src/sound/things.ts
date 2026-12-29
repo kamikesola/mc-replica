@@ -15,7 +15,7 @@ export const snapped = (at: At): void => sound('entity.item.break', at, 0.8, 0.8
 
 const EQUIP: [RegExp, string][] = [
   [/elytra$/, 'elytra'],
-  [/_head$|_skull$|carved_pumpkin$/, 'generic'],
+  [/_head$|_skull$|carved_pumpkin$|shield$/, 'generic'],
   [/^minecraft:(leather|chainmail|iron|golden|diamond|netherite|turtle)_/, '$']
 ]
 /** 穿上 */

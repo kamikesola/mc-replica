@@ -1,3 +1,6 @@
+import { BOAT_KINDS } from '../entity/boat'
+import { woodColor } from '../entity/gearArt'
+
 /**
  * 没有资源包时的物品图标（v19）：工具、武器、盔甲、书、锭和宝石，16 × 16 的像素画，自己画的。
  * 以前这些都是一个写着首字母的方块，附魔台、铁砧里全是字母，看不出是什么。
@@ -28,6 +31,13 @@ const SHAPES: Record<string, string[]> = {
   rocket: ['...........kkk..', '..........krrrk.', '.........krrwrk.', '........krrwwrk.', '.......kwwrrrk..', '......kwwwwrk...', '......krwwwk....', '.....krrrwk.....', '....kwrrrk......', '....kkwrk.......', '....s.kk........', '...s............', '..s.............', '.s..............', 's...............', '................'],
   frame: ['................', '.kkkkkkkkkkkkkk.', '.klllllllllllmk.', '.klkkkkkkkkkkmk.', '.klkcccccccckmk.', '.klkcccccccckmk.', '.klkcccccccckmk.', '.klkcccccccckmk.', '.klkcccccccckmk.', '.klkcccccccckmk.', '.klkcccccccckmk.', '.klkcccccccckmk.', '.klkkkkkkkkkkmk.', '.kmmmmmmmmmmmdk.', '.kkkkkkkkkkkkkk.', '................'],
   shulker_shell: ['................', '................', '....kkkkkkkk....', '..kkllllllmmkk..', '.kllllllllmmmmk.', '.klllmmmmmmmmdk.', '.kllmmmmmmmmmdk.', '.kllmmmmmmmmddk.', '.klmmmmmmmmmddk.', '.kmmkkkkkkkkddk.', '.kmk..kddk..kdk.', '.kk...kddk...kk.', '.......kk.......', '................', '................', '................'],
+  // v38：三叉戟、盾牌（i、j 是铁边）、船、带箱子的船、木筏（c、e、h 同装东西的矿车）
+  trident: ['................', '..........kk..k.', '.........klk.klk', '..........kllklk', '.......kk..kmlk.', '......klk.kmmk..', '.......kllmmkk..', '........kkmkllk.', '.......kldkkklk.', '......kldk...k..', '.....kldk.......', '....kldk........', '...kldk.........', '..kldk..........', '.kldk...........', '.kkk............'],
+  shield: ['................', '..kkkkkkkkkkkk..', '..kiiiiiiiiijk..', '..kilmmdlmmdjk..', '..kilmmdlmmdjk..', '..kilmmdlmmdjk..', '..kilmmiimmdjk..', '..kilmmijmmdjk..', '..kilmmdlmmdjk..', '..kilmmdlmmdjk..', '..kilmmdlmmdjk..', '..kjlmmdlmmdjk..', '...kjmmdlmmjk...', '....kjmdlmjk....', '.....kkjjkk.....', '.......kk.......'],
+  boat: ['................', '................', '...........k....', '..........kstk..', '.........kstk...', '.kk.....kstk.kk.', 'kllk...kstk.klmk', 'klllkkkstkkkllmk', 'kmlllllsllllmmdk', '.kmmmmstmmmmmdk.', '.kkmmstmmmmmdkk.', '..kdstddddddk...', '...ktkkkkkkk....', '..kstk..........', '..kkk...........', '................'],
+  chest_boat: ['................', '......eeeeee....', '.....ecccccce...', '.....ecchhcce...', '.....eeehheee...', '.kk..ecccccce.kk', 'kllk.eccccccekmk', 'klllkkkkkkkkkllk', 'kmllllllllllmmdk', '.kmmmmmmmmmmmdk.', '.kkmmmmmmmmmdkk.', '..kddddddddddk..', '...kkkkkkkkkk...', '................', '................', '................'],
+  raft: ['................', '................', '...........k....', '..........kstk..', '.........kstk...', '........kstk....', '.kkkkkkkstkkkkk.', 'kllmkllstlkllmk.', 'kllmklstmklllmk.', 'kmmdkstmdkmmmdk.', 'kddkkddddkkdddk.', '.kk..kkkk..kkk..', '....kk..........', '................', '................', '................'],
+  chest_raft: ['................', '.....eeeeee.....', '....ecccccce....', '....ecchhcce....', '....eeehheee....', '....ecccccce....', '.kkkeccccccekkk.', 'kllmkeeeeeekllmk', 'kllmkllmmkllllmk', 'kmmdkmmmdkmmmmdk', 'kddkkddddkkddddk', '.kk..kkkk..kkkk.', '................', '................', '................', '................'],
   // v35：末影水晶：玻璃框里一块亮的芯，下面是石头底座
   crystal: ['.......kk.......', '.....kkllkk.....', '...kkllllmmkk...', '..kllkkkkkkmdk..', '..kllkccwckmdk..', '..klkkcwwckkdk..', '..klkcwwcckmdk..', '..klkcwcccrmdk..', '..klkkccrrkkdk..', '..kmmkkkkkkddk..', '...kkmmmmddkk...', '.....kkmdkk.....', '....s..kk..t....', '...kssssttttk...', '...kstttttttk...', '....kkkkkkkk....'],
   lump: ['................', '................', '................', '......kkkk......', '....kkllmmkk....', '...kllllmmmmk...', '..klllmmmmmddk..', '..kllmmmkmmmdk..', '..klmmmmmmmddk..', '...kmmkmmmddk...', '...kmmmmmdddk...', '....kkddddkk....', '......kkkk......', '................', '................', '................'],
@@ -231,6 +241,10 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   zombie_head: ['skull', ['#78a85c', '#5c8c48', '#446a34', '#1e3416'], { w: '#101010', y: '#33502a' }],
   creeper_head: ['skull', ['#86d070', '#58a848', '#3c7c30', '#183c12'], { w: '#101010', y: '#101010' }],
   end_crystal: ['crystal', ['#f4ecff', '#d2bdf2', '#a58ccc', '#4e3a72'], { c: '#ee6fd0', w: '#ffffff', r: '#b83a9c', s: '#6a6870', t: '#46444c' }], // v35
+  // v38
+  trident: ['trident', ['#9fe6d2', '#4fa89a', '#2c6f6a', '#0d2b2c']],
+  shield: ['shield', ['#b08a58', '#8a6538', '#5f4424', '#2a2018'], { i: '#d0d0d4', j: '#8a8a90' }],
+  ...boats(),
   // v36
   elytra: ['elytra', ['#c4c0dc', '#9a96b6', '#6e6a8c', '#35324a']],
   firework_rocket: ['rocket', MATERIAL.iron, { k: '#4a1414', r: '#d0342c', w: '#f0ead8', s: '#b89a68' }],
@@ -254,6 +268,18 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   ink_sac: ['lump', ['#4c4c58', '#2a2a34', '#1a1a20', '#08080c']],
   gunpowder: ['lump', ['#8c8c8c', '#646464', '#484848', '#242424']],
   rotten_flesh: ['lump', ['#c07a50', '#98502e', '#5f6a34', '#3a2012']]
+}
+
+/** 船和木筏（v38）：每种木头一个颜色，和船身的贴图一样（entity/gearArt.ts） */
+function boats(): typeof SINGLE {
+  const out: typeof SINGLE = {}
+  for (const kind of BOAT_KINDS) {
+    const rgb = woodColor(kind.replace(/_(chest_)?(boat|raft)$/, ''))
+    const css = (k: number) => `rgb(${rgb.map((v) => Math.min(255, Math.round(v * k))).join()})`
+    const shape = `${kind.includes('_chest_') ? 'chest_' : ''}${kind.endsWith('raft') ? 'raft' : 'boat'}`
+    out[kind] = [shape, [css(1.15), css(0.95), css(0.72), css(0.3)], { s: css(1.05), t: css(0.6), c: '#a8743a', e: '#4a2f14', h: '#d8d8d8' }]
+  }
+  return out
 }
 
 /** 画得出来就返回图片地址，画不出来返回 null。liquid：药水、药箭头的颜色（v26） */

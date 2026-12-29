@@ -497,7 +497,7 @@ const scary = (s: number): boolean => {
   return SCARY.has(n) && (n !== 'minecraft:soul_campfire' || propOfStateId(s, 'lit') === 'true')
 }
 /** 玩家手里拿着喜欢的东西 */
-const holdingLoved = (t: Tick<Mob>, f: Foe): boolean => f === 'player' && !!t.world.player?.held && isLoved(t.world.player.held)
+const holdingLoved = (t: Tick<Mob>, f: Foe): boolean => f === 'player' && [t.world.player?.held, t.world.player?.off].some((item) => !!item && isLoved(item))
 
 /** 原版 PiglinSpecificSensor */
 const sensePiglin: Sensor<Piglin> = (t) => {

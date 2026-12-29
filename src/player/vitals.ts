@@ -1,6 +1,7 @@
 import { damageAfterArmor } from '../items/armor'
 import { damageImmune, damageProtection, type Equipment } from '../items/enchant'
 import { effectAttributes, passTick, updateEffect, type EffectInstance } from './effects'
+import type { Blow } from '../control/guard'
 import DATA from './vitals.json'
 
 /**
@@ -201,6 +202,9 @@ export class Vitals {
   onHurt: ((type: string, amount: number) => void) | null = null
   /** v13：受伤之前（过了免疫、和平模式 0 伤害、抗火这几关以后，原版在这里 stopSleeping）。Control 用它把玩家叫醒 */
   beforeHurt: (() => void) | null = null
+  /** v38：举着盾：挡住这一下返回 true（在难度算完以后、护甲之前）；blocked：挡住了，不在无敌时间里 */
+  shield: ((type: string, amount: number, blow?: Blow) => boolean) | null = null
+  onBlocked: (() => void) | null = null
   /** v37：喊疼、死的那一声：无敌时间里又挨了更重的一下不喊（原版 hurtServer 的 v7） */
   onCry: ((type: string, died: boolean) => void) | null = null
   /** v37：摔下来要掉血了（在掉血之前） */
@@ -261,8 +265,9 @@ export class Vitals {
    *
    * v11.1 by：是哪只怪物（或者它射的箭、它的爆炸）造成的。玩家被怪物伤到时伤害随难度变（原版 Player.hurtServer）：
    *   和平 0（不受伤）、简单 min(伤害 / 2 + 1, 伤害)、普通不变、困难 ×1.5；爆炸不管是谁都变
+   * v38 blow：从哪来的（盾牌看它在不在前面）
    */
-  hurt(type: string, amount: number, by?: string): boolean {
+  hurt(type: string, amount: number, by?: string, blow?: Blow): boolean {
     if (this.dead || this.isInvulnerableTo(type)) return false
     if (this.isPlayer) {
       const sc = DAMAGE[type]?.scaling
@@ -272,6 +277,14 @@ export class Vitals {
     if (damageHas(type, 'is_fire') && (this.fireImmune || this.effects.has('fire_resistance'))) return false
     this.beforeHurt?.()
     amount = f32(Math.max(amount, 0))
+    // v38：盾牌挡住的：伤害变成 0，但是照样进入无敌时间
+    if (amount > 0 && this.shield?.(type, amount, blow)) {
+      if (this.invulnerableTime > 10 && !damageHas(type, 'bypasses_cooldown')) return false
+      this.lastHurt = 0
+      this.invulnerableTime = 20
+      this.onBlocked?.()
+      return false
+    }
     let fresh = false
     if (this.invulnerableTime > 10 && !damageHas(type, 'bypasses_cooldown')) {
       if (amount <= this.lastHurt) return false

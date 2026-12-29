@@ -1,4 +1,4 @@
-import type { CartSave } from '../entity/cart'
+import type { RideSave } from '../entity/fleet'
 import type { MobSave } from '../entity/mob'
 import type { VitalsSave } from '../player/vitals'
 import type { XpSave } from '../player/xp'
@@ -15,7 +15,7 @@ export interface Opened {
   blockEntities: Map<string, [number, BlockEntity][]>
   entities: Map<string, MobSave[]>
   strays: Map<string, MobSave[]>
-  carts: Map<string, CartSave[]>
+  carts: Map<string, RideSave[]>
 }
 
 /**
@@ -84,7 +84,7 @@ export class WorldSave {
     const blockEntities = new Map<string, [number, BlockEntity][]>()
     const entities = new Map<string, MobSave[]>()
     const strays = new Map<string, MobSave[]>()
-    const carts = new Map<string, CartSave[]>()
+    const carts = new Map<string, RideSave[]>()
     for (const [key, e] of raw) {
       edits.set(key, decodeEdits(e, mapper))
       if (e.blockEntities) blockEntities.set(key, e.blockEntities)
@@ -159,7 +159,7 @@ export class WorldSave {
     edits: Map<string, Map<number, number>>,
     state: { player: PlayerSave | null; dayTime: number; daylightCycle: boolean } & Partial<Pick<WorldMeta, 'mode' | 'inventory' | 'difficulty' | 'weather' | 'rules' | 'travelers' | 'dragons' | 'frames'>>,
     blockEntities?: { save(key: string): [number, BlockEntity][] | undefined },
-    entities?: { save(key: string): MobSave[] | undefined; strays?(key: string): MobSave[] | undefined; saveCarts?(key: string): CartSave[] | undefined; dirtyKeys(): string[] }
+    entities?: { save(key: string): MobSave[] | undefined; strays?(key: string): MobSave[] | undefined; saveCarts?(key: string): RideSave[] | undefined; dirtyKeys(): string[] }
   ): Promise<void> {
     while (this.saving) await this.saving.catch(() => {})
     for (const k of entities?.dirtyKeys() ?? []) this.dirty.add(k) // v11：动物进出过的区块也要存

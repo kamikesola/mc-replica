@@ -281,6 +281,18 @@ python3 tools/vanilla/make-portal-fixture.py server-extract/META-INF/versions/1.
 半分钟左右。写出 `tests/fixtures/portals28.json`。造门用的地形不存在夹具里：`PortalDump.terrain` 和测试里各有一份一样的公式，按种子现算。
 找门的场景要分两步：先 `poi` 摆门，再 `near` 去找。原版登记兴趣点是排队的，同一个任务里查不到。
 
+## 船、盾牌、三叉戟（v38）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/{WeatherDump,FishDump,MachineDump,CircuitDump,BrewDump,MonsterDump,PortalDump,FortressDump,NetherDump,PiglinDump,BastionDump,SmithDump,EndDump,DragonDump,CityDump,SoundDump,BoatDump}.java
+python3 tools/vanilla/make-boat-fixture.py <服务端本体 jar> <库目录> <类目录>
+```
+
+二十秒左右。写出 `tests/fixtures/boat38.json`。环境变量 `SEED` 换一批，`OUT` 写到别的文件，测试用 `F38=<文件>` 读它。
+
+- jar 要用去掉签名的那份，见下面 v37
+- 有人划的船，原版是在客户端算的，服务端只收结果。代码两边是同一份，所以导出的时候让服务端把这条船当成自己的来算，每 tick 告诉它按着哪几个键
+
 ## 声音（v37）
 
 ```bash

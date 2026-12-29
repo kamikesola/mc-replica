@@ -15,7 +15,9 @@ import type Terrain from '../terrain'
 import { BlockType, NAME_BY_STATE, propOf, withState } from '../terrain/blocks'
 import { fireState, isFire } from '../terrain/fire'
 import type { Dragons } from './dragons'
-import { rayBox } from '../entity'
+import type { Blow } from './guard'
+import { rayBox } from '../entity/clip'
+import { isBoatKind } from '../entity/boat'
 import { AABB, type ShapeFn, type Vec3 } from './physics'
 
 /**
@@ -46,7 +48,7 @@ export interface ProjectilesHost {
   others(): (ArrowTarget & ThrownTarget)[]
   /** 会沾上药水的 */
   drenched(owner: ThrownItem['owner'], cloud?: boolean): Drenched[]
-  hurtPlayer(name: string, type: string, amount: number, from: { x: number; z: number } | null, by: Mob | null): boolean
+  hurtPlayer(name: string, type: string, amount: number, from: { x: number; z: number } | null, by: Mob | null, blow?: Blow): boolean
   explode(x: number, y: number, z: number, r: number, o: { fire: boolean; keepBlocks: boolean; by: string; byPlayer: boolean }): void
   set(x: number, y: number, z: number, s: number): void
   prime(x: number, y: number, z: number): void
@@ -68,6 +70,12 @@ export function pickBall(list: readonly ThrownItem[], eye: Vec3, dir: Vec3, maxD
     if (d !== null && d <= maxDist && (!best || d < best.dist)) best = { ball: t, dist: d }
   }
   return best
+}
+
+/** 射中的是矿车、船 */
+const rides = (t: object): boolean => {
+  const kind = (t as { kind?: string }).kind ?? ''
+  return isCartKind(kind) || isBoatKind(kind)
 }
 
 /** 打碎导弹 */
@@ -160,14 +168,14 @@ export class Projectiles {
     const by = mobOf(t.owner)
     const name = by instanceof Monster ? by.name : ''
     if ('target' in at) {
-      if (isCartKind((at.target as { kind?: string }).kind ?? '')) return
+      if (rides(at.target)) return
       if (this.onDragon(at, 5, t)) return
       const m = mobOf(at.target)
       const v = m?.vitals ?? h.vitals
       const before = v.fireTicks
       if (!m && !h.survival()) return
       v.ignite(100)
-      if (!(m ? m.hurtBy('fireball', 5, { by: name || undefined }) : h.hurtPlayer(name, 'fireball', 5, null, by))) v.fireTicks = before
+      if (!(m ? m.hurtBy('fireball', 5, { by: name || undefined }) : h.hurtPlayer(name, 'fireball', 5, null, by, { at: t.pos, by, projectile: true }))) v.fireTicks = before
       return
     }
     // 生物射的，关了 mobGriefing 就不点火
@@ -187,10 +195,10 @@ export class Projectiles {
     const by = mobOf(t.owner)
     const byPlayer = this.byPlayer(t)
     const name = by instanceof Monster ? by.name : ''
-    if ('target' in at && !this.onDragon(at, 6, t) && !isCartKind((at.target as { kind?: string }).kind ?? '')) {
+    if ('target' in at && !this.onDragon(at, 6, t) && !rides(at.target)) {
       const m = mobOf(at.target)
       if (m) m.hurtBy('fireball', 6, { byPlayer, by: name || undefined })
-      else h.hurtPlayer(name, 'fireball', 6, null, by)
+      else h.hurtPlayer(name, 'fireball', 6, null, by, { at: t.pos, by, projectile: true })
     }
     h.explode(t.pos.x, t.pos.y, t.pos.z, t.power, { fire: h.griefing(), keepBlocks: !h.griefing(), by: name, byPlayer })
   }

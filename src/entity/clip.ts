@@ -132,3 +132,26 @@ export const boxContains = (b: AABB, p: Vec3) => p.x >= b.minX && p.x < b.maxX &
 
 /** 两点之间有没有方块挡着（原版 Sensing.hasLineOfSight 用的是眼睛到眼睛） */
 export const lineOfSight = (shape: ShapeFn, from: Vec3, to: Vec3): boolean => clipBlocks(shape, from, to) === null
+
+/** 射线和盒子求交（slab 法），返回距离；起点在盒子里返回 0 */
+export function rayBox(o: Vec3, d: Vec3, b: AABB): number | null {
+  let t0 = 0
+  let t1 = Infinity
+  for (const [oa, da, lo, hi] of [
+    [o.x, d.x, b.minX, b.maxX],
+    [o.y, d.y, b.minY, b.maxY],
+    [o.z, d.z, b.minZ, b.maxZ]
+  ]) {
+    if (Math.abs(da) < 1e-12) {
+      if (oa < lo || oa > hi) return null
+      continue
+    }
+    let a = (lo - oa) / da
+    let c = (hi - oa) / da
+    if (a > c) [a, c] = [c, a]
+    t0 = Math.max(t0, a)
+    t1 = Math.min(t1, c)
+    if (t0 > t1) return null
+  }
+  return t0
+}

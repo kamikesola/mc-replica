@@ -1,10 +1,12 @@
 import { snapped } from '../sound/things'
 import { attackDamage, attackStrength, weaponStats } from '../entity/combat'
+import type { Boat } from '../entity/boat'
 import type { Minecart } from '../entity/cart'
 import type { Mob } from '../entity/mob'
 import { attributeValue, enchantDamage, enchantKnockback, postAttack, type EnchantContext, type PostAttack, type Slot } from '../items/enchant'
 import { wear } from '../items/tools'
 import { sound } from '../sound/bus'
+import { OFFHAND } from '../items/inventory'
 import type { Me } from './me'
 import { AABB } from './physics'
 
@@ -39,12 +41,13 @@ export class Melee {
 
   /**
    * 左键打（原版 Player.attack，数的部分在 entity/combat.ts）：
+   * v38 spin：激流转着撞上去的，伤害是固定的 8 点
    * 打中了：疾跑一击多一级击退然后停止疾跑；加 0.1 消耗度；剑掉 1 点耐久，别的工具掉 2 点
    */
-  attack(m: Mob): void {
+  attack(m: Mob, spin?: number): void {
     const me = this.me
     const p = me.player
-    const w = this.weapon
+    const w = spin === undefined ? this.weapon : { ...this.weapon, damage: spin }
     const h = attackStrength(me.attackTicker, w.speed)
     const ctx = (victim: string): EnchantContext => ({ damage: 'player_attack', direct: true, victim, attacker: 'player', directAttacker: 'player' })
     const a = attackDamage(w.damage, h, {
@@ -115,19 +118,19 @@ export class Melee {
       if (e.on === 'item') {
         // 荆棘：那件盔甲掉耐久
         const i = (['feet', 'legs', 'chest', 'head'] as Slot[]).indexOf(e.slot)
-        const st = i >= 0 ? me.inventory.armor[i] : me.held
+        const st = i >= 0 ? me.inventory.armor[i] : e.slot === 'offhand' ? me.inventory.offhand : me.held
         if (!st || me.mode !== 'survival' || wear(st, e.amount)) continue
         snapped(me.player.pos)
         if (i >= 0) me.inventory.armor[i] = null
-        else me.inventory.slots[me.slot] = null
+        else me.inventory.slots[e.slot === 'offhand' ? OFFHAND : me.slot] = null
       } else if (e.do === 'ignite') m.vitals.ignite(e.seconds * 20)
       else if (e.do === 'effect') m.vitals.addEffect(e.id, e.amplifier, e.ticks)
       else m.hurtBy(e.type, e.amount, { from: me.player.pos, byPlayer: true })
     }
   }
 
-  /** 打矿车（原版 Player.attack → VehicleEntity.hurtServer）：空手几下就碎，冷却好了打得重一些 */
-  attackCart(c: Minecart): void {
+  /** 打矿车、船（原版 Player.attack → VehicleEntity.hurtServer）：空手几下就碎，冷却好了打得重一些 */
+  attackCart(c: Minecart | Boat): void {
     const me = this.me
     const w = this.weapon
     const h = attackStrength(me.attackTicker, w.speed)

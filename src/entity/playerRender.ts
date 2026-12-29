@@ -4,8 +4,10 @@ import { blockOfItem, type ItemStack } from '../items/items'
 import { BLOCKS } from '../terrain/blocks'
 import { itemArt } from '../ui/itemArt'
 import { iconKey } from '../ui/icons'
+import { OFFHAND } from '../items/inventory'
 import type Terrain from '../terrain'
 import { ELYTRA_MODEL, PLAYER_MODEL } from './models'
+import { gearInHand, hasGearModel, RiptideSwirl } from './gearRender'
 import { bobArms, handMatrix, overlayMaterial, type MobRenderer } from './render'
 
 /**
@@ -23,7 +25,12 @@ export interface PlayerPose {
   attack: number
   crouching: boolean
   riding: boolean
-  arms: 'empty' | 'item' | 'bow' | 'crossbow_charge' | 'crossbow_hold'
+  arms: 'empty' | 'item' | 'bow' | 'crossbow_charge' | 'crossbow_hold' | 'spear' | 'block'
+  /** v38：副手拿着东西；是副手在用（举盾、举三叉戟、拉弓…） */
+  off?: boolean
+  offUsed?: boolean
+  /** v38：激流转着 */
+  spin?: boolean
   /** 上弦上到哪了 0..1 */
   charge: number
   age: number
@@ -35,6 +42,8 @@ export interface PlayerPose {
 /** 穿着什么、拿着什么 */
 export interface Outfit {
   hand: ItemStack | null
+  /** v38：副手 */
+  off?: ItemStack | null
   armor: readonly (ItemStack | null)[]
 }
 
@@ -48,10 +57,16 @@ export class PlayerModel {
   private wings: Map<string, THREE.Object3D> | null = null
   private readonly overlay = new THREE.Vector4(1, 1, 1, 0)
   private key: string | null = null
+  private hasMain = false
   /** 手里拿的方块（立体的），和它现在的亮度 */
   private held: { state: number; light: number; at: THREE.Group } | null = null
 
+  /** v38：手里立体的东西：举起来、放下去换个摆法 */
+  private raise: { right: ((up: boolean) => void) | null; left: ((up: boolean) => void) | null } = { right: null, left: null }
+  private readonly swirl: RiptideSwirl
+
   constructor(private readonly mobs: MobRenderer) {
+    this.swirl = new RiptideSwirl(mobs)
     this.root.rotation.order = 'YXZ'
     this.root.add(this.flip)
     // 原版 PlayerRenderer.scale：玩家缩到 0.9375
@@ -61,18 +76,23 @@ export class PlayerModel {
 
   /** 换衣服；一样的就不动。只有盔甲、没有人（隐身的时候） */
   dress(o: Outfit, bare = false): void {
-    const key = [o.hand, ...o.armor].map((s) => (s ? iconKey(s) : '')).join() + bare
+    const key = [o.hand, o.off ?? null, ...o.armor].map((s) => (s ? iconKey(s) : '')).join() + bare
     if (key === this.key) return
     this.key = key
     this.clear()
+    this.hasMain = !!o.hand
     const skin = overlayMaterial(this.mobs.texture(PLAYER_MODEL), this.overlay)
     const { root, parts } = this.mobs.buildModel(PLAYER_MODEL, skin)
     this.flip.add(root)
     this.parts = parts
     this.materials.push(skin)
     skin.visible = !bare
+    this.flip.add(this.swirl.root)
+    this.raise = { right: null, left: null }
+    if (o.off) this.hold(o.off, true)
     const state = o.hand && heldBlock(o.hand.item)
-    if (state) {
+    if (o.hand && hasGearModel(o.hand.item)) this.hold(o.hand, false)
+    else if (state) {
       const at = new THREE.Group()
       at.matrixAutoUpdate = false
       at.matrix.copy(handMatrix('block', false, false)).multiply(new THREE.Matrix4().makeTranslation(-0.5, -0.5, -0.5))
@@ -91,7 +111,17 @@ export class PlayerModel {
     }
   }
 
+  /** 副手的东西、立体的东西（盾牌、三叉戟）；副手拿方块也画成一张图，和原版不一样 */
+  private hold(st: ItemStack, left: boolean): void {
+    const arm = this.parts.get(left ? 'left_arm' : 'right_arm')!
+    if (!hasGearModel(st.item)) return void this.materials.push(this.mobs.inHand(arm, st, HANDHELD.test(st.item) ? 'handheld' : 'item', left))
+    const g = gearInHand(this.mobs, arm, st, left)
+    this.materials.push(g.mat)
+    this.raise[left ? 'left' : 'right'] = g.raise
+  }
+
   private clear(): void {
+    this.swirl.root.removeFromParent()
     this.flip.traverse((o) => (o as THREE.Mesh).geometry?.dispose())
     this.flip.clear()
     for (const m of this.materials) m.dispose()
@@ -141,6 +171,9 @@ export class PlayerModel {
     const [head, body, ra, la, rl, ll] = ['head', 'body', 'right_arm', 'left_arm', 'right_leg', 'left_leg'].map(get)
     head.rotation.set((p.pitch * Math.PI) / 180, ((p.headYaw - p.bodyYaw) * Math.PI) / 180, 0)
     if (flat > 0) head.rotation.x = -Math.PI / 4
+    // v38：激流：趴平，绕着身子转（原版每 tick 75°）
+    this.flip.rotation.y = p.spin ? (p.age * -75 * Math.PI) / 180 : 0
+    this.swirl.update(!!p.spin, p.age)
     if (this.wings) {
       const [x, y, z] = p.wings ?? [Math.PI / 12, 0, -Math.PI / 12]
       const [l, r] = [this.wings.get('left_wing')!, this.wings.get('right_wing')!]
@@ -166,10 +199,25 @@ export class PlayerModel {
     } else if (p.arms === 'crossbow_hold') {
       ra.rotation.set(-Math.PI / 2 + head.rotation.x + 0.1, -0.3 + head.rotation.y, 0)
       la.rotation.set(-1.5 + head.rotation.x, 0.6 + head.rotation.y, 0)
+    } else if (p.arms === 'spear' || p.arms === 'block') {
+      // v38：举三叉戟、举盾（原版 HumanoidModel 的 THROW_SPEAR、BLOCK）：用哪只手就抬哪只
+      const arm = p.offUsed ? la : ra
+      if (p.arms === 'spear') arm.rotation.set(arm.rotation.x * 0.5 - Math.PI, 0, 0)
+      else {
+        const s = p.offUsed ? 1 : -1
+        arm.rotation.x = arm.rotation.x * 0.5 - 0.9424779 + Math.min(Math.max(head.rotation.x, -1.3962634), 0.43633232)
+        arm.rotation.y = s * (Math.PI / 6) + Math.min(Math.max(head.rotation.y, -Math.PI / 6), Math.PI / 6)
+      }
     } else if (p.arms === 'crossbow_charge') {
       ra.rotation.set(-0.97079635, -0.8, 0)
       la.rotation.set(-0.97079635 + (-Math.PI / 2 + 0.97079635) * p.charge, 0.4 + 0.45 * p.charge, 0)
     }
+    // 副手拿着东西，那只手也稍微抬一点
+    if (p.off && !(p.offUsed && (p.arms === 'spear' || p.arms === 'block')) && (p.arms === 'item' || p.arms === 'empty' || p.arms === 'spear' || p.arms === 'block')) la.rotation.x = la.rotation.x * 0.5 - Math.PI / 10
+    if (p.offUsed && p.arms !== 'empty' && this.hasMain) ra.rotation.x = ra.rotation.x * 0.5 - Math.PI / 10
+    const up = p.arms === 'spear' || p.arms === 'block'
+    this.raise.right?.(up && !p.offUsed)
+    this.raise.left?.(up && !!p.offUsed)
     if (p.attack > 0) {
       // 挥手（原版 setupAttackAnimation）：身子跟着拧一下
       const twist = Math.sin(Math.sqrt(p.attack) * Math.PI * 2) * 0.2
@@ -213,12 +261,13 @@ function heldBlock(item: string): number {
 }
 
 /** 拿着东西时手怎么放 */
-export function armsOf(c: Control): Pick<PlayerPose, 'arms' | 'charge'> {
+export function armsOf(c: Control): Pick<PlayerPose, 'arms' | 'charge' | 'off' | 'offUsed'> {
   const u = c.using
+  if (u?.kind === 'block' || u?.kind === 'trident') return { arms: u.kind === 'block' ? 'block' : 'spear', charge: 0, off: !!c.inventory.offhand, offUsed: u.slot === OFFHAND }
   if (u?.kind === 'bow') return { arms: 'bow', charge: 0 }
   if (u?.kind === 'crossbow') return { arms: 'crossbow_charge', charge: Math.min(1, (u.ticks ?? 0) / u.total) }
   if (c.held?.charged) return { arms: 'crossbow_hold', charge: 1 }
-  return { arms: c.held ? 'item' : 'empty', charge: 0 }
+  return { arms: c.held ? 'item' : 'empty', charge: 0, off: !!c.inventory.offhand }
 }
 
 /** 第三人称看见的自己（F5） */
@@ -246,7 +295,7 @@ export class PlayerRenderer {
     const f = c.figure
     const p = c.player
     const lerp = (a: number, b: number) => a + (b - a) * t
-    m.dress({ hand: c.held, armor: c.inventory.armor }, c.vitals.effects.has('invisibility'))
+    m.dress({ hand: c.held, off: c.inventory.offhand, armor: c.inventory.armor }, c.vitals.effects.has('invisibility'))
     const [x, y, z] = [lerp(p.prevPos.x, p.pos.x), lerp(p.prevPos.y, p.pos.y), lerp(p.prevPos.z, p.pos.z)]
     const crouching = p.pose === 'crouching'
     m.root.position.set(x, y - (crouching ? 0.125 * 0.9375 : 0), z) // 原版 getRenderOffset
@@ -262,7 +311,8 @@ export class PlayerRenderer {
       riding: p.riding,
       age: f.ticks + t,
       wings: [0, 1, 2].map((i) => lerp(f.prevWings[i], f.wings[i])) as [number, number, number],
-      glide: f.glide ? Math.min(1, (f.glide + t) ** 2 / 100) : 0,
+      glide: p.spinTicks > 0 ? 1 : f.glide ? Math.min(1, (f.glide + t) ** 2 / 100) : 0,
+      spin: p.spinTicks > 0,
       ...armsOf(c)
     })
     // 死了往边上倒
@@ -308,7 +358,7 @@ export class Doll {
     const f = Math.atan((r.left + r.width / 2 - this.mouse.x) / 80)
     const g = Math.atan((r.top + r.height * 0.25 - this.mouse.y) / 80)
     this.model.dress(o)
-    this.model.pose({ bodyYaw: f * 20, headYaw: f * 40, pitch: -g * 20, walkPos: 0, walkSpeed: 0, attack: 0, crouching: false, riding: false, arms: o.hand ? 'item' : 'empty', charge: 0, age: this.age })
+    this.model.pose({ bodyYaw: f * 20, headYaw: f * 40, pitch: -g * 20, walkPos: 0, walkSpeed: 0, attack: 0, crouching: false, riding: false, arms: o.hand ? 'item' : 'empty', off: !!o.off, charge: 0, age: this.age })
     this.model.light(1, 1, 1, 15, 15)
     this.renderer.render(this.scene, this.camera)
   }

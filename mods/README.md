@@ -307,7 +307,10 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `sound` | 要响一声了（v37） | `id`（`'entity.creeper.primed'`，原版的省掉 `minecraft:`） `x y z` `volume` `pitch` `source`；`id`、`volume`、`pitch` 能改 | 能：不响。在这个事件里放的声音不会再触发它 |
 | `gateway` | 玩家、生物、掉落物、珍珠碰到折跃门了（v35） | `x y z`（门在哪） `to`（那边的门，第一次走还不知道，是 `null`） | 能：不走 |
 | `splash` | 喷溅药水、滞留药水砸碎了，还没起作用（v26） | `x y z`（碎在哪） `item`（`item.potion` 是哪种） | 能：没有效果，也没有药水云 |
-| `useCart` | 右键矿车，坐上去、打开箱子、加煤之前（v25） | `cart`（`type` `x` `y` `z`） `item` | 能：什么都不做 |
+| `useCart` | 右键矿车、船（v38），坐上去、打开箱子、加煤之前（v25） | `cart`（`type` `x` `y` `z`） `item` | 能：什么都不做 |
+| `board` | 一只生物碰到船，要坐上来了（v38） | `vehicle`（`type` `x` `y` `z`） `entity`（`'minecraft:cow'`……） | 能：不让上 |
+| `shield` | 举着的盾牌要挡住一下（v38） | `damage` `type`（哪种伤害，`'mob_attack'`……） `attacker`（谁打的，没有是 `null`） | 能：没挡住，照样掉血 |
+| `trident` | 三叉戟要扔出去了（v38） | `item` `riptide`（`true` 是激流，扔的是人） | 能：不扔 |
 | `spawn` | 要自己刷出一只怪物了（v27；刷怪蛋、`/summon`、存档里的不算） | `entity`（`'minecraft:slime'`……） `x y z` `spawner`（刷怪笼刷的是笼子的 `{ x, y, z }`，自己刷的是 `null`，v29） | 能：不刷 |
 | `teleport` | 要传送了：末影人躲东西、追人，紫颂果，末影珍珠（v27；`/tp` 不算） | `entity`（玩家是 `'minecraft:player'`） `from` `to`（各有 `x y z`） | 能：留在原地 |
 | `convert` | 一种生物要变成另一种：猪被雷劈成僵尸猪灵（v30），猪灵、蛮兵、疣猪兽离开下界 15 秒（v31） | `from` `to`（`'minecraft:pig'`……） `x y z` | 能：不变，猪照常挨雷；猪灵、疣猪兽要再待 15 秒才会又问一次 |
@@ -370,12 +373,14 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.world.insertItem(x, y, z, 物品, 数量?)` | 往容器里塞，返回塞不下几个（v22） |
 | `mc.world.getSignal(x, y, z)` | 这一格从周围收到多强的红石信号，0..15（v23） |
 | `mc.world.getCarts(x, y, z, 半径?)` | 附近的矿车，近的在前，半径默认 1（v25）。每辆有 `type`、`x y z`、`vx vy vz`（格 / tick）、`rider`（谁坐着，空的是 `null`）、`removed`，能 `setVelocity(x, y, z)`、`eject()` 把人请下来 |
+| `mc.world.getBoats(x, y, z, 半径?)` | 附近的船（v38），和 `getCarts` 一样用。矿车和船都多了 `riders`：坐着的所有人，第一个说了算 |
 | `mc.world.getMobs(x, y, z, 半径?)` | 附近的生物，近的在前，半径默认 16（v30），见下面 |
 | `mc.world.shootFireball(x, y, z, 方向, { power, small }?)` | 吐一颗恶魂的大火球；方向是 `{ x, y, z }`，长短不管；`power` 是炸多大，默认 1，0 到 32；`small: true` 是烈焰人那种小的（v30） |
 | `mc.world.splashPotion(x, y, z, 药水, { lingering }?)` | 在这里砸碎一瓶喷溅药水；`lingering: true` 留下药水云（v26） |
 | `mc.player.x / y / z` | 脚的位置 |
 | `mc.player.health / maxHealth / food` | 生命值（20 = 10 颗心）、饥饿值 |
 | `mc.player.mode / sneaking / heldItem` | `'creative'` 或 `'survival'`、按着 Shift 没有、手上的东西 |
+| `mc.player.offhandItem` | 副手的东西，没有是 `null`（v38） |
 | `mc.player.give(物品, 数量?)` | 放进背包，放不下的扔在脚下 |
 | `mc.player.heal(n) / setHealth(n)` | 回血、设生命值 |
 | `mc.player.level`、`mc.player.totalXp` | 经验等级、一共得过多少点（v18） |

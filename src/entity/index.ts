@@ -1,5 +1,5 @@
 import { sound, soundAt } from '../sound/bus'
-import { AABB, type Vec3 } from '../control/physics'
+import type { Vec3 } from '../control/physics'
 import { ItemEntity } from '../items/entities'
 import { enchantLevel } from '../items/enchant'
 import type { ItemStack } from '../items/items'
@@ -18,7 +18,12 @@ import type { Drenched, EffectCloud } from './splash'
 import type { MoverWorld } from './move'
 import { PrimedTnt, TNT_FUSE } from './tnt'
 import { FallingBlock, type FallingBlockWorld } from './fallingBlock'
-import { dismountSpot, Minecart, type CartBody, type CartSave, type CartWorld } from './cart'
+import type { Boat } from './boat'
+import type { Minecart } from './cart'
+import { crowd } from './crowd'
+import { Fleet, type RideSave, type RideWorld } from './fleet'
+import { Trident, type TridentSave } from './trident'
+import { rayBox } from './clip'
 import { shouldDespawn, spawnMonsters, type NaturalWorld } from './natural'
 import { createMob, loadMob } from './bestiary'
 import { naturalSize, Slime } from './slime'
@@ -48,9 +53,8 @@ export class EntityManager {
   falling: FallingBlock[] = []
   /** 药水云（v26，也不存档） */
   clouds: EffectCloud[] = []
-  /** 矿车（v25），和动物一样跟着区块存 */
-  carts: Minecart[] = []
-  private storedCarts = new Map<string, CartSave[]>()
+  /** 矿车、船（v25、v38），和动物一样跟着区块存 */
+  readonly fleet: Fleet = new Fleet(this.fleetHost())
   /** 没加载的区块里的动物 */
   private stored = new Map<string, MobSave[]>()
   /** 放过动物的区块（第一次生成时放；读存档时有记录的也算） */
@@ -87,8 +91,10 @@ export class EntityManager {
       explodeTnt?(t: PrimedTnt): void
       /** v22：往下掉的方块看到的世界 */
       fallingWorld?(): FallingBlockWorld
-      /** v25：矿车看到的世界（玩家也在 bodies 里；生物这里自己加） */
-      cartWorld?(): Omit<CartWorld, 'carts' | 'bodies' | 'eject'> & { player(): CartBody | null; ejectPlayer(c: Minecart): void }
+      /** v25：矿车、船看到的世界 */
+      cartWorld?(): RideWorld
+      /** v38：存着的三叉戟回来了：接上主人；没写就没有主人 */
+      trident?(s: TridentSave): Trident
       /** v11.1：刷怪要的世界；返回 null 就不刷（比如还没出生） */
       natural?(): NaturalWorld | null
       /** v31：一只生物要变成别的了（离开下界的猪灵、疣猪兽）；返回 false 就不变（mod 拦下了） */
@@ -96,8 +102,25 @@ export class EntityManager {
     }
   ) {}
 
+  private fleetHost() {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const self = this
+    return {
+      world: () => this.env.cartWorld?.(),
+      ready: (cx: number, cz: number) => this.env.ready(cx, cz),
+      loaded: (cx: number, cz: number) => (this.env.loaded ?? this.env.ready)(cx, cz),
+      get mobs() {
+        return self.mobs
+      },
+      add: (m: Mob) => void this.mobs.push(m),
+      remove: (m: Mob) => void (this.mobs = this.mobs.filter((o) => o !== m)),
+      touch: (key: string) => void this.touched.add(key),
+      trident: (t: TridentSave) => void this.arrows.push(this.env.trident?.(t) ?? Trident.load(t, null, null))
+    }
+  }
+
   /** 读存档：区块 → 动物；strays 是还没放过动物的区块里的生物（v18） */
-  load(saved: Map<string, MobSave[]>, strays?: Map<string, MobSave[]>, carts?: Map<string, CartSave[]>): void {
+  load(saved: Map<string, MobSave[]>, strays?: Map<string, MobSave[]>, carts?: Map<string, RideSave[]>): void {
     this.mobs = []
     this.arrows = []
     this.orbs = []
@@ -106,8 +129,7 @@ export class EntityManager {
     this.tnts = []
     this.falling = []
     this.clouds = []
-    this.carts = []
-    this.storedCarts = new Map(carts)
+    this.fleet.load(carts)
     this.stored = new Map([...saved, ...(strays ?? [])])
     this.spawned = new Set(saved.keys())
     this.touched.clear()
@@ -226,7 +248,7 @@ export class EntityManager {
 
   tick(): void {
     const world = this.env.world()
-    this.loadCarts()
+    this.fleet.restore()
     // 区块回来了：放回去
     for (const [key, list] of this.stored) {
       const [cx, cz] = key.split(',').map(Number)
@@ -238,7 +260,7 @@ export class EntityManager {
     for (const m of this.mobs) {
       const key = chunkKey(m.pos)
       const [cx, cz] = keyXZ(key)
-      // v25：坐在矿车上的跟着车存，见 tickCarts
+      // v25：坐在矿车上的跟着车存，见 fleet.ts
       if (!(this.env.loaded ?? this.env.ready)(cx, cz)) {
         // 区块卸载了：存起来
         if (!m.dead && !m.riding) {
@@ -288,12 +310,19 @@ export class EntityManager {
       }
       this.convert(m, to, m.kept).vitals.addEffect('nausea', 0, 200)
     }
-    this.tickCarts()
+    crowd(this.mobs, this.env.cartWorld?.()?.player() ?? null) // v38
+    this.fleet.tick()
 
     // v11.1：箭
     if (this.arrows.length && this.env.arrowWorld) {
       const aw = this.env.arrowWorld()
-      for (const a of this.arrows) a.tick(aw)
+      for (const a of this.arrows) {
+        // v38：三叉戟要存档；走到没加载的地方就停着
+        const t = a instanceof Trident
+        if (t) this.touched.add(chunkKey(a.pos))
+        if (!t || this.env.ready(Math.floor(a.pos.x / 16), Math.floor(a.pos.z / 16))) a.tick(aw)
+        if (t) this.touched.add(chunkKey(a.pos))
+      }
       this.arrows = this.arrows.filter((a) => !a.removed)
     }
     // v18：扔出去的东西、经验球
@@ -342,144 +371,23 @@ export class EntityManager {
     if (nw) for (const m of spawnMonsters(nw)) this.touched.add(chunkKey(m.pos))
   }
 
-  // ---------------------------------------------------------------- 矿车（v25）
+  // ---------------------------------------------------------------- 矿车、船（v25、v38，见 fleet.ts）
 
-  /** 区块回来了：把车（和坐在上面的）放回去 */
-  private loadCarts(): void {
-    for (const [key, list] of this.storedCarts) {
-      const [cx, cz] = keyXZ(key)
-      if (!this.env.ready(cx, cz)) continue
-      this.storedCarts.delete(key)
-      for (const s of list) this.addCart(s)
-    }
+  get carts(): Minecart[] {
+    return this.fleet.carts
   }
-  private addCart(s: CartSave): void {
-    const c = Minecart.load(s)
-    this.carts.push(c)
-    if (!s.rider) return
-    const m = loadMob(s.rider)
-    this.mobs.push(m)
-    c.rider = m
-    m.riding = c
+  get boats(): Boat[] {
+    return this.fleet.boats
   }
-  private cartJSON(c: Minecart): CartSave {
-    const m = this.riderOf(c)
-    return m && !m.dead ? { ...c.toJSON(), rider: m.toJSON() } : c.toJSON()
+  hurtCart(v: Minecart | Boat, amount: number, by: { creative?: boolean; ignites?: boolean; blast?: number } = {}): void {
+    this.fleet.hurt(v, amount, by)
   }
-  /** 坐在上面的生物（坐着的是玩家返回 null） */
-  riderOf(c: Minecart): Mob | null {
-    return c.rider instanceof Mob ? c.rider : null
+  /** 一个区块里的车船，和扔出去的三叉戟 */
+  saveCarts(key: string): RideSave[] {
+    return [...this.fleet.save(key), ...this.tridents.filter((t) => !t.removed && chunkKey(t.pos) === key).map((t) => t.save())]
   }
-
-  private tickCarts(): void {
-    const env = this.env.cartWorld?.()
-    if (!env || !this.carts.length) return
-    const w = this.cartWorld(env)
-    // 生物、玩家挤到车（原版 LivingEntity.pushEntities）；谁动谁推，所以在车走之前
-    const player = env.player()
-    for (const c of this.carts) {
-      const box = c.box
-      for (const b of [...(player ? [player] : []), ...this.mobBodies(box)]) if (b.box.intersects(box) && c.rider !== b.key) c.pushAway(b)
-    }
-    const alive: Minecart[] = []
-    for (const c of [...this.carts]) {
-      const key = chunkKey(c.pos)
-      const [cx, cz] = keyXZ(key)
-      if (!(this.env.loaded ?? this.env.ready)(cx, cz) && !(c.rider && !this.riderOf(c))) {
-        // 区块卸载了：连坐着的一起存起来（玩家坐着的不会走到没加载的地方）
-        this.storedCarts.set(key, [...(this.storedCarts.get(key) ?? []), this.cartJSON(c)])
-        this.touched.add(key)
-        const m = this.riderOf(c)
-        if (m) this.mobs = this.mobs.filter((o) => o !== m)
-        c.removed = true
-        continue
-      }
-      if (this.env.ready(cx, cz) && !c.removed) c.tick(w)
-      this.touched.add(key).add(chunkKey(c.pos))
-      if (!c.removed) alive.push(c)
-    }
-    // 走的时候可能又放了新的（发射器、mod）
-    this.carts = [...alive, ...this.carts.filter((c) => !c.removed && !alive.includes(c))]
-    this.seatRiders(w)
-  }
-
-  /** 坐着的跟着车走；车没了、人没了就分开 */
-  private seatRiders(w: CartWorld): void {
-    for (const c of this.carts) {
-      const m = this.riderOf(c)
-      if (!m) continue
-      if (m.dead || m.removed || (m.riding && m.riding !== c)) c.rider = null
-      else m.riding = c
-    }
-    for (const m of this.mobs) {
-      const c = m.riding
-      if (!c) continue
-      if (c.removed || c.rider !== m) {
-        this.leaveCart(m, c, w)
-        continue
-      }
-      // 僵尸、骷髅坐得低，牛羊鸡是站在车里的（原版 EntityType 的 ridingOffset）
-      m.body.pos = c.seat(/^(zombie|skeleton)$/.test(m.kind) ? Math.fround(0.7) * m.scale : 0)
-      m.body.velocity = { x: 0, y: 0, z: 0 }
-      m.vitals.fallDistance = 0
-    }
-  }
-  private leaveCart(m: Mob, c: Minecart, w: CartWorld): void {
-    if (c.rider === m) c.rider = null
-    m.riding = null
-    m.boardingCooldown = 60
-    const b = m.body.body
-    if (!m.dead) m.body.pos = c.removed ? { ...m.pos, y: Math.max(m.pos.y, c.pos.y) } : dismountSpot(w, c, b.width, [b.height])
-  }
-
-  private *mobBodies(region: AABB): Iterable<CartBody> {
-    for (const m of this.mobs) {
-      if (m.dead) continue
-      const box = AABB.body(m.pos, m.body.body.width, m.body.body.height)
-      if (box.intersects(region)) yield { key: m, box, pos: m.pos, velocity: m.body.velocity, rides: true, riding: !!m.riding, tired: m.boardingCooldown > 0 }
-    }
-  }
-  private cartWorld(env: ReturnType<NonNullable<EntityManager['env']['cartWorld']>>): CartWorld {
-    const w: CartWorld = {
-      ...env,
-      minY: env.minY,
-      carts: this.carts,
-      bodies: (region) => {
-        const p = env.player()
-        return [...(p && p.box.intersects(region) ? [p] : []), ...this.mobBodies(region)]
-      },
-      eject: (c, who) => (who instanceof Mob ? this.leaveCart(who, c, w) : env.ejectPlayer(c))
-    }
-    return w
-  }
-
-  /** 打、炸、射矿车 */
-  hurtCart(c: Minecart, amount: number, by: { creative?: boolean; ignites?: boolean; blast?: number } = {}): void {
-    const env = this.env.cartWorld?.()
-    if (!env) return
-    const w = this.cartWorld(env)
-    if (by.blast !== undefined && c.kind === 'tnt_minecart') c.detonate(w, by.blast)
-    else c.hurt(w, amount, by)
-    if (!c.removed) return
-    this.carts = this.carts.filter((o) => o !== c)
-    this.touched.add(chunkKey(c.pos))
-    this.seatRiders(w)
-  }
-
-  /** 准星对着的矿车 */
-  pickCart(eye: Vec3, dir: Vec3, maxDist: number, except: object | null = null): { cart: Minecart; dist: number } | null {
-    let best: { cart: Minecart; dist: number } | null = null
-    for (const c of this.carts) {
-      if (c.removed || (except && c.rider === except)) continue
-      const t = rayBox(eye, dir, c.box)
-      if (t !== null && t <= maxDist && (!best || t < best.dist)) best = { cart: c, dist: t }
-    }
-    return best
-  }
-
-  /** 一个区块里的矿车 */
-  saveCarts(key: string): CartSave[] {
-    return [...(this.storedCarts.get(key) ?? []), ...this.carts.filter((c) => !c.removed && chunkKey(c.pos) === key).map((c) => this.cartJSON(c))]
+  get tridents(): Trident[] {
+    return this.arrows.filter((a): a is Trident => a instanceof Trident)
   }
 
   /**
@@ -616,7 +524,7 @@ export class EntityManager {
 
   /** 存档前：动物在的区块都要重新存 */
   dirtyKeys(): string[] {
-    for (const m of [...this.mobs, ...this.carts]) this.touched.add(chunkKey(m.pos))
+    for (const m of [...this.mobs, ...this.fleet.all, ...this.tridents]) this.touched.add(chunkKey(m.pos))
     const out = [...this.touched]
     this.touched.clear()
     return out
@@ -720,27 +628,4 @@ export function gearDrops(m: Mob, random: () => number): ItemStack[] {
   const slots = [['main', g.main], ['off', g.off], ...g.armor.map((s, i) => [i, s] as const)] as [keyof typeof g.sure, ItemStack | null][]
   for (const [k, st] of slots) if (st) out.push(g.sure[k] ? st : heldDrop(m, random, st))
   return [...out.filter((s) => s !== null), ...m.belongings]
-}
-
-/** 射线和盒子求交（slab 法），返回距离；起点在盒子里返回 0 */
-export function rayBox(o: Vec3, d: Vec3, b: AABB): number | null {
-  let t0 = 0
-  let t1 = Infinity
-  for (const [oa, da, lo, hi] of [
-    [o.x, d.x, b.minX, b.maxX],
-    [o.y, d.y, b.minY, b.maxY],
-    [o.z, d.z, b.minZ, b.maxZ]
-  ]) {
-    if (Math.abs(da) < 1e-12) {
-      if (oa < lo || oa > hi) return null
-      continue
-    }
-    let a = (lo - oa) / da
-    let c = (hi - oa) / da
-    if (a > c) [a, c] = [c, a]
-    t0 = Math.max(t0, a)
-    t1 = Math.min(t1, c)
-    if (t0 > t1) return null
-  }
-  return t0
 }

@@ -19,7 +19,9 @@ import type { MobRenderer } from '../entity/render'
 import { wornAnvil } from '../items/anvil'
 import { StationMenu, type StationKind } from '../items/station'
 import { LegacyRandomSource } from '../terrain/worldgen/random/LegacyRandomSource'
-import type { Minecart } from '../entity/cart'
+import type { Vehicle } from '../entity/vehicle'
+import { isBoatKind } from '../entity/boat'
+import { DISABLED, SHIELD } from '../control/guard'
 import { BREW_FUEL, BREW_TICKS, ContainerMenu, furnaceInputChanged, type BlockEntity, type BrewingEntity, type FurnaceEntity } from '../items/containers'
 import { boxLines, isBox } from '../items/shulkerBox'
 import { brew, isPotionItem, potionLines } from '../items/potions'
@@ -415,12 +417,18 @@ export default class UI {
       tip.style.top = `${Math.max(8, Math.min(e.clientY - 12, innerHeight - tip.offsetHeight - 8))}px`
     })
     document.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyE' && this.control.control.isLocked && !e.repeat && !this.inventoryOpen) this.openInventory()
+      if (e.code === 'KeyE' && this.control.control.isLocked && !e.repeat && !this.inventoryOpen) this.control.vehicles.openOwn() || this.openInventory()
       else if (e.target === $('anvilName') && e.code !== 'Escape') return // v19：正在打字
-      else if ((e.code === 'KeyE' || e.code === 'Escape') && this.inventoryOpen) this.closeInventory(e.code === 'KeyE')
+      else if (e.code === 'KeyF' && this.inventoryOpen && !this.container && !e.repeat) {
+        // v38：指着背包里的一格按 F：和副手换
+        const i = Number(this.invEl.querySelector<HTMLElement>('.slot:hover')?.dataset.i ?? 36)
+        if (i === 36) return
+        this.control.inventory.swapHands(i)
+        this.renderInventory()
+      } else if ((e.code === 'KeyE' || e.code === 'Escape') && this.inventoryOpen) this.closeInventory(e.code === 'KeyE')
     })
     // v10.1：右键工作台；v10.3：箱子、木桶、熔炉
-    this.control.onOpenCart = (c) => this.openCart(c)
+    this.control.vehicles.onOpen = (c) => this.openCart(c)
     this.control.onOpenScreen = (screen) => (screen.kind === 'crafting_table' ? this.openInventory(3) : screen.kind === 'container' ? this.openContainer(screen.x, screen.y, screen.z) : this.openStation(screen.kind, screen.x, screen.y, screen.z))
     // v19：附魔台的三个选项、铁砧的名字
     $('enchantOptions').addEventListener('click', (e) => {
@@ -463,7 +471,7 @@ export default class UI {
       const st = m.items[3] ?? m.items[1]
       const slot = armorSlotOf(st?.item)
       this.doll.draw({ hand: slot < 0 ? st : null, armor: [0, 1, 2, 3].map((i) => (i === slot ? st : null)) }, dt)
-    } else this.doll.draw({ hand: this.control.held, armor: this.control.inventory.armor }, dt)
+    } else this.doll.draw({ hand: this.control.held, off: this.control.inventory.offhand, armor: this.control.inventory.armor }, dt)
   }
 
   // ---------------------------------------------------------------- 箱子、熔炉（v10.3）
@@ -612,14 +620,14 @@ export default class UI {
     this.openInventory(2, titles[name] ?? (isBox(name) ? '潜影盒' : '容器'))
   }
 
-  /** 打开箱子矿车、漏斗矿车（v25）：和箱子一样，只是箱子会自己走 */
-  private cart: Minecart | null = null
-  openCart(c: Minecart) {
+  /** 打开箱子矿车、漏斗矿车（v25）、带箱子的船（v38）：和箱子一样，只是箱子会自己走 */
+  private cart: Vehicle | null = null
+  openCart(c: Vehicle) {
     this.containerParts = [{ kind: 'chest', items: c.items }]
     this.containerAt = []
     this.cart = c
     this.container = new ContainerMenu('chest', this.containerParts, this.control.inventory.slots, () => {}, () => {})
-    this.openInventory(2, { chest_minecart: '箱子矿车', hopper_minecart: '漏斗矿车' }[c.kind as string] ?? '矿车')
+    this.openInventory(2, { chest_minecart: '箱子矿车', hopper_minecart: '漏斗矿车' }[c.kind] ?? (isBoatKind(c.kind) ? '箱子船' : '矿车'))
   }
 
   /** 容器还能不能用（原版 Container.stillValid：方块实体还在、离得不太远：方块到眼睛 8.5 格以内） */
@@ -714,10 +722,10 @@ export default class UI {
 
   private renderInventory() {
     const inv = this.control.inventory.slots
-    this.fillSlots(document.querySelectorAll('#invMain .slot'), inv.slice(9))
+    this.fillSlots(document.querySelectorAll('#invMain .slot'), inv.slice(9, 36))
     this.fillSlots(document.querySelectorAll('#invBar .slot'), inv.slice(0, 9))
     this.fillSlots(document.querySelectorAll('#craftGrid .slot'), this.craft.slots)
-    this.fillSlots(document.querySelectorAll('#armorGrid .slot'), [...this.control.inventory.armor].reverse())
+    this.fillSlots(document.querySelectorAll('#armorGrid .slot'), [...[...this.control.inventory.armor].reverse(), this.control.inventory.offhand])
     this.fillSlots([$('craftResult')], [this.craft.result()])
     this.fillSlots([$('invCursor')], [this.control.cursor])
     const menu = this.container
@@ -981,6 +989,9 @@ export default class UI {
     if (key !== this.lastHotbar) {
       this.lastHotbar = key
       this.fillSlots(this.hotbar.querySelectorAll('.slot'), inv.slice(0, 9))
+      const off = this.control.inventory.offhand
+      $('offhandSlot').classList.toggle('hidden', !off)
+      this.fillSlots([$('offhandSlot')], [off])
       this.hotbar.querySelectorAll('.slot').forEach((el, i) => el.classList.toggle('on', i === this.control.slot))
       const held = inv[this.control.slot]
       $('slotName').textContent = held ? stackName(held) : ''
@@ -990,7 +1001,9 @@ export default class UI {
     const cd = this.control.cooldowns
     if (cd.size || this.cooling) {
       this.cooling = cd.size > 0
-      this.hotbar.querySelectorAll<HTMLElement>('.slot').forEach((el, i) => el.style.setProperty('--cd', `${((cd.get(inv[i]?.item ?? '') ?? 0) / 20) * 100}%`))
+      const share = (item = '') => `${((cd.get(item) ?? 0) / (item === SHIELD ? DISABLED : 20)) * 100}%`
+      this.hotbar.querySelectorAll<HTMLElement>('.slot').forEach((el, i) => el.style.setProperty('--cd', share(inv[i]?.item)))
+      $('offhandSlot').style.setProperty('--cd', share(this.control.inventory.offhand?.item))
     }
     // v10.3：容器界面：方块没了 / 走远了就关掉；熔炉每帧刷新（进度条、烧出来的东西）
     if (this.inventoryOpen && this.container) {

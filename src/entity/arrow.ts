@@ -37,6 +37,8 @@ export interface ArrowTarget {
   hurtByArrow(damage: number, arrow: Arrow): boolean | 'missed'
   /** v38：坐在哪：和射手坐一条船的，箭刚射出来的时候不会打到（原版 Projectile.canHitEntity） */
   readonly ride?: object | null
+  /** v39：是哪只生物（骑着马射箭不会射到自己的马） */
+  readonly mob?: object
   /** v26：药箭射中了，效果加到它身上（矿车没有） */
   vitals?: Vitals
 }
@@ -227,7 +229,7 @@ export class Arrow {
     let best: { target: ArrowTarget; at: Vec3 } | null = null
     let bestT = Infinity
     for (const t of world.targets()) {
-      if ((!this.leftOwner && this.owner && (t === this.owner || (!!t.ride && t.ride === this.owner.ride))) || this.pierced.has(t)) continue
+      if ((!this.leftOwner && this.owner && (t === this.owner || (!!this.owner.ride && (t.ride === this.owner.ride || t.mob === this.owner.ride)))) || this.pierced.has(t)) continue
       const h = t.width / 2 + 0.3
       const box = t.box?.inflate(0.3, 0.3, 0.3) ?? new AABB(t.pos.x - h, t.pos.y - 0.3, t.pos.z - h, t.pos.x + h, t.pos.y + t.height + 0.3, t.pos.z + h)
       const k = boxContains(box, from) ? 0 : segmentBox(from, dx, dy, dz, box)

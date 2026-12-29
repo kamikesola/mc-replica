@@ -28,6 +28,7 @@ import { Hoglin, Zoglin } from './hoglin'
 import { Piglin, PiglinKin } from './piglins'
 import type { SpawnerEntity } from '../items/containers'
 import { Witch } from './witch'
+import { isPet, petKey, petLayers, petSkin, posePet, wetShade } from './petRender'
 import { paintTexture } from './textures'
 import { MASK_H, MASK_W, trimMask, trimShades } from './trimArt'
 import { armorAsset, trimPalette } from '../items/trims'
@@ -74,6 +75,8 @@ interface Built {
   /** v27：女巫嘴边的药瓶；末影人抱着的方块 */
   held?: THREE.Object3D
   carried?: { key: number; mesh: THREE.Mesh | null; at: THREE.Group }
+  /** v39：马的花纹和马铠、狼猫的项圈……：套在外面的几层，姿势和身子一样；乘上什么颜色 */
+  coats: { parts: Map<string, THREE.Object3D>; mat: THREE.MeshBasicMaterial; color?: readonly number[] }[]
 }
 
 /** 带“覆盖色”的材质：在光照之后混一点颜色（受伤的红、苦力怕的白） */
@@ -160,7 +163,7 @@ export class MobRenderer {
   }
 
   private build(m: Mob): Built {
-    const def = MODELS[m.kind]
+    const def = petSkin(m) ?? MODELS[m.kind]
     const overlay = new THREE.Vector4(1, 0, 0, 0)
     const mat = overlayMaterial(this.texture(def), overlay)
     const b_materials: THREE.MeshBasicMaterial[] = []
@@ -206,9 +209,16 @@ export class MobRenderer {
     // v31：左手的金子、身上的盔甲
     if (m.gear?.off) b_materials.push(this.inHand(body.parts.get('left_arm')!, m.gear.off, 'item', true))
     if (m.gear) layers.push(...this.wear(body.parts, m.gear.armor, overlay))
+    const coats = petLayers(m).map(({ def, color }) => {
+      const mat = overlayMaterial(this.texture(def), overlay)
+      const l = this.buildModel(def, mat)
+      flip.add(l.root)
+      b_materials.push(mat)
+      return { parts: l.parts, mat, color }
+    })
     outer.add(flip)
     this.group.add(outer)
-    return { root: outer, parts: body.parts, fur, materials: layers, extra: b_materials, furMaterial, overlay, flip, gear: gearKey(m) }
+    return { coats, root: outer, parts: body.parts, fur, materials: layers, extra: b_materials, furMaterial, overlay, flip, gear: gearKey(m) }
   }
 
   /** 身上的盔甲（v31），上面的纹饰（v33，原版 HumanoidArmorLayer.renderTrim：同样的模型再画一层）。返回材质 */
@@ -400,7 +410,8 @@ export class MobRenderer {
     const headYaw = ((lerpDeg(m.prevHeadYaw, m.headYaw) - yaw) * Math.PI) / 180
     const pitch = (lerp(m.prevPitch, m.pitch) * Math.PI) / 180
     const age = m.vitals.tickCount + t
-    for (const parts of [b.parts, b.fur]) {
+    let whole: THREE.Object3D | null = b.root
+    for (const parts of [b.parts, b.fur, ...b.coats.map((c) => c.parts)]) {
       if (!parts) continue
       for (const part of parts.values()) {
         const r = part.userData.rest as number[]
@@ -440,6 +451,9 @@ export class MobRenderer {
         parts.get('left_hind_leg')!.rotation.x = step(0)
       } else if (m.kind === 'spider') {
         this.spider(parts, pos, speed)
+      } else if (isPet(m)) {
+        posePet(m, parts, whole, { pos, speed, headYaw, pitch, age, t })
+        whole = null
       } else if (m instanceof Witch) {
         this.witch(b, m, swing, age)
       } else if (m instanceof Enderman) {
@@ -504,7 +518,9 @@ export class MobRenderer {
     const i = ((l?.sky ?? 15) * 16 + (m.kind === 'blaze' || m.kind === 'magma_cube' ? 15 : (l?.block ?? 0))) * 3
     this.flames(b, m, at !== undefined)
     const rgb = [lightmap[i] / 255, lightmap[i + 1] / 255, lightmap[i + 2] / 255]
-    for (const mat of b.materials) mat.color.setRGB(rgb[0], rgb[1], rgb[2])
+    const wet = wetShade(m, t)
+    for (const mat of b.materials) mat.color.setRGB(rgb[0] * wet, rgb[1] * wet, rgb[2] * wet)
+    for (const { mat, color: c } of b.coats) mat.color.setRGB(rgb[0] * (c?.[0] ?? 1), rgb[1] * (c?.[1] ?? 1), rgb[2] * (c?.[2] ?? 1))
     for (const mat of b.extra) if (mat.userData.held) mat.color.setRGB(rgb[0], rgb[1], rgb[2]) // v30：手里的剑
     if (b.furMaterial) {
       const w = woolColor(m.color)
@@ -813,7 +829,7 @@ export function handMatrix(how: keyof typeof IN_HAND, left: boolean, thin: boole
   return at.multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(turn[0] * deg, side * turn[1] * deg, side * turn[2] * deg, 'XYZ'))).multiply(new THREE.Matrix4().makeScale(size, size, size))
 }
 /** 拿着、穿着什么（v31）：变了就重新搭模型 */
-const gearKey = (m: Mob): string => (m.gear ? [m.gear.main, m.gear.off, ...m.gear.armor].map((s) => (s ? iconKey(s) : '')).join() : '')
+const gearKey = (m: Mob): string => petKey(m) + (m.gear ? [m.gear.main, m.gear.off, ...m.gear.armor].map((s) => (s ? iconKey(s) : '')).join() : '')
 /** 盔甲的贴图（原版 equipment/humanoid、humanoid_leggings）；头上戴的南瓜、头颅不画 */
 function armorTexture(item: string, slot: number): string | null {
   const a = armorAsset(item)

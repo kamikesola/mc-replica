@@ -1,5 +1,7 @@
 import { BOAT_KINDS } from '../entity/boat'
 import { woodColor } from '../entity/gearArt'
+import { DYE } from '../entity/mob'
+import { DYE_RGB } from '../entity/models'
 
 /**
  * 没有资源包时的物品图标（v19）：工具、武器、盔甲、书、锭和宝石，16 × 16 的像素画，自己画的。
@@ -71,6 +73,10 @@ const SHAPES: Record<string, string[]> = {
   // v25：矿车；c 是装的东西，e 是它的边，h 是中间那一小块
   cart: ['................', '................', '................', '................', '................', 'kk............kk', 'klkkkkkkkkkkkklk', 'klllllllllllllmk', 'kmmmmmmmmmmmmmdk', '.kmmmmmmmmmmmdk.', '.kmmmmmmmmmmmdk.', '..kddddddddddk..', '...kkkkkkkkkk...', '...kdk....kdk...', '....k......k....', '................'],
   loaded_cart: ['................', '...eeeeeeeeee...', '...ecccccccce...', '...eccchhccce...', '...ecccccccce...', 'kk.ecccccccce.kk', 'klkkkkkkkkkkkklk', 'klllllllllllllmk', 'kmmmmmmmmmmmmmdk', '.kmmmmmmmmmmmdk.', '.kmmmmmmmmmmmdk.', '..kddddddddddk..', '...kkkkkkkkkk...', '...kdk....kdk...', '....k......k....', '................'],
+  // v39
+  wolf_armor: ['................', '................', '...kk......kkk..', '..kllkkkkkkllmk.', '..kllllllllllmk.', '..kmmmmmmmmmmdk.', '..kddddddddddk..', '..kllllllllmk...', '..kmmmmmmmmdk...', '..kddddddddk....', '..kllkkkkllk....', '..kmdk..kmdk....', '..kmdk..kmdk....', '..kkkk..kkkk....', '................', '................'],
+  stew: ['................', '................', '................', '.....kkkkkk.....', '...kkccwcccckk..', '..kccccccwccccc.', '..kcwccccccccck.', '.kdkkcccccckkdk.', '.kldddkkkkddddk.', '.kllmmmmmmmmmdk.', '..kllmmmmmmmdk..', '...kllmmmmmdk...', '....kkmmmmkk....', '......kkkk......', '................', '................'],
+  feather: ['................', '............kk..', '..........kklk..', '.........kllmk..', '........kllmmk..', '.......kllmmk...', '......kllmmk....', '.....kllmkmk....', '....kllmkmk.....', '....klmkmdk.....', '....kmkmdk......', '....kkmdk.......', '...kdkkk........', '..kdk...........', '..kk............', '................'],
   // v29：要塞、地牢的箱子里会有的
   horse_armor: ['................', '.....kk.........', '....kllk........', '...kllmmk.......', '..kllmmmmk......', '..klmmkmmmkkkk..', '..kmmk.kmmmmmmk.', '...kk..klmmmmmdk', '.......klmmmmmdk', '......kllmmmmmdk', '......klmmmmmddk', '......klmmkkmmdk', '......kmmdk.kmdk', '......kmdk..kkk.', '.......kk.......', '................'],
   disc: ['................', '................', '....kkkkkkkk....', '..kkmmmmmmmmkk..', '.kmmmdddddmlmmk.', '.kmmdmmmmmmdlmk.', 'kmmdmmcccmmmdmmk', 'kmmdmccwccmmdmmk', 'kmmdmccwccmmdmmk', 'kmmdmmcccmmmdmmk', '.kmldmmmmmmdmmk.', '.kmmldddddmmmmk.', '..kkmmmmmmmmkk..', '....kkkkkkkk....', '................', '................'],
@@ -241,6 +247,23 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   zombie_head: ['skull', ['#78a85c', '#5c8c48', '#446a34', '#1e3416'], { w: '#101010', y: '#33502a' }],
   creeper_head: ['skull', ['#86d070', '#58a848', '#3c7c30', '#183c12'], { w: '#101010', y: '#101010' }],
   end_crystal: ['crystal', ['#f4ecff', '#d2bdf2', '#a58ccc', '#4e3a72'], { c: '#ee6fd0', w: '#ffffff', r: '#b83a9c', s: '#6a6870', t: '#46444c' }], // v35
+  // v39
+  ...dyes(),
+  wolf_armor: ['wolf_armor', ['#c89484', '#a06a60', '#744842', '#3a2220']],
+  armadillo_scute: ['tag', ['#d8a090', '#b07468', '#80504a', '#3f2422']],
+  chicken: ['meat', ['#fbe0cc', '#eebfa4', '#c48e74', '#6e4636'], { w: '#fff2e8', s: '#f0e8d8' }],
+  cooked_chicken: ['meat', ['#e0a860', '#b87c38', '#86561e', '#42280c'], { w: '#f4cc90', s: '#f0e8d8' }],
+  rabbit: ['meat', ['#f6c0b0', '#e09a88', '#b06c5e', '#5c322a'], { w: '#ffe6dc', s: '#f0e8d8' }],
+  cooked_rabbit: ['meat', ['#d89c60', '#ac743c', '#7c4e22', '#3c240e'], { w: '#ecc48c', s: '#f0e8d8' }],
+  rabbit_stew: ['stew', MATERIAL.wooden, { c: '#c8783c', w: '#f0c088' }],
+  rabbit_hide: ['hide', ['#e0c49c', '#c4a274', '#96784e', '#4c3a24']],
+  feather: ['feather', ['#ffffff', '#e4e4e4', '#b8b8b8', '#6c6c6c']],
+  horse_spawn_egg: egg('#c09e7d', '#eee500'),
+  donkey_spawn_egg: egg('#534539', '#867566'),
+  mule_spawn_egg: egg('#1b0200', '#51331d'),
+  wolf_spawn_egg: egg('#d7d3d3', '#ceaf96'),
+  cat_spawn_egg: egg('#efc88e', '#957256'),
+  ocelot_spawn_egg: egg('#efde7d', '#564434'),
   // v38
   trident: ['trident', ['#9fe6d2', '#4fa89a', '#2c6f6a', '#0d2b2c']],
   shield: ['shield', ['#b08a58', '#8a6538', '#5f4424', '#2a2018'], { i: '#d0d0d4', j: '#8a8a90' }],
@@ -268,6 +291,17 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   ink_sac: ['lump', ['#4c4c58', '#2a2a34', '#1a1a20', '#08080c']],
   gunpowder: ['lump', ['#8c8c8c', '#646464', '#484848', '#242424']],
   rotten_flesh: ['lump', ['#c07a50', '#98502e', '#5f6a34', '#3a2012']]
+}
+
+/** 十六种染料（v39）：一小撮粉 */
+function dyes(): typeof SINGLE {
+  return Object.fromEntries(
+    DYE.map((name, i) => {
+      const rgb = [16, 8, 0].map((n) => (DYE_RGB[i] >> n) & 255)
+      const css = (k: number) => `rgb(${rgb.map((v) => Math.min(255, Math.round(v * k + (k > 1 ? 24 : 0)))).join()})`
+      return [`${name}_dye`, ['lump', [css(1.2), css(1), css(0.7), css(0.35)]]]
+    })
+  )
 }
 
 /** 船和木筏（v38）：每种木头一个颜色，和船身的贴图一样（entity/gearArt.ts） */

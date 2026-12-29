@@ -139,6 +139,9 @@ export default class Player {
   /** v37：走路、下水、摔下来的声音；没有就不出声（测试里）。stride：这一 tick 走的那一步 */
   noise: BodyNoise | null = null
   stride: Stride | null = null
+  /** v39：刚走出边缘、脚已经悬空的那一 tick，还算被哪一格撑着；adrift：踩着地，可是脚下早就没东西了 */
+  ledge: [number, number, number] | null = null
+  adrift = false
 
   /** 走过的距离（视角摇晃用），以及摇晃幅度 bob（原版 Player.bob） */
   walkDist = 0
@@ -185,6 +188,8 @@ export default class Player {
    * 生物用这个对象做物理时设它，玩家是 null
    */
   mobSpeed: number | null = null
+  /** v39：在半空中使多大劲（原版 getFlyingSpeed）：被人骑着的是速度的十分之一；null 是平常的 0.02 */
+  airSpeed: number | null = null
 
   /** 状态描述（F3 用） */
   get state(): string {

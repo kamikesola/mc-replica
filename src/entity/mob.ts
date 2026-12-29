@@ -82,6 +82,11 @@ export interface MobSave {
   /** v36：潜影贝贴着哪一面、壳开多大 */
   face?: number
   peek?: number
+  /** v39：认主的（狼、猫）、狼铠和记仇、马的一切、不怕人的豹猫 */
+  pet?: import('./tamable').PetSave
+  wolf?: import('./wolf').WolfSave
+  horse?: import('./horse').HorseSave
+  trusting?: boolean
 }
 
 /** 手里、身上的东西（v31）。armor 的顺序和玩家的一样：脚、腿、胸、头。sure：捡来的，死了一定掉、不磨损 */
@@ -107,7 +112,7 @@ export function randomSheepColor(r = Math.random()): number {
 }
 
 /** 恐慌、被诱惑、闲逛时的速度系数（原版 registerGoals 里的数） */
-const SPEED: Record<AnimalKind, { panic: number; tempt: number; stroll: number; parent: number }> = {
+const SPEED: Partial<Record<AnimalKind, { panic: number; tempt: number; stroll: number; parent: number }>> = {
   pig: { panic: 1.25, tempt: 1.2, stroll: 1.0, parent: 1.1 },
   cow: { panic: 2.0, tempt: 1.25, stroll: 1.0, parent: 1.25 },
   sheep: { panic: 1.25, tempt: 1.1, stroll: 1.0, parent: 1.1 },
@@ -142,6 +147,14 @@ export interface MobPlayer {
   /** v31：穿着金盔甲（猪灵看它）；击退抗性 */
   gold?: boolean
   knockbackResistance?: number
+  /** v39：叫什么（认主的动物记这个）；睡着了多久（tick），醒着是 undefined */
+  id?: string
+  sleeping?: number
+  /** 睡了多久，刚醒的时候还在（原版 getSleepTimer） */
+  slept?: number
+  /** v39：谁打了他、他打了谁（100 tick 内），at 是第几 tick：他的狼会去帮忙 */
+  attacker?: { who: Mob; at: number } | null
+  struck?: { who: Mob; at: number } | null
 }
 
 const HEADS: Record<string, string> = { 'minecraft:zombie_head': 'zombie', 'minecraft:skeleton_skull': 'skeleton', 'minecraft:creeper_head': 'creeper' }
@@ -176,7 +189,7 @@ export interface MobWorld extends LivingWorld {
     breed(a: Mob, b: Mob): void
   }
   /** v18：冒小心心 / 绿色的星星（只管画） */
-  sparkle?(m: Mob, kind: 'heart' | 'happy', n: number): void
+  sparkle?(m: Mob, kind: 'heart' | 'happy' | 'smoke', n: number): void
   /** v11.1：怪物要的（光照、时间、难度、打玩家、射箭、爆炸），见 monster.ts。只有动物的测试里可以没有 */
   hostile?: import('./monster').HostileWorld
   /** v27：游戏规则 mobGriefing 关了：生物不改方块（羊吃草、末影人搬方块、苦力怕炸坑） */
@@ -195,6 +208,14 @@ export interface MobWorld extends LivingWorld {
   spill?(st: ItemStack, at: Vec3): void
   /** v31：和猪灵换东西，换来什么 */
   barter?(m: Mob, paid: ItemStack): ItemStack[]
+  /** v39：要认主了，返回 false 就不认（mod 拦下了） */
+  mayTame?(m: Mob): boolean
+  /** v39：这个箱子有人开着吗 */
+  opened?(x: number, y: number, z: number): boolean
+  /** v39：一天过了多少（0..1，原版 getTimeOfDay：0 是正午） */
+  timeOfDay?: number
+  /** v39：猫叼来一样东西，放在这里 */
+  gift?(at: Vec3): void
 }
 
 export interface HurtBy {
@@ -293,7 +314,7 @@ export class Mob {
     this.vitals.isPlayer = false
     this.vitals.fireImmuneTicks = 1
     // 鸡摔不伤（原版 Chicken.causeFallDamage 直接返回 false）
-    this.vitals.fallDamageImmune = /^(chicken|blaze|magma_cube|ghast)$/.test(kind)
+    this.vitals.fallDamageImmune = /^(chicken|blaze|magma_cube|ghast|cat|ocelot)$/.test(kind)
     this.vitals.fireImmune = t.fireImmune ?? false // v29
     this.vitals.fireTicks = -1
     // v26：治疗药水打亡灵会疼；蜘蛛不怕中毒
@@ -439,7 +460,7 @@ export class Mob {
 
   protected ai(world: MobWorld, input: MoveInput): void {
     const b = this.body
-    const sp = SPEED[this.kind as AnimalKind]
+    const sp = SPEED[this.kind as AnimalKind]!
     const r = world.random
     const p = world.player
 

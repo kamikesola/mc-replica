@@ -13,6 +13,7 @@ import DATA from './entities.json'
  * v31：猪灵、猪灵蛮兵、疣猪兽、僵尸疣猪兽（前两种的规则 piglin：脚下不是下界疣块）。
  * v34：蠹虫（只从刷怪笼和虫蛀的石头里出来）。
  * v36：潜影贝（只在末地城里，跟着结构放）。
+ * v39：马、驴、骡、狼、猫、豹猫的血量、速度、爱吃什么。
  */
 export interface EntityTypeInfo {
   width: number
@@ -20,7 +21,7 @@ export interface EntityTypeInfo {
   eyeHeight: number
   placement: string
   heightmap: string
-  rule: { kind: 'tag'; tag: string } | { kind: 'turtle' } | { kind: 'polar_bear'; biomeTag: string; tag: string } | { kind: 'monster' } | { kind: 'slime' } | { kind: 'any_light' } | { kind: 'any' } | { kind: 'ghast' } | { kind: 'zombified_piglin' } | { kind: 'piglin' } | { kind: 'unknown' }
+  rule: { kind: 'tag'; tag: string } | { kind: 'turtle' } | { kind: 'polar_bear'; biomeTag: string; tag: string } | { kind: 'monster' } | { kind: 'slime' } | { kind: 'any_light' } | { kind: 'ocelot' } | { kind: 'any' } | { kind: 'ghast' } | { kind: 'zombified_piglin' } | { kind: 'piglin' } | { kind: 'unknown' }
   immune?: string[]
   /** v29：不怕火和岩浆（烈焰人） */
   fireImmune?: boolean
@@ -52,7 +53,7 @@ export const WEAPONS = DATA.weapons as unknown as Record<string, [number, number
 export const ARROW_SIZE = (DATA as unknown as { arrow: { width: number; height: number } }).arrow
 
 /** 我们做了的动物（v11）：能看见、能打、会走 */
-export const ANIMAL_KINDS = ['pig', 'cow', 'sheep', 'chicken'] as const
+export const ANIMAL_KINDS = ['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'wolf', 'cat', 'ocelot'] as const
 /** 我们做了的怪物（v11.1；v27 加了史莱姆、女巫、末影人，v29 加了烈焰人；v30 加了下界的四种，v31 加了猪灵和疣猪兽）：晚上、暗处自己生成，会打玩家 */
 export const MONSTER_KINDS = ['zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish', 'shulker'] as const
 export const MOB_KINDS = [...ANIMAL_KINDS, ...MONSTER_KINDS] as const
@@ -69,6 +70,12 @@ export const MOB_NAMES: Record<MobKind, string> = {
   cow: '牛',
   sheep: '羊',
   chicken: '鸡',
+  horse: '马',
+  donkey: '驴',
+  mule: '骡',
+  wolf: '狼',
+  cat: '猫',
+  ocelot: '豹猫',
   zombie: '僵尸',
   skeleton: '骷髅',
   creeper: '苦力怕',

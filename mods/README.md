@@ -310,6 +310,8 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `useCart` | 右键矿车、船（v38），坐上去、打开箱子、加煤之前（v25） | `cart`（`type` `x` `y` `z`） `item` | 能：什么都不做 |
 | `board` | 一只生物碰到船，要坐上来了（v38） | `vehicle`（`type` `x` `y` `z`） `entity`（`'minecraft:cow'`……） | 能：不让上 |
 | `shield` | 举着的盾牌要挡住一下（v38） | `damage` `type`（哪种伤害，`'mob_attack'`……） `attacker`（谁打的，没有是 `null`） | 能：没挡住，照样掉血 |
+| `tame` | 马、狼、猫要认主了（喂了骨头和鱼，或者骑到它服）（v39） | `entity`（`'minecraft:wolf'`……） `x` `y` `z` | 能：不认，喂的东西照样没了 |
+| `mount` | 要骑上马、驴、骡了（v39） | `entity` `x` `y` `z` `tame`（驯服了没有） | 能：不上去 |
 | `trident` | 三叉戟要扔出去了（v38） | `item` `riptide`（`true` 是激流，扔的是人） | 能：不扔 |
 | `spawn` | 要自己刷出一只怪物了（v27；刷怪蛋、`/summon`、存档里的不算） | `entity`（`'minecraft:slime'`……） `x y z` `spawner`（刷怪笼刷的是笼子的 `{ x, y, z }`，自己刷的是 `null`，v29） | 能：不刷 |
 | `teleport` | 要传送了：末影人躲东西、追人，紫颂果，末影珍珠（v27；`/tp` 不算） | `entity`（玩家是 `'minecraft:player'`） `from` `to`（各有 `x y z`） | 能：留在原地 |
@@ -406,8 +408,12 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `type`、`x y z`、`health`、`maxHealth` | 是什么、在哪、血量；读到的都是现在的 |
 | `baby`、`size` | 是不是小的；史莱姆、岩浆怪多大（别的是 `null`） |
 | `holding` | 右手拿着什么，空手是 `null`（v31） |
+| `tame`、`sitting`、`variant` | 认主了没有；主人有没有叫它坐着；狼猫是哪种花色，`'snowy'`、`'calico'`……，别的是 `null`（v39） |
+| `stats` | 马、驴、骡的本事：`{ speed, jump, health }`，别的是 `null`（v39） |
 | `hunting`、`removed` | 在不在追玩家；死了、不在了是 `true` |
 | `provoke()`、`calm()` | 惹它、让它算了。动物惹不起来，创造模式也惹不起来，返回 `false` |
+| `setTame()`、`sit(on?)` | 让马狼猫认玩家当主人（不发 `tame`）；让认了主的狼猫坐下、`sit(false)` 站起来。做不到返回 `false`（v39） |
+| `setStats({ speed, jump, health })` | 改马的本事，写哪个改哪个。原版的马速度 0.11 到 0.34，跳 0.4 到 1，血 15 到 30（v39） |
 | `hurt(n)` | 掉 n 点血；刚挨过打的那半秒伤不到，返回 `false` |
 | `setVelocity(x, y, z)` | 推一把（格 / tick） |
 | `remove()` | 拿走，不掉东西 |

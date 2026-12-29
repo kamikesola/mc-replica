@@ -18,6 +18,9 @@ import { Doll } from '../entity/playerRender'
 import type { MobRenderer } from '../entity/render'
 import { wornAnvil } from '../items/anvil'
 import { StationMenu, type StationKind } from '../items/station'
+import { HorseMenu } from '../items/horseMenu'
+import type { Horse } from '../entity/horse'
+import { MOB_NAMES } from '../entity/types'
 import { LegacyRandomSource } from '../terrain/worldgen/random/LegacyRandomSource'
 import type { Vehicle } from '../entity/vehicle'
 import { isBoatKind } from '../entity/boat'
@@ -366,7 +369,7 @@ export default class UI {
         if (e.shiftKey) this.container.quickMove(m)
         else c.cursor = this.container.click(m, c.cursor, right)
         if (this.container instanceof ContainerMenu) for (const p of this.containerAt) this.terrain.blockEntityChanged(...p)
-        else this.syncAnvilName()
+        else if (this.container instanceof StationMenu) this.syncAnvilName()
         this.renderInventory()
         return
       }
@@ -429,6 +432,7 @@ export default class UI {
     })
     // v10.1：右键工作台；v10.3：箱子、木桶、熔炉
     this.control.vehicles.onOpen = (c) => this.openCart(c)
+    this.control.vehicles.onOpenHorse = (h) => this.openHorse(h)
     this.control.onOpenScreen = (screen) => (screen.kind === 'crafting_table' ? this.openInventory(3) : screen.kind === 'container' ? this.openContainer(screen.x, screen.y, screen.z) : this.openStation(screen.kind, screen.x, screen.y, screen.z))
     // v19：附魔台的三个选项、铁砧的名字
     $('enchantOptions').addEventListener('click', (e) => {
@@ -567,7 +571,7 @@ export default class UI {
   }
 
   /** 打开着的容器界面；null = 没打开（背包 / 工作台用合成格子） */
-  private container: ContainerMenu | StationMenu | null = null
+  private container: ContainerMenu | StationMenu | HorseMenu | null = null
   private containerTick = -1
   /** 容器的方块实体和位置（检查还在不在、标记要存档） */
   private containerParts: BlockEntity[] = []
@@ -630,6 +634,18 @@ export default class UI {
     this.openInventory(2, { chest_minecart: '箱子矿车', hopper_minecart: '漏斗矿车' }[c.kind] ?? (isBoatKind(c.kind) ? '箱子船' : '矿车'))
   }
 
+  /** 马背上的东西（v39）：鞍、马铠、驴骡背的箱子 */
+  openHorse(h: Horse) {
+    this.containerAt = []
+    this.cart = h
+    const menu = new HorseMenu(h, this.control.inventory.slots)
+    this.container = menu
+    const slot = (i: number, name = '') => `<div class="slot" data-m="${i}"><img alt=""><b></b>${name ? `<span>${name}</span>` : ''}</div>`
+    $('horseGear').innerHTML = slot(0, '鞍') + (menu.wears ? slot(1, '马铠') : '')
+    $('horseBags').innerHTML = Array.from({ length: menu.size - 2 }, (_, i) => slot(i + 2)).join('')
+    this.openInventory(2, MOB_NAMES[h.kind])
+  }
+
   /** 容器还能不能用（原版 Container.stillValid：方块实体还在、离得不太远：方块到眼睛 8.5 格以内） */
   private containerValid(): boolean {
     const eye = this.control.eyePosition
@@ -689,6 +705,7 @@ export default class UI {
     $('enchantArea').classList.toggle('hidden', menu?.kind !== 'enchanting_table')
     $('combineArea').classList.toggle('hidden', menu?.kind !== 'anvil' && menu?.kind !== 'grindstone')
     $('smithArea').classList.toggle('hidden', menu?.kind !== 'smithing_table')
+    $('horseArea').classList.toggle('hidden', menu?.kind !== 'horse')
     this.placeDoll(menu?.kind === 'smithing_table' ? 'smithDoll' : width === 2 && !menu ? 'dollBox' : null)
     $('anvilName').classList.toggle('hidden', menu?.kind !== 'anvil')
     // v22：发射器 3×3，漏斗一排 5 个
@@ -732,8 +749,8 @@ export default class UI {
     if (menu) {
       const items = menu.slots.slice(0, menu.size).map((s) => s.items[s.index])
       // 按格子的编号排（酿造台的燃料画在最左边，却是第 4 格）
-      const els = [...document.querySelectorAll<HTMLElement>({ chest: '#containerGrid .slot', furnace: '#furnaceArea .slot', brewing: '#brewingArea .slot', enchanting_table: '#enchantArea .slot', anvil: '#combineArea .slot', grindstone: '#combineArea .slot', smithing_table: '#smithArea .slot' }[menu.kind])].sort((a, b) => Number(a.dataset.m) - Number(b.dataset.m))
-      this.fillSlots(els, items)
+      const els = [...document.querySelectorAll<HTMLElement>({ chest: '#containerGrid .slot', furnace: '#furnaceArea .slot', brewing: '#brewingArea .slot', enchanting_table: '#enchantArea .slot', anvil: '#combineArea .slot', grindstone: '#combineArea .slot', smithing_table: '#smithArea .slot', horse: '#horseArea .slot' }[menu.kind])].sort((a, b) => Number(a.dataset.m) - Number(b.dataset.m))
+      this.fillSlots(els, els.map((e) => items[Number(e.dataset.m)]))
       if (menu instanceof StationMenu) this.renderStation(menu)
       if (menu.kind === 'brewing') {
         const b = this.containerParts[0] as BrewingEntity

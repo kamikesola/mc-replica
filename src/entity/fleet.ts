@@ -6,6 +6,7 @@ import { Boat, BOAT_SIZE, isBoatKind, type BoatSave } from './boat'
 import { dismountSpot, floorHeight, isCartKind, Minecart, type CartBody, type CartSave, type CartWorld } from './cart'
 import { loadMob } from './bestiary'
 import { rayBox } from './clip'
+import { Horse } from './horse'
 import { Mob } from './mob'
 import type { TridentSave } from './trident'
 import { sitting, type Vehicle } from './vehicle'
@@ -257,6 +258,7 @@ export class Fleet {
   }
 }
 
+const f32 = Math.fround
 const wrap = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180
 /** 坐在船里，脸最多偏到船头的 105° */
 export const clampTurn = (yaw: number, boat: number): number => {
@@ -267,7 +269,33 @@ export const clampTurn = (yaw: number, boat: number): number => {
 /** 下来站哪：矿车看铁轨两边，船看脸朝着哪边。height：站着、蹲着，哪一种放得下 */
 export function leaveSpot(w: MoverWorld, v: Vehicle, width: number, heights: number[], yaw: number): { at: Vec3; height: number } {
   if (v instanceof Boat) return boatExit(w, v, width, heights, yaw)
+  if (v instanceof Horse) return horseExit(w, v, width, heights)
   return { at: dismountSpot(w, v as Minecart, width, heights), height: heights[0] }
+}
+
+/**
+ * 下马（v39，原版 AbstractHorse.getDismountLocationForPassenger）：先试马的右边，再试左边；从马脚那一层往上找站得住的，
+ * 最多高过马背 0.75 格。站着、蹲着、趴着有一种放得下就行；都不行就站在马的位置上
+ */
+function horseExit(w: MoverWorld, h: Horse, width: number, heights: number[]): { at: Vec3; height: number } {
+  const bare: ShapeFn = (x, y, z) => w.shape(x, y, z)
+  const reach = (h.body.body.width + width + 1e-5) / 2
+  for (const side of [90, -90]) {
+    const a = f32(f32(h.yaw + side) * f32(Math.PI / 180))
+    const [f, g] = [-sin(a), cos(a)]
+    const m = Math.max(Math.abs(f), Math.abs(g))
+    const [x, z] = [h.pos.x + (f * reach) / m, h.pos.z + (g * reach) / m]
+    const top = h.box.maxY + 0.75
+    for (const height of [...heights, 0.6])
+      for (let j = Math.floor(h.pos.y); j < top; j++) {
+        const y = j + floorHeight(w, Math.floor(x), j, Math.floor(z))
+        if (y > top) break
+        if (y === -Infinity || y - j >= 1) continue
+        const at = { x, y, z }
+        if (!collides(at, height === 0.6 ? 0.6 : width, height, bare)) return { at, height }
+      }
+  }
+  return { at: { ...h.pos }, height: heights[0] }
 }
 
 /**

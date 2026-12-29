@@ -231,10 +231,16 @@ function afterMove(p: Player, v: Vitals, sneaking: boolean, world: LivingWorld):
     v.fallDistance = 0
   } else if (p.movedY < 0) v.fallDistance = Math.fround(v.fallDistance - Math.fround(p.movedY))
 
-  // 踩着的方块（stepOn）：岩浆块，潜行（小心翼翼地走）时不烫
+  // 踩着的方块（stepOn）：岩浆块，潜行（小心翼翼地走）时不烫；v39：黏液块上拖着脚走
   if (p.onGround) {
     const s = world.block(...onPosLegacy(p, world))
     if (name(s) === 'minecraft:magma_block' && !sneaking) v.hurt('hot_floor', 1)
+    const { velocity } = p
+    const up = Math.abs(velocity.y)
+    if (name(s) === 'minecraft:slime_block' && !sneaking && !p.flying && up < 0.1) {
+      velocity.x *= 0.4 + up * 0.2
+      velocity.z *= 0.4 + up * 0.2
+    }
   }
 
   // v24：贴着蜂蜜块慢慢滑下来

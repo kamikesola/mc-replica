@@ -238,6 +238,27 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 传送门自己刷怪：`growth.ts` 把 `nether_portal` 算进随机刻 → `terrain.hooks.portalMob` → `Control.portalMob`，规则是 `portal.ts` 的 `portalSpawn`
 - 手里拿什么、加多少伤害：`types.ts` 的 `HOLDING`、`WEAPONS`；掉不掉：`heldDrop`
 
+### 马、狼、猫（v39）
+
+```text
+entity/goals.ts       Goal、Goals：目标系统。谁先谁后，谁占着走、看、跳、盯人，每 2 tick 挑一次
+entity/critter.ts     Critter 继承 Mob：用目标的动物。浮水、吓跑、生宝宝、跟人、闲逛、扑、咬……都在这里
+entity/tamable.ts     Tamable 继承 Critter：认主、坐下、跟着、传送过去、帮主人打
+entity/wolf.ts        Wolf；cat.ts Cat、Ocelot；horse.ts Horse（马、驴、骡，也是 Vehicle）
+entity/petModels.ts   模型和一层一层的衣服（鞍、马铠、项圈、狼铠）；petArt.ts 贴图；petRender.ts 姿势
+control/animals.ts    右键生物：喂、剪、挤、认主，给 mod 的 MobHandle                   从 Control 搬出来
+items/horseMenu.ts    马背上的格子
+```
+
+- 加一种新的动物：`types.ts` 的 `ANIMAL_KINDS` 加名字，写一个类继承 `Critter`（能认主的继承 `Tamable`），在构造函数里排目标，在 `bestiary.ts` 登记。猪牛羊鸡没登记，还是 `Mob` 自己
+- 右键它会怎样，由它的 `use(world, hand)` 说。返回 `Used`：用掉几个、掉几点耐久、还给你什么、要不要坐上去、打不打开。扣东西是 `Animals` 的事
+- 主人记的是名字（`owner: string`），不是“玩家”。现在只有一个名字 `PLAYER_ID`，以后联机每人一个
+- 马是 `Vehicle`，坐上去、下来、镜头、存档坐回去和船走同一条路。`horse.reins` 是人按着什么，和 `boat.oars` 一样
+- `MoveInput.deg`：被人骑着的，朝向是原版的度数，正弦查原版的表，输入不再乘 0.98
+- `Player.ledge`：走出边缘的那一 tick 还算踩着刚才那一格。在冰上、灵魂沙上才看得出来
+- `Vitals.safeFall`、`fallScale`：摔多高才疼、疼打几折。`Vitals.soak`：有东西替它挨（狼铠）
+- 掷骰子走 `critter.dice`，和原版对照的时候换成按种子的
+
 ### 船、盾牌、三叉戟（v38）
 
 ```text
@@ -754,6 +775,8 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 | `tests/dragon35.test.ts` | 25 段飞行、30 条路、24 串挨打、8 次撞方块、10 次扇翅膀、8 个种子的折跃门顺序、20 座折跃门通到哪、复活的每一步，和原版服务端对照；一整场战斗，复活到一半停下（v35）。折跃门通到哪要有原版数据才跑 |
 | `tests/city36.test.ts` | 60 座末地城怎么拼、8 座的每一格、171 个地方有没有城，潜影贝贴哪一面、开壳、开火、导弹怎么拐，16 段滑翔，9 次烟花，25 个宝箱，和原版服务端对照；鞘翅的耐久和撞墙、区块没生成时停下、展示框、潜影盒、烟花的配方（v36）。每一格和有没有城要有原版数据才跑 |
 | `tests/boat38.test.ts` | 28 段船（漂、划、上岸、冰上、河里、沉下去），60 次下船站哪，17 种坐法，13 段三叉戟，4 次打中生物，96 次挡，40 次激流，15 次互相推开，和原版服务端对照（v38） |
+| `tests/pets39.test.ts` | 19 段骑马，40 次下马，404 次右键，40 窝宝宝，36 匹刚生成的马，65 个群系的狼，40 次挨打，30 次摔，36 次骑野马，26 次传送，17 段蹄声，和原版服务端逐个对照（v39） |
+| `tests/petsPlay39.test.ts` | 接到游戏里的那一层：骑、跳跃条、马背上的格子、认主、坐下、帮主人打、谁怕谁、睡觉送礼物、豹猫怎么刷、目标系统、存档、mod（v39） |
 | `tests/hands38.test.ts` | 接到游戏里的那一层：副手、换手、先用哪只手、放船坐船划船、动物上船、打坏、存档、读档坐回去、盾被打掉、忠诚、引雷、发射器、mod（v38） |
 | `tests/sound37.test.ts` | 22 段路每一步响什么、多大声，和原版服务端对照；状态变了响哪一声，多久叫一次，周围的声音，远近，`sounds.json`，字幕；每个会响的名字都合得出来、不爆音（v37） |
 | `tests/dragons35.test.ts` | 接到游戏里的那一层：打水晶、放水晶、爆炸、龙息、准星、折跃门、存档、v34 的存档、原版的 `DragonFight`（v35）；`tests/dragonMods35.test.ts` 是 mod 里挖不动的方块 |

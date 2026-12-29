@@ -209,6 +209,13 @@ export class Vitals {
   onCry: ((type: string, died: boolean) => void) | null = null
   /** v37：摔下来要掉血了（在掉血之前） */
   onLanded: ((damage: number) => void) | null = null
+  /** v39：摔多高才疼（原版 safe_fall_distance）、疼打几折（fall_damage_multiplier）：马是 6 格、一半 */
+  safeFall = 3
+  fallScale = 1
+  /** v39：落地了，摔了多远、该掉多少血（可能是 0） */
+  fell: ((distance: number, damage: number) => void) | null = null
+  /** v39：有东西替它挨（狼铠）：返回 true 就不掉血 */
+  soak: ((type: string, amount: number) => boolean) | null = null
 
   get maxHealth(): number {
     const e = this.effects.get('health_boost')
@@ -307,6 +314,7 @@ export class Vitals {
 
   /** 真正扣血（原版 actuallyHurt）：护甲减伤 → 抗性提升减伤 → 先扣伤害吸收 → 再扣生命值；玩家扣了血才加消耗度 */
   private actuallyHurt(type: string, amount: number): void {
+    if (this.soak?.(type, amount)) return
     amount = this.afterArmor(type, amount)
     amount = this.afterResistance(type, amount)
     if (this.resist) amount = f32(amount * f32(this.resist(type)))
@@ -354,8 +362,9 @@ export class Vitals {
    */
   causeFallDamage(distance: number, multiplier: number, type = 'fall'): void {
     if ((this.isPlayer && this.creative) || this.fallDamageImmune) return
-    const safe = 3 + (this.effects.get('jump_boost')?.amplifier ?? -1) + 1
-    const i = Math.ceil(f32(f32(distance - safe) * multiplier))
+    const safe = this.safeFall + (this.effects.get('jump_boost')?.amplifier ?? -1) + 1
+    const i = Math.ceil(f32(f32(distance - safe) * multiplier) * this.fallScale)
+    this.fell?.(distance, Math.max(i, 0))
     if (i <= 0) return
     this.onLanded?.(i)
     this.hurt(type, i)

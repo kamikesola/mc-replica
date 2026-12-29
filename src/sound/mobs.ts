@@ -1,7 +1,7 @@
 import type { Mob } from '../entity/mob'
 import { BodyNoise } from './body'
 import { ears, sound, wobble } from './bus'
-import { mobSound, mobVoice, type MobSound } from './tables'
+import { mobSound, mobVoice, type BlockSound, type MobSound } from './tables'
 
 /**
  * 生物的嗓子（v37）：没事叫两声、疼、死，再加上走路游泳（BodyNoise）。
@@ -39,6 +39,10 @@ export class MobNoise extends BodyNoise {
   at(name: string | null, volume: number, pitch = 1): void {
     if (name) sound(`entity.${name}`, this.m.pos, volume, pitch, this.s.source)
   }
+  /** 身上东西的声音（狼铠裂了） */
+  item(id: string, volume = 1): void {
+    sound(id, this.m.pos, volume, 1, this.s.source)
+  }
   /** 名字里大的小的不一样的（史莱姆、岩浆怪） */
   sized(name: string): string {
     return `${this.m.kind}.${name}${this.small ? '_small' : ''}`
@@ -49,6 +53,11 @@ export class MobNoise extends BodyNoise {
     if (Math.floor(Math.random() * 1000) >= this.quiet++) return
     this.quiet = -this.s.every
     this.call(this.m.mood)
+  }
+
+  /** 马、驴、骡的蹄声（v39，原版 AbstractHorse.playStepSound） */
+  protected override hoof(t: BlockSound): [string, number][] | undefined {
+    return (this.m as { hoofs?(t: BlockSound): [string, number][] }).hoofs?.(t)
   }
 
   cry(died: boolean): void {

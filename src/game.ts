@@ -221,7 +221,7 @@ control.onExplode = (x, y, z, r) => explosions.add(x, y, z, r)
 const orbs = new OrbRenderer(core.scene, terrain)
 const thrown = new ThrownRenderer(core.scene, terrain)
 const sparkles = new SparkleFx(core.scene)
-control.onSparkle = (x, y, z, kind) => sparkles.add(x, y, z, kind)
+control.animals.onSparkle = (x, y, z, kind) => (kind === 'smoke' ? puffs.add(x, y, z, 'smoke') : sparkles.add(x, y, z, kind))
 // v19：横扫的刀光
 const sweeps = new SweepFx(core.scene)
 control.melee.onSweep = (x, y, z) => sweeps.add(x, y, z)

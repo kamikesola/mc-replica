@@ -253,7 +253,7 @@ test('存档：toJSON → load 一样；区块卸载时动物存起来，回来�
   assert.ok(em.wantsSpawn(0, 0))
   em.onSpawns(0, 0, [
     { type: 'pig', x: 2.5, y: 0, z: 2.5, yaw: 10 },
-    { type: 'horse', x: 5, y: 0, z: 5, yaw: 0 } // 还没做的：不放
+    { type: 'llama', x: 5, y: 0, z: 5, yaw: 0 } // 还没做的：不放
   ])
   assert.equal(em.mobs.length, 1)
   assert.equal(em.wantsSpawn(0, 0), false)

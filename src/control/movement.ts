@@ -1,6 +1,7 @@
 import Player, { PHYSICS as P, POSES } from '../player'
 import { BLOCK_OF, FLUIDS, FluidKind, NAME_BY_BLOCK, propOf, SOLID } from '../terrain/blocks'
 import { inTag } from '../terrain/worldgen/feature/tags'
+import { cos as tableCos, sin as tableSin } from '../terrain/worldgen/math/Mth'
 import { frictionOf, jumpFactor, speedFactor } from './ground'
 import { glideVelocity, wallDamage } from '../player/glide'
 import { AABB, backOffFromEdge, collide, collides, noCollision, type ShapeFn, type Vec3 } from './physics'
@@ -37,6 +38,8 @@ export interface MoveInput {
   /** v36：低头多少（原版 xRot，角度，往下看是正的）；身上有能用的鞘翅 */
   pitch?: number
   glider?: boolean
+  /** v39：被人骑着的马：原版的 yRot，输入原样用，不再乘 0.98 */
+  deg?: number
 }
 
 /** 移动需要知道的世界信息 */
@@ -170,7 +173,8 @@ export function moveTick(p: Player, input: MoveInput, world: MoveWorld): void {
   p.wallHit = 0
 
   // ---- 7. travel
-  travel(p, left * 0.98, forward * 0.98, input, world)
+  if (input.deg !== undefined) travel(p, left, forward, input, world)
+  else travel(p, left * 0.98, forward * 0.98, input, world)
   if (p.onGround && p.flying) p.flying = false // 飞着落地就不飞了
 
   // ---- 8. 视角摇晃的幅度：在地上走得越快摇得越厉害，最多 0.1
@@ -184,15 +188,26 @@ function climbOut(p: Player, y0: number, world: MoveWorld): void {
   const v = p.velocity
   const b = p.body
   const bb = AABB.body(p.pos, b.width, b.height).move(v.x, v.y + 0.6 - p.pos.y + y0, v.z)
-  if (noCollision(bb, world.shape)) v.y = 0.3
+  // v39：那里还有水也不行（以前没看这一条，贴着水下的墙会一直往上蹿）
+  if (noCollision(bb, world.shape) && !wet(bb, world)) v.y = 0.3
 }
+/** 这个范围碰到的格子里有没有液体（原版 containsAnyLiquid） */
+function wet(b: AABB, world: MoveWorld): boolean {
+  for (let x = Math.floor(b.minX); x < Math.ceil(b.maxX); x++)
+    for (let y = Math.floor(b.minY); y < Math.ceil(b.maxY); y++)
+      for (let z = Math.floor(b.minZ); z < Math.ceil(b.maxZ); z++) if (FLUIDS[world.block(x, y, z)].kind !== FluidKind.none) return true
+  return false
+}
+
+/** 从这里跳，要打几折（蜂蜜块上跳不高） */
+export const jumpFactorAt = (p: Player, world: MoveWorld): number => jumpFactor(blockAt(p, world), world.block(...onPos(p, world, BELOW)))
 
 /** 起跳：竖直速度设为 0.42；疾跑时再朝面向的方向推 0.2（所以疾跑跳特别远） */
 function jumpFromGround(p: Player, yaw: number, world: MoveWorld): void {
   p.jumped = true
   // v24：蜂蜜块上跳不高
   // v26：跳跃提升每级 +0.1
-  p.velocity.y = P.JUMP_POWER * jumpFactor(blockAt(p, world), world.block(...onPos(p, world, BELOW))) + p.jumpBoost + p.jumpExtra
+  p.velocity.y = P.JUMP_POWER * jumpFactorAt(p, world) + p.jumpBoost + p.jumpExtra
   if (p.sprinting) {
     p.velocity.x += -Math.sin(yaw) * P.SPRINT_JUMP_BOOST
     p.velocity.z += -Math.cos(yaw) * P.SPRINT_JUMP_BOOST
@@ -203,12 +218,19 @@ function jumpFromGround(p: Player, yaw: number, world: MoveWorld): void {
  * 把输入变成加速度加到速度上（原版 Entity.moveRelative）。
  * 输入向量长度超过 1 时先归一化（斜着走不会更快），再乘以 speed，最后按朝向转到世界坐标。
  */
-function moveRelative(p: Player, speed: number, left: number, forward: number, yaw: number): void {
+function moveRelative(p: Player, speed: number, left: number, forward: number, yaw: number, deg?: number): void {
   const len2 = left * left + forward * forward
   if (len2 < 1e-7) return
   const k = (len2 > 1 ? 1 / Math.sqrt(len2) : 1) * speed
   const l = left * k
   const f = forward * k
+  if (deg !== undefined) {
+    // v39：正弦也照原版查表
+    const a = f32(f32(deg) * f32(Math.PI / 180))
+    p.velocity.x += l * tableCos(a) - f * tableSin(a)
+    p.velocity.z += f * tableCos(a) + l * tableSin(a)
+    return
+  }
   // three.js：yaw = 0 时朝 -z；前方 (-sin, -cos)，左方 (-cos, +sin)
   const sin = Math.sin(yaw)
   const cos = Math.cos(yaw)
@@ -248,7 +270,7 @@ function travel(p: Player, left: number, forward: number, input: MoveInput, worl
       speed += (p.speedAttribute - speed) * eff
     }
     if (p.dolphinsGrace) drag = 0.96
-    moveRelative(p, speed, left, forward, input.yaw)
+    moveRelative(p, speed, left, forward, input.yaw, input.deg)
     move(p, input, world)
     v.x *= drag
     v.y *= 0.8
@@ -263,7 +285,7 @@ function travel(p: Player, left: number, forward: number, input: MoveInput, worl
     // ---- 岩浆里（LivingEntity.travel 的岩浆分支）：阻力很大，重力 1/4
     const y0 = p.pos.y
     const gravity = gravityOf(p)
-    moveRelative(p, P.WATER_SPEED, left, forward, input.yaw)
+    moveRelative(p, P.WATER_SPEED, left, forward, input.yaw, input.deg)
     move(p, input, world)
     if (p.lavaHeight <= shallow(p)) {
       v.x *= 0.5
@@ -300,8 +322,8 @@ function travel(p: Player, left: number, forward: number, input: MoveInput, worl
       ? P.FLY_SPEED * (p.sprinting ? 2 : 1)
       : p.sprinting
         ? P.AIR_SPRINT_SPEED
-        : P.AIR_SPEED
-  moveRelative(p, speed, left, forward, input.yaw)
+        : (p.airSpeed ?? P.AIR_SPEED)
+  moveRelative(p, speed, left, forward, input.yaw, input.deg)
   // v11.1：爬墙（蜘蛛）；v13：梯子、藤蔓（原版 handleOnClimbable：水平 ±0.15、往下最快 0.15；按着潜行不往下滑；撞墙或按跳 → 往上 0.2）
   const before = p.climbing ? 'wall' : climbableAt(world, p.pos)
   if (before && !p.flying) {
@@ -356,6 +378,10 @@ function move(p: Player, input: MoveInput, world: MoveWorld): void {
   p.verticalCollision = hitY
   p.onGround = hitY && m.y < 0
   p.movedY = r.y
+  // v39：走出边缘的那一 tick：退回去找刚才撑着它的那一格，只认一次（原版 checkSupportingBlock 的 onGroundNoBlocks）
+  const held = supportOf(p, world)
+  p.ledge = held || !p.onGround || p.adrift ? null : supportOf(p, world, r)
+  p.adrift = p.onGround && !held && !p.ledge
   if (hitX) p.velocity.x = 0
   if (hitZ) p.velocity.z = 0
   // v10.4：竖直方向撞到东西后速度怎么变，看脚下的方块（原版 Block.updateEntityMovementAfterFallOn）：
@@ -414,7 +440,7 @@ export function supportOf(p: Player, world: MoveWorld, back?: Vec3): [number, nu
 }
 
 /** 原版 Entity.getOnPos(below)：上面说的 0.2 换成 below；0.500001 是“影响怎么走”的那一格（滑不滑、快慢、跳多高） */
-export function onPos(p: Player, world: MoveWorld, below: number, best = supportOf(p, world)): [number, number, number] {
+export function onPos(p: Player, world: MoveWorld, below: number, best = supportOf(p, world) ?? (p.onGround ? p.ledge : null)): [number, number, number] {
   const y = Math.floor(p.pos.y - below)
   if (!best) return [Math.floor(p.pos.x), y, Math.floor(p.pos.z)]
   if (below <= f32(1e-5)) return best

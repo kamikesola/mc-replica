@@ -7,9 +7,9 @@ import type { Prey } from './shulker'
 import type { ThrownItem } from './thrown'
 import { attributeValue, enchantKnockback } from '../items/enchant'
 import { approachDeg, Mob, visibility, type MobPlayer, type MobWorld } from './mob'
-import { standable } from './path'
+import { awayFrom, standable } from './path'
 import { inRain } from '../player/living'
-import { MOB_NAMES, WEAPONS, type MonsterKind } from './types'
+import { MOB_NAMES, WEAPONS, type MobKind, type MonsterKind } from './types'
 
 /**
  * 怪物（v11.1）：僵尸、骷髅、苦力怕、蜘蛛。身体、受伤、走路和动物共用（mob.ts），这里是它们的 AI 和特有的东西。
@@ -57,7 +57,7 @@ export interface HostileWorld {
   /** 两点之间没有方块挡着（clip.ts） */
   lineOfSight(from: Vec3, to: Vec3): boolean
   /** 近战打玩家：返回有没有伤到（伤害随难度变、击退在 Control 里） */
-  attackPlayer(m: Monster, damage: number): boolean
+  attackPlayer(m: Mob & { readonly name: string }, damage: number): boolean
   /** 点着玩家（着火的僵尸打人） */
   ignitePlayer(ticks: number): void
   /** 射出一支箭 */
@@ -138,6 +138,9 @@ export function monsterWalkValue(h: HostileWorld, x: number, y: number, z: numbe
 const REACH = Math.sqrt(2.04) - 0.6
 
 const dist2 = (a: Vec3, b: Vec3) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2
+
+/** 谁怕谁（v39）：苦力怕怕猫和豹猫，骷髅怕狼 */
+const AFRAID: Partial<Record<MobKind, RegExp>> = { creeper: /^(cat|ocelot)$/, skeleton: /^wolf$/ }
 
 export class Monster extends Mob {
   declare readonly kind: MonsterKind
@@ -284,6 +287,8 @@ export class Monster extends Mob {
       this.path = null
       this.swellDir = !target || dist2(b.pos, target) > 49 || !this.sees(world, h, target) ? -1 : 1
       this.setGoal('swell')
+    } else if (AFRAID[this.kind] && this.keepAway(world, h)) {
+      if (this.kind === 'creeper') this.swellDir = -1
     } else if (target && this.kind === 'skeleton') {
       steered = this.bowTick(world, h, target, input)
       looked = true
@@ -304,6 +309,40 @@ export class Monster extends Mob {
     if (!steered && !this.leaping) this.followPath(input)
     if (!looked && !this.lookTarget) this.headYaw = approachDeg(this.headYaw, this.yaw, 10)
   }
+
+  /** 躲着走（v39，原版 AvoidEntityGoal）：6 格以内看见了就走开，挨到 7 格以内用跑的。返回 true 就是正在躲，别的都放下 */
+  private keepAway(world: MobWorld, h: HostileWorld): boolean {
+    const { pos } = this
+    const near = (r: number): Mob | null => {
+      const b = this.box
+      let best: Mob | null = null
+      for (const m of world.nearMobs?.(new AABB(b.minX - r, b.minY - 3, b.minZ - r, b.maxX + r, b.maxY + 3, b.maxZ + r)) ?? []) {
+        const e = m.body
+        if (m.dead || !AFRAID[this.kind]!.test(m.kind) || dist2(m.pos, pos) > r * r || (best && dist2(m.pos, pos) >= dist2(best.pos, pos))) continue
+        if (h.lineOfSight({ x: pos.x, y: pos.y + this.body.body.eye, z: pos.z }, { x: e.pos.x, y: e.pos.y + e.body.eye, z: e.pos.z })) best = m
+      }
+      return best
+    }
+    if (this.goal === 'flee') {
+      if (!this.path?.length || !this.scare) {
+        this.scare = null
+        this.setGoal('idle')
+      } else this.speedMod = dist2(this.scare.pos, pos) < 49 ? 1.2 : 1
+      if (this.scare) return true
+    }
+    if (this.ticks % 2) return false
+    const m = near(6)
+    const to = m && awayFrom(world, pos, this.body.body.height, m.pos, 16, 7, (x, y, z) => this.walkValue(world, x, y, z))
+    if (!m || !to || dist2(m.pos, to) < dist2(m.pos, pos)) return false
+    this.setGoal('flee')
+    if (!this.navigate(world, to, 1)) {
+      this.setGoal('idle')
+      return false
+    }
+    this.scare = m
+    return true
+  }
+  private scare: Mob | null = null
 
   /** 盯着的（没盯着谁就是玩家）现在什么样（v31：可以是别的生物） */
   protected quarry(world: MobWorld): MobPlayer | null {

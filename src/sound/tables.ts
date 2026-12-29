@@ -71,7 +71,7 @@ export interface MobSound {
   step?: string
 }
 /** 走路声固定的（原版各自的 playStepSound）；别的踩什么响什么 */
-const STEPS = /^(pig|cow|sheep|chicken|zombie|skeleton|wither_skeleton|spider|silverfish|piglin|piglin_brute|hoglin|zoglin)$/
+const STEPS = /^(pig|cow|sheep|chicken|zombie|skeleton|wither_skeleton|spider|silverfish|piglin|piglin_brute|hoglin|zoglin|wolf)$/
 export function mobSound(kind: string): MobSound {
   const m = (DATA.mobs as unknown as Record<string, MobSound>)[kind]
   const step = kind === 'zombified_piglin' ? 'entity.zombie.step' : STEPS.test(kind) ? `entity.${kind}.step` : undefined

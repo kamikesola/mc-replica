@@ -52,6 +52,22 @@ export const DEFAULT_MONSTERS: BiomeData['monsters'] = [
   { type: 'minecraft:witch', weight: 5, minCount: 1, maxCount: 1 }
 ]
 
+/**
+ * 公开版的主世界只有一种群系，以前一只动物都没有（v39 补上）：平原的动物表，加上森林的狼。
+ * 这不是原版哪个群系的表，装了原版数据就用不到
+ */
+const DEFAULT_CREATURES: BiomeData['creatures'] = (
+  [
+    ['sheep', 12, 4, 4],
+    ['pig', 10, 4, 4],
+    ['chicken', 10, 4, 4],
+    ['cow', 8, 4, 4],
+    ['horse', 5, 2, 6],
+    ['donkey', 1, 1, 3],
+    ['wolf', 5, 4, 4]
+  ] as const
+).map(([type, weight, minCount, maxCount]) => ({ type: `minecraft:${type}`, weight, minCount, maxCount }))
+
 const NETHER_WASTES_MONSTERS: BiomeData['monsters'] = (
   [
     ['ghast', 50],
@@ -67,11 +83,11 @@ export function defaultBiome(id: string): BiomeData {
   // v28：公开版的简化下界：雾是暗红色的，不下雨。
   // v29：刷怪表照原版写全（以前只写了末影人，下界的刷怪规矩改对以后会刷得满地都是）；猪灵还没做，抽到了那一群就不刷
   if (id === 'minecraft:nether_wastes')
-    return { ...defaultBiome(''), id, temperature: 2, downfall: 0, precipitation: false, skyColor: 0x6eb1ff, fogColor: 0x330808, monsters: NETHER_WASTES_MONSTERS }
+    return { ...defaultBiome(''), id, temperature: 2, downfall: 0, precipitation: false, skyColor: 0x6eb1ff, fogColor: 0x330808, creatures: [], monsters: NETHER_WASTES_MONSTERS }
   // v34：公开版的简化末地：天空是黑的、雾是灰紫色，不下雨，只刷末影人
   if (/^minecraft:(the_end|end_\w+|small_end_islands)$/.test(id))
-    return { ...defaultBiome(''), id, temperature: 0.5, downfall: 0.5, precipitation: false, skyColor: 0, fogColor: 0xa080a0, monsters: [{ type: 'minecraft:enderman', weight: 10, minCount: 4, maxCount: 4 }] }
-  return { id, temperature: 0.8, downfall: 0.4, temperatureModifier: 'none', precipitation: true, waterColor: 0x3f76e4, grassColorModifier: 'none', skyColor: 0x78a7ff, fogColor: 0xc0d8ff, creatures: [], creatureProbability: 0.1, monsters: DEFAULT_MONSTERS }
+    return { ...defaultBiome(''), id, temperature: 0.5, downfall: 0.5, precipitation: false, skyColor: 0, fogColor: 0xa080a0, creatures: [], monsters: [{ type: 'minecraft:enderman', weight: 10, minCount: 4, maxCount: 4 }] }
+  return { id, temperature: 0.8, downfall: 0.4, temperatureModifier: 'none', precipitation: true, waterColor: 0x3f76e4, grassColorModifier: 'none', skyColor: 0x78a7ff, fogColor: 0xc0d8ff, creatures: DEFAULT_CREATURES, creatureProbability: 0.1, monsters: DEFAULT_MONSTERS }
 }
 
 export function parseBiome(id: string, json: unknown): BiomeData {

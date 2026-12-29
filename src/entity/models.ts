@@ -1,3 +1,4 @@
+import { PET_MODELS, PET_SCALE } from './petModels'
 import type { MobKind } from './types'
 
 /**
@@ -119,6 +120,7 @@ const silverfishZ = (i: number): number => {
 }
 
 export const MODELS: Record<MobKind, ModelDef> = {
+  ...PET_MODELS, // v39
   // 原版 PigModel：腿高 6，头上多一个鼻子
   pig: {
     texture: 'entity/pig/pig',
@@ -368,7 +370,7 @@ export const PLAYER_MODEL: ModelDef = {
 }
 
 /** 画的时候放大多少（v30，原版 WitherSkeletonRenderer 1.2、GhastModel 4.5）；碰撞箱在 entities.json 里，本来就是大的 */
-export const MODEL_SCALE: Partial<Record<MobKind, number>> = { wither_skeleton: 1.2, ghast: 4.5 }
+export const MODEL_SCALE: Partial<Record<MobKind, number>> = { wither_skeleton: 1.2, ghast: 4.5, ...PET_SCALE }
 
 /**
  * 烈焰人的 12 根烟杆在哪（v29，原版 BlazeModel.setupAnim），单位 1/16 格。
@@ -426,7 +428,7 @@ export const MINECART: ModelDef = {
 }
 
 /** 羊毛的颜色（原版 DyeColor.getTextureDiffuseColor；Sheep.getColor：白色是 0xE6E6E6，别的乘 0.75） */
-const DYE_RGB = [0xf9fffe, 0xf9801d, 0xc74ebd, 0x3ab3da, 0xfed83d, 0x80c71f, 0xf38baa, 0x474f52, 0x9d9d97, 0x169c9c, 0x8932b8, 0x3c44aa, 0x835432, 0x5e7c16, 0xb02e26, 0x1d1d21]
+export const DYE_RGB = [0xf9fffe, 0xf9801d, 0xc74ebd, 0x3ab3da, 0xfed83d, 0x80c71f, 0xf38baa, 0x474f52, 0x9d9d97, 0x169c9c, 0x8932b8, 0x3c44aa, 0x835432, 0x5e7c16, 0xb02e26, 0x1d1d21]
 export function woolColor(dye: number): [number, number, number] {
   if (dye === 0) return [0xe6 / 255, 0xe6 / 255, 0xe6 / 255]
   const c = DYE_RGB[dye]

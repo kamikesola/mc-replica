@@ -12,6 +12,14 @@ export type MobNames = Record<string, string>
 const MORE: MobNames = { ender_dragon: '末影龙' }
 
 const WORDS: [RegExp, string][] = [
+  // v39
+  [/horse\.gallop/, '马蹄声'],
+  [/horse\.saddle/, '装上鞍'],
+  [/horse\.armor/, '穿上马铠'],
+  [/(donkey|mule)\.chest/, '背上箱子'],
+  [/wolf_armor\.repair/, '修好狼铠'],
+  [/wolf_armor/, '狼铠挨了一下'],
+  [/unequip/, '卸下装备'],
   // v38
   [/boat\.paddle/, '划船'],
   [/shield\.block/, '盾牌挡住了'],
@@ -25,7 +33,7 @@ const WORDS: [RegExp, string][] = [
   [/^block\..*\.place$/, '放下方块'],
   [/^block\..*\.hit$/, '正在挖方块'],
   [/^block\..*\.fall$/, '有东西摔在地上'],
-  [/\.step$/, '脚步声'],
+  [/\.step(_wood)?$/, '脚步声'],
   [/door\.open|gate\.open/, '门开了'],
   [/door\.close|gate\.close/, '门关了'],
   [/(chest|barrel|shulker_box)\.open/, '箱子打开'],
@@ -90,6 +98,13 @@ const DOES: [RegExp, string][] = [
   [/death/, '死了'],
   [/angry|scream|warn|attack|stare/, '发怒'],
   [/growl/, '吼叫'],
+  [/pant/, '喘气'],
+  [/whine/, '呜咽'],
+  [/shake/, '抖水'],
+  [/purreow|purr/, '打呼噜'],
+  [/beg_for_food/, '讨吃的'],
+  [/breathe/, '喷鼻息'],
+  [/land/, '落地'],
   [/shoot/, '吐火'],
   [/flap/, '扇翅膀'],
   [/squish|jump/, '蹦跳'],

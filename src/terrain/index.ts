@@ -151,6 +151,10 @@ export default class Terrain {
 
   /** v23：玩家开着的箱子（陷阱箱会发信号） */
   private opened: [number, number, number][] = []
+  /** v39：这个箱子有人开着（猫不去坐） */
+  isOpened(x: number, y: number, z: number): boolean {
+    return this.opened.some((p) => p[0] === x && p[1] === y && p[2] === z)
+  }
   setOpened(at: [number, number, number][]): void {
     this.lids(at)
     const cells = [...this.opened, ...at].filter(([x, y, z]) => NAME_BY_STATE[this.getBlock(x, y, z) ?? BlockType.air] === 'minecraft:trapped_chest')

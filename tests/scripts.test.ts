@@ -17,7 +17,7 @@ setMods([garden])
 const { parseState, fullStateName } = await import('../src/terrain/blocks')
 const { default: Chunk } = await import('../src/terrain/chunk/Chunk')
 const { RandomTicker } = await import('../src/terrain/randomTick')
-const { ScriptHost, blockInfo, itemInfo } = await import('../src/mod/script')
+const { ScriptHost, blockInfo, itemInfo, NOT_PET } = await import('../src/mod/script')
 const { Experience } = await import('../src/player/xp')
 const { Vitals } = await import('../src/player/vitals')
 type Bridge = import('../src/mod/script').GameBridge
@@ -132,7 +132,7 @@ function fakeWorld() {
     insert: (_x, _y, _z, st) => Math.max(0, st.count - 10),
     signalAt: (x) => x,
     carts: (x, y, z, r) => (r >= 1 ? [{ type: 'minecraft:minecart', x, y, z, vx: 0, vy: 0, vz: 0, rider: null, riders: [], removed: false, setVelocity: (a, b, c) => void falls.push(['推', a, b, c]), eject: () => {} }] : []),
-    mobs: (x, y, z, r) => (r >= 5 ? [{ type: 'minecraft:zombified_piglin', x, y, z, health: 20, maxHealth: 20, baby: false, size: null, holding: null, hunting: true, removed: false, provoke: () => !!falls.push(['惹']), calm: () => void falls.push(['消气']), hurt: (n) => !!falls.push(['打', n]), setVelocity: () => {}, remove: () => void falls.push(['拿走']) }] : []),
+    mobs: (x, y, z, r) => (r >= 5 ? [{ type: 'minecraft:zombified_piglin', x, y, z, health: 20, maxHealth: 20, baby: false, size: null, holding: null, hunting: true, removed: false, ...NOT_PET, provoke: () => !!falls.push(['惹']), calm: () => void falls.push(['消气']), hurt: (n) => !!falls.push(['打', n]), setVelocity: () => {}, remove: () => void falls.push(['拿走']) }] : []),
     fireball: (x, y, z, d, power) => void weather.booms.push([x, y, z, [d.x, d.y, d.z], power] as never),
     listenSignal: (b) => void falls.push(['听', b]),
     splash: (x, y, z, potion, lingering) => void weather.booms.push([x, y, z, potion, lingering] as never),

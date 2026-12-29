@@ -1,3 +1,4 @@
+import { Horse } from '../entity/horse'
 import type Control from '../control'
 import { effectName, effectTime } from '../player/effects'
 import { EFFECTS } from '../player/vitals'
@@ -106,6 +107,8 @@ const HEART_COLORS: Record<string, Palette> = {
   wither: { o: '#0a0a0a', x: '#2a2a2a', w: '#6a6a6a' },
   absorb: { o: '#3a2a00', x: '#e8b820', w: '#fff0a0' }
 }
+/** 马的心：橙一点 */
+const STEED: Palette = { o: '#1a0a0a', x: '#d86a28', w: '#ffc89c' }
 const FOOD_COLORS: Record<string, Palette> = {
   normal: { o: '#2a1206', x: '#b8642a', w: '#e8a060', b: '#efe6d2' },
   hunger: { o: '#152006', x: '#6f8a2e', w: '#a8c060', b: '#c8d8a0' }
@@ -162,12 +165,31 @@ export default class Hud {
     bar(Math.ceil(this.bossShown * W), '#a01c7c', '#ec3fbc', '#ff8ade')
   }
 
+  /** 马的跳跃条（v39）：攒到 0.8 以上算满，松手的时候越靠右跳得越高 */
+  private jumpBar(k: number): void {
+    const g = this.g
+    const y = H + 1
+    g.fillStyle = '#12141c'
+    g.fillRect(0, y, W, 5)
+    g.fillStyle = '#39415c'
+    g.fillRect(1, y + 1, W - 2, 3)
+    const w = Math.trunc(k * (W + 1))
+    if (w <= 0) return
+    g.fillStyle = '#4a74d8'
+    g.fillRect(0, y, Math.min(w, W), 5)
+    g.fillStyle = '#a9c8ff'
+    g.fillRect(0, y + 1, Math.min(w, W), 2)
+  }
+
   update(): void {
     const c = this.control
     this.bossBar(c.dragons.bar)
     const v = c.vitals
     const survival = c.mode === 'survival'
-    this.canvas.classList.toggle('hidden', !survival || !c.spawned)
+    // v39：骑着马：经验条换成跳跃条，创造模式也看得见；饥饿值换成马的血
+    const steed = c.vehicles.riding instanceof Horse ? c.vehicles.riding : null
+    const jumper = c.vehicles.jumper
+    this.canvas.classList.toggle('hidden', (!survival && !jumper) || !c.spawned)
     // 吃东西的进度、身上着火（屏幕下面一层火光）
     const u = c.using
     this.useBar.classList.toggle('hidden', !u || u.kind === 'block' || c.perspective > 0)
@@ -177,7 +199,13 @@ export default class Hud {
     const s = c.attackStrength
     this.attackBar.classList.toggle('hidden', !!u || s >= 1 || c.perspective > 0)
     if (s < 1) (this.attackBar.firstElementChild as HTMLElement).style.width = `${s * 100}%`
-    if (!survival) return
+    if (!survival) {
+      const key = jumper ? `jump${c.vehicles.charge}` : ''
+      if (key === this.last || !jumper) return
+      this.last = key
+      this.g.clearRect(0, 0, W, FULL_H)
+      return this.jumpBar(c.vehicles.charge)
+    }
 
     const p = c.player
     const t = v.tickCount
@@ -185,7 +213,7 @@ export default class Hud {
     const regen = v.effects.has('regeneration')
     const showAir = p.eyeInWater || v.air < v.maxAir
     // 只有会变的东西变了才重画（抖动、跳动每 tick 都变，这时候每 tick 画一次）
-    const key = [c.xp.level, c.xp.progress, v.armor, Math.ceil(v.health), Math.ceil(v.absorption), v.maxHealth, v.food.foodLevel, v.air, showAir, [...v.effects.keys()].join(), v.invulnerableTime > 10 ? Math.floor(v.invulnerableTime / 3) % 2 : -1, low || regen || v.food.saturation <= 0 ? t : 0].join('|')
+    const key = [jumper ? c.vehicles.charge : -1, steed ? `${Math.ceil(steed.vitals.health)}/${steed.vitals.maxHealth}` : '', c.xp.level, c.xp.progress, v.armor, Math.ceil(v.health), Math.ceil(v.absorption), v.maxHealth, v.food.foodLevel, v.air, showAir, [...v.effects.keys()].join(), v.invulnerableTime > 10 ? Math.floor(v.invulnerableTime / 3) % 2 : -1, low || regen || v.food.saturation <= 0 ? t : 0].join('|')
     if (key === this.last) return
     this.last = key
     const g = this.g
@@ -219,7 +247,15 @@ export default class Hud {
     // ---- 饥饿值（从右往左）
     const fk = v.effects.has('hunger') ? 'hunger' : 'normal'
     const food = v.food.foodLevel
-    for (let i = 0; i < 10; i++) {
+    // v39：马的心（原版 renderVehicleHealth）：从右往左，10 颗一排往上摞，最多 30 颗
+    const horse = steed ? Math.ceil(steed.vitals.health) : 0
+    const row = steed ? Math.min(30, Math.trunc((steed.vitals.maxHealth + 0.5) / 2)) : 0
+    for (let i = 0; i < row; i++) {
+      const [x, y] = [W - 9 - (i % 10) * 8, H - 9 - Math.floor(i / 10) * 10]
+      sprite(g, HEART, CONTAINER, x, y)
+      if (i * 2 + 1 <= horse) sprite(g, HEART, STEED, x, y, i * 2 + 1 === horse)
+    }
+    for (let i = 0; i < (steed ? 0 : 10); i++) {
       const x = W - 9 - i * 8
       let y = H - 9
       if (v.food.saturation <= 0 && t % (food * 3 + 1) === 0) y += Math.floor(Math.random() * 3) - 1
@@ -232,7 +268,7 @@ export default class Hud {
     if (showAir) {
       const full = Math.ceil(((v.air - 2) * 10) / v.maxAir)
       const popping = Math.ceil((v.air * 10) / v.maxAir) - full
-      for (let i = 0; i < full + popping; i++) sprite(g, i < full ? BUBBLE : POP, BUBBLE_COLORS, W - 9 - i * 8, H - 19)
+      for (let i = 0; i < full + popping; i++) sprite(g, i < full ? BUBBLE : POP, BUBBLE_COLORS, W - 9 - i * 8, H - 19 - Math.max(0, Math.ceil(row / 10) - 1) * 10)
     }
 
     // ---- 护甲（v12，原版 Gui.renderArmor：心的上面一排，有护甲才画；每 2 点一件，单数是半件）
@@ -247,6 +283,7 @@ export default class Hud {
       }
     }
 
+    if (jumper) return this.jumpBar(c.vehicles.charge)
     // ---- 经验条、等级（v18）
     const bar = H + 1
     g.fillStyle = '#0a0f05'

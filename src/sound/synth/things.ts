@@ -157,6 +157,27 @@ export const THINGS: [RegExp, seconds: number, make: Make, variants?: number][] 
   [/ender_eye\.death/, 0.8, (t) => { m('glass', 1, 0.8)(t); bell(t, 0, 660, 0.5, 0.4) }],
   [/splash_potion\.break|splash_potion|lingering/, 0.6, (t) => { m('glass', 1, 1)(t); bubbles(t, 0.3, 8, 500, 1500, 0.4) }, 2],
   // 生物身上发出来的
+  // v39：马、狼、猫
+  [/horse\.gallop/, 0.3, (t) => { for (const at of [0, t.any(0.08, 0.11)]) { t.hiss({ t: at, dur: 0.05, lo: 70, hi: 900, fall: 2.4, gain: 1.4 }); m('gravel', 0.5, 0.1)(t) } }, 4],
+  [/horse\.step_wood/, 0.25, (t) => { t.ring({ f: t.near(340, 0.1), partials: [1, 2.3, 3.9], decay: 0.07, gain: 1 }); t.hiss({ dur: 0.03, lo: 200, hi: 1800 }) }, 4],
+  [/horse\.step/, 0.25, (t) => { t.hiss({ dur: 0.06, lo: 60, hi: 700, fall: 2.4, gain: 1.3 }); m('gravel', 0.4, 0)(t) }, 4],
+  [/(horse|donkey|mule)\.jump/, 0.45, (t) => { t.hiss({ dur: 0.08, lo: 60, hi: 900, fall: 2.2, gain: 1.4 }); t.hiss({ t: 0.05, dur: 0.35, lo: 250, hi: 2200, shape: [[0, 0], [0.2, 0.8], [1, 0]], gain: 0.6 }) }],
+  [/horse\.land/, 0.4, (t) => { for (const at of [0, 0.05, 0.12]) t.hiss({ t: at, dur: 0.08, lo: 50, hi: 700, fall: 2.2, gain: 1.5 }); m('gravel', 0.7, 0.3)(t) }],
+  [/horse\.breathe/, 0.5, (t) => t.hiss({ dur: 0.42, lo: 220, hi: 1900, shape: [[0, 0], [0.15, 1], [0.3, 0.4], [0.45, 0.8], [0.6, 0.3], [0.75, 0.5], [1, 0]] }), 3],
+  [/horse\.saddle/, 0.45, (t) => { t.hiss({ dur: 0.25, lo: 180, hi: 2200, shape: [[0, 0], [0.2, 1], [0.5, 0.35], [0.7, 0.7], [1, 0]] }); creak(t, 70, 110, 0.3, false) }],
+  [/horse\.armor|wolf_armor\.repair/, 0.5, (t) => { for (const at of [0, 0.11]) t.ring({ t: at, f: t.near(760, 0.1), partials: [1, 1.5, 2.8, 4.1], decay: 0.26, gain: 0.7 }); t.hiss({ dur: 0.2, lo: 400, hi: 3200, attack: 0.02, gain: 0.5 }) }],
+  [/(donkey|mule)\.chest/, 0.3, (t) => m('wood', 1, 0.3)(t)],
+  [/(horse|donkey|mule|cat)\.eat/, 0.5, (t) => { for (const at of [0, 0.16, 0.32]) { t.hiss({ t: at, dur: 0.06, lo: 700, hi: 4200, gain: 0.8 }); t.grains({ t: at, dur: 0.08, n: 7, lo: 900, hi: 3600, gain: 0.6 }) } }, 2],
+  [/wolf\.growl/, 1.2, (t) => void t.throat({ dur: 1.05, f0: [[0, 78], [0.5, 92], [1, 74]], mouth: [[420, 130, 1], [1050, 220, 0.6], [2300, 380, 0.25]], rough: 1, breath: 0.45, shake: [26, 0.03, 0.55] }), 2],
+  [/wolf\.whine/, 0.9, (t) => void t.throat({ dur: 0.75, f0: [[0, 780], [0.3, 1120], [0.7, 980], [1, 700]], mouth: [[1100, 260, 1], [2500, 400, 0.4]], breath: 0.15, shake: [7, 0.02, 0.2] }), 2],
+  [/wolf\.pant/, 1.3, (t) => { for (let i = 0; i < 6; i++) t.hiss({ t: i * 0.2, dur: 0.15, lo: i % 2 ? 500 : 800, hi: i % 2 ? 2200 : 3400, shape: [[0, 0], [0.35, 1], [1, 0]], gain: 0.8 }) }, 2],
+  [/wolf\.shake/, 1.1, (t) => { for (let i = 0; i < 9; i++) t.hiss({ t: i * 0.105, dur: 0.09, lo: 500, hi: 4600, shape: [[0, 0], [0.4, 1], [1, 0]], gain: 0.9 - i * 0.06 }); bubbles(t, 0.9, 10, 700, 1900, 0.3) }],
+  [/wolf\.step/, 0.15, (t) => { t.hiss({ dur: 0.05, lo: 150, hi: 1300, fall: 2.2, gain: 0.7 }); t.grains({ dur: 0.05, n: 4, lo: 1500, hi: 4200, gain: 0.4 }) }, 4],
+  [/wolf_armor\.(damage|crack)/, 0.35, (t) => { m('bone', 1, 0.3)(t); t.hiss({ dur: 0.05, lo: 700, hi: 4500 }) }, 3],
+  [/wolf_armor\.break/, 0.5, (t) => { m('bone', 1, 1)(t); m('gravel', 1, 0.6)(t) }],
+  [/cat\.purreow/, 1.2, (t) => { purr(t, 0.6); t.throat({ t: 0.5, dur: 0.5, f0: [[0, 420], [0.4, 610], [1, 450]], mouth: [[[[0, 420], [0.4, 980], [1, 500]], 160, 1], [1800, 260, 0.6]], breath: 0.15 }) }, 2],
+  [/cat\.purr/, 1.6, (t) => purr(t, 1.5), 2],
+  [/cat\.hiss/, 0.7, (t) => t.hiss({ dur: 0.6, lo: 1800, hi: 8000, shape: [[0, 0], [0.1, 1], [0.6, 0.7], [1, 0]] })],
   [/slime\.(squish|jump|attack|hurt|death)|magma_cube\.(squish|jump|hurt|death)/, 0.4, (t) => { m('slime', 1, 1)(t); bubble(t, 0.02, t.any(140, 230), 0.16, 0.7) }, 4],
   [/ender_dragon\.flap/, 0.8, (t) => flap(t, 900, 0.7), 4],
   [/elytra\.flying/, 6.5, (t) => void t.hiss({ dur: 6.5, lo: 160, hi: [[0, 1500], [0.2, 2300], [0.45, 1300], [0.7, 2600], [1, 1500]], shape: [[0, 0.8], [0.25, 1], [0.5, 0.75], [0.75, 1], [1, 0.8]] })],
@@ -166,6 +187,11 @@ export const THINGS: [RegExp, seconds: number, make: Make, variants?: number][] 
   [/ambient\.(cave|.*\.mood)/, 5.5, cave, 8],
   [/ambient\..*\.loop/, 9, (t) => { t.hiss({ dur: 9, lo: 40, hi: [[0, 260], [0.35, 420], [0.7, 230], [1, 260]], shape: [[0, 0.8], [0.4, 1], [0.7, 0.7], [1, 0.8]], gain: 1.2 }); for (const f of [55, 82.4, 110.6]) t.throat({ dur: 9, f0: f, mouth: [[[[0, 240], [0.5, 420], [1, 240]], 80, 1]], shape: 1, breath: 0.3, shake: [0.22, 0.01, 0.4], gain: 0.25 }) }]
 ]
+
+/** 猫打呼噜：一秒二十几下的小振动，一呼一吸轻重不一样 */
+function purr(t: Tape, dur: number): void {
+  t.throat({ dur, f0: 27, mouth: [[180, 90, 1], [420, 140, 0.7], [900, 260, 0.25]], rough: 0.4, breath: 0.35, shape: [[0, 0], [0.12, 1], [0.45, 0.9], [0.52, 0.35], [0.6, 0.8], [0.9, 0.7], [1, 0]] })
+}
 
 /** 洞里的怪声：四种里抽一种，再拖很长的回声 */
 function cave(t: Tape): void {

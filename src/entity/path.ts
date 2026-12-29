@@ -1,3 +1,4 @@
+import type { Vec3 } from '../control/physics'
 import { collisionBoxes } from '../control/shapes'
 import { BLOCK_OF, FLUID_KIND, FluidKind, NAME_BY_BLOCK } from '../terrain/blocks'
 
@@ -48,6 +49,29 @@ export function standable(w: PathWorld, x: number, y: number, z: number, height:
   const below = w.block(x, y - 1, z)
   if (DANGER.test(name(below))) return false
   return top(below) >= 0.5 || FLUID_KIND[w.block(x, y, z)] === FluidKind.water || FLUID_KIND[below] === FluidKind.water
+}
+
+/** 一格是什么路（原版 WalkNodeEvaluator.getPathTypeFromState，只分这几样） */
+function pathType(s: number): 'open' | 'blocked' | 'harm' | 'lava' | 'water' | 'odd' {
+  const n = name(s)
+  if (FLUID_KIND[s] === FluidKind.lava) return 'lava'
+  if (DANGER.test(n)) return n === 'minecraft:powder_snow' ? 'odd' : 'harm'
+  if (/_trapdoor$|^minecraft:(lily_pad|big_dripleaf|honey_block|cocoa|pointed_dripstone)$/.test(n)) return 'odd'
+  if (/_leaves$/.test(n) || top(s) > 0.2) return 'blocked'
+  return FLUID_KIND[s] === FluidKind.water ? 'water' : 'open'
+}
+/**
+ * 踩得实的一格（v39，原版 getPathTypeStatic === WALKABLE）：这一格空着，脚下是实的，
+ * 身边一圈没有会伤人的、没有水、没有岩浆。猫狗传送到主人身边只去这种地方
+ */
+export function groundSpot(w: PathWorld, x: number, y: number, z: number): boolean {
+  if (pathType(w.block(x, y, z)) !== 'open') return false
+  const below = pathType(w.block(x, y - 1, z))
+  if (below !== 'blocked') return false
+  for (let i = -1; i <= 1; i++)
+    for (let j = -1; j <= 1; j++)
+      for (let k = -1; k <= 1; k++) if ((i || k) && /harm|lava|water/.test(pathType(w.block(x + i, y + j, z + k)))) return false
+  return true
 }
 
 const inWater = (w: PathWorld, x: number, y: number, z: number) => FLUID_KIND[w.block(x, y, z)] === FluidKind.water
@@ -105,4 +129,23 @@ export function findPath(w: PathWorld, from: PathNode, to: PathNode, height: num
   path.reverse()
   path.shift() // 起点就是脚下
   return path
+}
+
+/** 往离 from 远的那边挑个站得住的地方（原版 DefaultRandomPos.getPosAway）：左右各 90° 以内，试 10 次，挑最想去的 */
+export function awayFrom(w: PathWorld & { random(): number }, pos: Vec3, height: number, from: Vec3, h: number, v: number, value: (x: number, y: number, z: number) => number): PathNode | null {
+  let best: PathNode | null = null
+  let score = -Infinity
+  for (let i = 0; i < 10; i++) {
+    const a = Math.atan2(pos.z - from.z, pos.x - from.x) + (2 * w.random() - 1) * (Math.PI / 2)
+    const d = Math.sqrt(w.random()) * Math.SQRT2 * h
+    const [dx, dz] = [Math.cos(a) * d, Math.sin(a) * d]
+    if (Math.abs(dx) > h || Math.abs(dz) > h) continue
+    const [x, z] = [Math.floor(pos.x + dx), Math.floor(pos.z + dz)]
+    let y = Math.floor(pos.y) + v
+    while (y > pos.y - v && !standable(w, x, y, z, height)) y--
+    if (!standable(w, x, y, z, height) || FLUID_KIND[w.block(x, y, z)] !== FluidKind.none) continue
+    const s = value(x, y, z)
+    if (s > score) [best, score] = [{ x, y, z }, s]
+  }
+  return best
 }

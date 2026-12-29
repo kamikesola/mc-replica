@@ -16,6 +16,7 @@
   v31：加上猪灵、猪灵蛮兵、疣猪兽、僵尸疣猪兽（猪灵和疣猪兽的规则一样：脚下不是下界疣块，不看亮度）
   v34：加上蠹虫（只从刷怪笼里刷，多亮都行）
   v36：加上潜影贝（只在末地城里）
+  v39：加上马、驴、骡、狼、猫、豹猫（骡、猫不会在区块生成时放）
 """
 import json, os, queue, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
 
@@ -136,6 +137,15 @@ for name in sorted(creatures):
     if t.get('immune'):
         OUT[name]['immune'] = ['minecraft:' + BLOCK_FIELD[f] for f in t['immune']]
 
+# v39：不在区块生成里放的几种动物
+ANIMALS = ('pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'wolf', 'cat', 'ocelot')
+for name in ANIMALS:
+    if name in OUT: continue
+    t, p = TYPES[name], PLACEMENT[name]
+    OUT[name] = {
+        'width': t['width'], 'height': t['height'], 'eyeHeight': t.get('eyeHeight', round(t['height'] * 0.85, 6)),
+        'placement': 'on_ground' if p[1] == on_ground else 'no_restrictions', 'heightmap': p[2], 'rule': {'kind': 'ocelot'} if name == 'ocelot' else rule(p[3]),
+    }
 # v11.1：怪物。生成规则都是 Monster.checkMonsterSpawnRules（够暗、不是和平、脚下能站），不看方块标签；只有史莱姆自己一套（v27）
 MONSTERS = ('zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish', 'shulker')
 # 蛮兵没登记过（只跟着堡垒遗迹放）：原版对没登记的一律说行
@@ -186,11 +196,11 @@ def cmd(c, pat):
 
 wait_for(r'Done \(')
 cmd('tick freeze', r'(frozen|freeze)')
-for name in ('pig', 'cow', 'sheep', 'chicken') + MONSTERS:
+for name in ANIMALS + MONSTERS:
     cmd(f'summon {name} 0 -60 0 {{Tags:["a"],NoAI:1b{",Size:0" if name in ("slime", "magma_cube") else ""}}}', 'Summoned')
     # 召唤出来没走过 tick 的生物，NBT 里的 attributes 是空的，所以一个个问
     OUT[name]['attributes'] = {}
-    extra = ('attack_damage', 'armor', 'follow_range', 'attack_knockback', 'knockback_resistance') if name in MONSTERS else ()
+    extra = ('attack_damage', 'armor', 'follow_range', 'attack_knockback', 'knockback_resistance') if name in MONSTERS or name in ('wolf', 'cat', 'ocelot') else ()
     for a in ('max_health', 'movement_speed', 'step_height', 'safe_fall_distance', 'jump_strength', 'gravity') + extra:
         v = cmd(f'attribute @e[tag=a,limit=1] minecraft:{a} base get', r'(?:is|为) (-?[\d.E-]+)|has no attribute')
         if v.group(1): OUT[name]['attributes'][a] = float(v.group(1)) # 恶魂没有攻击力
@@ -211,8 +221,8 @@ def item_tag(t):
     return out
 
 
-for name in ('pig', 'cow', 'sheep', 'chicken'):
-    OUT[name]['food'] = item_tag(f'{name}_food')
+for name in ANIMALS:
+    OUT[name]['food'] = item_tag({'donkey': 'horse', 'mule': 'horse'}.get(name, name) + '_food')
 weapons = {}
 for item, it in json.load(open(items_report)).items():
     mods = it['components'].get('minecraft:attribute_modifiers', {}).get('modifiers', [])

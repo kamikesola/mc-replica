@@ -25,6 +25,7 @@
  *   mc.on('splash', ...)                             喷溅药水、滞留药水砸碎：e.item.potion 是哪种，cancel 就什么都没有（v26）
  *   mc.on('useCart', ...)                            右键矿车、船（v38），坐上去、打开箱子之前：cancel 就不做（v25）
  *   mc.on('board', ...)、mc.on('shield', ...)、mc.on('trident', ...)   船要捎上一只生物；盾牌要挡住一下；三叉戟要扔出去（e.riptide：是激流）；cancel 就不做（v38）
+ *   mc.on('tame', ...)、mc.on('mount', ...)           马、狼、猫要认主了；要骑上马了，e.tame 是驯服了没有：cancel 就不认、不上去（v39）
  *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）；刷怪笼刷的 e.spawner 是笼子的位置（v29）
  *   mc.on('convert', ...)                            一种生物要变成另一种（猪被雷劈成僵尸猪灵）：e.from、e.to、e.x / y / z，cancel 就不变（v30）
  *   mc.on('barter', ...)                             猪灵看完金锭，要扔东西回来了：e.x / y / z、e.items（能改），cancel 就什么都没有（v31）
@@ -121,6 +122,15 @@ export interface MobHandle {
   /** 正在追玩家 */
   readonly hunting: boolean
   readonly removed: boolean
+  /** v39：认主了、驯服了；主人让它坐着；狼猫是哪种花色（别的是 null）；马跑多快跳多高多少血（别的是 null） */
+  readonly tame: boolean
+  readonly sitting: boolean
+  readonly variant: string | null
+  readonly stats: { speed: number; jump: number; health: number } | null
+  /** v39：让它认玩家当主人；让认了主的坐下 / 站起来；改马的本事。做不到返回 false */
+  setTame(): boolean
+  sit(on?: boolean): boolean
+  setStats(s: { speed?: number; jump?: number; health?: number }): boolean
   /** 惹它：盯上玩家（僵尸猪灵还会喊同伴）。不会打人的动物、创造模式返回 false */
   provoke(): boolean
   /** 让它算了 */
@@ -131,6 +141,9 @@ export interface MobHandle {
   /** 拿走，不掉东西 */
   remove(): void
 }
+
+/** 不是宠物的生物（v39） */
+export const NOT_PET = { tame: false, sitting: false, variant: null, stats: null, setTame: () => false, sit: () => false, setStats: () => false }
 
 /** 一辆矿车（v25）、一条船（v38）：读到的都是现在的；车没了以后 removed 是 true，再推也没用 */
 export interface CartHandle {
@@ -293,6 +306,10 @@ interface EventFields {
   useCart: Cancellable & { cart: { type: string; x: number; y: number; z: number }; item: ItemInfo | null }
   /** v38：船要捎上一只生物 */
   board: Cancellable & { vehicle: { type: string; x: number; y: number; z: number }; entity: string }
+  /** v39：马、狼、猫要认主了（喂了骨头、骑到它服）；cancel 就不认 */
+  tame: Cancellable & { entity: string; x: number; y: number; z: number }
+  /** v39：要骑上马了；tame：驯服了没有 */
+  mount: Cancellable & { entity: string; x: number; y: number; z: number; tame: boolean }
   /** v38：举着的盾要挡住一下：damage 是多少伤害、type 是哪种、attacker 是谁；cancel 就是没挡住 */
   shield: Cancellable & { damage: number; type: string; attacker: string | null }
   /** v38：三叉戟要扔出去、或者要把人推出去（riptide）了 */
@@ -309,7 +326,7 @@ export type ScriptEvents = { [K in EventName]: EventFields[K] & { player: Script
 type Payload<K extends EventName> = Omit<EventFields[K], 'cancelled' | 'cancel'> & { player?: boolean }
 
 /** 只有玩家会做的 */
-const BY_PLAYER = new Set<EventName>(['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident'])
+const BY_PLAYER = new Set<EventName>(['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident', 'tame', 'mount'])
 /** 是不是玩家做的：游戏这边说了算；没说的看是哪种事件、写的是谁 */
 function byPlayer(name: EventName, p: { player?: boolean; entity?: string; by?: string | null; byPlayer?: boolean }): boolean {
   return p.player ?? (BY_PLAYER.has(name) || p.byPlayer === true || p.entity === 'minecraft:player' || p.by === 'minecraft:player')
@@ -327,7 +344,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
+const EVENTS: EventName[] = ['sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'tame', 'mount', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
 
 // ---------------------------------------------------------------- 工具
 

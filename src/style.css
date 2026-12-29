@@ -680,6 +680,19 @@ canvas {
   color: #eee;
   pointer-events: none;
 }
+/* v39：马背上的东西 */
+#horseArea:not(.hidden) {
+  display: flex;
+  gap: 24px;
+}
+#horseArea .fcol {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#inventory #horseBags {
+  grid-template-columns: repeat(5, 44px);
+}
 /* v33：锻造台、人像 */
 #smithArea:not(.hidden) {
   display: flex;

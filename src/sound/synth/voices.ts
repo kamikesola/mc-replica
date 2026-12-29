@@ -47,6 +47,17 @@ const MOO: Mouth = [[[[0, 260], [0.3, 430], [1, 330]], 110, 1], [[[0, 700], [0.3
 const GROAN: Mouth = [[[[0, 420], [0.5, 620], [1, 440]], 130, 1], [[[0, 880], [0.5, 1080], [1, 900]], 170, 0.6], [2500, 350, 0.18]]
 const PIG: Mouth = [[560, 170, 1], [1250, 240, 0.9], [2700, 380, 0.4]]
 
+/** 驴叫：吸一口高的、呼一口低的 */
+const bray = (t: Tape, h: { long: number; up: number; fall: number }, hee: number, haw: number): void => {
+  const n = Math.max(1, Math.round(2 * h.long))
+  for (let i = 0; i < n; i++) {
+    const at = i * 0.62
+    const k = h.up * (1 - 0.12 * i)
+    t.throat({ t: at, dur: 0.26, f0: [[0, hee * k * 0.8], [0.5, hee * k * 1.15], [1, hee * k]], mouth: [[900, 200, 1], [2400, 350, 0.7]], breath: 0.6, rough: 0.5, gain: 0.7 })
+    t.throat({ t: at + 0.27, dur: 0.34, f0: [[0, haw * k * 1.2], [1, haw * k * (0.8 - 0.1 * h.fall)]], mouth: [[[[0, 820], [1, 560]], 170, 1], [1300, 220, 0.8], [2500, 350, 0.3]], breath: 0.3, rough: 0.85 })
+  }
+}
+
 export const VOICES: Record<string, Voice> = {
   cow: call({ f: 118, dur: 1.25, mouth: MOO, rough: 0.16, breath: 0.1, rise: 1.18 }),
   pig: bursts({ f: 165, each: 0.15, gap: 0.07, n: 2, mouth: PIG, rough: 0.75, breath: 0.35 }),
@@ -87,6 +98,18 @@ export const VOICES: Record<string, Voice> = {
     bursts({ f: 105, each: 0.22, gap: 0.05, n: 3, mouth: PIG, rough: 0.9, breath: 0.5 })(t, h)
     t.echo(0.2, 0.7)
   },
+  // v39：马嘶（高高地起来，一路抖着掉下去）；驴叫是一吸一呼；骡子在中间
+  horse: (t, h) => {
+    const f = t.near(760, 0.08) * h.up
+    t.throat({ dur: 1.3 * h.long, f0: [[0, f * 0.7], [0.12, f * 1.2], [0.45, f], [1, f * (0.45 - 0.1 * h.fall)]], mouth: [[[[0, 900], [0.2, 1500], [1, 700]], 260, 1], [[[0, 2400], [0.2, 3000], [1, 2000]], 420, 0.6]], shake: [13, 0.07, 0.6], breath: 0.25, rough: 0.35, shape: [[0, 0], [0.1, 1], [0.6, 0.7], [1, 0]] })
+    if (h.long > 0.8) t.hiss({ t: 1.2 * h.long, dur: 0.3, lo: 200, hi: 1600, shape: [[0, 0], [0.2, 0.7], [0.4, 0.3], [0.55, 0.6], [0.7, 0.25], [1, 0]], gain: 0.5 })
+  },
+  donkey: (t, h) => bray(t, h, 420, 170),
+  mule: (t, h) => bray(t, h, 560, 210),
+  wolf: bursts({ f: 260, each: 0.11, gap: 0.16, n: 2, mouth: [[[[0, 480], [0.4, 900], [1, 520]], 170, 1], [1650, 260, 0.7], [2800, 380, 0.3]], rough: 0.55, breath: 0.3, drop: 0.05 }),
+  // 喵：嘴先张开再合上
+  cat: call({ f: 520, dur: 0.75, mouth: [[[[0, 420], [0.4, 1050], [1, 520]], 160, 1], [[[0, 2300], [0.4, 1700], [1, 1100]], 260, 0.8], [3400, 420, 0.3]], breath: 0.1, rough: 0.06, rise: 1.3 }),
+  ocelot: call({ f: 330, dur: 0.6, mouth: [[[[0, 500], [0.35, 980], [1, 600]], 190, 1], [[[0, 1900], [1, 1300]], 300, 0.7], [3000, 420, 0.3]], breath: 0.25, rough: 0.6, rise: 1.2 }),
   hoglin: call({ f: 74, dur: 0.9, mouth: [[390, 120, 1], [860, 180, 0.8], [2000, 350, 0.3]], rough: 0.85, breath: 0.35 }),
   zoglin: call({ f: 66, dur: 1.05, mouth: [[430, 130, 1], [980, 200, 0.7], [2300, 380, 0.4]], rough: 1, breath: 0.5 }),
   ender_dragon: (t, h) => {
@@ -103,13 +126,15 @@ export const LIKE: [RegExp, string][] = [
   [/wither|warden|ravager/, 'ender_dragon'],
   [/husk|drowned|villager|illager|vindicator|evoker|pillager/, 'zombie'],
   [/stray|bogged|skeleton/, 'skeleton'],
-  [/horse|donkey|mule|llama|camel|goat|mooshroom/, 'cow'],
+  [/llama|camel|goat|mooshroom/, 'cow'],
+  [/horse/, 'horse'],
   [/parrot|allay|bat|bee|vex/, 'chicken'],
-  [/wolf|fox|cat|ocelot|panda|bear/, 'pig'],
+  [/fox/, 'wolf'],
+  [/panda|bear/, 'pig'],
   [/endermite/, 'silverfish']
 ]
 /** 每种叫法：多长、多高、往下掉多少 */
 export const MOODS: Record<string, [long: number, up: number, fall: number]> = {
   ambient: [1, 1, 0.3], hurt: [0.45, 1.3, 0.5], hurt_closed: [0.3, 1.5, 0.3], death: [1.25, 0.95, 1], angry: [0.9, 1.2, 0.1], attack: [0.6, 1.25, 0.2], retreat: [0.8, 1.35, 0.3],
-  admiring_item: [0.8, 1.45, -0.2], jealous: [0.7, 1.3, -0.3], celebrate: [1.4, 1.4, -0.2], converted_to_zombified: [1.6, 0.8, 0.8], scream: [1, 1.7, 0], stare: [2.6, 1.25, -0.4], warn: [0.8, 1.25, 0], growl: [1.25, 1, 0.3], milk: [0, 0, 0]
+  admiring_item: [0.8, 1.45, -0.2], jealous: [0.7, 1.3, -0.3], celebrate: [1.4, 1.4, -0.2], converted_to_zombified: [1.6, 0.8, 0.8], scream: [1, 1.7, 0], stare: [2.6, 1.25, -0.4], warn: [0.8, 1.25, 0], growl: [1.25, 1, 0.3], stray_ambient: [0.9, 1.05, 0.5], beg_for_food: [0.7, 1.4, -0.4], milk: [0, 0, 0]
 }

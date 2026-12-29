@@ -3,7 +3,7 @@ import type { Vec3 } from '../control/physics'
 import { BLOCK_OF, BlockType, NAME_BY_BLOCK } from '../terrain/blocks'
 import TAGS from '../terrain/worldgen/feature/blockTags.json'
 import { sound, wobble, type Source } from './bus'
-import { soundOf } from './tables'
+import { soundOf, type BlockSound } from './tables'
 
 /**
  * 身子动起来的声音（v37）：脚步、游泳、落水、摔到地上（原版 Entity.applyMovementEmissionAndPlaySound、
@@ -108,6 +108,11 @@ export class BodyNoise {
       this.say(p, t.step, f32(t.volume * f32(k)), f32(t.pitch * f32(pitch)))
     }
     if (this.voice.step) return this.say(p, this.voice.step, 0.15)
+    // v39：马蹄声：踩着什么有关系，声音是自己的
+    const above0 = w.block(at[0], at[1] + 1, at[2])
+    const t = soundOf(name(above0) === 'minecraft:snow' ? above0 : state)
+    const own = this.hoof(t)
+    if (own !== undefined) return own.forEach(([id, k]) => this.say(p, id, f32(t.volume * f32(k)), t.pitch))
     if (!this.voice.player) return loud(state, 0.15)
     if (this.wet) {
       this.swim(p, s)
@@ -118,6 +123,11 @@ export class BodyNoise {
       loud(above, 0.15)
       loud(state, 0.05, 0.8)
     } else loud(INSIDE.has(name(above)) ? above : state, 0.15)
+  }
+
+  /** 蹄子：响哪几声、多大声；不是有蹄子的返回 undefined */
+  protected hoof(_t: BlockSound): [id: string, volume: number][] | undefined {
+    return undefined
   }
 
   private swim(p: Player, s: Stride): void {

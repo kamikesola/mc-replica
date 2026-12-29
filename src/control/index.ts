@@ -35,6 +35,9 @@ import { destroyProgress } from '../items/mining'
 import { canBreakInCreative, damageOnAttack, damageTool, isCorrectTool, miningSpeed } from '../items/tools'
 import { blockOfItem, itemOfBlock, maxStack, type ItemStack } from '../items/items'
 import { builtinLoot } from '../items/builtinLoot'
+import { Animals, PLAYER_ID } from './animals'
+import { GIFTS } from '../entity/cat'
+import { timeOfDay } from '../sky/formulas'
 import { BARTER, hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
 import { facingOf, fitsHead, isMovingState, movingShape, PISTON_HEAD, type PushBody } from '../terrain/piston'
 import { chestPartnerDir, DIR_NAMES, DIR_VEC, type Dir, dirOf, inTag, opposite, placement, useBlock, vanillaYaw, type PlaceWorld } from '../terrain/placement'
@@ -48,8 +51,6 @@ import { EntityManager } from '../entity'
 import type { Mob, MobWorld } from '../entity/mob'
 import { mobTarget, Monster, withinCall, type HostileWorld } from '../entity/monster'
 import { Enderman } from '../entity/enderman'
-import { ZombifiedPiglin } from '../entity/piglin'
-import { BrainMob } from '../entity/brainMob'
 import { makeSlime, naturalSize, oozeCount, Slime } from '../entity/slime'
 import { spawnerActive, spawnerTick } from '../entity/spawner'
 import { FastLegacyRandom } from '../terrain/worldgen/random/FastLegacyRandom'
@@ -66,6 +67,7 @@ import { ignitable, isFire } from '../terrain/fire'
 import { survives } from '../terrain/plants'
 import type { WeatherKind } from '../weather/cycle'
 import type { LightningBolt } from '../weather/lightning'
+import { catOn } from '../entity/cat'
 import { isAnimalKind, isMobKind, isMonsterKind } from '../entity/types'
 import { type HookFx } from '../entity/fishing'
 import { BOAT_SIZE, type Boat } from '../entity/boat'
@@ -98,7 +100,7 @@ import type { Sight } from '../sky'
 import { cos as mthCos } from '../terrain/worldgen/math/Mth'
 import { blockLootTable } from '../mod/content'
 import { RANDOM_TICKING } from '../terrain/growth'
-import { blockInfo, itemInfo, stacksFromScript, type MobHandle, type Face, type GameBridge, type ScriptHost } from '../mod/script'
+import { blockInfo, itemInfo, stacksFromScript, NOT_PET, type MobHandle, type Face, type GameBridge, type ScriptHost } from '../mod/script'
 import {
   bedAt,
   bedWorks,
@@ -194,7 +196,6 @@ export default class Control implements Me {
   /** 附魔台的种子（v19，原版 enchantmentSeed）：没附魔之前三个选项一直不变 */
   enchantSeed = (Math.random() * 4294967296) | 0
   /** 动物冒小心心、绿星星（v18，game.ts 画） */
-  onSparkle: ((x: number, y: number, z: number, kind: 'heart' | 'happy') => void) | null = null
   /** 动物（v11） */
   entities: EntityManager
   /** 准星对着的动物（v11）：比方块近时它优先，左键打它、右键剪毛 / 挤奶 */
@@ -220,6 +221,8 @@ export default class Control implements Me {
   enderChest: ChestEntity = { kind: 'chest', items: new Array(27).fill(null) }
   /** 矿车、船（v25，v38 搬到 control/vehicles.ts）；盾牌（guard.ts）；三叉戟（spear.ts） */
   readonly vehicles: Vehicles
+  /** v39：右键生物、认主、给 mod 的生物（animals.ts） */
+  readonly animals: Animals
   readonly guard: Guard
   readonly spear: Spear
   /** 攻击冷却（v11，原版 attackStrengthTicker）：上次攻击 / 换物品以后过了多少 tick */
@@ -327,7 +330,8 @@ export default class Control implements Me {
       natural: () => this.naturalWorld(),
       mayConvert: (m, to) => this.mayConvert(m, to),
       cartWorld: () => this.vehicles.world(),
-      trident: (t) => this.spear.load(t)
+      trident: (t) => this.spear.load(t),
+      biome: (x, _y, z) => terrain.climateAt(Math.floor(x), Math.floor(z))?.id ?? null
     })
     this.world = {
       // 没加载的区块当作实心，防止掉进还没生成的地方
@@ -374,6 +378,14 @@ export default class Control implements Me {
         sleeping: false
       }, { sneaking: { get: () => this.sneaking }, sleeping: { get: () => !!this.sleeping } })
     )
+    this.animals = new Animals(this, {
+      world: () => this.mobWorld(),
+      sneaking: () => this.sneaking,
+      useUpIgniter: (st) => this.useUpIgniter(st),
+      swap: (to) => this.swapHeld(to),
+      mount: (h) => this.vehicles.mount(h),
+      open: (h) => this.vehicles.openHorse(h)
+    })
     this.guard = new Guard(this, {
       raised: () => (this.using?.kind === 'block' ? { slot: this.using.slot, ticks: this.using.ticks! } : null),
       lower: () => void (this.hands.using = null),
@@ -722,7 +734,7 @@ export default class Control implements Me {
       mobs: (x, y, z, r) => {
         const far = (p: Vec3) => Math.hypot(p.x - x, p.y - y, p.z - z)
         const dragons = this.dragons.list.filter((o) => !o.dead && far(o.pos) <= r)
-        return [...this.entities.mobs.filter((m) => !m.dead && far(m.pos) <= r), ...dragons].sort((a, b) => far(a.pos) - far(b.pos)).map((m) => ('partList' in m ? this.dragonHandle(m) : this.mobHandle(m)))
+        return [...this.entities.mobs.filter((m) => !m.dead && far(m.pos) <= r), ...dragons].sort((a, b) => far(a.pos) - far(b.pos)).map((m) => ('partList' in m ? this.dragonHandle(m) : this.animals.handle(m, () => this.mode === 'survival')))
       },
       fireball: (x, y, z, d, power) => {
         const t = new ThrownItem(power === null ? 'small_fireball' : 'fireball', x, y, z, null)
@@ -971,7 +983,7 @@ export default class Control implements Me {
       if (ok) this.figure.swing()
       return ok
     }
-    if (this.mobTarget && swung(this.interactMob(this.mobTarget))) return true
+    if (this.mobTarget && swung(this.animals.use(this.mobTarget))) return true
     if (this.vehicles.target && this.vehicles.interact(this.vehicles.target)) return true
     if (this.frameTarget && swung(this.useFrame(this.frameTarget))) return true
     // v10.4：先“用”准星对着的方块（开门、开箱子、放方块）；什么都没发生就开始吃
@@ -1064,13 +1076,13 @@ export default class Control implements Me {
     return { x: p.x, y: p.y + this.eye, z: p.z }
   }
 
-  /** 箱子打不开：上面是能导电的方块（v10.3，原版 ChestBlock.isChestBlockedAt）；大箱子另一半上面压着也打不开 */
+  /** 箱子打不开：上面是能导电的方块（v10.3，原版 ChestBlock.isChestBlockedAt），或者坐着一只猫（v39）；大箱子另一半上面压着也打不开 */
   private chestBlocked(x: number, y: number, z: number, s: number): boolean {
     const name = NAME_BY_BLOCK[BLOCK_OF[s]]
     if (name !== 'minecraft:chest' && name !== 'minecraft:trapped_chest') return false
     const above = (x: number, z: number) => {
       const a = this.terrain.getBlock(x, y + 1, z)
-      return a !== null && isConductor(a)
+      return (a !== null && isConductor(a)) || catOn(this.entities.mobs, x, y, z)
     }
     if (above(x, z)) return true
     if (propOf(s, 'type') === 'single') return false
@@ -2123,6 +2135,7 @@ export default class Control implements Me {
   private dragonHandle(d: Dragon): MobHandle {
     const alive = () => !d.dead && !d.removed && this.dragons.list.includes(d)
     return Object.freeze({
+      ...NOT_PET,
       type: 'minecraft:ender_dragon',
       get x() {
         return d.pos.x
@@ -2576,8 +2589,8 @@ export default class Control implements Me {
     const mob = this.entities.pick({ x: ox, y: oy, z: oz }, dir, reach)
     // v25：矿车也一样；自己坐着的那辆点不到
     const cart = this.entities.fleet.pick({ x: ox, y: oy, z: oz }, dir, reach, this.player)
-    // v38：和自己坐一条船的点不到
-    const mate = mob && this.vehicles.riding?.riders.includes(mob.mob)
+    // v38：和自己坐一条船的点不到；v39：自己骑着的马也点不到
+    const mate = mob && ((this.vehicles.riding as object | null) === mob.mob || this.vehicles.riding?.riders.includes(mob.mob))
     this.mobTarget = mob && !mate && !(cart && cart.dist < mob.dist) ? mob.mob : null
     this.vehicles.target = this.mobTarget ? null : (cart?.what ?? null)
     // v30：大火球
@@ -2605,40 +2618,6 @@ export default class Control implements Me {
   /** 攻击冷却的进度 0..1（原版 getAttackStrengthScale(0.5)；HUD 准星下面的小条用） */
   get attackStrength(): number {
     return this.melee.strength
-  }
-
-  /** 右键动物：剪刀剪羊毛、桶挤牛奶（原版 Sheep / Cow.mobInteract）。做了什么返回 true */
-  private interactMob(m: Mob): boolean {
-    const held = this.held
-    if (!held || m.dead) return false
-    // v18：喂爱吃的：大的求爱，小的长大一点
-    // v31：给猪灵金锭
-    if (m instanceof Piglin && m.offer(this.mobWorld(), held)) {
-      if (this.mode === 'survival') this.inventory.take(this.slot, 1)
-      return true
-    }
-    if (m.likes(held.item) && m.feed(this.mobWorld())) {
-      if (this.mode === 'survival') this.inventory.take(this.slot, 1)
-      return true
-    }
-    // v20：打火石、火焰弹点苦力怕：它就在原地炸
-    if (m instanceof Monster && m.kind === 'creeper' && /^minecraft:(flint_and_steel|fire_charge)$/.test(held.item)) {
-      m.ignited = true
-      this.useUpIgniter(held)
-      return true
-    }
-    if (m.isBaby) return false
-    if (held.item === 'minecraft:shears' && m.kind === 'sheep' && !m.sheared) {
-      this.entities.shear(m)
-      this.spend(1)
-      return true
-    }
-    if (held.item === 'minecraft:bucket' && m.kind === 'cow') {
-      this.swapHeld('minecraft:milk_bucket')
-      sound('entity.cow.milk', m.pos, 1, 1, 'players')
-      return true
-    }
-    return false
   }
 
   /** 动物看到的世界（v11）：方块、玩家在哪、手上拿着什么 */
@@ -2669,7 +2648,12 @@ export default class Control implements Me {
         velocity: this.player.velocity,
         hasEffect: (id) => this.vitals.effects.has(id),
         gold: this.inventory.armor.some((s) => !!s && SAFE_ARMOR.has(s.item)),
-        knockbackResistance: this.knockbackResistance
+        knockbackResistance: this.knockbackResistance,
+        id: PLAYER_ID,
+        sleeping: this.sleeping ? this.sleepCounter : undefined,
+        slept: this.sleepCounter,
+        attacker: this.animals.attacker,
+        struck: this.animals.struck
       },
       // v31
       nearMobs: (box) => this.entities.mobs.filter((m) => !m.dead && box.intersects(AABB.body(m.pos, m.body.body.width, m.body.body.height))),
@@ -2683,8 +2667,13 @@ export default class Control implements Me {
       griefing: this.mobGriefing,
       crowded: (box, except) =>
         this.entities.mobs.some((m) => m !== except && !m.dead && box.intersects(AABB.body(m.pos, m.body.body.width, m.body.body.height))) || this.entities.carts.some((c) => !c.removed && box.intersects(c.box)),
-      love: { mate: (m) => this.entities.findMate(m), breed: (a, b) => this.breed(a, b) },
-      sparkle: (m, kind, n) => this.sparkle(m, kind, n),
+      love: { mate: (m) => this.entities.findMate(m), breed: (a, b) => this.animals.breed(a, b) },
+      sparkle: (m, kind, n) => this.animals.sparkle(m, kind, n),
+      // v39
+      mayTame: (m) => this.animals.mayTame(m),
+      opened: (x, y, z) => this.terrain.isOpened(x, y, z),
+      timeOfDay: timeOfDay(this.terrain.dayTime),
+      gift: (at) => void this.catGift(at),
       setBlock: (x, y, z, s) => this.terrain.updateBlock(x, y, z, s),
       grass: GRASS,
       drop: (item, x, y, z) => this.drops.push(new ItemEntity({ item, count: 1 }, { x, y, z }, { x: (Math.random() - Math.random()) * 0.1, y: 0.2, z: (Math.random() - Math.random()) * 0.1 }, 10)),
@@ -2754,17 +2743,13 @@ export default class Control implements Me {
     return 0
   }
 
-  /** 生宝宝；妈妈头上冒一圈心 */
-  private breed(a: Mob, b: Mob): void {
-    this.entities.breed(a, b)
-    this.sparkle(a, 'heart', 7)
-  }
-
-  /** 原版 getRandomX(1) / getRandomY() + 0.5 / getRandomZ(1)：身体周围随机的位置 */
-  private sparkle(m: Mob, kind: 'heart' | 'happy', n: number): void {
-    const { width, height } = m.body.body
-    const r = () => (Math.random() * 2 - 1) * width
-    for (let i = 0; i < n; i++) this.onSparkle?.(m.pos.x + r(), m.pos.y + Math.random() * height + 0.5, m.pos.z + r(), kind)
+  /** 猫早上叼来一样东西（v39）；有原版数据就用原版的表 */
+  private async catGift(at: Vec3): Promise<void> {
+    await loadLootTable('minecraft:gameplay/cat_morning_gift')
+    const got = lootTables.gift('minecraft:gameplay/cat_morning_gift')
+    let n = Math.floor(Math.random() * GIFTS.reduce((s, [, w]) => s + w, 0))
+    const own = GIFTS.find(([, w]) => (n -= w) < 0)!
+    for (const st of got ?? [{ item: `minecraft:${own[0]}`, count: 1 }]) this.animals.gift(at, st)
   }
 
   /** 手上是鸡蛋、雪球、附魔之瓶（v26：喷溅药水、滞留药水）就扔出去（原版 Projectile.spawnProjectileFromRotation）：从眼睛下面 0.1 格，加上玩家自己的速度 */
@@ -3006,64 +2991,6 @@ export default class Control implements Me {
   }
 
   // ---------------------------------------------------------------- 给 mod 脚本的
-
-  /** 给 mod 脚本的生物（v30）：读到的都是现在的 */
-  private mobHandle(m: Mob): MobHandle {
-    const self = this
-    const alive = () => !m.dead && !m.removed && self.entities.mobs.includes(m)
-    return Object.freeze({
-      type: `minecraft:${m.kind}`,
-      get x() {
-        return m.pos.x
-      },
-      get y() {
-        return m.pos.y
-      },
-      get z() {
-        return m.pos.z
-      },
-      get health() {
-        return m.vitals.health
-      },
-      get maxHealth() {
-        return m.vitals.maxHealth
-      },
-      get baby() {
-        return m.isBaby
-      },
-      get size() {
-        return m instanceof Slime ? m.size : null
-      },
-      get holding() {
-        return m.mainHand
-      },
-      get hunting() {
-        return m instanceof Monster && m.hasTarget && !m.foe && (!(m instanceof BrainMob) || m.brain.get('attack_target') === 'player')
-      },
-      get removed() {
-        return !alive()
-      },
-      provoke: () => {
-        if (!alive() || !(m instanceof Monster) || this.mode !== 'survival') return false
-        if (m instanceof ZombifiedPiglin) m.provoke()
-        else if (m instanceof BrainMob) m.provoke(this.mobWorld())
-        else m.join()
-        return true
-      },
-      calm: () => {
-        if (m instanceof ZombifiedPiglin) m.forgive()
-        else if (m instanceof BrainMob) m.calm()
-        else if (m instanceof Monster) m.hasTarget = false
-      },
-      hurt: (n: number) => alive() && m.hurtBy('generic', n),
-      setVelocity: (x: number, y: number, z: number) => {
-        if ([x, y, z].every(Number.isFinite)) m.body.velocity = { x, y, z }
-      },
-      remove: () => {
-        if (alive()) this.entities.take(m)
-      }
-    })
-  }
 
   // ---------------------------------------------------------------- TNT（v21）
 
@@ -3497,6 +3424,7 @@ export default class Control implements Me {
     if (!this.vitals.hurt(type, damage, m.name || undefined, blow)) return false
     // v19：荆棘：谁打的谁疼（箭算射箭的骷髅）
     if (by && !by.dead) this.melee.afterAttack(postAttack(this.equipment, 'victim', { damage: type, direct: type === 'mob_attack', victim: 'player', attacker: by.kind }), by)
+    if (by && !by.dead) this.animals.attackedBy(by) // v39：狼会帮忙
     if (from && this.vitals.hurtTime === 10) {
       const p = this.player
       let dx = from.x - p.pos.x
@@ -3706,6 +3634,7 @@ export default class Control implements Me {
       },
       player: this.vitals.dead ? null : { x: p.x, y: p.y, z: p.z },
       spawn: this.spawnCenter,
+      seaLevel: terrain.info?.seaLevel,
       mobs: this.entities.mobs,
       random: Math.random
     }

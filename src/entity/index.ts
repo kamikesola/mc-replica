@@ -21,6 +21,10 @@ import { FallingBlock, type FallingBlockWorld } from './fallingBlock'
 import type { Boat } from './boat'
 import type { Minecart } from './cart'
 import { crowd } from './crowd'
+import { Cat, CAT_VARIANTS } from './cat'
+import { Critter } from './critter'
+import { COATS, Horse } from './horse'
+import { Wolf, wolfOf } from './wolf'
 import { Fleet, type RideSave, type RideWorld } from './fleet'
 import { Trident, type TridentSave } from './trident'
 import { rayBox } from './clip'
@@ -97,6 +101,8 @@ export class EntityManager {
       trident?(s: TridentSave): Trident
       /** v11.1：刷怪要的世界；返回 null 就不刷（比如还没出生） */
       natural?(): NaturalWorld | null
+      /** v39：这里是什么群系（狼是哪种花色）；还不知道是 null */
+      biome?(x: number, y: number, z: number): string | null
       /** v31：一只生物要变成别的了（离开下界的猪灵、疣猪兽）；返回 false 就不变（mod 拦下了） */
       mayConvert?(m: Mob, to: MobKind): boolean
     }
@@ -138,7 +144,7 @@ export class EntityManager {
   wantsSpawn = (cx: number, cz: number): boolean => !this.spawned.has(`${cx},${cz}`)
 
   /**
-   * Worker 算出来的区块生成动物：我们做了的（猪、牛、羊、鸡）放下去，别的（马、兔子……）先不要。
+   * Worker 算出来的区块生成动物：我们做了的（猪、牛、羊、鸡，v39 起还有马、驴、狼）放下去，别的（兔子、狐狸……）先不要。
    * 羊的颜色、是不是幼崽原版用的是世界的随机数（finalizeSpawn），这里按同样的概率随机：一群里第一只总是大的，后面每只 5% 是幼崽
    */
   onSpawns = (cx: number, cz: number, list: SpawnedMob[], made: MadeMob[] = []): void => {
@@ -148,12 +154,16 @@ export class EntityManager {
     this.touched.add(key)
     for (const m of made) this.putMade(m)
     let first = true
+    let coat: number | undefined
     for (const s of list) {
       if (!isAnimalKind(s.type)) continue
-      const m = new Mob(s.type, s.x, s.y, s.z, s.yaw)
+      const m = createMob(s.type, s.x, s.y, s.z, s.yaw)
       m.headYaw = m.prevHeadYaw = s.yaw
       if (s.type === 'sheep') m.color = randomSheepColor()
-      if (!first && Math.random() < 0.05) {
+      // v39：一群马一个毛色；马驴两成是小的；狼看群系，没有小的
+      if (m instanceof Horse) m.outfit(undefined, (coat ??= Math.floor(Math.random() * COATS.length)))
+      if (m instanceof Wolf) m.variant = wolfOf(s.biome)
+      if (!first && Math.random() < (m instanceof Horse ? 0.2 : m instanceof Wolf ? 0 : 0.05)) {
         m.age = -24000
         m.syncBody()
       }
@@ -202,6 +212,8 @@ export class EntityManager {
     if (kind === 'sheep') m.color = randomSheepColor()
     if (m instanceof Slime) m.setSize(naturalSize(Math.random))
     m.outfit(Math.random)
+    if (m instanceof Wolf) m.variant = wolfOf(this.env.biome?.(x, y, z))
+    if (m instanceof Cat) m.variant = CAT_VARIANTS[Math.floor(Math.random() * CAT_VARIANTS.length)]
     this.mobs.push(m)
     return m
   }
@@ -286,7 +298,7 @@ export class EntityManager {
         if (m.killedByPlayer) this.dropXp(m.pos.x, m.pos.y, m.pos.z, m.xpReward(world.random))
       }
       // 怪物离远了、和平模式：消失（v11.1）
-      if (m instanceof Monster && !m.dead && !m.removed && world.hostile && shouldDespawn(m, world.player, world.hostile.difficulty, world.random)) m.removed = true
+      if ((m instanceof Monster || (m instanceof Critter && m.fades)) && !m.dead && !m.removed && world.hostile && shouldDespawn(m, world.player, m instanceof Monster ? world.hostile.difficulty : 'easy', world.random)) m.removed = true
       if (m.removed) {
         if (m.dead) {
           alive.push(...m.offspring(world.random)) // v27：史莱姆分裂
@@ -429,7 +441,7 @@ export class EntityManager {
     let best: Mob | null = null
     let bd = 64
     for (const o of this.mobs) {
-      if (o === m || o.kind !== m.kind || o.love <= 0 || o.dead || o.panicking) continue
+      if (o === m || o.love <= 0 || o.dead || o.panicking || !(m instanceof Critter ? m.matches(o) : o.kind === m.kind)) continue
       const d = (o.pos.x - m.pos.x) ** 2 + (o.pos.y - m.pos.y) ** 2 + (o.pos.z - m.pos.z) ** 2
       if (d <= bd) {
         bd = d
@@ -441,7 +453,8 @@ export class EntityManager {
 
   /** 生宝宝（原版 Animal.spawnChildFromBreeding）：爸妈冷却 5 分钟，宝宝 20 分钟长大，掉 1..7 点经验 */
   breed(a: Mob, b: Mob, random: () => number = Math.random): Mob {
-    const baby = this.summonBaby(a.kind, a.pos.x, a.pos.y, a.pos.z, 0)
+    const baby = this.summonBaby(a instanceof Critter ? a.foalKind(b) : a.kind, a.pos.x, a.pos.y, a.pos.z, 0)
+    if (a instanceof Critter) a.foal(b, baby)
     if (a.kind === 'sheep') baby.color = mixWool(a.color, b.color, random)
     a.age = b.age = 6000
     a.love = b.love = 0
@@ -563,6 +576,8 @@ function fallbackDrops(m: Mob): ItemStack[] {
   const out: ItemStack[] = []
   if (m.kind === 'pig') out.push({ item: meat('minecraft:porkchop', 'minecraft:cooked_porkchop'), count: n(1, 3) })
   if (m.kind === 'cow') out.push({ item: 'minecraft:leather', count: n(0, 2) }, { item: meat('minecraft:beef', 'minecraft:cooked_beef'), count: n(1, 3) })
+  if (/^(horse|donkey|mule)$/.test(m.kind)) out.push({ item: 'minecraft:leather', count: n(0, 2) }) // v39
+  if (m.kind === 'cat') out.push({ item: 'minecraft:string', count: n(0, 2) })
   if (m.kind === 'chicken') out.push({ item: 'minecraft:feather', count: n(0, 2) }, { item: meat('minecraft:chicken', 'minecraft:cooked_chicken'), count: n(1, 1) })
   if (m.kind === 'sheep') {
     out.push({ item: meat('minecraft:mutton', 'minecraft:cooked_mutton'), count: n(1, 2) })
@@ -623,7 +638,7 @@ export function heldDrop(m: Pick<Mob, 'kind' | 'killedByPlayer' | 'hitWith'>, ra
 /** v31：身上所有的：捡来的一定掉、原样掉；自己带的和 heldDrop 一样看运气；背包里的全掉 */
 export function gearDrops(m: Mob, random: () => number): ItemStack[] {
   const g = m.gear
-  if (!g) return [heldDrop(m, random)].filter((s) => s !== null)
+  if (!g) return [heldDrop(m, random), ...m.belongings].filter((s) => s !== null)
   const out: (ItemStack | null)[] = []
   const slots = [['main', g.main], ['off', g.off], ...g.armor.map((s, i) => [i, s] as const)] as [keyof typeof g.sure, ItemStack | null][]
   for (const [k, st] of slots) if (st) out.push(g.sure[k] ? st : heldDrop(m, random, st))

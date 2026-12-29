@@ -57,7 +57,9 @@ export interface NaturalWorld {
   /** v30：这一格的群系里，刷这种怪要多少“电荷”、预算多少；没有规定返回 undefined */
   cost?(x: number, y: number, z: number, type: string): SpawnCost | undefined
   /** v27：要刷一只了，返回 false 就不刷（mod） */
-  allow?(m: Monster): boolean
+  allow?(m: Mob): boolean
+  /** v39：海平面多高（豹猫只在上面刷） */
+  seaLevel?: number
   /** 能刷怪的区块（加载并点亮了） */
   chunks(): [number, number][]
   player: { x: number; y: number; z: number } | null
@@ -142,7 +144,8 @@ function spawnInChunk(w: NaturalWorld, cx: number, cz: number, out: Monster[], f
   for (let k = 0; k < 3; k++) {
     let x = x0
     let z = z0
-    let type: MonsterKind | null = null
+    let type: MonsterKind | 'ocelot' | null = null
+    let litter = 0
     let picked: CreatureSpawner | null = null
     let baby: boolean | null = null
     let n = Math.ceil(w.random() * 4)
@@ -159,10 +162,23 @@ function spawnInChunk(w: NaturalWorld, cx: number, cz: number, out: Monster[], f
         picked = s
         n = s.minCount + ni(1 + s.maxCount - s.minCount)
         const t = s.type.replace('minecraft:', '')
-        if (!isMonsterKind(t)) break // 没做的怪物：这一群不刷
+        if (!isMonsterKind(t) && t !== 'ocelot') break // 没做的怪物：这一群不刷
         type = t
       }
       if (!type || d2 > 16384) continue
+      if (type === 'ocelot') {
+        const cat = ocelotAt(w, x, y, z)
+        if (!cat) continue
+        // 一群里除了第一只都是小的（原版 AgeableMobGroupData(1)）
+        if (litter++ > 0) {
+          cat.age = -24000
+          cat.syncBody()
+        }
+        if (w.allow?.(cat) === false) continue
+        w.mobs.push(cat)
+        if (++spawned >= 4) return
+        continue
+      }
       if (!validPosition(w, type, x, y, z)) continue
       const cost = w.cost?.(x, y, z, type)
       if (cost && field.at(x, y, z, cost.charge) > cost.energy_budget) continue
@@ -185,6 +201,19 @@ function spawnInChunk(w: NaturalWorld, cx: number, cz: number, out: Monster[], f
       if (++spawned >= (type === 'ghast' ? 1 : 4)) return
     }
   }
+}
+
+/** 丛林的怪物表里混着豹猫（v39，原版 Ocelot.checkOcelotSpawnRules）：三次里成两次，要在海平面以上的草地、树叶上，不看亮度 */
+function ocelotAt(w: NaturalWorld, x: number, y: number, z: number): Mob | null {
+  const level = { state: w.state }
+  const t = ENTITY_TYPES.ocelot
+  const below = w.state(x, y - 1, z)
+  if (!positionOk(level, t, 'ocelot', x, y, z) || Math.floor(w.random() * 3) === 0 || !validSpawnOn(below, 'ocelot')) return null
+  if (!noCollision(level, AABB.body({ x: x + 0.5, y, z: z + 0.5 }, t.width, t.height))) return null
+  if (y < (w.seaLevel ?? 63) || !(NAME_BY_STATE[below] === 'minecraft:grass_block' || /_leaves$/.test(NAME_BY_STATE[below]))) return null
+  const m = createMob('ocelot', x + 0.5, y, z + 0.5, Math.fround(w.random() * 360))
+  m.headYaw = m.prevHeadYaw = m.yaw
+  return obstructionFree(w, m) ? m : null
 }
 
 /** 原版 WeightedRandomList.getRandom：nextInt(总权重) */
@@ -239,7 +268,7 @@ function spawnBox(type: MonsterKind, x: number, y: number, z: number): AABB {
 }
 
 /** 原版 checkSpawnObstruction：碰撞箱里没有液体，也没有别的活着的生物 */
-function obstructionFree(w: NaturalWorld, m: Monster): boolean {
+function obstructionFree(w: NaturalWorld, m: Mob): boolean {
   const b = m.body.body
   const box = AABB.body(m.pos, b.width, b.height)
   if (anyLiquid({ state: w.state }, box)) return false
@@ -252,7 +281,7 @@ function obstructionFree(w: NaturalWorld, m: Monster): boolean {
 }
 
 /** 原版 Mob.checkDespawn（只管怪物：动物不会消失）。返回 true 表示这只该消失了 */
-export function shouldDespawn(m: Monster, player: { x: number; y: number; z: number } | null, difficulty: Difficulty, random: () => number): boolean {
+export function shouldDespawn(m: Pick<Monster, 'persistent' | 'pos' | 'noActionTime'> & { peaceable?: boolean }, player: { x: number; y: number; z: number } | null, difficulty: Difficulty, random: () => number): boolean {
   if (difficulty === 'peaceful' && !m.peaceable) return true
   if (m.persistent || !player) return false
   const d2 = (m.pos.x - player.x) ** 2 + (m.pos.y - player.y) ** 2 + (m.pos.z - player.z) ** 2

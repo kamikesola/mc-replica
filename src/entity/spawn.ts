@@ -61,6 +61,8 @@ export interface SpawnedMob {
   z: number
   /** 原版 yRot（度） */
   yaw: number
+  /** v39：狼：那里是什么群系（花色看它） */
+  biome?: string
 }
 
 const name = (s: number) => NAME_BY_BLOCK[BLOCK_OF[s]]
@@ -106,7 +108,7 @@ function topPos(level: SpawnLevel, t: EntityTypeInfo, x: number, z: number): num
 /** 原版 BlockState.isValidSpawn：顶面坚固、不太亮；冰只给北极熊，树叶只给鹦鹉，玻璃、屏障、岩浆块不行 */
 export function validSpawnOn(s: number, type: string): boolean {
   const n = name(s)
-  if (inTag(n, 'minecraft:leaves')) return type === 'parrot'
+  if (inTag(n, 'minecraft:leaves')) return type === 'parrot' || type === 'ocelot'
   if (n === 'minecraft:ice') return type === 'polar_bear'
   if (n === 'minecraft:magma_block') return ENTITY_TYPES[type]?.fireImmune ?? false
   if (/glass$|^minecraft:barrier$/.test(n)) return false
@@ -228,7 +230,7 @@ export function spawnForChunk(level: SpawnLevel, seed: bigint, cx: number, cz: n
             const yaw = f32(r.nextFloat() * 360)
             // 原版 Mob.checkSpawnRules（走路的价值 ≥ 0）和 checkSpawnObstruction（碰撞箱里没有液体）
             if (walkTargetOk(level, type, Math.floor(d), y, Math.floor(e)) && !anyLiquid(level, box)) {
-              out.push({ type, x: d, y, z: e, yaw })
+              out.push({ type, x: d, y, z: e, yaw, ...(type === 'wolf' ? { biome: level.biome(Math.floor(d), y, Math.floor(e)) } : {}) })
               ok = true
             }
           }

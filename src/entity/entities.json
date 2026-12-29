@@ -71,7 +71,25 @@
    "rule": {
     "kind": "tag",
     "tag": "animals_spawnable_on"
-   }
+   },
+   "attributes": {
+    "max_health": 53.0,
+    "movement_speed": 0.17499999701976776,
+    "step_height": 1.0,
+    "safe_fall_distance": 6.0,
+    "jump_strength": 0.5,
+    "gravity": 0.08
+   },
+   "health": 53.0,
+   "food": [
+    "minecraft:wheat",
+    "minecraft:sugar",
+    "minecraft:hay_block",
+    "minecraft:apple",
+    "minecraft:golden_carrot",
+    "minecraft:golden_apple",
+    "minecraft:enchanted_golden_apple"
+   ]
   },
   "fox": {
    "width": 0.6,
@@ -118,7 +136,25 @@
    "rule": {
     "kind": "tag",
     "tag": "animals_spawnable_on"
-   }
+   },
+   "attributes": {
+    "max_health": 53.0,
+    "movement_speed": 0.22499999403953552,
+    "step_height": 1.0,
+    "safe_fall_distance": 6.0,
+    "jump_strength": 0.7,
+    "gravity": 0.08
+   },
+   "health": 53.0,
+   "food": [
+    "minecraft:wheat",
+    "minecraft:sugar",
+    "minecraft:hay_block",
+    "minecraft:apple",
+    "minecraft:golden_carrot",
+    "minecraft:golden_apple",
+    "minecraft:enchanted_golden_apple"
+   ]
   },
   "llama": {
    "width": 0.9,
@@ -267,7 +303,127 @@
    "rule": {
     "kind": "tag",
     "tag": "wolves_spawnable_on"
-   }
+   },
+   "attributes": {
+    "max_health": 8.0,
+    "movement_speed": 0.30000001192092896,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 4.0,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 8.0,
+   "food": [
+    "minecraft:beef",
+    "minecraft:chicken",
+    "minecraft:cooked_beef",
+    "minecraft:cooked_chicken",
+    "minecraft:cooked_mutton",
+    "minecraft:cooked_porkchop",
+    "minecraft:cooked_rabbit",
+    "minecraft:mutton",
+    "minecraft:porkchop",
+    "minecraft:rabbit",
+    "minecraft:rotten_flesh",
+    "minecraft:cod",
+    "minecraft:cooked_cod",
+    "minecraft:salmon",
+    "minecraft:cooked_salmon",
+    "minecraft:tropical_fish",
+    "minecraft:pufferfish",
+    "minecraft:rabbit_stew"
+   ]
+  },
+  "mule": {
+   "width": 1.3964844,
+   "height": 1.6,
+   "eyeHeight": 1.52,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "tag",
+    "tag": "animals_spawnable_on"
+   },
+   "attributes": {
+    "max_health": 53.0,
+    "movement_speed": 0.17499999701976776,
+    "step_height": 1.0,
+    "safe_fall_distance": 6.0,
+    "jump_strength": 0.5,
+    "gravity": 0.08
+   },
+   "health": 53.0,
+   "food": [
+    "minecraft:wheat",
+    "minecraft:sugar",
+    "minecraft:hay_block",
+    "minecraft:apple",
+    "minecraft:golden_carrot",
+    "minecraft:golden_apple",
+    "minecraft:enchanted_golden_apple"
+   ]
+  },
+  "cat": {
+   "width": 0.6,
+   "height": 0.7,
+   "eyeHeight": 0.35,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "tag",
+    "tag": "animals_spawnable_on"
+   },
+   "attributes": {
+    "max_health": 10.0,
+    "movement_speed": 0.30000001192092896,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 3.0,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 10.0,
+   "food": [
+    "minecraft:cod",
+    "minecraft:salmon"
+   ]
+  },
+  "ocelot": {
+   "width": 0.6,
+   "height": 0.7,
+   "eyeHeight": 0.595,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING",
+   "rule": {
+    "kind": "ocelot"
+   },
+   "attributes": {
+    "max_health": 10.0,
+    "movement_speed": 0.30000001192092896,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "attack_damage": 3.0,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 10.0,
+   "food": [
+    "minecraft:cod",
+    "minecraft:salmon"
+   ]
   },
   "zombie": {
    "width": 0.6,

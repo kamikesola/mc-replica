@@ -15,6 +15,7 @@ import { packNbt } from '../terrain/worldgen/structure/templateFile'
  *   data/**\/*.json                              原样读进 files（配方、战利品表、标签、世界生成……）
  *   data/<ns>/structure/**\/*.nbt（v32）          → 原版的结构模板，转成 JSON（同名的 .json 优先）
  *   assets/<ns>/textures/trims/entity/humanoid/<名字>.png（v33，还有 humanoid_leggings/）→ 盔甲纹饰的样子
+ *   assets/<ns>/sounds.json、sounds/**.ogg（v37）→ 声音
  *   assets/<ns>/textures/{block,item}/<名字>.png → 纹理 "<ns>:<名字>"（mod.json 里同名的纹理优先）
  *   mod.json 的 script（v16）→ 脚本的源代码
  *
@@ -157,6 +158,14 @@ export async function packageFromFiles(input: Map<string, Uint8Array>, fileName:
     } catch (e) {
       warnings.push(`${path}：${(e as Error).message}，跳过`)
     }
+  }
+
+  // v37：声音（原版资源包的格式）：sounds.json 和 sounds/ 下的 .ogg
+  for (const [path, b] of files) {
+    if (/^assets\/[^/]+\/sounds\.json$/.test(path)) data[path] = parseJson(path, b)
+    if (!/^assets\/[^/]+\/sounds\/.+\.ogg$/.test(path)) continue
+    if (b[0] === 0x4f && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) data[path] = `base64:${toBase64(b)}`
+    else warnings.push(`${path}：不是 Ogg 文件，跳过`)
   }
 
   const textures: Record<string, ModTextureDef> = {}

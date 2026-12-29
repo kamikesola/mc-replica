@@ -1,3 +1,4 @@
+import { wobble } from '../sound/bus'
 import type { MoveInput } from '../control/movement'
 import { AABB, noCollision, type Vec3 } from '../control/physics'
 import type { HurtBy, MobPlayer, MobWorld } from './mob'
@@ -94,7 +95,8 @@ export class Ghast extends Monster {
     }
     const { x, y, z } = this.pos
     if ((p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2 < 4096 && this.sees(world, h, p)) {
-      if (++this.charge === 20) {
+      if (++this.charge === 10) this.noise.at('ghast.warn', 10, wobble(0.2)) // v37：先叫一声，半秒以后才吐
+      if (this.charge === 20) {
         this.shoot(h, p)
         this.charge = -40
       }
@@ -111,6 +113,7 @@ export class Ghast extends Monster {
     const [dx, dy, dz] = [p.x - ox, p.y + (p.height ?? 1.8) * 0.5 - oy, p.z - oz]
     const l = Math.hypot(dx, dy, dz) || 1
     t.velocity = { x: (dx / l) * 0.1, y: (dy / l) * 0.1, z: (dz / l) * 0.1 }
+    this.noise.at('ghast.shoot', 10, wobble(0.2))
     h.throwItem?.(t)
   }
 

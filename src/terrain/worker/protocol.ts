@@ -86,7 +86,7 @@ export interface Requests {
     { light: Uint8Array; meshes: SectionMeshes[]; changes: Int32Array; ms: number; spawns?: SpawnedMob[] }
   ]
   /** 天空和雾的颜色（v6）：玩家所在位置周围的生物群系 sky_color / fog_color 按原版 CubicSampler 平均 */
-  skyColors: [{ x: number; y: number; z: number }, { sky: [number, number, number]; fog: [number, number, number] }]
+  skyColors: [{ x: number; y: number; z: number }, { sky: [number, number, number]; fog: [number, number, number]; /** v37：站在哪个群系（环境音） */ biome: string }]
   /**
    * 一个区块里每个 4×4×4 小格的群系会刷哪些怪物（v11.1，晚上刷怪用）：lists 是去重后的刷怪表，
    * cells[(qy × 4 + qz) × 4 + qx] 是 lists 的下标（qy 从世界最低处数）

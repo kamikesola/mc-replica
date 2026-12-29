@@ -1,8 +1,8 @@
 {
   "id": "garden",
   "name": "魔法花园",
-  "version": "1.0.0",
-  "description": "v16 的示例脚本 mod：种魔豆（随机刻长大）、挖豆丛自动补种、魔杖（让豆子长大、回血、打生物）、/garden 和 /grow 命令",
+  "version": "1.1.0",
+  "description": "v16 的示例脚本 mod：种魔豆（随机刻长大）、挖豆丛自动补种、魔杖（让豆子长大、回血、打生物，挥一下叮的一声）、/garden 和 /grow 命令",
   "script": "main.js",
   "blocks": [
     {

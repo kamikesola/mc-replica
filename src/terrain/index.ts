@@ -37,6 +37,7 @@ import type { ItemStack } from '../items/items'
 import { containerAt, hopperTick, type HopperWorld } from '../items/hopper'
 import { maxStack } from '../items/items'
 import { Falling, type FallingWorld } from './falling'
+import * as heard from '../sound/blocks'
 
 export { BlockType } from './blocks'
 
@@ -151,10 +152,21 @@ export default class Terrain {
   /** v23：玩家开着的箱子（陷阱箱会发信号） */
   private opened: [number, number, number][] = []
   setOpened(at: [number, number, number][]): void {
+    this.lids(at)
     const cells = [...this.opened, ...at].filter(([x, y, z]) => NAME_BY_STATE[this.getBlock(x, y, z) ?? BlockType.air] === 'minecraft:trapped_chest')
     this.opened = at
     for (const c of cells) this.redstone.changed(...c)
     if (cells.length) this.redstone.process()
+  }
+
+  /** v37：箱子的盖子响一声；大箱子在两半中间响一次 */
+  private lids(at: [number, number, number][]): void {
+    for (const [cells, open] of [[this.opened, false], [at, true]] as const) {
+      if (!cells.length || (this.opened.length && at.length && this.opened[0].join() === at[0].join())) continue
+      const n = cells.length
+      const s = this.getBlock(...cells[0])
+      if (s !== null) heard.lid(cells.reduce((a, c) => a + c[0], 0) / n, cells[0][1], cells.reduce((a, c) => a + c[2], 0) / n, s, open)
+    }
   }
 
   /** v22：沙子、沙砾、粉末、铁砧：脚下空了就掉 */
@@ -182,7 +194,10 @@ export default class Terrain {
     // v17：now = false 时不马上重建网格，等这一帧结束一起重建（作物、树自己长的，一次可能改几百格）
     const set = (x: number, y: number, z: number, s: number) => {
       const old = this.getBlock(x, y, z)
-      if (this.writeBlock(x, y, z, s)) this.fluids.blockChanged(x, y, z)
+      if (this.writeBlock(x, y, z, s)) {
+        this.fluids.blockChanged(x, y, z)
+        if (old !== null && old !== s) heard.changed(x, y, z, old, s) // v37：开门、拉杆……
+      }
       // v28：点火（原版 BaseFireBlock.onPlace）：在完整的门框里就开门
       if (isFire(s) && old !== null && BLOCK_OF[old] !== BLOCK_OF[s] && this.light(x, y, z, s)) return
       this.redstone.changed(x, y, z)
@@ -193,6 +208,7 @@ export default class Terrain {
     neighborUpdates(this.placeWorld, (nx, ny, nz, ns, old) => {
       set(nx, ny, nz, ns)
       // v17：待不住的植物掉东西；两格高的花草，另一半没了跟着没的那一半不掉（挖的那一半已经掉了）
+      if (ns === BlockType.air && old !== BlockType.air) heard.broke(nx, ny, nz, old)
       if (ns === BlockType.air && NEEDS_SUPPORT[old] && !(propOf(old, 'half') === 'lower' && this.getBlock(nx, ny + 1, nz) === BlockType.air)) this.onDrop?.(nx, ny, nz, old)
     }, x, y, z)
     // v28：全部改完再重建一次：拆一扇大门一下子没了 441 格
@@ -741,6 +757,7 @@ export default class Terrain {
         const r = brewTick(be)
         const show = Object.fromEntries(r.bottles.map((b, i) => [`has_bottle_${i}`, String(b)]))
         if (Object.entries(show).some(([k, v]) => propOf(s, k) !== v)) this.setBlock(x, y, z, withState(s, show))
+        if (r.done) heard.event('brew', x, y, z)
         if (r.done) this.hooks.brewed?.(x, y, z, r.left)
         if (r.changed) this.blockEntityChanged(x, y, z)
         continue

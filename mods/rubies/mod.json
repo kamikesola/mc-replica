@@ -1,7 +1,7 @@
 {
   "id": "rubies",
   "name": "红宝石",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "示例 mod：红宝石矿石（主世界地下生成）、红宝石块、会发光的红宝石灯、红宝石，合成和烧炼配方，还能用它酿勇气药水、当盔甲纹饰的材料，神龛的箱子里有一种新的纹饰。",
   "blocks": [
     {
@@ -17,6 +17,7 @@
       "id": "rubies:deepslate_ruby_ore",
       "name": "深层红宝石矿石",
       "textures": "rubies:deepslate_ruby_ore",
+      "sound": "deepslate",
       "hardness": 4.5,
       "resistance": 3,
       "requiresTool": true,
@@ -26,6 +27,7 @@
       "id": "rubies:ruby_block",
       "name": "红宝石块",
       "textures": "rubies:ruby_block",
+      "sound": "metal",
       "redstone": 7,
       "sticky": "honey",
       "hardness": 5,
@@ -36,6 +38,7 @@
       "id": "rubies:ruby_lamp",
       "name": "红宝石灯",
       "textures": "rubies:ruby_lamp",
+      "sound": "glass",
       "hardness": 0.3,
       "resistance": 0.3,
       "push": "push_only",

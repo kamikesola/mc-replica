@@ -1,3 +1,8 @@
+import { sound, soundAt, tossPitch, within, wobble } from '../sound/bus'
+import { broke, chipped, event, placed } from '../sound/blocks'
+import { BodyNoise, PLAYER_VOICE } from '../sound/body'
+import { SelfNoise } from '../sound/self'
+import { boom, gotXp, ladled, munch, picked, snapped, swallowed } from '../sound/things'
 import * as THREE from 'three'
 import type { PlayerSave, RespawnPoint } from '../save/store'
 import { END_PORTAL, END_SPAWN, complete, emptyFrame, platform, withEye } from '../terrain/endPortal'
@@ -5,6 +10,11 @@ import { GATEWAY, type Cell } from '../terrain/gateway'
 import { Dragons } from './dragons'
 import { Flight, glides, ROCKET, type Flyer } from './flight'
 import { Frames } from './frames'
+import { Angler } from './angler'
+import { lookAround, type Mote } from './nearby'
+import { Archery } from './archery'
+import { Melee } from './melee'
+import type { Me } from './me'
 import { Projectiles } from './projectiles'
 import { Crystal } from '../entity/dragon/crystal'
 import type { Dragon, DragonPart } from '../entity/dragon/dragon'
@@ -22,8 +32,8 @@ import { BLOCK_OF, BLOCKS, BlockType, FLUIDS, FluidKind, HARDNESS, HOTBAR, NAME_
 import { dropContents, ItemEntity, popResource, scatterItem, throwItem } from '../items/entities'
 import { Inventory, sameItem, withCount } from '../items/inventory'
 import { destroyProgress } from '../items/mining'
-import { canBreakInCreative, damageOnAttack, damageTool, isCorrectTool, miningSpeed, wear } from '../items/tools'
-import { blockOfItem, isItem, itemOfBlock, maxStack, type ItemStack } from '../items/items'
+import { canBreakInCreative, damageOnAttack, damageTool, isCorrectTool, miningSpeed } from '../items/tools'
+import { blockOfItem, itemOfBlock, maxStack, type ItemStack } from '../items/items'
 import { builtinLoot } from '../items/builtinLoot'
 import { BARTER, hasLootTables, loadLootTable, lootTables } from '../items/lootLoader'
 import { facingOf, fitsHead, isMovingState, movingShape, PISTON_HEAD, type PushBody } from '../terrain/piston'
@@ -48,8 +58,8 @@ import type { Result } from '../terrain/worker/protocol'
 import { landing } from '../entity/teleport'
 import { Arrow, type ArrowTarget, type ArrowWorld } from '../entity/arrow'
 import { armorSlotOf, armorStats, hurtArmor } from '../items/armor'
-import { bowFov, bowPower } from '../items/bow'
-import { chargeTicks, CROSSBOW, CROSSBOW_SPEED, pierceLevel, shotAngles } from '../items/crossbow'
+import { bowFov } from '../items/bow'
+import { chargeTicks, CROSSBOW } from '../items/crossbow'
 import { angerNearby, guarded, Piglin, SAFE_ARMOR } from '../entity/piglins'
 import { Experience } from '../player/xp'
 import { blockXp, ExperienceOrb } from '../entity/orb'
@@ -58,7 +68,7 @@ import { survives } from '../terrain/plants'
 import type { WeatherKind } from '../weather/cycle'
 import type { LightningBolt } from '../weather/lightning'
 import { isAnimalKind, isMobKind, isMonsterKind } from '../entity/types'
-import { castHook, FishingHook, mathRandom, pullHooked, reelVelocity, type HookFx, type HookTarget, type HookWorld } from '../entity/fishing'
+import { type HookFx } from '../entity/fishing'
 import { cartOnRail, CART_SIZE, dismountSpot, isCartKind, Minecart, type CartBody, type CartKind, type CartWorld } from '../entity/cart'
 import { isRail, isSlope, shapeOf } from '../terrain/rails'
 import { FALLING_SIZE, FallingBlock, type FallingBlockWorld } from '../entity/fallingBlock'
@@ -70,7 +80,7 @@ import { hitFace, THROWN, ThrownItem, thrownKind } from '../entity/thrown'
 import type { Drenched } from '../entity/splash'
 import { digFactor, isInstant, mixColor } from '../player/effects'
 import { GLASS_BOTTLE, isPotionItem, potionColor, potionEffects, potionOf, potionStack, TIPPED_ARROW, WATER } from '../items/potions'
-import { ammoUse, attributeValue, enchantAttributes, enchantBlockXp, enchantDamage, enchantLevel, enchantKnockback, fishingLuck, fishingSpeed, hasEnchantEffect, postAttack, projectileFire, xpRepair, type EnchantContext, type Equipment, type PostAttack, type Slot } from '../items/enchant'
+import { attributeValue, enchantAttributes, enchantBlockXp, enchantDamage, enchantLevel, hasEnchantEffect, postAttack, xpRepair, type EnchantContext, type Equipment } from '../items/enchant'
 import type { NaturalWorld, SpawnCost } from '../entity/natural'
 import { type CreatureSpawner, validSpawnOn } from '../entity/spawn'
 import { explodedBlocks, explosionHit } from '../entity/explosion'
@@ -83,7 +93,7 @@ import type { Sight } from '../sky'
 import { cos as mthCos } from '../terrain/worldgen/math/Mth'
 import { blockLootTable } from '../mod/content'
 import { RANDOM_TICKING } from '../terrain/growth'
-import { blockInfo, itemInfo, type ItemInfo, type CartHandle, type MobHandle, type Face, type GameBridge, type ScriptHost } from '../mod/script'
+import { blockInfo, itemInfo, stacksFromScript, type CartHandle, type MobHandle, type Face, type GameBridge, type ScriptHost } from '../mod/script'
 import {
   bedAt,
   bedWorks,
@@ -104,7 +114,7 @@ import {
   type BedState,
   type Facing
 } from '../player/bed'
-import { attackDamage, attackStrength, weaponStats } from '../entity/combat'
+import { attackDamage, attackStrength } from '../entity/combat'
 import { pushBody, type Mover, type MoverSize } from '../entity/move'
 import { AABB, collides, noCollision, EMPTY, FULL_CUBE, type Vec3 } from './physics'
 import { raycast, type RayHit } from './raycast'
@@ -131,20 +141,13 @@ const BASE_FOV = 70
  *
  * 位置约定：player.pos 是脚底中心，相机在脚底 + 眼高。
  */
-/** 脚本改过 items 就按改过的；没动过的保留磨损、附魔（v21 钓鱼，v31 和猪灵换东西） */
-function fromScript(items: ItemInfo[], was: ItemStack[]): ItemStack[] {
-  return items
-    .filter((i) => isItem(i.id))
-    .map((i) => was.find((st) => st.item === i.id && st.count === i.count) ?? { item: i.id, count: Math.max(1, Math.min(Math.floor(i.count), maxStack(i.id))), ...(i.potion && { potion: i.potion }) })
-}
-
 const ENDER_EYE = 'minecraft:ender_eye'
 /** 末影之眼找哪些结构（worldgen/structure/structures.ts 的 EYE_TARGETS；那边是 Worker 里的代码，主线程不引进来） */
 const EYE_TARGETS = '#minecraft:eye_of_ender_located'
 /** 走进末地传送门：到了末地站在哪 */
 const END_ARRIVAL: Arrival = { kind: 'at', x: END_SPAWN.x, y: END_SPAWN.y, z: END_SPAWN.z, yaw: END_SPAWN.yaw, platform: true }
 
-export default class Control {
+export default class Control implements Me {
   scene: THREE.Scene
   camera: THREE.PerspectiveCamera
   player: Player
@@ -173,7 +176,7 @@ export default class Control {
   /** 地上的物品（v10） */
   drops: ItemEntity[] = []
   /** 正在挖的方块（v10，生存模式）：位置、挖了多少（0..1） */
-  mining: { x: number; y: number; z: number; state: number; progress: number } | null = null
+  mining: { x: number; y: number; z: number; state: number; progress: number; ticks: number } | null = null
   /**
    * 打开界面（v10.1）：右键工作台时调用，UI 那边打开 3×3 的合成界面
    */
@@ -203,6 +206,11 @@ export default class Control {
   readonly projectiles: Projectiles
   readonly flight: Flight
   readonly frames: Frames
+  /** v37：打、射箭、钓鱼（control/melee.ts、archery.ts、angler.ts） */
+  readonly melee = new Melee(this)
+  private readonly noise: SelfNoise
+  readonly archery = new Archery(this)
+  readonly angler: Angler
   /** v36：准星对着的展示框 */
   frameTarget: ItemFrame | null = null
   /** v36：末影箱里的东西：每个人一份，在哪个末影箱都一样 */
@@ -224,7 +232,7 @@ export default class Control {
   onDeath: ((message: string) => void) | null = null
   private rightDown = false
   /** 吃完一个后要隔 4 tick 才能接着吃下一个（原版 rightClickDelay） */
-  private useDelay = 0
+  useDelay = 0
   /** 挖掉一块后要等几个 tick 才能挖下一块（原版 destroyDelay = 5） */
   private destroyDelay = 0
   private leftDown = false
@@ -251,7 +259,7 @@ export default class Control {
     return this.acc / PHYSICS.TICK
   }
   /** 眼高：切换站 / 蹲时每 tick 走一半，看起来是平滑蹲下（原版 Camera.tick） */
-  private eye = 1.62
+  eye = 1.62
   private prevEye = 1.62
   /** 视野倍数：疾跑 1.15、飞行 1.1，每 tick 走一半（原版 GameRenderer.tickFov） */
   private fovMod = 1
@@ -270,7 +278,10 @@ export default class Control {
   constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera, player: Player, terrain: Terrain) {
     // v12：护甲管用的伤害 → 身上的盔甲掉耐久（下界合金不怕火）
     this.vitals.onArmorHurt = (type, amount) => {
-      if (this.mode === 'survival') hurtArmor(this.inventory.armor, amount, damageHas(type, 'is_fire'))
+      if (this.mode !== 'survival') return
+      const worn = [...this.inventory.armor]
+      hurtArmor(this.inventory.armor, amount, damageHas(type, 'is_fire'))
+      this.noise.lost(worn, this.inventory.armor)
     }
     // v19：附魔看身上穿的、手上拿的；绑定诅咒脱不下来（创造模式能脱）
     this.vitals.equipment = () => this.equipment
@@ -283,6 +294,10 @@ export default class Control {
     this.camera = camera
     this.player = player
     this.terrain = terrain
+    // v37：脚步、疼、穿上脱下的声音
+    player.noise = new BodyNoise(PLAYER_VOICE)
+    this.noise = new SelfNoise(player)
+    this.vitals.onCry = (type, died) => this.noise.cry(type, died)
     this.head.rotation.order = 'YXZ'
     this.control = new PointerLockControls(this.head as unknown as THREE.Camera, document.body)
     this.entities = new EntityManager({
@@ -334,6 +349,7 @@ export default class Control {
         return terrain.info?.minY ?? -64
       }
     }
+    this.angler = new Angler(this, { world: this.world, puff: (x, y, z, kind) => this.onPuff?.(x, y, z, kind) })
     this.dragons = new Dragons({
       terrain,
       entities: this.entities,
@@ -497,7 +513,16 @@ export default class Control {
   /** mod 脚本（game.ts 加载好以后设）；没有 mod 脚本时什么都不做 */
   scripts: ScriptHost | null = null
 
-  private heldInfo() {
+  /** 手上的工具掉 n 点耐久（不给就按打人算），用坏了就没了；创造模式不掉 */
+  spend(n?: number): void {
+    if (this.held && this.mode === 'survival' && !damageOnAttack(this.held, n)) this.snap()
+  }
+  private snap(): void {
+    this.inventory.slots[this.slot] = null
+    snapped(this.player.pos)
+  }
+
+  heldInfo() {
     return itemInfo(this.held)
   }
 
@@ -617,6 +642,7 @@ export default class Control {
         const c = containerAt(this.terrain.hopperWorld, x, y, z)
         return c ? (addItem(null, c, st, null)?.count ?? 0) : st.count
       },
+      sound: (id, x, y, z, volume, pitch, source) => sound(id, { x, y, z }, volume, pitch, source), // v37
       splash: (x, y, z, potion, lingering) => {
         const t = new ThrownItem(lingering ? 'lingering_potion' : 'splash_potion', x, y, z, null, potionStack(lingering ? 'minecraft:lingering_potion' : 'minecraft:splash_potion', potion))
         this.projectiles.shatter(t, { x: Math.floor(x), y: Math.floor(y) - 1, z: Math.floor(z), nx: 0, ny: 1, nz: 0 })
@@ -654,7 +680,7 @@ export default class Control {
       summon: (kind, x, y, z, opts) => {
         // v21：点着的 TNT 也能放
         if (kind === 'tnt') {
-          const t = this.entities.primeTnt(0, 0, 0)
+          const t = this.entities.primeTnt(0, 0, 0, undefined, false, true)
           t.pos = { x, y, z }
           t.prevPos = { x, y, z }
           return true
@@ -803,9 +829,12 @@ export default class Control {
 
   /** 打火石掉 1 点耐久，火焰弹用掉一个 */
   private useUpIgniter(held: ItemStack): void {
-    if (this.mode !== 'survival') return
-    if (held.item === 'minecraft:fire_charge') this.inventory.take(this.slot, 1)
-    else if (!damageOnAttack(held, 1)) this.inventory.slots[this.slot] = null
+    // v37：点火的声音
+    const at = this.player.pos
+    if (held.item === 'minecraft:fire_charge') sound('item.firecharge.use', at, 1, wobble(0.2))
+    else sound('item.flintandsteel.use', at, 1, within(0.8, 0.4))
+    if (held.item !== 'minecraft:fire_charge') this.spend(1)
+    else if (this.mode === 'survival') this.inventory.take(this.slot, 1)
   }
 
   // ---------------------------------------------------------------- 输入
@@ -847,11 +876,11 @@ export default class Control {
       if (e.button === 0 && this.control.isLocked) this.figure.swing() // v33：左键总要挥一下
       // v11：准星对着动物：左键打，右键用手上的东西（剪刀剪毛、桶挤奶）；没用上的话接着走下面（比如拿着食物就吃）
       if (this.control.isLocked && this.mobTarget) {
-        if (e.button === 0) return this.attack(this.mobTarget)
+        if (e.button === 0) return this.melee.attack(this.mobTarget)
         if (e.button === 2 && this.interactMob(this.mobTarget)) return this.figure.swing()
       }
       if (this.control.isLocked && this.cartTarget) {
-        if (e.button === 0) return this.attackCart(this.cartTarget)
+        if (e.button === 0) return this.melee.attackCart(this.cartTarget)
         if (e.button === 2 && this.interactCart(this.cartTarget)) return
       }
       if (this.control.isLocked && this.ballTarget && e.button === 0) {
@@ -948,6 +977,7 @@ export default class Control {
       if (base !== null && fitsHead(base, type)) this.setAndUpdate(t.x - dx, t.y - dy, t.z - dz, BlockType.air)
     }
     // 含水的方块挖掉以后留下水（原版：方块没了，流体状态还在）
+    broke(t.x, t.y, t.z, type) // v37
     this.setAndUpdate(t.x, t.y, t.z, FLUIDS[type].kind === FluidKind.water && FLUIDS[type].source && BLOCK_OF[type] !== BlockType.water ? BlockType.water : BlockType.air)
     if (this.mode !== 'survival') return
     // v10.1：要用工具的方块，手上不是对的工具就不掉东西（原版 Player.hasCorrectToolForDrops）
@@ -960,7 +990,7 @@ export default class Control {
       this.vitals.causeExhaustion(EXHAUSTION.mine)
     }
     // 工具掉耐久，用完就坏了（原版 ItemStack.mineBlock → hurtAndBreak）
-    if (held && !damageTool(held, HARDNESS[type])) this.inventory.slots[this.slot] = null
+    if (held && !damageTool(held, HARDNESS[type])) this.snap()
   }
 
   /** 熔炉里攒的经验（v18）：拿走产物时掉在玩家脚下，挖掉熔炉时掉在方块中间 */
@@ -1040,11 +1070,12 @@ export default class Control {
       return
     }
     const m = this.mining
-    if (!m || m.x !== t.x || m.y !== t.y || m.z !== t.z || m.state !== s) this.mining = { x: t.x, y: t.y, z: t.z, state: s, progress: 0 }
+    if (!m || m.x !== t.x || m.y !== t.y || m.z !== t.z || m.state !== s) this.mining = { x: t.x, y: t.y, z: t.z, state: s, progress: 0, ticks: 0 }
     // v10.1：手上的工具决定挖得多快、能不能掉东西（items/tools.ts）
     const tool = this.held?.item
     const noDrops = NEEDS_TOOL[s] === 1 && !isCorrectTool(tool, s)
     this.figure.swing()
+    if (this.mining!.ticks++ % 4 === 0) chipped(t.x, t.y, t.z, s) // v37
     this.mining!.progress += destroyProgress(HARDNESS[s], noDrops, this.player.onGround, this.player.underWater, miningSpeed(tool, s), attributeValue(this.enchantMods, 'mining_efficiency', 0), attributeValue(this.enchantMods, 'submerged_mining_speed', 0.2)) * digFactor(this.vitals.effects)
     if (this.mining!.progress >= 1) {
       this.breakBlock()
@@ -1074,6 +1105,7 @@ export default class Control {
       const b = d.box
       if (d.pickupDelay === 0 && b.maxX > reach.minX && b.minX < reach.maxX && b.maxY > reach.minY && b.minY < reach.maxY && b.maxZ > reach.minZ && b.minZ < reach.maxZ) {
         const left = this.inventory.addStack(d.stack)
+        if (left < d.stack.count) picked(this.player.pos) // v37
         if (left === 0) d.removed = true
         else d.stack.count = left
       }
@@ -1209,6 +1241,8 @@ export default class Control {
     }
     for (const [x, y, z, s] of result) this.terrain.updateBlock(x, y, z, s)
     this.terrain.redstone.placed(result[0][0], result[0][1], result[0][2])
+    if (held?.item === 'minecraft:powder_snow_bucket') soundAt('item.bucket.empty_powder_snow', result[0][0], result[0][1], result[0][2])
+    else placed(...result[0]) // v37
     // v36：潜影盒里的东西跟着放下去
     if (held?.contents) unpackBox(held, this.terrain.blockEntities.getOrCreate(result[0][0], result[0][1], result[0][2], held.item))
     if (this.mode === 'survival') {
@@ -1265,6 +1299,7 @@ export default class Control {
     if (!held || s === null) return false
     if (held.item === 'minecraft:bone_meal') {
       if (!this.terrain.growth.boneMeal(x, y, z, s)) return false
+      soundAt('item.bone_meal.use', x, y, z)
       if (this.mode === 'survival') this.inventory.take(this.slot, 1)
       return true
     }
@@ -1279,9 +1314,10 @@ export default class Control {
       else if (name === 'minecraft:coarse_dirt') to = 'minecraft:dirt'
       else return false
     }
+    soundAt('item.hoe.till', x, y, z)
     this.setAndUpdate(x, y, z, parseState(to)!)
     if (name === 'minecraft:rooted_dirt') this.drops.push(popResource(x, y, z, { item: 'minecraft:hanging_roots', count: 1 }))
-    if (this.mode === 'survival' && !damageOnAttack(held, 1)) this.inventory.slots[this.slot] = null
+    this.spend(1)
     return true
   }
 
@@ -1292,6 +1328,7 @@ export default class Control {
     if (age < 2 || (age < 3 && this.held?.item === 'minecraft:bone_meal')) return false
     this.drops.push(popResource(x, y, z, { item: 'minecraft:sweet_berries', count: 1 + Math.floor(Math.random() * 2) + (age === 3 ? 1 : 0) }))
     this.setAndUpdate(x, y, z, withState(s, { age: 1 }))
+    soundAt('block.sweet_berry_bush.pick_berries', x, y, z, 1, within(0.8, 0.4))
     return true
   }
 
@@ -1342,7 +1379,7 @@ export default class Control {
   private startUsing(fresh = true): void {
     const held = this.held
     // v21：桶、鱼竿（按住不放不会一直倒来倒去、一直甩）
-    if (fresh && (this.useBucket() || this.useRod() || this.fillBottle())) return
+    if (fresh && (this.useBucket() || this.angler.use() || this.fillBottle())) return
     // v12：拿着盔甲右键 → 穿上（和身上那件交换）
     if (held && armorSlotOf(held.item) >= 0 && this.useDelay <= 0) {
       if (this.inventory.equipFromHand(this.slot)) this.useDelay = 4
@@ -1350,14 +1387,14 @@ export default class Control {
     }
     // v12：弓（原版 BowItem.use）：背包里有箭（创造模式不用箭）才能拉
     if (held?.item === 'minecraft:bow' && !this.using && this.useDelay <= 0) {
-      if (this.mode !== 'creative' && this.arrowSlot() < 0) return
+      if (this.mode !== 'creative' && this.archery.arrowSlot() < 0) return
       this.using = { slot: this.slot, item: held.item, remaining: 20, total: 20, kind: 'bow', ticks: 0 }
       return
     }
     // v31：弩：上好弦了就射，不然开始拉（要有箭）
     if (held?.item === CROSSBOW && !this.using && this.useDelay <= 0) {
-      if (held.charged) this.shootCrossbow(held)
-      else if (this.mode === 'creative' || this.arrowSlot() >= 0) this.using = { slot: this.slot, item: held.item, remaining: chargeTicks(held), total: chargeTicks(held), kind: 'crossbow', ticks: 0 }
+      if (held.charged) this.archery.shootCrossbow(held)
+      else if (this.mode === 'creative' || this.archery.arrowSlot() >= 0) this.using = { slot: this.slot, item: held.item, remaining: chargeTicks(held), total: chargeTicks(held), kind: 'crossbow', ticks: 0 }
       return
     }
     // v36：滑翔的时候用烟花：往前推一把
@@ -1395,7 +1432,7 @@ export default class Control {
       }
       if (!this.rightDown || !this.control.isLocked) {
         this.using = null
-        this.releaseBow(u.ticks!)
+        this.archery.releaseBow(u.ticks!)
         return
       }
       u.ticks!++
@@ -1407,10 +1444,11 @@ export default class Control {
       const same = !this.vitals.dead && this.slot === u.slot && this.held?.item === u.item
       if (!same || !this.rightDown || !this.control.isLocked) {
         this.using = null
-        if (same && u.ticks! >= u.total) this.loadCrossbow()
+        if (same && u.ticks! >= u.total) this.archery.loadCrossbow()
         return
       }
       u.ticks!++
+      this.archery.charging(this.held!, u.ticks!)
       u.remaining = Math.max(0, u.total - u.ticks!)
       return
     }
@@ -1418,7 +1456,9 @@ export default class Control {
       this.using = null
       return
     }
+    munch(u.item, u.total - u.remaining, u.total, this.player.pos) // v37
     if (--u.remaining > 0) return
+    swallowed(u.item, this.player.pos)
     this.using = null
     this.useDelay = 4
     const food = edible(this.held)!
@@ -1459,6 +1499,7 @@ export default class Control {
       if (!at) continue
       if (!this.mayTeleport('minecraft:player', p.pos, at, p.body)) return
       this.teleport(at.x, at.y, at.z)
+      sound('item.chorus_fruit.teleport', at, 1, 1, 'players') // v37
       this.vitals.fallDistance = 0
       return
     }
@@ -1793,12 +1834,13 @@ export default class Control {
     this.leaveCart()
     this.using = null
     this.mining = null
-    this.hook = null
+    this.angler.hook = null
     this.target = this.mobTarget = this.cartTarget = this.ballTarget = this.dragonTarget = null
     this.momentum = { ...this.player.velocity }
     this.arrival = how
     this.destination = to
     this.travelling = true
+    if (how.kind === 'portal') sound('block.portal.travel', this.player.pos, 0.25, within(0.8, 0.4), 'ambient', true) // v37
     this.spawned = false
     this.terrain.keep = 0 // v35
     this.onTravel?.(to)
@@ -1983,7 +2025,7 @@ export default class Control {
     this.leaveCart()
     this.using = null
     this.mining = null
-    this.hook = null
+    this.angler.hook = null
     this.target = this.mobTarget = this.cartTarget = this.ballTarget = this.dragonTarget = null
     this.momentum = { ...this.player.velocity }
     this.arrival = { kind: 'gateway', ...w }
@@ -2035,7 +2077,7 @@ export default class Control {
    */
   private attackDragon(o: DragonPart | Crystal): void {
     const p = this.player
-    const w = this.weapon
+    const w = this.melee.weapon
     const h = attackStrength(this.attackTicker, w.speed)
     const victim = o instanceof Crystal ? 'end_crystal' : 'ender_dragon'
     const ctx: EnchantContext = { damage: 'player_attack', direct: true, victim, attacker: 'player', directAttacker: 'player' }
@@ -2049,15 +2091,15 @@ export default class Control {
     this.attackTicker = 0
     if (a.damage <= 0) return
     if (o instanceof Crystal) return void this.dragons.hitCrystal(o, { byPlayer: true })
-    if (!o.hurt('player_attack', a.damage, { byPlayer: true, from: p.pos })) return
+    if (!o.hurt('player_attack', a.damage, { byPlayer: true, from: p.pos })) return this.melee.say('nodamage')
+    this.melee.say(h > 0.9 ? 'strong' : 'weak')
     if (a.sprintKnockback) {
       p.velocity.x *= 0.6
       p.velocity.z *= 0.6
       p.sprinting = false
     }
     this.vitals.causeExhaustion(0.1)
-    const held = this.held
-    if (held && this.mode === 'survival' && !damageOnAttack(held)) this.inventory.slots[this.slot] = null
+    this.spend()
   }
 
   /** 龙蛋碰一下就挪到别处（原版 DragonEggBlock.teleport）：左右 15 格、上下 7 格里随便试一千次，找到空的就去 */
@@ -2138,6 +2180,7 @@ export default class Control {
     const [x, y, z] = cells[4]
     if (this.scripts?.listens('endPortal') && this.scripts.emit('endPortal', { x, y, z }).cancelled) return true
     for (const [x, y, z, s] of cells) this.terrain.updateBlock(x, y, z, s, false)
+    sound('block.end_portal.spawn', this.player.pos, 1, 1, 'hostile', true) // v37：全世界都听得见
     return true
   }
 
@@ -2167,6 +2210,7 @@ export default class Control {
         const eye = new EnderEye(pos.x, pos.y + body.height / 2, pos.z)
         eye.aim(to)
         this.entities.eyes.push(eye)
+        sound('entity.ender_eye.launch', pos, 1, within(0.33, 0.17), 'neutral')
         this.figure.swing()
         if (this.mode === 'survival') this.inventory.take(this.slot, 1)
       })
@@ -2176,6 +2220,7 @@ export default class Control {
 
   private eyeDone(e: EnderEye): void {
     const { x, y, z } = e.pos
+    sound('entity.ender_eye.death', e.pos, 1, 1, 'neutral')
     if (e.done === 'drop') this.drops.push(new ItemEntity({ item: ENDER_EYE, count: 1 }, { x, y, z }, { x: Math.random() * 0.2 - 0.1, y: 0.2, z: Math.random() * 0.2 - 0.1 }))
     else for (let i = 0; i < 8; i++) this.onSwirl?.(x, y, z, 0x4fa58a, true)
   }
@@ -2269,26 +2314,6 @@ export default class Control {
     return top === null ? null : { pos: { x: x + 0.5, y: top + 1, z: z + 0.5 }, turn: 0 }
   }
 
-  onMote: ((x: number, y: number, z: number, dx: number, dy: number, dz: number) => void) | null = null
-  /** 传送门冒紫色的小点（原版 NetherPortalBlock.animateTick：每 tick 在周围随便看一千多格，碰到就冒 4 个） */
-  private tickPortalFx(): void {
-    if (!this.onMote) return
-    const p = this.player.pos
-    const r = () => Math.floor(Math.random() * 16) - Math.floor(Math.random() * 16)
-    const [px, py, pz] = [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)]
-    for (let i = 0; i < 667; i++) {
-      const [x, y, z] = [px + r(), py + r(), pz + r()]
-      const s = this.terrain.getBlock(x, y, z)
-      if (!isPortal(s)) continue
-      for (let k = 0; k < 4; k++) {
-        const side = (Math.random() < 0.5 ? -1 : 1) * (0.25 + Math.random() * 0.9)
-        const flat = Math.random()
-        const along = propOf(s!, 'axis') === 'x'
-        this.onMote(x + (along ? flat : 0.5 + side), y + Math.random(), z + (along ? 0.5 + side : flat), along ? 0 : -side, (Math.random() - 0.5) * 0.5, along ? -side : 0)
-      }
-    }
-  }
-
   /** 存档里的玩家（v8）：出生时直接回到这里 */
   resume: PlayerSave | null = null
   /** 没有存档的玩家时，在这一点附近找地方出生（v8：原版存档的出生点；生成的世界是原点） */
@@ -2368,7 +2393,7 @@ export default class Control {
     this.pearlsThroughGates()
     this.sit()
     this.touchBlocks()
-    this.tickPortalFx()
+    lookAround(p.pos, (x, y, z) => this.terrain.getBlock(x, y, z), this.onMote)
     this.terrain.tick()
     // v16：mod 脚本的 tick 事件、随机刻
     this.scripts?.tick()
@@ -2376,15 +2401,17 @@ export default class Control {
     if (this.mode === 'survival' && !v.dead && !this.sleeping) this.tickMining()
     if (!this.sleeping) this.tickUsing()
     this.updateArmor()
-    this.tickHook()
+    this.noise.tick(this.inventory.armor, this.xp.level)
+    this.angler.tick()
     for (const t of this.entities.tnts) this.onPuff?.(t.pos.x, t.pos.y + 1, t.pos.z, 'smoke')
     this.tickSwirls()
     this.figure.tick(p.prevPos, p.pos, 180 - (this.head.rotation.y * 180) / Math.PI, (-this.head.rotation.x * 180) / Math.PI, p.flying, p.riding)
     this.figure.flap(p.gliding, p.pose === 'crouching', p.velocity) // v36
-    this.pickUpArrows()
+    this.archery.pickUpArrows()
     this.pickUpXp()
     this.tickDrops()
     if (!p.sprinting) this.sprintByDoubleTap = false // 撞墙停下后，要重新双击才能再跑
+    this.onTick?.() // v37
 
     this.prevEye = this.eye
     this.eye += (p.body.eye - this.eye) * 0.5
@@ -2396,11 +2423,16 @@ export default class Control {
     if (this.using?.kind === 'bow') fov *= bowFov(this.using.ticks!)
     const sick = v.effects.get('nausea')
     this.prevSpin = this.spin
+    if (this.portal.inside && this.spin === 0) sound('block.portal.trigger', p.pos, 0.25, within(0.8, 0.4), 'ambient', true) // v37
     // v28：站在传送门里也会，还更快（原版 LocalPlayer.handleConfusionTransitionEffect）
     this.spin = Math.min(1, Math.max(0, this.spin + (this.portal.inside ? 0.0125 : sick && (sick.duration === -1 || sick.duration > 60) ? 0.0066666667 : -0.05)))
     this.prevFovMod = this.fovMod
     this.fovMod += (fov - this.fovMod) * 0.5
   }
+
+  /** v37：每 tick 的最后（周围的声音） */
+  onTick: (() => void) | null = null
+  onMote: Mote | null = null
 
   /** 眼睛怎么样（v26，sky 用）：夜视快没了会一闪一闪（原版 getNightVisionScale）；失明、黑暗 */
   get sight(): Sight {
@@ -2492,6 +2524,7 @@ export default class Control {
 
   /** v33：锻造台做好了一件（ui 调） */
   smithed(x: number, y: number, z: number, used: (ItemStack | null)[], result: ItemStack): void {
+    event('smith', x, y, z)
     if (this.scripts?.listens('smith')) this.scripts.emit('smith', { x, y, z, items: used.map((st) => itemInfo(st && { ...st, count: 1 })), result: itemInfo(result)! })
   }
 
@@ -2564,99 +2597,7 @@ export default class Control {
 
   /** 攻击冷却的进度 0..1（原版 getAttackStrengthScale(0.5)；HUD 准星下面的小条用） */
   get attackStrength(): number {
-    return attackStrength(this.attackTicker, this.weapon.speed)
-  }
-
-  /** 手上的东西的攻击力和攻击速度；v26：加上力量、虚弱、急迫、挖掘疲劳 */
-  private get weapon(): { damage: number; speed: number } {
-    const w = weaponStats(this.held?.item)
-    const mods = this.vitals.effectMods
-    if (!mods.length) return w
-    return { damage: Math.max(0, Math.fround(attributeValue(mods, 'attack_damage', w.damage))), speed: Math.max(0, attributeValue(mods, 'attack_speed', w.speed)) }
-  }
-
-  /**
-   * 左键打（原版 Player.attack，数的部分在 entity/combat.ts）：
-   * 打中了：疾跑一击多一级击退然后停止疾跑；加 0.1 消耗度；剑掉 1 点耐久，别的工具掉 2 点
-   */
-  private attack(m: Mob): void {
-    const p = this.player
-    const w = this.weapon
-    const h = attackStrength(this.attackTicker, w.speed)
-    const ctx = (victim: string): EnchantContext => ({ damage: 'player_attack', direct: true, victim, attacker: 'player', directAttacker: 'player' })
-    const a = attackDamage(w.damage, h, {
-      falling: this.vitals.fallDistance > 0,
-      onGround: p.onGround,
-      inWater: p.inWater,
-      sprinting: p.sprinting,
-      blind: this.vitals.effects.has('blindness')
-    })
-    // 横扫（v19，原版 Player.attack 的 flag3）：拿着剑、冷却好了、站在地上没怎么动、不是暴击也不是疾跑一击
-    const moved = Math.hypot(p.pos.x - p.prevPos.x, p.pos.z - p.prevPos.z)
-    const sweep = h > 0.9 && !a.crit && !a.sprintKnockback && p.onGround && moved < p.speedAttribute * 2.5 && !!this.held?.item.endsWith('_sword')
-    const swing = a.damage
-    // v19：锋利这些：加的那部分只乘冷却进度，不算暴击
-    a.damage += (enchantDamage(this.held, w.damage, ctx(m.kind)) - w.damage) * h
-    // v16：mod 脚本的 attack 事件：能改伤害（e.damage），cancel 就当没打（攻击冷却也不重置）
-    if (this.scripts?.listens('attack')) {
-      const mp = m.body.pos
-      const e = this.scripts.emit('attack', { target: { type: `minecraft:${m.kind}`, x: mp.x, y: mp.y, z: mp.z, health: m.vitals.health }, item: this.heldInfo(), damage: a.damage })
-      if (e.cancelled) return
-      a.damage = Number(e.damage) || 0
-    }
-    this.attackTicker = 0
-    if (a.damage <= 0) return
-    const yaw = Math.PI - this.head.rotation.y // 原版 yRot（弧度）
-    const knock = enchantKnockback(this.held, ctx(m.kind)) + (a.sprintKnockback ? 1 : 0)
-    m.hitWith = { weapon: this.held && { ...this.held }, melee: true }
-    if (!m.hurtByPlayerAttack(a.damage, p.pos, knock, yaw)) return
-    this.afterAttack(postAttack(this.equipment, 'attacker', ctx(m.kind)), m)
-    if (sweep) this.sweepAttack(m, swing, h, yaw, ctx)
-    if (knock > 0) {
-      p.velocity.x *= 0.6
-      p.velocity.z *= 0.6
-      p.sprinting = false
-    }
-    this.vitals.causeExhaustion(0.1)
-    const held = this.held
-    if (held && this.mode === 'survival' && !damageOnAttack(held)) this.inventory.slots[this.slot] = null
-  }
-
-  /**
-   * 横扫（v19）：打中的那只旁边 1 格、离玩家 3 格以内的也挨一下：1 点 + 横扫之刃的比例 × 这一下的伤害，击退 0.4
-   */
-  private sweepAttack(first: Mob, damage: number, h: number, yaw: number, ctx: (v: string) => EnchantContext): void {
-    const p = this.player.pos
-    const b = first.body.body
-    const box = AABB.body(first.pos, b.width, b.height)
-    const near = new AABB(box.minX - 1, box.minY - 0.25, box.minZ - 1, box.maxX + 1, box.maxY + 0.25, box.maxZ + 1)
-    const base = 1 + attributeValue(this.enchantMods, 'sweeping_damage_ratio', 0) * damage
-    for (const m of this.entities.mobs) {
-      if (m === first || m.dead || !near.intersects(AABB.body(m.pos, m.body.body.width, m.body.body.height))) continue
-      if ((m.pos.x - p.x) ** 2 + (m.pos.y - p.y) ** 2 + (m.pos.z - p.z) ** 2 >= 9) continue
-      m.hitWith = { weapon: this.held && { ...this.held }, melee: true }
-      if (m.hurtByPlayerAttack(enchantDamage(this.held, base, ctx(m.kind)) * h, p, 0.8, yaw)) this.afterAttack(postAttack(this.equipment, 'attacker', ctx(m.kind)), m)
-    }
-    this.onSweep?.(p.x - Math.sin(this.head.rotation.y), p.y + 0.9, p.z - Math.cos(this.head.rotation.y))
-  }
-
-  /** 横扫的刀光（v19，game.ts 画） */
-  onSweep: ((x: number, y: number, z: number) => void) | null = null
-
-  /** 打中以后附魔做的事（v19）：m 是打中的 / 打人的那只 */
-  private afterAttack(list: PostAttack[], m: Mob): void {
-    for (const e of list) {
-      if (e.on === 'item') {
-        // 荆棘：那件盔甲掉耐久
-        const i = (['feet', 'legs', 'chest', 'head'] as Slot[]).indexOf(e.slot)
-        const st = i >= 0 ? this.inventory.armor[i] : this.held
-        if (!st || this.mode !== 'survival' || wear(st, e.amount)) continue
-        if (i >= 0) this.inventory.armor[i] = null
-        else this.inventory.slots[this.slot] = null
-      } else if (e.do === 'ignite') m.vitals.ignite(e.seconds * 20)
-      else if (e.do === 'effect') m.vitals.addEffect(e.id, e.amplifier, e.ticks)
-      else m.hurtBy(e.type, e.amount, { from: this.player.pos, byPlayer: true })
-    }
+    return this.melee.strength
   }
 
   /** 右键动物：剪刀剪羊毛、桶挤牛奶（原版 Sheep / Cow.mobInteract）。做了什么返回 true */
@@ -2682,11 +2623,12 @@ export default class Control {
     if (m.isBaby) return false
     if (held.item === 'minecraft:shears' && m.kind === 'sheep' && !m.sheared) {
       this.entities.shear(m)
-      if (this.mode === 'survival' && !damageOnAttack(held, 1)) this.inventory.slots[this.slot] = null
+      this.spend(1)
       return true
     }
     if (held.item === 'minecraft:bucket' && m.kind === 'cow') {
       this.swapHeld('minecraft:milk_bucket')
+      sound('entity.cow.milk', m.pos, 1, 1, 'players')
       return true
     }
     return false
@@ -2760,7 +2702,7 @@ export default class Control {
     let items = lootTables.gift(BARTER) ?? []
     if (this.scripts?.listens('barter')) {
       const e = this.scripts.emit('barter', { x: m.pos.x, y: m.pos.y, z: m.pos.z, items: items.map((st) => itemInfo(st)!) })
-      items = e.cancelled ? [] : fromScript(e.items, items)
+      items = e.cancelled ? [] : stacksFromScript(e.items, items)
     }
     return items
   }
@@ -2781,6 +2723,7 @@ export default class Control {
     if (!near.length) return
     const o = near[Math.floor(Math.random() * near.length)]
     this.xp.takeDelay = 2
+    gotXp(o.pos)
     // v19：先给有经验修补的东西修耐久，剩下的才是自己的
     const left = this.mend(o.value)
     if (left > 0) this.xp.add(left)
@@ -2831,6 +2774,7 @@ export default class Control {
     t.velocity.z += p.velocity.z
     if (!p.onGround) t.velocity.y += p.velocity.y
     this.entities.thrown.push(t)
+    sound(`entity.${kind}.throw`, p.pos, 0.5, tossPitch(), /^(egg|splash_potion)$/.test(kind) ? 'players' : 'neutral') // v37
     this.useDelay = 4
     if (kind === 'ender_pearl') this.cooldowns.set('minecraft:ender_pearl', 20) // v27：一秒扔一颗
     if (this.mode === 'survival') this.inventory.take(this.slot, 1)
@@ -2871,6 +2815,7 @@ export default class Control {
     // v35：先看旁边有没有龙息（原版 BottleItem.use）
     if (this.dragons.bottle()) {
       this.swapHeld('minecraft:dragon_breath')
+      sound('item.bottle.fill_dragonbreath', this.player.pos, 1, 1, 'neutral')
       this.useDelay = 4
       return true
     }
@@ -2882,6 +2827,7 @@ export default class Control {
     })
     if (!t || FLUIDS[this.world.block(t.x, t.y, t.z)].kind !== FluidKind.water) return false
     this.swapHeld('minecraft:potion')
+    sound('item.bottle.fill', this.player.pos, 1, 1, 'neutral')
     this.useDelay = 4
     return true
   }
@@ -2894,6 +2840,8 @@ export default class Control {
     this.setAndUpdate(t.x, t.y, t.z, parseState('minecraft:mud')!)
     for (let i = 0; i < 5; i++) this.onPuff?.(t.x + Math.random(), t.y + 1, t.z + Math.random(), 'splash')
     this.swapHeld(GLASS_BOTTLE)
+    soundAt('entity.generic.splash', t.x, t.y, t.z)
+    soundAt('item.bottle.empty', t.x, t.y, t.z)
     this.useDelay = 4
     return true
   }
@@ -2942,6 +2890,7 @@ export default class Control {
     if (!this.vitals.dead && !(this.mode === 'creative' && p.flying)) push(p.velocity, p.pos, p.pos.y + this.eye, p.body.width, p.body.height)
     for (const m of this.entities.mobs) if (m !== source && !m.dead) push(m.body.velocity, m.pos, m.pos.y + m.body.body.eye, m.body.body.width, m.body.body.height)
     for (const d of this.drops) push(d.vel, d.pos, d.pos.y + 0.2125, 0.25, 0.25)
+    sound('entity.breeze.wind_burst', center, 4, wobble(0.2) * 0.7)
     for (let i = 0; i < 24; i++) this.onPuff?.(x + (Math.random() - 0.5) * r, y + (Math.random() - 0.5) * r * 0.6, z + (Math.random() - 0.5) * r, 'smoke')
   }
 
@@ -2995,8 +2944,10 @@ export default class Control {
     const above = this.terrain.getBlock(x, y + 1, z)
     const r = useCauldron(s, held.item, above !== null && FLUIDS[above].kind === FluidKind.water)
     if (!r) return false
+    const what = held.item
     if (r.state !== s) this.setAndUpdate(x, y, z, r.state)
     if (r.item !== held.item) this.swapHeld(r.item)
+    ladled(what, r.item, x, y, z) // v37
     this.useDelay = 4
     return true
   }
@@ -3020,6 +2971,7 @@ export default class Control {
       if (!r) return false
       this.setAndUpdate(t.x, t.y, t.z, r.state)
       this.swapHeld(r.item)
+      ladled('minecraft:bucket', r.item, t.x, t.y, t.z) // v37
       this.useDelay = 4
       return true
     }
@@ -3030,8 +2982,11 @@ export default class Control {
       const old = this.terrain.getBlock(x, y, z)
       const r = old === null ? null : pour(old, liquid)
       if (!r) continue
-      if (liquid === 'water' && /nether/.test(this.terrain.info?.settings ?? '')) for (let i = 0; i < 8; i++) this.onPuff?.(x + Math.random(), y + Math.random(), z + Math.random(), 'smoke')
-      else {
+      if (liquid === 'water' && /nether/.test(this.terrain.info?.settings ?? '')) {
+        event('fizz', x, y, z) // v37
+        for (let i = 0; i < 8; i++) this.onPuff?.(x + Math.random(), y + Math.random(), z + Math.random(), 'smoke')
+      } else {
+        ladled(held!.item, 'minecraft:bucket', x, y, z)
         if (r.broken) void this.dropLoot(x, y, z, old!)
         if (r.state !== old) this.setAndUpdate(x, y, z, r.state)
       }
@@ -3258,21 +3213,6 @@ export default class Control {
     this.rideCart(near)
   }
 
-  /** 左键打矿车（原版 Player.attack → VehicleEntity.hurtServer）：空手几下就碎，冷却好了打得重一些 */
-  private attackCart(c: Minecart): void {
-    const w = this.weapon
-    const h = attackStrength(this.attackTicker, w.speed)
-    let damage = w.damage * (0.2 + h * h * 0.8)
-    if (this.scripts?.listens('attack')) {
-      // 矿车没有生命值：给还差几点伤害就碎
-      const e = this.scripts.emit('attack', { target: { type: `minecraft:${c.kind}`, ...c.pos, health: Math.max(0, 4 - c.damage / 10) }, item: this.heldInfo(), damage })
-      if (e.cancelled) return
-      damage = Number(e.damage) || 0
-    }
-    this.attackTicker = 0
-    if (damage > 0) this.entities.hurtCart(c, damage, { creative: this.mode === 'creative' })
-  }
-
   /** 箭、雪球能砸到的矿车 */
   private cartTargets() {
     return this.entities.carts
@@ -3327,7 +3267,10 @@ export default class Control {
         ...this.entities.mobs.filter((m) => !m.dead).map((m) => ({ pos: m.pos, width: m.body.body.width, height: m.body.body.height, hurt: (n: number) => void m.hurtBy('falling_anvil', n) }))
       ],
       random: Math.random,
-      place: (x, y, z, s) => t.updateBlock(x, y, z, s, false),
+      place: (x, y, z, s) => {
+        t.updateBlock(x, y, z, s, false)
+        if (NAME_BY_STATE[s].endsWith('anvil')) event('anvil.land', x, y, z) // v37
+      },
       // 碎了：掉的是方块自己，不看战利品表（沙砾不会变成燧石）
       drop: (x, y, z, s) => {
         const item = itemOfBlock(s)
@@ -3336,11 +3279,14 @@ export default class Control {
     }
   }
 
+  /** 刚才是射出去的（箭、雪球），不是掉出来的：声音不一样 */
+  private launched: 'launch' | 'fireball' | null = null
   /** 发射器、投掷器喷一次；规则在 items/dispenser.ts */
   private dispense(x: number, y: number, z: number, s: number): void {
     const t = this.terrain
     const be = t.blockEntities.getOrCreate(x, y, z, NAME_BY_BLOCK[BLOCK_OF[s]])
     if (!be) return
+    this.launched = null
     const inCell = (cx: number, cy: number, cz: number, p: Vec3, w: number, h: number) => new AABB(cx, cy, cz, cx + 1, cy + 1, cz + 1).intersects(AABB.body(p, w, h))
     const w: DispenseWorld = {
       get: (x, y, z) => t.getBlock(x, y, z),
@@ -3357,7 +3303,11 @@ export default class Control {
       container: (x, y, z) => containerAt(t.hopperWorld, x, y, z),
       rocket: (st, at, v) => void this.flight.launch(at, st, Math.random, v), // v36
       filled: (x, y, z, st) => unpackBox(st, t.blockEntities.getOrCreate(x, y, z, st.item)),
-      boneMeal: (x, y, z, s) => t.growth.boneMeal(x, y, z, s),
+      boneMeal: (x, y, z, s) => {
+        const ok = t.growth.boneMeal(x, y, z, s)
+        if (ok) soundAt('item.bone_meal.use', x, y, z)
+        return ok
+      },
       washed: (x, y, z, s) => void this.dropLoot(x, y, z, s),
       shoot: (kind, st, p, d, power, uncertainty) => {
         if (kind === 'arrow') {
@@ -3366,8 +3316,10 @@ export default class Control {
           if (st.item === TIPPED_ARROW) a.tip = st
           a.shoot(d.x, d.y, d.z, power, uncertainty, Math.random)
           this.entities.arrows.push(a)
+          this.launched = 'launch'
           return
         }
+        this.launched = kind === 'small_fireball' ? 'fireball' : 'launch'
         const o = new ThrownItem(kind, p.x, p.y, p.z, null, isPotionItem(st.item) ? st : null)
         o.shoot(d.x, d.y, d.z, power, uncertainty, Math.random)
         this.entities.thrown.push(o)
@@ -3388,7 +3340,9 @@ export default class Control {
       cart: (item, x, y, z) => void this.entities.carts.push(new Minecart(item as CartKind, x, y, z))
     }
     const [dx, dy, dz] = DIR_VEC[facingDir(s)]
-    if (dispense(w, be, x, y, z, s)) for (let i = 0; i < 3; i++) this.onPuff?.(x + 0.5 + dx * 0.7, y + 0.5 + dy * 0.7, z + 0.5 + dz * 0.7, 'smoke')
+    const fired = dispense(w, be, x, y, z, s)
+    event(!fired ? 'dry' : (this.launched ?? 'dispense'), x, y, z) // v37
+    if (fired) for (let i = 0; i < 3; i++) this.onPuff?.(x + 0.5 + dx * 0.7, y + 0.5 + dy * 0.7, z + 0.5 + dz * 0.7, 'smoke')
     t.blockEntityChanged(x, y, z)
   }
 
@@ -3476,194 +3430,11 @@ export default class Control {
 
   // ---------------------------------------------------------------- 钓鱼（v21）
 
-  /** 甩出去的浮标 */
-  hook: FishingHook | null = null
-
-  /** 鱼竿（原版 FishingRodItem.use）：没甩就甩出去，甩了就收回来 */
-  private useRod(): boolean {
-    const held = this.held
-    if (held?.item !== 'minecraft:fishing_rod' || this.useDelay > 0) return false
-    this.useDelay = 4
-    if (this.hook) {
-      const wear = this.reel(this.hook, held)
-      this.hook = null
-      if (this.mode === 'survival' && wear > 0 && !damageOnAttack(held, wear)) this.inventory.slots[this.slot] = null
-      return true
-    }
-    void loadLootTable('minecraft:gameplay/fishing')
-    const p = this.player.pos
-    const c = castHook({ x: p.x, y: p.y + this.eye, z: p.z }, vanillaYaw(this.yaw), (-this.head.rotation.x * 180) / Math.PI)
-    this.hook = new FishingHook(c.pos, c.velocity, fishingLuck(held), fishingSpeed(held))
-    return true
-  }
-
-  /** 收线（原版 FishingHook.retrieve）：钩着东西就拽过来，正咬着就钓上来；返回鱼竿掉几点耐久 */
-  private reel(h: FishingHook, rod: ItemStack): number {
-    const p = this.player.pos
-    let wear = 0
-    if (h.hooked) {
-      pullHooked(h, p)
-      wear = h.hooked.item ? 3 : 5
-    } else if (h.nibble > 0) {
-      this.land(h, rod)
-      wear = 1
-    }
-    return h.onGround ? 2 : wear
-  }
-
-  /** 钓上来：从浮标那里飞过来，每样东西 1..6 点经验掉在玩家身边 */
-  private land(h: FishingHook, rod: ItemStack): void {
-    const biome = this.terrain.climateAt(Math.floor(h.pos.x), Math.floor(h.pos.z))?.id
-    let stacks = lootTables.fishing({ luck: h.luck, open: h.open, biome }) ?? []
-    if (this.scripts?.listens('fish')) {
-      const e = this.scripts.emit('fish', { x: h.pos.x, y: h.pos.y, z: h.pos.z, items: stacks.map((st) => itemInfo(st)!), rod: itemInfo(rod)!, openWater: h.open })
-      if (e.cancelled) return
-      stacks = fromScript(e.items, stacks)
-    }
-    const p = this.player.pos
-    for (const st of stacks) {
-      this.drops.push(new ItemEntity(st, h.pos, reelVelocity(h.pos, p), 0))
-      this.entities.orbs.push(new ExperienceOrb(p.x, p.y + 0.5, p.z + 0.5, 1 + Math.floor(Math.random() * 6)))
-    }
-  }
-
-  /** 每 tick：浮标自己动；人死了、换了东西、走远了就收掉 */
-  private tickHook(): void {
-    const h = this.hook
-    if (!h) return
-    if (this.vitals.dead || this.held?.item !== 'minecraft:fishing_rod' || h.tooFar(this.player.pos)) {
-      this.hook = null
-      return
-    }
-    h.tick(this.hookWorld())
-    if (h.removed) this.hook = null
-  }
-
-  private hookWorld(): HookWorld {
-    return {
-      ...this.world,
-      rainingAt: (x, y, z) => this.terrain.weather.rainingAt(x, y, z),
-      seesSky: (x, y, z) => (this.terrain.lightAt(x, y, z)?.sky ?? 15) >= 15,
-      targets: () => [
-        ...this.entities.mobs.filter((m) => !m.dead).map((m): HookTarget => ({
-          get pos() {
-            return m.pos
-          },
-          get velocity() {
-            return m.body.velocity
-          },
-          width: m.body.body.width,
-          height: m.body.body.height,
-          gone: () => m.dead || m.removed
-        })),
-        ...this.entities.carts.map((c): HookTarget => ({
-          get pos() {
-            return c.pos
-          },
-          get velocity() {
-            return c.velocity
-          },
-          width: CART_SIZE.width,
-          height: CART_SIZE.height,
-          gone: () => c.removed
-        })),
-        ...this.drops.map((d): HookTarget => ({ pos: d.pos, velocity: d.vel, width: ItemEntity.SIZE, height: ItemEntity.SIZE, gone: () => d.removed, item: true }))
-      ],
-      random: mathRandom,
-      fx: (kind, x, y, z, n) => {
-        const count = kind === 'enter' || kind === 'bite' ? 8 : kind === 'trail' ? 2 : n
-        const spread = kind === 'bite' || kind === 'enter' ? 0.25 : kind === 'splash' ? 0.1 : 0.03
-        for (let i = 0; i < count; i++) this.onPuff?.(x + (Math.random() - 0.5) * 2 * spread, y, z + (Math.random() - 0.5) * 2 * spread, kind)
-      }
-    }
-  }
-
   // ---------------------------------------------------------------- 弓和盔甲（v12）
-
-  /** 背包里第一组箭（原版 Player.getProjectile：先看手上，再从第 0 格往后找） */
-  private arrowSlot(): number {
-    if (isArrow(this.inventory.slots[this.slot]?.item)) return this.slot
-    return this.inventory.slots.findIndex((s) => isArrow(s?.item))
-  }
-
-  /**
-   * 松开弓（原版 BowItem.releaseUsing → ProjectileWeaponItem.shoot）：力度 < 0.1 不射。
-   * 箭从眼睛下面 0.1 格出发，朝着视线方向，速度 = 力度 × 3，散布 1；拉满是暴击箭；再加上玩家自己的速度（在地上时不加竖直的）。
-   * 生存模式：用掉一支箭、弓掉 1 点耐久，射出去的箭能捡回来；创造模式：不用箭，射出去的捡不回来
-   */
-  private releaseBow(ticks: number): void {
-    const power = bowPower(ticks)
-    if (power < 0.1) return
-    const survival = this.mode === 'survival'
-    let used = 0
-    const i = this.arrowSlot()
-    const ammo = i < 0 ? null : withCount(this.inventory.slots[i]!, 1)
-    if (survival) {
-      if (!ammo) return
-      // v19：无限：背包里有一支就行，射不完；射出去的也捡不回来（v26：药箭不算）
-      used = ammoUse(this.held, ammo.item)
-      if (used > 0) this.inventory.take(i, used)
-    }
-    const p = this.player
-    const a = new Arrow(p.pos.x, p.pos.y + this.eye - 0.1, p.pos.z, this.playerArrowTarget(), 2, '玩家')
-    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.head.quaternion)
-    a.shoot(dir.x, dir.y, dir.z, power * 3, 1, Math.random)
-    a.velocity.x += p.velocity.x
-    a.velocity.z += p.velocity.z
-    if (!p.onGround) a.velocity.y += p.velocity.y
-    a.crit = power === 1
-    a.fromPlayer = true
-    if (ammo?.item === TIPPED_ARROW) a.tip = ammo
-    a.pickup = used > 0 ? 'allowed' : 'creative'
-    a.weapon = this.held && { ...this.held }
-    a.burning = projectileFire(this.held) > 0
-    this.entities.arrows.push(a)
-    this.useDelay = 4
-    if (survival) {
-      const bow = this.inventory.slots[this.slot]
-      if (bow && !damageOnAttack(bow, 1)) this.inventory.slots[this.slot] = null
-    }
-  }
-
-  /** 弩上好弦（v31）：用掉一支箭，多重射击也只要一支 */
-  private loadCrossbow(): void {
-    const held = this.held
-    const i = this.arrowSlot()
-    const ammo = i < 0 ? null : this.inventory.slots[i]!
-    if (!held || (!ammo && this.mode !== 'creative')) return
-    held.charged = { item: ammo?.item ?? 'minecraft:arrow', ...(ammo?.potion && { potion: ammo.potion }) }
-    if (this.mode === 'survival') this.inventory.take(i, 1)
-    this.useDelay = 4
-  }
-
-  /** 射（v31，原版 CrossbowItem.performShooting）：朝着视线；多重射击的另外两支往左右偏，绕着头顶的方向转 */
-  private shootCrossbow(held: ItemStack): void {
-    const p = this.player
-    const ammo = held.charged!
-    delete held.charged
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.head.quaternion)
-    const weapon = withCount(held, 1)
-    shotAngles(held).forEach((deg, i) => {
-      const a = new Arrow(p.pos.x, p.pos.y + this.eye - 0.1, p.pos.z, this.playerArrowTarget(), 2, '玩家')
-      const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.head.quaternion).applyAxisAngle(up, (deg * Math.PI) / 180)
-      a.shoot(dir.x, dir.y, dir.z, CROSSBOW_SPEED, 1, Math.random)
-      a.velocity.x += p.velocity.x
-      a.velocity.z += p.velocity.z
-      if (!p.onGround) a.velocity.y += p.velocity.y
-      a.crit = a.fromPlayer = true
-      a.pierce = pierceLevel(held)
-      if (ammo.item === TIPPED_ARROW) a.tip = { ...ammo, count: 1 }
-      a.pickup = i === 0 && this.mode === 'survival' ? 'allowed' : 'creative'
-      a.weapon = weapon
-      this.entities.arrows.push(a)
-    })
-    this.useDelay = 4
-    if (this.mode === 'survival' && !damageOnAttack(held, shotAngles(held).length)) this.inventory.slots[this.slot] = null
-  }
 
   /** 玩家作为箭的目标（射手自己刚射出的箭射不到自己；别人的箭能射中他） */
   private playerTargetCache: ArrowTarget | null = null
-  private playerArrowTarget(): ArrowTarget {
+  playerArrowTarget(): ArrowTarget {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const self = this
     return (this.playerTargetCache ??= {
@@ -3692,25 +3463,6 @@ export default class Control {
     } as ArrowTarget)
   }
 
-  /**
-   * 捡箭（原版 AbstractArrow.playerTouch）：玩家的碰撞箱扩大（1, 0.5, 1）碰到插在地里的箭：
-   * 生存模式射的放进背包（放不下就不捡），创造模式射的只是消失（创造模式的人碰到才消失）
-   */
-  private pickUpArrows(): void {
-    if (this.vitals.dead) return
-    const p = this.player
-    const w = p.body.width / 2
-    const box = new AABB(p.pos.x - w - 1, p.pos.y - 0.5, p.pos.z - w - 1, p.pos.x + w + 1, p.pos.y + p.body.height + 0.5, p.pos.z + w + 1)
-    for (const a of this.entities.arrows) {
-      if (!a.pickable || !box.intersects(a.box())) continue
-      if (a.pickup === 'creative') {
-        if (this.mode === 'creative') a.removed = true
-        continue
-      }
-      if (this.mode === 'creative' || this.inventory.addStack(a.tip ?? { item: 'minecraft:arrow', count: 1 }) === 0) a.removed = true
-    }
-  }
-
   /** 身上穿的盔甲 → 护甲值、韧性（每 tick；原版装备变了就重新算属性） */
   private updateArmor(): void {
     const st = armorStats(this.inventory.armor)
@@ -3726,7 +3478,7 @@ export default class Control {
     this.vitals.burningTime = Math.max(0, at('burning_time', 1))
   }
   /** 附魔给的属性加成（v19，每 tick 重新算） */
-  private enchantMods: [string, number, string][] = []
+  enchantMods: [string, number, string][] = []
   /** 身上穿的、手上拿的（v19，附魔看它） */
   get equipment(): Equipment {
     const [feet, legs, chest, head] = this.inventory.armor
@@ -3889,6 +3641,7 @@ export default class Control {
     if (!this.mayTeleport('minecraft:player', this.player.pos, to, this.player.body)) return
     this.leaveCart()
     this.teleport(to.x, to.y, to.z)
+    sound('entity.player.teleport', to, 1, 1, 'players')
     this.vitals.fallDistance = 0
     if (this.mode === 'survival') this.vitals.hurt('ender_pearl', 5)
   }
@@ -3904,7 +3657,7 @@ export default class Control {
     if (this.mode !== 'survival') return false
     if (!this.vitals.hurt(type, damage, m.name || undefined)) return false
     // v19：荆棘：谁打的谁疼（箭算射箭的骷髅）
-    if (by && !by.dead) this.afterAttack(postAttack(this.equipment, 'victim', { damage: type, direct: type === 'mob_attack', victim: 'player', attacker: by.kind }), by)
+    if (by && !by.dead) this.melee.afterAttack(postAttack(this.equipment, 'victim', { damage: type, direct: type === 'mob_attack', victim: 'player', attacker: by.kind }), by)
     if (from && this.vitals.hurtTime === 10) {
       const p = this.player
       let dx = from.x - p.pos.x
@@ -4048,7 +3801,7 @@ export default class Control {
       // 网格等这一帧结束一起重建（v21：TNT 一炸两三百格）
       this.terrain.updateBlock(bx, by, bz, BlockType.air, false)
       // v21：旁边的 TNT 点着，引线很短，也不掉东西（原版 TntBlock.wasExploded）
-      if (NAME_BY_STATE[s] === 'minecraft:tnt') this.entities.primeTnt(bx, by, bz, chainFuse(), opts.damage === 'player_explosion')
+      if (NAME_BY_STATE[s] === 'minecraft:tnt') this.entities.primeTnt(bx, by, bz, chainFuse(), opts.damage === 'player_explosion', true)
       else if (!box) lost.push([bx, by, bz, s])
     }
     void this.dropExploded(lost, opts.decay === false ? undefined : r)
@@ -4061,6 +3814,7 @@ export default class Control {
         this.setAndUpdate(bx, by, bz, parseState(soul ? 'minecraft:soul_fire' : 'minecraft:fire')!)
       }
     this.onExplode?.(x, y, z, r)
+    boom(center) // v37
   }
 
   /**
@@ -4152,6 +3906,7 @@ export default class Control {
 
   /** 换世界时清掉缓存的刷怪表 */
   resetSpawners(): void {
+    this.noise.forget()
     this.spawners.clear()
   }
 
@@ -4227,7 +3982,6 @@ const edible = (st: ItemStack | null): FoodInfo | undefined => (!st ? undefined 
 const NO_SIGHT: Sight = { nightVision: 0, blind: null }
 
 /** 弓能用的箭 */
-const isArrow = (item: string | undefined): boolean => item === 'minecraft:arrow' || item === TIPPED_ARROW
 
 /** 羊吃草：草方块变成泥土 */
 const GRASS = { tall: BlockType.short_grass, dirt: BlockType.dirt }

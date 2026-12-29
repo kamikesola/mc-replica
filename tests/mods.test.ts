@@ -316,3 +316,12 @@ test('mod 的盔甲纹饰（v33）：材料、样式、模板、配方，图案�
   assert.deepEqual(rows, ['...++...', '..+##+..', '.+#..##.', '+#....#-', '.##..#-.', '..##--..', '...--...'])
   assert.notDeepEqual(trimMask('rubies:facet', true), trimMask('minecraft:rib', true))
 })
+
+test('v37：mod 方块写了 sound 的用那种声音，没写的像石头', async () => {
+  const { soundOf } = await import('../src/sound/tables')
+  const { parseState } = await import('../src/terrain/blocks')
+  const of = (id: string) => soundOf(parseState(id)!).break
+  assert.equal(of('rubies:ruby_lamp'), 'block.glass.break')
+  assert.equal(of('rubies:ruby_block'), 'block.metal.break')
+  assert.equal(of('rubies:ruby_ore'), 'block.stone.break')
+})

@@ -1,3 +1,4 @@
+import { wobble } from '../sound/bus'
 import type { MoveInput } from '../control/movement'
 import { AABB, noCollision, type ShapeFn, type Vec3 } from '../control/physics'
 import { BlockType } from '../terrain/blocks'
@@ -95,6 +96,10 @@ export class Shulker extends Monster {
   override get peaceable(): boolean {
     return true
   }
+  /** v37：关着的时候不出声 */
+  override get mood(): string | null {
+    return this.closed ? null : 'shulker.ambient'
+  }
   get closed(): boolean {
     return this.peek === 0
   }
@@ -111,6 +116,7 @@ export class Shulker extends Monster {
   }
 
   setPeek(n: number): void {
+    if (this.peek !== n) this.noise.at(n === 0 ? 'shulker.close' : 'shulker.open', 1) // v37
     this.peek = n
     this.vitals.armor = this.closed ? 20 : 0 // 关着的时候（原版 setRawPeekAmount 的 COVERED_ARMOR_MODIFIER）
   }
@@ -153,6 +159,7 @@ export class Shulker extends Monster {
       if (d === null) continue
       const to = { x: x + 0.5, y, z: z + 0.5 }
       if (w.hostile?.teleport?.(this, { ...this.pos }, to) === false) return false
+      this.noise.at('shulker.teleport', 1)
       this.slide = { from: this.spot, left: 6 }
       this.face = d
       this.peek = 0
@@ -266,6 +273,7 @@ export class Shulker extends Monster {
     if (this.nextShot! > 0) return false
     this.nextShot = 20 + Math.floor((Math.floor(random() * 10) * 20) / 2)
     const prey = h.prey?.()
+    if (prey) this.noise.at('shulker.shoot', 2, wobble(0.2))
     if (prey) h.throwItem?.(new ShulkerBullet(this, prey, this.face < 2 ? 'y' : this.face < 4 ? 'z' : 'x', (n) => Math.floor(random() * n)))
     return true
   }

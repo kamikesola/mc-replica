@@ -49,6 +49,7 @@ export abstract class Rammer extends BrainMob {
   override hit(world: MobWorld, f: Foe): boolean {
     this.swing()
     this.ram = 10
+    this.noise.call(`${this.kind}.attack`) // v37
     if (!this.strike(world, world.hostile!, f, this.ramDamage(world.random))) return false
     if (!this.isBaby) this.toss(world, world.hostile!, f)
     return true
@@ -149,8 +150,14 @@ export class Hoglin extends Rammer {
     this.away = 0
   }
   protected override decide(): void {
-    this.brain.choose(['fight', 'avoid', 'idle'])
+    if (this.brain.choose(['fight', 'avoid', 'idle'])) this.noise.call(this.mood) // v37
     this.aggressive = this.brain.has('attack_target')
+  }
+  /** v37（原版 HoglinAi.getSoundForActivity） */
+  override get mood(): string {
+    const { activity } = this.brain
+    if (activity === 'avoid' || this.shaking) return 'hoglin.retreat'
+    return `hoglin.${activity === 'fight' ? 'angry' : this.brain.has('nearest_repellent') ? 'retreat' : 'ambient'}`
   }
 
   /** 看得见的猪灵比疣猪兽多（算上自己）；小的不算这个 */
@@ -296,8 +303,11 @@ export class Zoglin extends Rammer {
     return 5
   }
   protected override decide(): void {
-    this.brain.choose(['fight', 'idle'])
+    if (this.brain.choose(['fight', 'idle']) && this.brain.activity === 'fight') this.noise.call('zoglin.angry')
     this.aggressive = this.brain.has('attack_target')
+  }
+  override get mood(): string {
+    return `zoglin.${this.aggressive ? 'angry' : 'ambient'}`
   }
   hates(world: MobWorld, f: Foe): boolean {
     return !/^(zoglin|creeper)$/.test(kindOf(f)) && this.canTarget(world, f, { combat: true, sight: true })

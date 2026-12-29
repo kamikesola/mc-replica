@@ -1,7 +1,7 @@
 import type Player from '.'
 import { AABB } from '../control/physics'
 import { honeySlide } from '../control/ground'
-import { beginTick, climbableAt, moveTick, onPosLegacy, updateFluids, type MoveInput, type MoveWorld } from '../control/movement'
+import { beginTick, climbableAt, moveTick, onPos, onPosLegacy, supportOf, updateFluids, type MoveInput, type MoveWorld } from '../control/movement'
 import { BLOCK_OF, COLLISION, NAME_BY_BLOCK, propOf } from '../terrain/blocks'
 import { attributeValue } from '../items/enchant'
 import { EXHAUSTION, type Vitals } from './vitals'
@@ -114,6 +114,8 @@ export function livingTick(p: Player, v: Vitals, input: MoveInput, world: Living
   v.tickCount++
   // ---- 1. 水、岩浆
   beginTick(p, world)
+  p.stride = null
+  p.noise?.water(p, p.velocity) // v37
   if (p.inWater) {
     v.fallDistance = 0
     v.clearFire()
@@ -132,7 +134,7 @@ export function livingTick(p: Player, v: Vitals, input: MoveInput, world: Living
   if (inLava) {
     if (!v.fireImmune) {
       v.ignite(300)
-      v.hurt('lava', 4)
+      if (v.hurt('lava', 4)) p.noise?.scorched(p) // v37
     }
     v.fallDistance = Math.fround(v.fallDistance * 0.5)
   }
@@ -153,7 +155,10 @@ export function livingTick(p: Player, v: Vitals, input: MoveInput, world: Living
       }
     } else if (v.air < v.maxAir) v.air = Math.min(v.air + 4, v.maxAir)
   }
-  if (!v.dead && (p.inWater || (v.fireTicks > 0 && inRain(p, world)))) v.clearFire()
+  if (!v.dead && (p.inWater || (v.fireTicks > 0 && inRain(p, world)))) {
+    p.noise?.doused(p) // v37
+    v.clearFire()
+  }
   if (v.hurtTime > 0) v.hurtTime--
   if (v.invulnerableTime > 0) v.invulnerableTime--
   v.tickEffects()
@@ -179,6 +184,7 @@ export function livingTick(p: Player, v: Vitals, input: MoveInput, world: Living
   if (p.slowFalling || p.levitation !== null) v.fallDistance = 0
 
   // ---- 4. 移动
+  if (p.noise) p.noise.lit = v.fireTicks > 0
   // 死了就不能动了（还是会往下掉）
   if (p.riding) {
     // v25：坐着：不走、不摔（原版 LivingEntity.rideTick）
@@ -191,6 +197,8 @@ export function livingTick(p: Player, v: Vitals, input: MoveInput, world: Living
     v.fallDistance = 0
   } else moveTick(p, v.dead ? { ...input, forward: 0, left: 0, jump: false, sprint: false } : input, world)
   afterMove(p, v, input.sneak, world)
+  // v37：脚步声
+  if (p.noise && p.stride) p.noise.walk(p, p.stride, input.sneak, { block: world.block, support: (back) => supportOf(p, world, back), under: (d, held) => onPos(p, world, d, held) })
 
   // ---- 5b. 玩家：饥饿，移动和跳跃的消耗度
   if (v.isPlayer && !v.dead) {
@@ -204,6 +212,7 @@ function afterMove(p: Player, v: Vitals, sneaking: boolean, world: LivingWorld):
   // 摔落（原版 LivingEntity.checkFallDamage：先补一次水的检查，落进水里就不摔）
   if (!p.inWater) {
     updateFluids(p, world)
+    if (p.stride && !v.isPlayer) p.noise?.water(p, p.stride.before)
     if (p.inWater) {
       v.fallDistance = 0
       v.clearFire()
@@ -215,6 +224,8 @@ function afterMove(p: Player, v: Vitals, sneaking: boolean, world: LivingWorld):
       const at = onPosLegacy(p, world)
       const s = world.block(...at)
       world.onLand?.(...at, v.fallDistance, p.body.width * p.body.width * p.body.height)
+      // v37：摔疼了的声音在喊疼的前面
+      v.onLanded = p.noise ? (damage) => p.noise!.fall(p, damage, world) : null
       fallOn(v, s, v.fallDistance, sneaking)
     }
     v.fallDistance = 0
@@ -259,7 +270,10 @@ function afterMove(p: Player, v: Vitals, sneaking: boolean, world: LivingWorld):
   }
   if (!touchingFire && v.fireTicks <= 0) v.fireTicks = -v.fireImmuneTicks
   // v20：淋着雨烧不起来（原版 applyEffectsFromBlocks 最后一段）
-  if (v.fireTicks > 0 && inRain(p, world)) v.fireTicks = -v.fireImmuneTicks
+  if (v.fireTicks > 0 && inRain(p, world)) {
+    p.noise?.doused(p)
+    v.fireTicks = -v.fireImmuneTicks
+  }
 }
 
 /**

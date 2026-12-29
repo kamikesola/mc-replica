@@ -78,6 +78,8 @@ mc.on('useItem', (e) => {
     return
   }
   mc.player.heal(4)
+  // 自己的声音：assets/garden/sounds.json（v37）
+  mc.world.playSound('garden:wand.heal', mc.player.x, mc.player.y, mc.player.z, { source: 'players' })
   cooldown = 40
   mc.player.actionBar('魔杖：回了 2 颗心')
 })

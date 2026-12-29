@@ -1,3 +1,4 @@
+import { thunder } from '../sound/things'
 import { BLOCK_BY_NAME, BLOCK_OF, propOf, STATE_COUNT, stateOf, STATES, withState } from '../terrain/blocks'
 import { ignitable } from '../terrain/fire'
 import type { RandomSource } from '../terrain/worldgen/random/RandomSource'
@@ -114,6 +115,7 @@ export class LightningBolt {
   /** 原版 LightningBolt.tick。worldRandom 是世界的随机数（擦铜用） */
   tick(w: LightningWorld, worldRandom: RandomSource): void {
     if (this.life === 2) {
+      thunder(this) // v37
       if (w.spreadsFire()) this.fire(w, 4)
       const [x, y, z] = this.strikePos
       const s = w.get(x, y, z)

@@ -25,6 +25,9 @@ export class ZombifiedPiglin extends Monster {
   /** 记住的就是现在这个目标（原版 persistentAngerTarget） */
   private grudge = false
   private world: MobWorld | null = null
+  /** v37：盯上人以后过几 tick 吼第一声（原版 playFirstAngerSoundIn，0..20） */
+  private mad = false
+  private roarIn = 0
 
   get angry(): boolean {
     return this.anger > 0
@@ -45,6 +48,12 @@ export class ZombifiedPiglin extends Monster {
   override tick(world: MobWorld): void {
     this.world = world
     super.tick(world)
+    if (this.hasTarget && !this.mad) this.roarIn = Math.floor(Math.random() * 21)
+    this.mad = this.hasTarget
+    if (this.mad && this.roarIn > 0 && --this.roarIn === 0 && !this.dead) this.noise.at('zombified_piglin.angry', 2, this.noise.pitch * 1.8)
+  }
+  override get mood(): string {
+    return `zombified_piglin.${this.angry ? 'angry' : 'ambient'}`
   }
 
   protected override ai(world: MobWorld, input: MoveInput): void {

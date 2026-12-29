@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>mc-replica v36</title>
+    <title>mc-replica v37</title>
   </head>
   <body>
     <!-- 游戏画面（canvas）由 Core 插入到 body 里；下面是 UI，由 src/ui 控制 -->
@@ -11,7 +11,7 @@
     <!-- 菜单：没锁定鼠标时显示 -->
     <div id="menu">
       <div class="panel">
-        <h1>mc-replica <span class="ver">v36</span></h1>
+        <h1>mc-replica <span class="ver">v37</span></h1>
         <p class="sub">用 TypeScript 复刻 Minecraft Java 版 1.21.4 · 地形来自原版密度函数</p>
         <p id="worldInfo" class="info"></p>
 
@@ -52,6 +52,19 @@
           <label class="file">添加 mod 文件夹（里面有 mod.json 或 pack.mcmeta）<input type="file" id="modDir" webkitdirectory multiple /></label>
           <p id="modStatus" class="hint"></p>
           <p class="hint">写法见仓库里的 mods/README.md。装的 mod 存在这个浏览器里。带脚本的 mod 能完全控制游戏，只装信任的。地址栏 <code>?mods=</code> 一个都不加载（mod 出问题、游戏卡住时用）。游戏里按 T 聊天、按 / 输命令（/help 看有哪些）。</p>
+        </details>
+
+        <!-- v37：音量；用不了的滑块（没有这类声音）不放 -->
+        <details id="soundBox">
+          <summary>声音</summary>
+          <label>总音量 <input type="range" data-volume="master" min="0" max="100" /></label>
+          <label>方块 <input type="range" data-volume="blocks" min="0" max="100" /></label>
+          <label>怪物 <input type="range" data-volume="hostile" min="0" max="100" /></label>
+          <label>动物和别的 <input type="range" data-volume="neutral" min="0" max="100" /></label>
+          <label>玩家 <input type="range" data-volume="players" min="0" max="100" /></label>
+          <label>天气 <input type="range" data-volume="weather" min="0" max="100" /></label>
+          <label>环境 <input type="range" data-volume="ambient" min="0" max="100" /></label>
+          <label class="check"><input type="checkbox" id="subtitlesOn" /> 字幕（右下角写出听到了什么、从哪边来）</label>
         </details>
 
         <details>
@@ -99,6 +112,8 @@
     <div id="effects"></div>
     <!-- v13：左下角的系统消息（已设置重生点）；睡觉时屏幕变暗、“离开床”按钮；v16 起也显示命令的回复 -->
     <div id="chat"></div>
+    <!-- v37：字幕 -->
+    <div id="subtitles"></div>
     <!-- v16：聊天栏输入（T 打开，/ 打开命令） -->
     <input id="chatInput" class="hidden" maxlength="256" spellcheck="false" autocomplete="off" placeholder="说点什么，或者输入 /help 看命令" />
     <div id="sleepOverlay"></div>

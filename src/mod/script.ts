@@ -21,6 +21,7 @@
  *   mc.on('enderEye', ...)、mc.on('endPortal', ...)   扔末影之眼（能改往哪飞）；末地传送门要开了（v34）
  *   mc.on('dragonPhase' | 'dragonDeath' | 'dragonRespawn' | 'crystal' | 'gateway', ...)   末影龙换阶段、死了、要复活；水晶挨打；走折跃门（v35）
  *   mc.on('glide', ...)、mc.on('itemFrame', ...)      鞘翅要张开；展示框挂、放、转、打：e.action（v36）
+ *   mc.on('sound', ...)                              要响一声了：e.id、e.volume、e.pitch 能改，cancel 就不响（v37）
  *   mc.on('splash', ...)                             喷溅药水、滞留药水砸碎：e.item.potion 是哪种，cancel 就什么都没有（v26）
  *   mc.on('useCart', ...)                            右键矿车，坐上去、打开箱子之前：cancel 就不做（v25）
  *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）；刷怪笼刷的 e.spawner 是笼子的位置（v29）
@@ -34,7 +35,7 @@
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.onSignal('mymod:lamp', (e) => ...)            这种方块收到的红石信号变了：e.power 是 0..15（v23）
  *   mc.command('grow', (args, ctx) => '回复', { usage, description })   v29 起也能返回 Promise（等 Worker 的结果）
- *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / summon（v21 起能放 'tnt'；v27 能写史莱姆多大、末影人拿着什么）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ splashPotion（v26）/ dimension（v28）/ getSpawner / setSpawner / findStructure（v29）/ getMobs / shootFireball（v30）
+ *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / playSound（v37）/ summon（v21 起能放 'tnt'；v27 能写史莱姆多大、末影人拿着什么）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ splashPotion（v26）/ dimension（v28）/ getSpawner / setSpawner / findStructure（v29）/ getMobs / shootFireball（v30）
  *   mc.player.x / y / z / health / food / level / heldItem / give / giveXp / giveLevels / enchantHeld / effects / addEffect / removeEffect / clearEffects（v26）/ heal / consumeHeld / teleport / changeDimension（v28）/ message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
@@ -43,6 +44,7 @@
  *
  * 游戏这边只通过 GameBridge 和脚本打交道（control/index.ts 实现），测试里用一个假的世界。
  */
+import { SOURCES, type Source } from '../sound/bus'
 import { ITEM_TAGS } from '../items/recipes'
 import { parseTrim, trimLines } from '../items/trims'
 import type Chunk from '../terrain/chunk/Chunk'
@@ -176,6 +178,8 @@ export interface GameBridge {
   strikeLightning(x: number, y: number, z: number, visualOnly: boolean): boolean
   /** 放一只生物；没有这种返回 false */
   summon(kind: string, x: number, y: number, z: number, opts?: { size?: number; carrying?: number }): boolean
+  /** v37：响一声 */
+  sound(id: string, x: number, y: number, z: number, volume: number, pitch: number, source: Source): void
   /** v26：在这里砸碎一瓶药水 */
   splash(x: number, y: number, z: number, potion: string, lingering: boolean): void
   /** v29：离 (x, z) 最近的结构（要算，所以是异步的）；这个维度没有返回 null */
@@ -248,6 +252,8 @@ interface EventFields {
   chat: Cancellable & { text: string }
   weather: { weather: WeatherKind }
   brew: { x: number; y: number; z: number; bottles: (ItemInfo | null)[] }
+  /** v37：要响一声了。id（原版的省掉 minecraft:）、volume、pitch 能改；cancel 就不响。在这里面放的声音不会再触发它 */
+  sound: Cancellable & { id: string; x: number; y: number; z: number; volume: number; pitch: number; source: Source }
   splash: Cancellable & { x: number; y: number; z: number; item: ItemInfo }
   /** v33：锻造台做好了一件；items 是用掉的模板、装备、材料（各一个） */
   smith: { x: number; y: number; z: number; items: (ItemInfo | null)[]; result: ItemInfo }
@@ -310,7 +316,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
+const EVENTS: EventName[] = ['sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
 
 // ---------------------------------------------------------------- 工具
 
@@ -324,6 +330,13 @@ export function blockInfo(s: number): BlockInfo {
       props[k] = v
     }
   return { id: NAME_BY_BLOCK[BLOCK_OF[s]], props, state }
+}
+
+/** 脚本改过 items 就按改过的；没动过的保留磨损、附魔（v21 钓鱼，v31 和猪灵换东西） */
+export function stacksFromScript(items: ItemInfo[], was: ItemStack[]): ItemStack[] {
+  return items
+    .filter((i) => isItem(i.id))
+    .map((i) => was.find((st) => st.item === i.id && st.count === i.count) ?? { item: i.id, count: Math.max(1, Math.min(Math.floor(i.count), maxStack(i.id))), ...(i.potion && { potion: i.potion }) })
 }
 
 export function itemInfo(st: ItemStack | null): ItemInfo | null {
@@ -436,6 +449,14 @@ const num = (v: unknown, what: string): number => {
   const n = Number(v)
   if (!Number.isFinite(n)) throw new Error(`${what}要是数字：${String(v)}`)
   return n
+}
+
+/** 检查过再响：名字省掉 minecraft:，音量不超过 10000（打雷那么远），音高 0.5 到 2 */
+function noise(g: GameBridge, id: string, x: number, y: number, z: number, volume: unknown, pitch: unknown, source: unknown): void {
+  if (!/^([a-z0-9_.-]+:)?[a-z0-9_./-]+$/.test(id)) throw new Error(`声音的名字不对：${id}`)
+  if (!SOURCES.includes(source as Source)) throw new Error(`声音的类别只有 ${SOURCES.join('、')}：${String(source)}`)
+  const [v, p] = [num(volume, '音量'), num(pitch, '音高')]
+  g.sound(id.replace(/^minecraft:/, ''), x, y, z, Math.min(Math.max(v, 0), 10000), Math.min(Math.max(p, 0.5), 2), source as Source)
 }
 
 // ---------------------------------------------------------------- 脚本宿主
@@ -676,6 +697,19 @@ export class ScriptHost {
       },
       { usage: '[overworld|nether|end] [x y z]', description: '去另一个维度' }
     )
+    // v37：原版 /playsound <声音> <类别> <玩家> [坐标] [音量] [音高]，省掉类别和玩家
+    this.addCommand(
+      null,
+      'playsound',
+      (args) => {
+        if (!args[0] || ![1, 4, 5, 6].includes(args.length)) throw new Error('用法：/playsound <声音> [x y z] [音量] [音高]，比如 /playsound entity.cow.ambient')
+        const p = g.player()
+        const [x, y, z] = args.length > 1 ? coords(args.slice(1, 4), p) : [p.x, p.y, p.z]
+        noise(g, args[0], x, y, z, args[4] ?? 1, args[5] ?? 1, 'blocks')
+        return `放了 ${args[0]}`
+      },
+      { usage: '<声音> [x y z] [音量] [音高]', description: '放一个声音' }
+    )
     // v19：原版 /enchant <玩家> <附魔> [等级]，省掉玩家
     this.addCommand(
       null,
@@ -872,6 +906,10 @@ export class ScriptHost {
       },
       strikeLightning(x: number, y: number, z: number, opts: { visualOnly?: boolean } = {}): boolean {
         return g.strikeLightning(num(x, 'x'), num(y, 'y'), num(z, 'z'), !!opts.visualOnly)
+      },
+      /** v37：响一声；自己的声音写在 assets/<id>/sounds.json 里 */
+      playSound(id: string, x: number, y: number, z: number, opts: { volume?: number; pitch?: number; source?: Source } = {}) {
+        noise(g, String(id), num(x, 'x'), num(y, 'y'), num(z, 'z'), opts.volume ?? 1, opts.pitch ?? 1, opts.source ?? 'blocks')
       },
       summon(kind: string, x: number, y: number, z: number, opts: { size?: number; carrying?: string } = {}) {
         const more = { size: opts.size === undefined ? undefined : slimeSize(opts.size), carrying: opts.carrying === undefined ? undefined : stateFrom(opts.carrying) }

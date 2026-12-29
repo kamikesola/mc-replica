@@ -1,3 +1,5 @@
+import { event } from '../sound/blocks'
+import { sound, within } from '../sound/bus'
 import type { EntityManager } from '../entity'
 import type { Arrow, ArrowTarget } from '../entity/arrow'
 import { isCartKind } from '../entity/cart'
@@ -68,6 +70,12 @@ export function pickBall(list: readonly ThrownItem[], eye: Vec3, dir: Vec3, maxD
   return best
 }
 
+/** 打碎导弹 */
+function pop(t: ThrownItem): void {
+  t.removed = true
+  sound('entity.shulker_bullet.hurt', t.pos, 1, 1, 'hostile')
+}
+
 export class Projectiles {
   constructor(private readonly h: ProjectilesHost) {}
 
@@ -84,6 +92,9 @@ export class Projectiles {
       targets: (t) => [...(h.dead() ? [] : [h.player]), ...h.entities.mobs.filter((m) => !m.dead).map(mobTarget), ...h.others(), ...(t?.isFire || t?.kind === 'shulker_bullet' ? [] : this.targets()), ...h.dragons().targets(t)],
       onHit: (t, hit) => {
         const { x, y, z } = t.pos
+        if (/potion$|^experience_bottle$/.test(t.kind)) event('splash', x, y, z) // v37
+        if (t.kind === 'shulker_bullet') sound('entity.shulker_bullet.hit', t.pos, 1, 1, 'hostile')
+        if (t.kind === 'dragon_fireball') sound('entity.dragon_fireball.explode', t.pos, 1, within(0.9, 0.1), 'hostile')
         if (t.kind === 'small_fireball') this.smallFireball(hit, t)
         if (t.kind === 'fireball') this.bigFireball(hit, t)
         if (t.kind === 'dragon_fireball') h.dragons().fireball(t.pos, h.drenched(null, true))
@@ -105,7 +116,7 @@ export class Projectiles {
 
   /** 左键 */
   hit(t: ThrownItem): void {
-    if (t.kind === 'shulker_bullet') t.removed = true
+    if (t.kind === 'shulker_bullet') pop(t)
     else this.deflect(t, this.h.look(), this.h.player, 'minecraft:player')
   }
 
@@ -118,7 +129,7 @@ export class Projectiles {
   /** 箭、雪球也能把大火球打回去：朝着射的人看的方向；导弹是碎掉 */
   targets(): (ArrowTarget & ThrownTarget)[] {
     const hit = (t: ThrownItem, owner: ThrownItem['owner']) => {
-      if (t.kind === 'shulker_bullet') return void (t.removed = true)
+      if (t.kind === 'shulker_bullet') return pop(t)
       const mob = mobOf(owner)
       const player = !!owner && owner === this.h.player
       const a = mob && [(mob.headYaw * Math.PI) / 180, (mob.pitch * Math.PI) / 180]

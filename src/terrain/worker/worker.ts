@@ -149,7 +149,7 @@ const handlers: { [M in Method]: Handler<M> } = {
     // 原版 ClientLevel.getSkyColor / FogRenderer：(位置 - 2) / 4 换成 quart 坐标，周围 6×6×6 个群系按高斯核加权
     const at = (pick: (b: ReturnType<Worldgen['biome']>) => number) =>
       gaussianSampleRgb((p.x - 2) * 0.25, (p.y - 2) * 0.25, (p.z - 2) * 0.25, (qx, qy, qz) => pick(wg.biome(biomes.noiseBiome(qx, qy, qz))))
-    return [{ sky: at((b) => b.skyColor), fog: at((b) => b.fogColor) }, []]
+    return [{ sky: at((b) => b.skyColor), fog: at((b) => b.fogColor), biome: biomes.noiseBiome(p.x >> 2, p.y >> 2, p.z >> 2) }, []]
   },
 
   climate(wg, p) {

@@ -1,3 +1,4 @@
+import { within } from '../sound/bus'
 import type { MoveInput } from '../control/movement'
 import { attributeValue } from '../items/enchant'
 import type { ItemStack } from '../items/items'
@@ -111,6 +112,7 @@ export class Witch extends Monster {
     const potion = pickPotion(d, p.health ?? 20, (e) => p.hasEffect?.(e) ?? false, world.random)
     const t = new ThrownItem('splash_potion', b.pos.x, b.pos.y + b.body.eye - 0.1, b.pos.z, mobTarget(this), potionStack('minecraft:splash_potion', potion))
     t.shoot(dx, dy + d * 0.2, dz, 0.75, 8, world.random)
+    this.noise.at('witch.throw', 1, within(0.8, 0.4))
     h.throwItem?.(t)
   }
 
@@ -130,6 +132,7 @@ export class Witch extends Monster {
       if (potion) {
         this.drinking = potionStack('minecraft:potion', potion)
         this.drinkTicks = 32
+        this.noise.at('witch.drink', 1, within(0.8, 0.4))
       }
     }
     if (r() < 7.5e-4) h.sparkle?.(this)

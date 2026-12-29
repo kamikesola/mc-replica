@@ -30,6 +30,8 @@ export interface StationWorld {
   /** 砂轮还的经验 */
   dropXp(n: number): void
   /** v33：锻造好了一件 */
+  /** v37：砂轮磨了一下 */
+  ground?(): void
   smithed?(used: (ItemStack | null)[], result: ItemStack): void
 }
 
@@ -183,6 +185,7 @@ export class StationMenu {
       const xp = grindXp([a, b])
       this.items[0] = this.items[1] = this.items[2] = null
       if (xp > 0) this.world.dropXp(xp)
+      this.world.ground?.()
     } else {
       const { cost, materials } = this.anvil
       if (!this.world.creative()) this.world.spendLevels(cost)

@@ -1,3 +1,4 @@
+import { wobble } from '../sound/bus'
 import type { MoveInput } from '../control/movement'
 import { inRain } from '../player/living'
 import type { MobPlayer, MobWorld } from './mob'
@@ -127,6 +128,7 @@ export class Blaze extends Monster {
     const t = new ThrownItem('small_fireball', b.pos.x, middle + 0.5, b.pos.z, mobTarget(this))
     const l = Math.hypot(dx, dy, dz) || 1
     t.velocity = { x: (dx / l) * 0.1, y: (dy / l) * 0.1, z: (dz / l) * 0.1 }
+    this.noise.at('blaze.shoot', 2, wobble(0.2))
     h.throwItem?.(t)
   }
 

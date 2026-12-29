@@ -1,3 +1,4 @@
+import { tossPitch } from '../sound/bus'
 import type { MoveInput } from '../control/movement'
 import { AABB, type Vec3 } from '../control/physics'
 import type { Difficulty, Vitals } from '../player/vitals'
@@ -247,6 +248,7 @@ export class Monster extends Mob {
     if (this.kind === 'creeper') {
       this.prevSwell = this.swell
       if (this.ignited) this.swellDir = 1
+      if (this.swellDir > 0 && this.swell === 0) this.noise.at('creeper.primed', 1, 0.5) // v37：嘶——
       this.swell = Math.max(0, this.swell + this.swellDir)
       if (this.swell >= 30) {
         this.swell = 30
@@ -588,6 +590,7 @@ export class Monster extends Mob {
     const dz = p.z - b.pos.z
     const d = Math.sqrt(dx * dx + dz * dz)
     a.shoot(dx, dy + d * f32(0.2), dz, 1.6, 14 - diff * 4, r)
+    this.noise.at('skeleton.shoot', 1, tossPitch() * 2.5)
     h.shoot(a)
   }
 

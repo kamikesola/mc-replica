@@ -34,6 +34,7 @@ import { fullStateName, parseState } from './terrain/blocks'
 import { SwirlFx } from './entity/swirls'
 import { modCatalog, mods } from './mod/content'
 import { ScriptHost } from './mod/script'
+import { liveSound } from './sound/live'
 
 import './style.css'
 
@@ -186,6 +187,7 @@ window.addEventListener('pagehide', save)
 
 /** 每半秒问一次 Worker：玩家周围群系的天空色、雾色（群系不会变得很快） */
 let skyQuery = 0
+let biomeHere = ''
 function refreshBiomeColors(now: number) {
   if (!terrain.info || now - skyQuery < 500) return
   skyQuery = now
@@ -193,6 +195,7 @@ function refreshBiomeColors(now: number) {
   terrain.pool.call('skyColors', { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }).then((r) => {
     sky.biomeSky = r.sky
     sky.biomeFog = r.fog
+    biomeHere = r.biome
   })
 }
 
@@ -220,7 +223,7 @@ const sparkles = new SparkleFx(core.scene)
 control.onSparkle = (x, y, z, kind) => sparkles.add(x, y, z, kind)
 // v19：横扫的刀光
 const sweeps = new SweepFx(core.scene)
-control.onSweep = (x, y, z) => sweeps.add(x, y, z)
+control.melee.onSweep = (x, y, z) => sweeps.add(x, y, z)
 // v21：点着的 TNT、浮标和鱼线、烟和水花
 const tnts = new TntRenderer(core.scene, terrain)
 // v22：往下掉的沙子
@@ -245,6 +248,10 @@ const rain = new RainRenderer(core.scene, terrain)
 const lightning = new LightningRenderer(core.scene)
 const clouds = new Clouds(core.scene)
 ui.clouds = clouds
+
+// v37：声音
+const sound = liveSound({ control, terrain, camera, scripts, subtitles: document.getElementById('subtitles')!, biome: () => biomeHere })
+ui.sounds(sound.engine)
 
 // animation
 const clock = new THREE.Clock()
@@ -277,7 +284,7 @@ const clock = new THREE.Clock()
   falling.update(control.entities.falling, control.partialTick)
   carts.update(control.entities.carts, control.partialTick, f.lightmap)
   pistons.update(control.partialTick)
-  hook.update(control.hook, control.partialTick, camera, f.lightmap, self.hand())
+  hook.update(control.angler.hook, control.partialTick, camera, f.lightmap, self.hand())
   puffs.update(dt * 20)
   swirls.update(dt * 20)
   motes.update(dt * 20)
@@ -291,10 +298,11 @@ const clock = new THREE.Clock()
   clouds.update(camera.position, terrain.gameTick + partial, cloudColor(timeOfDay(terrain.renderTime(partial)), levels), Math.max(256, terrain.distance * 16), sky.dim === 'overworld' && core.medium === 'air' && !control.sight.blind)
   terrain.materials.setLightmap(f.lightmap, sky.dim === 'nether')
 
+  sound.frame() // v37
   sky.render(renderer, camera, core.fogColor, core.medium === 'air' && !control.sight.blind)
   renderer.clearDepth()
   renderer.render(scene, camera)
 })()
 
 // 方便在浏览器控制台里调试：game.terrain.getBlock(0, 64, 0)
-Object.assign(window, { game: { clouds, core, player, terrain, control, ui, sky, store, save, parseState, fullStateName, scripts } })
+Object.assign(window, { game: { clouds, core, player, terrain, control, ui, sky, store, save, parseState, fullStateName, scripts, sound } })

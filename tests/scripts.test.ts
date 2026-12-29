@@ -120,6 +120,7 @@ function fakeWorld() {
     setTime: (t) => void (state.time = t),
     getWeather: () => weather.kind,
     setWeather: (kind, ticks) => void Object.assign(weather, { kind, ticks }),
+    sound: (id, x, y, z, volume, pitch, source) => void weather.booms.push([id, x, y, z, volume, pitch, source] as never),
     isRainingAt: (_x, y) => weather.kind !== 'clear' && y > 4,
     strikeLightning: (x, y, z, visualOnly) => {
       weather.bolts.push([x, y, z, visualOnly])
@@ -887,4 +888,34 @@ test('v34：enderEye、endPortal 事件：能改往哪飞、能拦；/locate 不
   assert.deepEqual([r.cancelled, r.x, r.z], [false, 116, 32])
   assert.equal(host.emit('enderEye', { ...eye, structure: 'my:tower' }).cancelled, true)
   assert.deepEqual([-20, 8].map((y) => host.emit('endPortal', { x: 0, y, z: 0 }).cancelled), [true, false])
+})
+
+test('v37：mc.world.playSound、/playsound、sound 事件；mod 方块的 sound', () => {
+  const w = fakeWorld()
+  const host = new ScriptHost(w.bridge)
+  host.load([
+    scriptMod(
+      'bells',
+      `mc.world.playSound('bells:ding', 1, 2, 3, { volume: 0.5, pitch: 9, source: 'players' })
+       mc.world.playSound('minecraft:block.bell.use', 0, 0, 0)
+       mc.on('sound', (e) => { if (e.id === 'entity.creeper.primed') e.cancel(); else { e.id = 'bells:ding'; e.volume /= 2 } })`
+    )
+  ])
+  assert.deepEqual(w.weather.booms, [
+    ['bells:ding', 1, 2, 3, 0.5, 2, 'players'],
+    ['block.bell.use', 0, 0, 0, 1, 1, 'blocks']
+  ])
+  const heard = (id: string) => host.emit('sound', { id, x: 0, y: 0, z: 0, volume: 1, pitch: 1, source: 'hostile' })
+  assert.equal(heard('entity.creeper.primed').cancelled, true)
+  const e = heard('entity.zombie.ambient')
+  assert.deepEqual([e.cancelled, e.id, e.volume], [false, 'bells:ding', 0.5])
+  host.input('/playsound entity.cow.ambient 1 2 3 0.5 1.5')
+  assert.deepEqual(w.weather.booms.at(-1), ['entity.cow.ambient', 1, 2, 3, 0.5, 1.5, 'blocks'])
+  const n = w.weather.booms.length
+  host.input('/playsound')
+  host.input('/playsound Bad!Name')
+  host.input('/playsound a.b 1 2')
+  assert.equal(w.weather.booms.length, n)
+  host.load([scriptMod('wrong', `mc.world.playSound('a.b', 0, 0, 0, { source: 'music' })`)])
+  assert.match(w.messages.at(-1)!.join(), /类别只有/)
 })

@@ -1,3 +1,4 @@
+import { sound, soundAt } from '../sound/bus'
 import { AABB, type Vec3 } from '../control/physics'
 import { ItemEntity } from '../items/entities'
 import { enchantLevel } from '../items/enchant'
@@ -194,6 +195,7 @@ export class EntityManager {
    */
   convert(m: Mob, kind: MobKind, kept = true): Mob {
     const o = createMob(kind, m.pos.x, m.pos.y, m.pos.z, m.yaw)
+    if (/^(piglin|piglin_brute|hoglin)$/.test(m.kind)) m.noise.call(`${m.kind}.converted_to_zombified`) // v37
     o.headYaw = o.prevHeadYaw = m.headYaw
     if (m.isBaby) {
       o.age = -1
@@ -500,7 +502,8 @@ export class EntityManager {
   }
 
   /** 这一格的 TNT 点着了（v21）；fuse 不写是 80 tick */
-  primeTnt(x: number, y: number, z: number, fuse = TNT_FUSE, byPlayer = false): PrimedTnt {
+  primeTnt(x: number, y: number, z: number, fuse = TNT_FUSE, byPlayer = false, quiet = false): PrimedTnt {
+    if (!quiet) soundAt('entity.tnt.primed', x, y, z) // v37：嘶
     const t = new PrimedTnt(x + 0.5, y, z + 0.5, fuse, undefined, byPlayer)
     this.tnts.push(t)
     return t
@@ -578,6 +581,7 @@ export class EntityManager {
   /** 剪羊毛（原版 Sheep.shear）：剪过了，按 shearing 表掉 1~3 块毛，每块多一点随机的速度 */
   async shear(m: Mob): Promise<void> {
     m.sheared = true
+    sound('entity.sheep.shear', m.pos, 1, 1, 'players')
     let stacks: ItemStack[] | null = null
     const loot = this.env.loot
     if (loot?.has()) {

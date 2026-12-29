@@ -238,6 +238,29 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - 传送门自己刷怪：`growth.ts` 把 `nether_portal` 算进随机刻 → `terrain.hooks.portalMob` → `Control.portalMob`，规则是 `portal.ts` 的 `portalSpawn`
 - 手里拿什么、加多少伤害：`types.ts` 的 `HOLDING`、`WEAPONS`；掉不掉：`heldDrop`
 
+### 声音（v37）
+
+```text
+sound/bus.ts            sound(id, 在哪, 音量, 音高, 类别)：规则只说响了一声；ears.hear 是谁在听
+sound/tables.ts         方块、门、生物用哪些声音（vanilla.json，从原版服务端读的）
+sound/blocks.ts         挖、放、敲；changed()：状态变了（门、按钮、拉杆）；event()：服务端只发编号的那些
+sound/body.ts           BodyNoise：走多远响一声、游泳、落水、摔。挂在 Player.noise 上，生物也有
+sound/mobs.ts           MobNoise：多久叫一次、疼、死。叫什么看 Mob.mood
+sound/self.ts things.ts dragon.ts surroundings.ts   玩家自己、东西、龙、周围
+sound/library.ts        一个名字用哪一段：mod → 资源包 → 合成
+sound/mix.ts            多响、多远（纯函数）
+sound/engine.ts         Web Audio；synth/worker.ts 在 Worker 里合成
+sound/live.ts           接到游戏上，只有 game.ts 用
+```
+
+- 规则和播放分开：`sound()` 没人听的时候什么也不做，所以规则照样能在 Worker、Node 里跑。测试把 `ears.hear` 换成记下来。以后联机，服务器换成发出去
+- 用的是 `Math.random`，不碰世界的随机数，免得和原版对照的那些规则跟着变
+- 门、按钮、拉杆不在“谁按的”那边写，写在 `Terrain.updateBlock` → `blocks.changed`，所以红石、生物、脚本弄的都会响
+- 每 tick 说一遍“还在响”的（风声、矿车、水下）用 `engine.hum`，这一 tick 没说的就停
+- 合成（`synth/`）是纯函数：`make(名字, 第几种)` → 样本，每次一样。`dsp.ts` 四种基本的，`materials.ts` 按材料，`voices.ts` 按嗓子，`things.ts` 其余的
+- 新加一种生物：`tables.ts` 里没有的要在 `vanilla.json` 里补，`voices.ts` 加一副嗓子（没加就按 `LIKE` 挑个像的），`subtitles.ts` 不用改
+- `Me`（`control/me.ts`）：打人、射箭、钓鱼只认它。现在 `Control` 就是一个 `Me`；以后服务器上每个玩家一个
+
 ### 末地城、鞘翅（v36）
 
 ```text
@@ -708,6 +731,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 | `tests/end34.test.ts` | 61 座要塞怎么拼、5 座的每一格、128 座在哪、6 个生成好的区块、370 种框架摆法、12 只末影之眼逐 tick、蠹虫叫醒哪几块（12 次）往哪钻（40 次）、出生平台、回去的门，和原版服务端对照；简化的末地（v34）。在哪、生成好的区块要有原版数据才跑 |
 | `tests/dragon35.test.ts` | 25 段飞行、30 条路、24 串挨打、8 次撞方块、10 次扇翅膀、8 个种子的折跃门顺序、20 座折跃门通到哪、复活的每一步，和原版服务端对照；一整场战斗，复活到一半停下（v35）。折跃门通到哪要有原版数据才跑 |
 | `tests/city36.test.ts` | 60 座末地城怎么拼、8 座的每一格、171 个地方有没有城，潜影贝贴哪一面、开壳、开火、导弹怎么拐，16 段滑翔，9 次烟花，25 个宝箱，和原版服务端对照；鞘翅的耐久和撞墙、区块没生成时停下、展示框、潜影盒、烟花的配方（v36）。每一格和有没有城要有原版数据才跑 |
+| `tests/sound37.test.ts` | 22 段路每一步响什么、多大声，和原版服务端对照；状态变了响哪一声，多久叫一次，周围的声音，远近，`sounds.json`，字幕；每个会响的名字都合得出来、不爆音（v37） |
 | `tests/dragons35.test.ts` | 接到游戏里的那一层：打水晶、放水晶、爆炸、龙息、准星、折跃门、存档、v34 的存档、原版的 `DragonFight`（v35）；`tests/dragonMods35.test.ts` 是 mod 里挖不动的方块 |
 | `tests/structures32.test.ts` | 手画的模板、mod 包里的 `.nbt`、让开要塞、还不会的不造、神坛贴着地面、生物只放一次、存档、`/place` |
 | `tests/pistons.test.ts` | 462 个活塞场景逐 tick、实体的位置、每个状态推不推得动和原版服务端对照；掉落、推到一半存档、世界边界、mod 拦截（v24）。重放用的小世界在 `tests/circuitBench.ts`，和电路的测试共用 |

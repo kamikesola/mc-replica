@@ -6,6 +6,8 @@ import { BLOCK_BY_NAME, BLOCK_OF, BlockType, COLLISION, NAME_BY_STATE, propOf, S
 import { ACTIVATOR_RAIL, DETECTOR_RAIL, isRail, isSlope, isStraight, placeRail, POWERED_RAIL, railLinks, railPower, railsAround, shapeOf, type RailWorld } from './rails'
 import { DIR_NAMES, DIR_VEC, Dir, inTag, neighborUpdates, opposite, updateShape, type PlaceWorld } from './placement'
 import { createMoving, facingOf, fitsHead, headState, isMovingState, isPistonBase, isPushable, movingState, PISTON_HEAD, Push, pushEntities, pushReaction, resolvePush, STICKY_PISTON, type Cell, type Moving, type PushBody, type PushWorld } from './piston'
+import { broke, event } from '../sound/blocks'
+import { soundAt, within } from '../sound/bus'
 
 /**
  * 红石（v9.1）：移植自原版 1.21.4 的 RedStoneWireBlock、RedstoneTorchBlock、LeverBlock、ButtonBlock、DiodeBlock（中继器）、
@@ -803,7 +805,10 @@ export class Redstone {
         this.process()
         this.toggles.push({ k, t: this.time })
         // 烧坏了：旁边不再变就一直灭着
-        if (often()) this.schedule(x, y, z, 160)
+        if (often()) {
+          event('torch', x, y, z)
+          this.schedule(x, y, z, 160)
+        }
       } else if (!powered && !often()) this.set(x, y, z, withState(s, { lit: true }))
     } else if (isRepeater(s)) {
       // 原版 DiodeBlock.tick：轮到的时候信号已经没了，也要亮一次再灭，所以再短的脉冲都会被拉长到和延迟一样
@@ -1063,11 +1068,13 @@ export class Redstone {
     const facing = facingOf(s)
     const powered = this.pistonPowered(x, y, z, facing)
     if (type === 0 ? !powered : powered) return
+    if (type !== 0) soundAt('block.piston.contract', x, y, z, 0.5, within(0.6, 0.15))
     if (type === 0) {
       if (!this.moveBlocks(x, y, z, facing, true, BLOCK_OF[s] === STICKY_PISTON)) return
       // 先把“旁边变了”都算完，底座再伸出去：供电的侦测器自己也被推走时，这一下断电底座看不到（原版也是）
       this.process()
       this.set(x, y, z, withState(s, { extended: true }))
+      soundAt('block.piston.extend', x, y, z, 0.5, within(0.6, 0.25))
       return
     }
     const sticky = BLOCK_OF[s] === STICKY_PISTON
@@ -1112,6 +1119,7 @@ export class Redstone {
       // 门、床两半只掉一个：战利品表只认门的下半、床头
       this.w.drop?.(...p, inTag('doors', s) ? withState(s, { half: 'lower' }) : inTag('beds', s) ? withState(s, { part: 'head' }) : s)
       this.w.set(...p, BlockType.air)
+      broke(...p, s)
     }
     const left = new Map(r.push.map((p) => [key(...p), p]))
     const touched: Cell[] = []

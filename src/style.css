@@ -999,3 +999,26 @@ canvas {
   margin-left: 6px;
   padding: 1px 8px;
 }
+
+/* v37：字幕 */
+#subtitles {
+  position: fixed;
+  right: 8px;
+  bottom: 60px;
+  color: #fff;
+  font-size: 14px;
+  text-align: center;
+  pointer-events: none;
+}
+#subtitles div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 130px;
+  padding: 2px 6px;
+  background: rgba(0, 0, 0, 0.6);
+}
+#subtitles i {
+  width: 12px;
+  font-style: normal;
+}

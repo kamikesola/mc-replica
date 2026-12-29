@@ -33,6 +33,7 @@ mods/<id>/
     minecraft/tags/item/*.json                 往原版标签里加物品（v33，比如能镶纹饰的盔甲）
   assets/<id>/textures/block|item/*.png        PNG 纹理（v15）
   assets/<id>/textures/trims/entity/humanoid/*.png      纹饰的图案（v33，还有 humanoid_leggings/，只在 zip 里认）
+  assets/<id>/sounds.json、assets/<id>/sounds/**/*.ogg  声音（v37，原版资源包的格式）
   main.js                                      脚本（v16，mod.json 里写 "script": "main.js"）
 ```
 
@@ -76,6 +77,7 @@ mod 只能注册自己命名空间下的方块和物品（`rubies:ruby_ore`）�
 | `comparator` | 比较器从它读到多少，写法同上（v23） | 读不了 |
 | `push` | 活塞推它会怎样：`normal` 推得动也拉得回来，`never` 推不动，`destroy` 推碎、掉东西，`push_only` 能推不能拉（v24） | 挖不动的 `never`，`cross` 的 `destroy`，其他 `normal` |
 | `sticky` | 像粘液块（`slime`）或蜂蜜块（`honey`）那样，被活塞推拉时把贴着的方块一起带走；两种之间不粘（v24） | 不粘 |
+| `sound` | 踩、挖、放是什么声音（v37）：`stone` `wood` `glass` `metal` `sand` `grass` `wool` `deepslate` `amethyst_block`……原版的 115 种都行（`src/sound/vanilla.json` 的 `types`） | 像石头；`cross` 像草，`falling` 像沙子 |
 | `properties` / `default` | 方块状态的属性：`{ "lit": ["false", "true"] }` | 没有 |
 | `item` | 自动注册同名的方块物品；`false` 不注册，`{ "maxStack": 16 }` 改堆叠数 | true |
 
@@ -256,6 +258,24 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 > **脚本和游戏本身一样运行**（和 Java 版的 Forge、Fabric mod 一样）：能改世界、背包、存档，也能联网。
 > 所以在游戏里装带脚本的 mod 时会先问一句。只装你信任的人做的 mod。
 
+### 自己的声音（v37）
+
+`assets/<id>/sounds.json` 和原版资源包的一样，名字前面是你的命名空间：
+
+```json
+{
+  "ding": { "sounds": ["mymod:ding", { "name": "mymod:ding2", "volume": 0.6, "pitch": 1.2, "weight": 3 }] },
+  "wand.heal": { "sounds": [{ "name": "block.amethyst_cluster.hit", "type": "event", "pitch": 1.4 }] }
+}
+```
+
+- `"mymod:ding"` 是 `assets/mymod/sounds/ding.ogg`。不写命名空间就是 `minecraft`
+- `"type": "event"` 不用文件，拿另一个声音来改
+- 一个名字写了几段，每次随机抽一段，`weight` 大的容易抽到
+- 想换掉游戏自己的声音，写在 `assets/minecraft/sounds.json` 里，加上 `"replace": true`
+
+脚本里 `mc.world.playSound('mymod:ding', x, y, z)`。示例见 `mods/garden/`。
+
 ### 事件：`mc.on(名字, (e) => …)`
 
 每个事件都有 `e.player`（v36）：是谁做的，用法和 `mc.player` 一样；不是玩家做的是 `null`。现在只有一个玩家，两个写法没有区别；以后能联机了，`e.player` 才分得清是谁，新写的脚本请用它。
@@ -284,6 +304,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `crystal` | 末影水晶挨了一下（v35） | `x y z` `byPlayer` `blast`（是被别的爆炸炸到的，只会没了，不再炸一次） | 能：没事 |
 | `glide` | 要张开鞘翅了（v36） | `x y z` | 能：不张开 |
 | `itemFrame` | 动了展示框（v36） | `x y z` `face`（朝哪） `action`（`'place'` 挂上去、`'insert'` 放东西、`'rotate'` 转、`'hit'` 打；箭射到的也算） `item` | 能：当没动 |
+| `sound` | 要响一声了（v37） | `id`（`'entity.creeper.primed'`，原版的省掉 `minecraft:`） `x y z` `volume` `pitch` `source`；`id`、`volume`、`pitch` 能改 | 能：不响。在这个事件里放的声音不会再触发它 |
 | `gateway` | 玩家、生物、掉落物、珍珠碰到折跃门了（v35） | `x y z`（门在哪） `to`（那边的门，第一次走还不知道，是 `null`） | 能：不走 |
 | `splash` | 喷溅药水、滞留药水砸碎了，还没起作用（v26） | `x y z`（碎在哪） `item`（`item.potion` 是哪种） | 能：没有效果，也没有药水云 |
 | `useCart` | 右键矿车，坐上去、打开箱子、加煤之前（v25） | `cart`（`type` `x` `y` `z`） `item` | 能：什么都不做 |
@@ -318,7 +339,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 聊天栏（按 T，或者按 / 直接输命令）里输 `/名字 参数…`，`args` 是按空格分开的参数；返回字符串就显示在聊天栏里，
 也可以 `ctx.reply(文字)` 回好几行。v29 起也能写成 `async` 函数，等结果出来了再显示。名字只能用小写字母、数字、下划线。和内置命令或者别的 mod 重名时，短名字先到先得，
 你的命令总能用 `/<mod id>:<名字>` 调。内置的：`/help`、`/give <物品> [数量]`（药水写成 `potion[potion_contents=swiftness]`，带纹饰的盔甲写成 `iron_helmet[trim={pattern:rib,material:gold}]`，中间别有空格）、`/effect give <效果> [秒数或 infinite] [等级]`、`/effect clear [效果]`（v26）、`/xp <数量> [points 或 levels]`、`/enchant <附魔> [等级]`、`/tp <x> <y> <z>`（`~` 相对坐标）、`/dimension [overworld|nether|end] [x y z]`（v28；不写坐标就去对应的地方）、
-`/locate structure <结构>`（v29；`stronghold`（v34）、`end_city`（v36，要在末地里）、`fortress`、`bastion_remnant`、`demo:outpost`，还有 mod 的）、`/place <structure|template> <名字> [x y z] [none|clockwise_90|180|counterclockwise_90]`（v32）、`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|end_crystal|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]`、
+`/playsound <声音> [x y z] [音量] [音高]`（v37）、`/locate structure <结构>`（v29；`stronghold`（v34）、`end_city`（v36，要在末地里）、`fortress`、`bastion_remnant`、`demo:outpost`，还有 mod 的）、`/place <structure|template> <名字> [x y z] [none|clockwise_90|180|counterclockwise_90]`（v32）、`/time set <day|noon|night|midnight|数字>`、`/time query`、`/weather <clear|rain|thunder> [时长]`（`600`、`30s`、`2d`）、`/summon <生物|矿车|tnt|end_crystal|lightning_bolt> [x y z] [史莱姆、岩浆怪多大|末影人拿着的方块]`、
 `/gamerule <规则> [值]`（`randomTickSpeed`、`doWeatherCycle`、`doDaylightCycle`、`doFireTick`、`snowAccumulationHeight`、`tntExplosionDropDecay`、`mobGriefing`（v27：关了以后生物不改方块）、`doMobSpawning`（v30：关了以后不自己刷怪，刷怪笼照刷）、`playersNetherPortalDefaultDelay`、`playersNetherPortalCreativeDelay`（v28：站在传送门里多少 tick 才走））。
 
 ### 世界和玩家
@@ -340,6 +361,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.world.weather`、`mc.world.setWeather(天气, tick 数?)` | 现在的天气，能写：`'clear'` `'rain'` `'thunder'`；时长不给就按原版的范围随机（v20） |
 | `mc.world.isRainingAt(x, y, z)` | 这一格淋不淋得到雨：在下雨、头顶没东西、不是下雪的地方（v20） |
 | `mc.world.strikeLightning(x, y, z, { visualOnly }?)` | 劈一道闪电；`visualOnly: true` 只有样子，不伤人不点火（v20） |
+| `mc.world.playSound(id, x, y, z, { volume, pitch, source }?)` | 响一声（v37）；默认 `volume` 1、`pitch` 1、`source` `'blocks'`（还有 `'hostile'` `'neutral'` `'players'` `'weather'` `'ambient'`，决定归哪个滑块管） |
 | `mc.world.summon(生物, x, y, z, { size, carrying }?)` | 放一只生物：`pig` `cow` `sheep` `chicken` `zombie` `skeleton` `creeper` `spider`（v20），`slime` `witch` `enderman`（v27；`size` 是史莱姆多大，1..127；`carrying` 是末影人拿着的方块），`blaze`（v29），`zombified_piglin` `wither_skeleton` `magma_cube` `ghast`（v30；岩浆怪也能写 `size`），`piglin` `piglin_brute` `hoglin` `zoglin`（v31），`ender_dragon` 是末影龙，不归战斗管，死了不开门；`end_crystal` 是末影水晶（v35），`tnt` 是点着的 TNT（v21），`minecart` `chest_minecart` `hopper_minecart` `furnace_minecart` `tnt_minecart` 是矿车（v25） |
 | `mc.world.explode(x, y, z, 威力?, { fire }?)` | 炸一下，威力默认 4（TNT），最大 32；`fire: true` 炸完点火（v21） |
 | `mc.world.fall(x, y, z)` | 让这一格往下掉，什么方块都行（箱子里的东西会没）；是空的、是水、没加载返回 `false`（v22） |

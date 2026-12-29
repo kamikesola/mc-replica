@@ -32,6 +32,17 @@ resourcepacks/
 
 没有资源包时用 v1~v7 程序画的纹理和简单形状（立方体、十字、薄片），动物和怪物用程序画的贴图（v11、v11.1），游戏照常能玩。
 
+## 用原版的声音（v37）
+
+声音不在客户端 jar 里，在 `.minecraft/assets/` 里。官方启动器打开过一次 1.21.4 就有：
+
+```text
+python3 tools/vanilla/extract-sounds.py
+```
+
+拷出来的是 `assets/minecraft/sounds.json` 和 `sounds/**/*.ogg`（音乐、唱片不拷）。`.minecraft` 不在默认的地方就写在后面。
+重启 `npm run dev`。没有的声音照样用程序算的。
+
 ## 说明
 
 - 只读这个项目里有的方块用到的那些文件（第一次加载时按需读，不会把 2000 多个模型全读进来）。

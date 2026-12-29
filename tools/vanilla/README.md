@@ -281,6 +281,20 @@ python3 tools/vanilla/make-portal-fixture.py server-extract/META-INF/versions/1.
 半分钟左右。写出 `tests/fixtures/portals28.json`。造门用的地形不存在夹具里：`PortalDump.terrain` 和测试里各有一份一样的公式，按种子现算。
 找门的场景要分两步：先 `poi` 摆门，再 `near` 去找。原版登记兴趣点是排队的，同一个任务里查不到。
 
+## 声音（v37）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/{WeatherDump,FishDump,MachineDump,CircuitDump,BrewDump,MonsterDump,PortalDump,FortressDump,NetherDump,PiglinDump,BastionDump,SmithDump,EndDump,DragonDump,CityDump,SoundDump}.java
+python3 tools/vanilla/make-sound-fixture.py <服务端本体 jar> <库目录> <类目录>
+```
+
+写出 `src/sound/vanilla.json`（谁用哪种声音，只有名字和数）和 `tests/fixtures/sound37.json`（22 段路）。环境变量 `SEED` 换一批，`OUT` 写到别的文件（这时候不写 `vanilla.json`），测试用 `F37=<文件>` 读它。
+
+- jar 有签名，要先去掉（解压出来重新打包，不要 `META-INF/*.SF`、`*.RSA`），不然默认包里加不进自己的类
+- 走路：让原版的玩家、僵尸在铺好的地上走，把 `Level.playSound` 收到的都记下来
+
+`extract-sounds.py` 是另一回事：从你自己的 `.minecraft/assets` 里把声音文件拷进 `resourcepacks/vanilla/`，不进 git。
+
 ## 末地城、潜影贝、鞘翅、烟花（v36）
 
 ```bash

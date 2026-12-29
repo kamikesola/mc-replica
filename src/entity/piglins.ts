@@ -1,3 +1,4 @@
+import { sound, within } from '../sound/bus'
 import type { MoveInput } from '../control/movement'
 import { AABB, type Vec3 } from '../control/physics'
 import { ARMOR, armorSlotOf, armorStats } from '../items/armor'
@@ -206,9 +207,22 @@ export class Piglin extends PiglinKin {
   }
   protected override decide(): void {
     const b = this.brain
-    b.choose(['admire_item', 'fight', 'avoid', 'celebrate', 'idle'])
+    if (b.choose(['admire_item', 'fight', 'avoid', 'celebrate', 'idle'])) this.noise.call(this.mood) // v37：换了主意就叫一声
     this.aggressive = b.has('attack_target')
     if (!b.has('celebrate_location')) b.forget('dancing')
+  }
+  /** v37（原版 PiglinAi.getSoundForActivity） */
+  override get mood(): string {
+    const b = this.brain
+    const p = b.get('nearest_player_holding_wanted_item')
+    const of = (): string => {
+      if (b.activity === 'fight') return 'angry'
+      if (this.shaking || b.activity === 'avoid') return 'retreat'
+      if (b.activity === 'admire_item') return 'admiring_item'
+      if (b.activity === 'celebrate') return 'celebrate'
+      return p ? 'jealous' : b.has('nearest_repellent') ? 'retreat' : 'ambient'
+    }
+    return `piglin.${of()}`
   }
   protected override afterTick(world: MobWorld): void {
     super.afterTick(world)
@@ -429,6 +443,7 @@ export class Piglin extends PiglinKin {
     const a = new Arrow(this.pos.x, this.pos.y + this.body.body.eye - 0.1, this.pos.z, mobTarget(this), 2, this.name)
     const [dx, dy, dz] = [p.x - this.pos.x, p.y + (p.height ?? 1.8) / 3 - a.pos.y, p.z - this.pos.z]
     a.shoot(dx, dy + Math.sqrt(dx * dx + dz * dz) * f32(0.2), dz, 1.6, 14 - diff * 4, world.random)
+    sound('item.crossbow.shoot', this.pos, 1, 1, 'hostile')
     h.shoot(a)
   }
   /** 一边往后退一边对着他（原版 BackUpIfTooClose） */
@@ -677,6 +692,7 @@ function crossbow(): Behavior<P> {
           m.pulling = -1
           m.loaded = true
           state = 'loaded'
+          sound('item.crossbow.loading_end', m.pos, 1, 1 / within(1, 0.5) + 0.2, 'hostile')
           wait = 20 + Math.floor(t.random() * 20)
         }
       } else if (state === 'loaded') {
@@ -805,7 +821,9 @@ export class PiglinBrute extends PiglinKin {
     return 20
   }
   protected override decide(): void {
-    this.brain.choose(['fight', 'idle'])
+    const b = this.brain
+    // v37：开打的时候吼，打着打着偶尔再吼
+    if ((b.choose(['fight', 'idle']) || Math.random() < 0.0125) && b.activity === 'fight') this.noise.call('piglin_brute.angry')
     this.aggressive = this.brain.has('attack_target')
   }
   prey(world: MobWorld): Foe | undefined {

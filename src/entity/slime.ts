@@ -1,3 +1,4 @@
+import { wobble } from '../sound/bus'
 import { updateFluids, type MoveInput } from '../control/movement'
 import { AABB } from '../control/physics'
 import { attributeValue } from '../items/enchant'
@@ -93,6 +94,7 @@ export class Slime extends Monster {
     this.squish += (this.targetSquish - this.squish) * 0.5
     super.tick(world)
     const g = this.body.onGround
+    if (g && !this.wasOnGround) this.noise.at(this.noise.sized('squish'), this.noise.volume, wobble(0.2) / 0.8) // v37
     if (g !== this.wasOnGround) this.targetSquish = g ? -0.5 : 1
     this.wasOnGround = g
     this.targetSquish *= this.spring
@@ -145,6 +147,7 @@ export class Slime extends Monster {
           this.jumpDelay = this.jumpWait(r)
           if (this.angry) this.jumpDelay = Math.trunc(this.jumpDelay / 3)
           jump = true
+          this.noise.at(this.kind === 'slime' ? this.noise.sized('jump') : 'magma_cube.jump', this.noise.volume, wobble(0.2) * (this.tiny ? 1.4 : 0.8))
         } else this.speed = 0
       }
       input.forward = this.speed
@@ -171,7 +174,7 @@ export class Slime extends Monster {
     const w = (p.width ?? 0.6) / 2 + 1
     const box = new AABB(p.x - w, p.y - 0.5, p.z - w, p.x + w, p.y + (p.height ?? 1.8) + 0.5, p.z + w)
     if (!box.intersects(AABB.body(b.pos, b.body.width, b.body.height)) || !this.inReach(p) || !this.sees(world, h, p)) return
-    h.attackPlayer(this, this.sting)
+    if (h.attackPlayer(this, this.sting)) this.noise.at('slime.attack', 1, wobble(0.2))
   }
 
   /** 分裂（原版 Slime.remove）：2..4 只一半大的，摆成 2×2 */

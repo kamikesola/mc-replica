@@ -1,3 +1,4 @@
+import type { BodyNoise, Stride } from '../sound/body'
 import type { Vec3 } from '../control/physics'
 
 /**
@@ -130,6 +131,10 @@ export default class Player {
   stepHeight: number = PHYSICS.STEP_HEIGHT
   /** 固定的碰撞箱大小（测试里拿玩家的物理模拟原版的猪：宽 0.9 高 0.9 眼高 0.765） */
   fixedBody: { width: number; height: number; eye: number } | null = null
+
+  /** v37：走路、下水、摔下来的声音；没有就不出声（测试里）。stride：这一 tick 走的那一步 */
+  noise: BodyNoise | null = null
+  stride: Stride | null = null
 
   /** 走过的距离（视角摇晃用），以及摇晃幅度 bob（原版 Player.bob） */
   walkDist = 0

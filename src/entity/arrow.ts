@@ -1,3 +1,4 @@
+import { struck } from '../sound/things'
 import { AABB, type ShapeFn, type Vec3 } from '../control/physics'
 import { FLUID_KIND, FluidKind } from '../terrain/blocks'
 import { boxContains, clipBlocks, segmentBox } from './clip'
@@ -237,6 +238,7 @@ export class Arrow {
     const hurt = t.hurtByArrow(damage, this)
     if (hurt === 'missed') return
     if (hurt) {
+      struck(this.pos, this.weapon?.item === 'minecraft:crossbow') // v37
       if (this.tip && t.vitals) tipHit(t.vitals, this.tip)
       if (this.pierce <= 0) this.removed = true
       return
@@ -257,6 +259,7 @@ export class Arrow {
   /** 原版 onHitBlock：往回退 0.05 格（按速度的符号），速度清零，插进去，抖 7 tick */
   private hitBlock(x: number, y: number, z: number, state: number, world?: ArrowWorld): void {
     world?.onHitBlock?.(this, x, y, z, state)
+    struck(this.pos, this.weapon?.item === 'minecraft:crossbow')
     const v = this.velocity
     // 原版 scale(0.05F)：float 的 0.05
     const k = Math.fround(0.05)

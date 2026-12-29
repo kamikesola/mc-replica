@@ -1,5 +1,6 @@
 import { BlockType, FLUIDS, FluidKind, type FluidState, fluidBlock, NAME_BY_STATE, propOf, SOLID, STATE_COUNT } from '../blocks'
 import { isSolidBlock } from '../plants'
+import { event } from '../../sound/blocks'
 
 /**
  * 流体进不去的方块（原版 FlowingFluid.canHoldAnyFluid：isSolid 的，外加门、告示牌、梯子、甘蔗……；
@@ -137,6 +138,7 @@ export class FluidTicker {
     for (const [dx, dy, dz] of [[0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]) {
       if (this.fluidAt(x + dx, y + dy, z + dz).kind === FluidKind.water) {
         this.setAndUpdate(x, y, z, f.source ? BlockType.obsidian : BlockType.cobblestone)
+        event('lava', x, y, z)
         return true
       }
     }
@@ -328,6 +330,7 @@ export class FluidTicker {
     // 岩浆从上面流进水里：变成石头（原版 LavaFluid.spreadTo）
     if (dir === 'down' && state.kind === FluidKind.lava && this.fluidAt(x, y, z).kind === FluidKind.water) {
       this.setAndUpdate(x, y, z, BlockType.stone)
+      event('lava', x, y, z)
       return
     }
     this.setAndUpdate(x, y, z, fluidBlock(state.kind as Kind, state.amount, state.falling))

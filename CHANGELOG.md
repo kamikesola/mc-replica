@@ -2,6 +2,33 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v37 · 声音
+
+文章：[docs/articles/v37-声音.md](docs/articles/v37-声音.md) · 日志：[docs/notes/v37-notes.md](docs/notes/v37-notes.md)
+
+**新增**
+
+- 声音（`src/sound/`）：脚步、挖和放、开门开箱、红石、生物的叫声、打人、射箭、吃喝、水、火、岩浆、爆炸、打雷、下雨、洞里的怪声、末影龙
+- 分左右和远近。音量 1 传 16 格，恶魂 80 格外听得见，打雷哪里都听得见
+- 声音都是程序算出来的（`src/sound/synth/`），仓库里没有原版的声音文件
+- 想用原版的：`tools/vanilla/extract-sounds.py` 从自己的 `.minecraft` 里拷到 `resourcepacks/`，不会提交
+- 菜单里多了“声音”：总音量、六类各自的音量、字幕。存在浏览器里
+- `/playsound <声音> [x y z] [音量] [音高]`
+- mod：方块能写 `sound`；`assets/<id>/sounds.json` 加 `.ogg`；`mc.world.playSound`；`sound` 事件能改能拦
+- 和原版服务端对照：115 种方块声音，门和按钮，每种生物的声音，22 段路每一步响什么
+
+**改动**
+
+- 打人、射箭、钓鱼从 `control/index.ts` 搬到 `melee.ts`、`archery.ts`、`angler.ts`，只认“正在操作的这个人”（`me.ts`）
+- 工具用坏了，九个地方的写法收成一处
+
+**已知问题**
+
+- 声音像不像原版只能靠耳朵听，还没有调过
+- 没有背景音乐、唱片、音符盒
+- 挖方块、发射器这些的音量音高，雨声、洞里的怪声，都在客户端里，没有和原版对照过
+- 下界的群系只有底噪，没有零散的小声音
+
 ## v36 · 末地城和鞘翅
 
 文章：[docs/articles/v36-末地城和鞘翅.md](docs/articles/v36-末地城和鞘翅.md) · 日志：[docs/notes/v36-notes.md](docs/notes/v36-notes.md)

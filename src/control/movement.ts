@@ -338,6 +338,7 @@ function move(p: Player, input: MoveInput, world: MoveWorld): void {
   if (input.sneak && !p.flying && p.onGround) m = backOffFromEdge(bb, m, world.shape, p.stepHeight)
 
   const r = collide(bb, m, world.shape, p.stepHeight, p.onGround)
+  const before = { ...p.velocity }
   p.pos.x += r.x
   p.pos.y += r.y
   p.pos.z += r.z
@@ -366,6 +367,7 @@ function move(p: Player, input: MoveInput, world: MoveWorld): void {
     else if (p.velocity.y < 0) p.velocity.y = -p.velocity.y * Math.fround(bounce) // 原版 0.66F 是 float
   }
   p.walkDist += Math.hypot(r.x, r.z) * 0.6
+  if (p.noise) p.stride = { moved: r, before, after: { ...p.velocity } } // v37：脚步声等看完有没有掉进水里再响（player/living.ts）
   // v24：灵魂沙、蜂蜜块上走得慢（飞着不算）
   if (!p.flying) {
     const k = speedFactor(blockAt(p, world), world.block(...onPos(p, world, BELOW)))
@@ -386,27 +388,36 @@ export const onPosLegacy = (p: Player, world: MoveWorld): [number, number, numbe
 const BELOW = f32(0.500001)
 const blockAt = (p: Player, world: MoveWorld) => world.block(Math.floor(p.pos.x), Math.floor(p.pos.y), Math.floor(p.pos.z))
 
-/** 原版 Entity.getOnPos(below)：上面说的 0.2 换成 below；0.500001 是“影响怎么走”的那一格（滑不滑、快慢、跳多高） */
-function onPos(p: Player, world: MoveWorld, below: number): [number, number, number] {
+/**
+ * 被哪一格撑着（原版 checkSupportingBlock）；不在地上是 null。
+ * back：这一 tick 水平走了多少。贴着边走下去的那一 tick，脚已经离开了，可是还算在地上：退回去再找一次（v37，脚步声要它）
+ */
+export function supportOf(p: Player, world: MoveWorld, back?: Vec3): [number, number, number] | null {
+  if (!p.onGround) return null
   const b = p.body
   const box = AABB.body(p.pos, b.width, b.height)
-  const feet = new AABB(box.minX, box.minY - 1e-6, box.minZ, box.maxX, box.minY, box.maxZ)
+  const feet = new AABB(box.minX, box.minY - 1e-6, box.minZ, box.maxX, box.minY, box.maxZ).move(-(back?.x ?? 0), 0, -(back?.z ?? 0))
   let best: [number, number, number] | null = null
   let bestD = Infinity
-  // 原版只在落地时找支撑方块；距离一样时取坐标小的（BlockPos.compareTo：先比 y，再 z，再 x），所以按 y、z、x 的顺序找
-  if (p.onGround)
-    for (let y = Math.floor(feet.minY - 1e-7) - 1; y <= Math.floor(feet.maxY + 1e-7); y++)
-      for (let z = Math.floor(feet.minZ - 1e-7); z <= Math.floor(feet.maxZ + 1e-7); z++)
-        for (let x = Math.floor(feet.minX - 1e-7); x <= Math.floor(feet.maxX + 1e-7); x++) {
-          if (!world.shape(x, y, z).some((s) => s.move(x, y, z).intersects(feet))) continue
-          const d = (x + 0.5 - p.pos.x) ** 2 + (y + 0.5 - p.pos.y) ** 2 + (z + 0.5 - p.pos.z) ** 2
-          if (d < bestD) {
-            bestD = d
-            best = [x, y, z]
-          }
+  // 距离一样时取坐标小的（BlockPos.compareTo：先比 y，再 z，再 x），所以按 y、z、x 的顺序找
+  for (let y = Math.floor(feet.minY - 1e-7) - 1; y <= Math.floor(feet.maxY + 1e-7); y++)
+    for (let z = Math.floor(feet.minZ - 1e-7); z <= Math.floor(feet.maxZ + 1e-7); z++)
+      for (let x = Math.floor(feet.minX - 1e-7); x <= Math.floor(feet.maxX + 1e-7); x++) {
+        if (!world.shape(x, y, z).some((s) => s.move(x, y, z).intersects(feet))) continue
+        const d = (x + 0.5 - p.pos.x) ** 2 + (y + 0.5 - p.pos.y) ** 2 + (z + 0.5 - p.pos.z) ** 2
+        if (d < bestD) {
+          bestD = d
+          best = [x, y, z]
         }
+      }
+  return best
+}
+
+/** 原版 Entity.getOnPos(below)：上面说的 0.2 换成 below；0.500001 是“影响怎么走”的那一格（滑不滑、快慢、跳多高） */
+export function onPos(p: Player, world: MoveWorld, below: number, best = supportOf(p, world)): [number, number, number] {
   const y = Math.floor(p.pos.y - below)
   if (!best) return [Math.floor(p.pos.x), y, Math.floor(p.pos.z)]
+  if (below <= f32(1e-5)) return best
   const name = NAME_BY_BLOCK[BLOCK_OF[world.block(...best)]]
   if (below <= 0.5 && /(_fence|_wall|_fence_gate)$/.test(name)) return best
   return [best[0], y, best[2]]

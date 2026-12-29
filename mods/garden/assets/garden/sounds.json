@@ -1,0 +1,8 @@
+{
+  "wand.heal": {
+    "sounds": [
+      { "name": "block.amethyst_cluster.hit", "type": "event", "pitch": 1.4 },
+      { "name": "entity.experience_orb.pickup", "type": "event", "pitch": 0.8 }
+    ]
+  }
+}

@@ -1,3 +1,4 @@
+import { sound } from '../sound/bus'
 import type { ThrownTarget } from '../entity/thrown'
 import { boost, flightOf, lifetime, Rocket } from '../entity/rocket'
 import type { ItemStack } from '../items/items'
@@ -89,6 +90,7 @@ export class Flight {
   /** 用手上的烟花：正在滑翔就推自己一把；用掉了返回 true */
   ride(f: Flyer, st: ItemStack, random: () => number = Math.random): boolean {
     if (!f.body.gliding) return false
+    sound('entity.firework_rocket.launch', f.body.pos, 3, 1, 'ambient')
     this.boosts.push({ flyer: f, left: lifetime(flightOf(st), (n) => Math.floor(random() * n)), age: 0 })
     return true
   }
@@ -97,6 +99,7 @@ export class Flight {
   launch(at: Vec3, st: ItemStack, random: () => number = Math.random, aimed: Vec3 | null = null): Rocket {
     const r = new Rocket({ ...at }, lifetime(flightOf(st), (n) => Math.floor(random() * n)), aimed, random)
     this.rockets.push(r)
+    sound('entity.firework_rocket.launch', at, 3, 1, 'ambient') // v37
     return r
   }
 

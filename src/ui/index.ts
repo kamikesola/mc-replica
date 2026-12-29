@@ -1,3 +1,6 @@
+import { event } from '../sound/blocks'
+import { soundAt, within, type Source } from '../sound/bus'
+import type { SoundEngine } from '../sound/engine'
 import type { Clouds } from '../sky/clouds'
 import type { WeatherKind } from '../weather/cycle'
 import type Control from '../control'
@@ -485,17 +488,22 @@ export default class UI {
         level: () => c.xp.level,
         spendLevels: (n) => c.xp.addLevels(-n),
         seed: () => c.enchantSeed,
-        newSeed: () => void (c.enchantSeed = (Math.random() * 4294967296) | 0),
+        newSeed: () => {
+          c.enchantSeed = (Math.random() * 4294967296) | 0
+          soundAt('block.enchantment_table.use', x, y, z, 1, within(0.9, 0.1)) // v37
+        },
         bookshelves: () => countBookshelves(at, x, y, z),
         anvilUsed: () => {
-          if (c.mode === 'creative' || Math.random() >= 0.12) return
+          if (c.mode === 'creative' || Math.random() >= 0.12) return event('anvil.use', x, y, z)
           const s = t.getBlock(x, y, z)
           if (s === null) return
           const next = wornAnvil(NAME_BY_BLOCK[BLOCK_OF[s]])
           const to = next && parseState(next)
+          event(to ? 'anvil.use' : 'anvil.destroy', x, y, z)
           t.updateBlock(x, y, z, to ? withState(to, { facing: String(propOf(s, 'facing')) }) : 0)
         },
         dropXp: (n) => c.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, n),
+        ground: () => event('grind', x, y, z),
         smithed: (used, result) => c.smithed(x, y, z, used, result)
       },
       new LegacyRandomSource(0n)
@@ -503,6 +511,20 @@ export default class UI {
     this.openInventory(2, { enchanting_table: '附魔', anvil: '铁砧：修理和命名', grindstone: '砂轮：修理和去除附魔', smithing_table: '锻造台：升级和纹饰' }[kind])
     this.syncAnvilName()
   }
+
+  /** v37：音量的滑块、字幕 */
+  sounds(e: SoundEngine): void {
+    this.engine = e
+    for (const el of document.querySelectorAll<HTMLInputElement>('[data-volume]')) {
+      const k = el.dataset.volume as Source | 'master'
+      el.value = String(Math.round((k === 'master' ? e.volumes.master : e.volumes.by[k]) * 100))
+      el.addEventListener('input', () => e.setVolume(k, Number(el.value) / 100))
+    }
+    const subs = $<HTMLInputElement>('subtitlesOn')
+    subs.checked = e.subtitles
+    subs.addEventListener('change', () => e.setSubtitles(subs.checked))
+  }
+  engine: SoundEngine | null = null
 
   /** 左边换了东西：名字框里填它现在的名字 */
   private syncAnvilName() {

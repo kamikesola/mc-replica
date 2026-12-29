@@ -71,6 +71,8 @@ export interface ModBlockDef {
   push?: PushKind
   /** v24：像粘液块（slime）或蜂蜜块（honey）那样，被活塞推拉时带着旁边的方块一起走；两种之间不粘 */
   sticky?: 'slime' | 'honey'
+  /** v37：踩、挖、放是什么声音：原版 SoundType 的名字（stone、wood、glass、metal、amethyst_block……）。默认：cross 的像草，falling 的像沙子，别的像石头 */
+  sound?: string
   /** 自动注册同名的方块物品（默认 true）；能写最大堆叠数 */
   item?: boolean | { maxStack?: number }
 }

@@ -1,3 +1,4 @@
+import { sound } from '../sound/bus'
 import { rayBox } from '../entity'
 import type { ArrowTarget } from '../entity/arrow'
 import { ItemFrame, type FrameSave } from '../entity/itemFrame'
@@ -87,6 +88,7 @@ export class Frames {
     const f = new ItemFrame(t.x + t.nx, t.y + t.ny, t.z + t.nz, dirOf(t.nx, t.ny, t.nz), glow)
     if (this.holds(f) !== true || !this.ask(f, 'place', null, true)) return false
     this.list.push(f)
+    this.say(f, 'place')
     return true
   }
 
@@ -95,13 +97,18 @@ export class Frames {
     if (f.item) {
       if (!this.ask(f, 'rotate', f.item, true)) return 0
       f.turn = (f.turn + 1) % 8
+      this.say(f, 'rotate_item')
       return 0
     }
     if (!held) return null
     if (!this.ask(f, 'insert', held, true)) return 0
     f.item = withCount(held, 1)
     f.turn = 0
+    this.say(f, 'add_item')
     return 1
+  }
+  private say(f: ItemFrame, what: string): void {
+    sound(`entity.${f.glow ? 'glow_' : ''}item_frame.${what}`, f.pos, 1, 1, 'neutral') // v37
   }
 
   /** 打一下：先把里面的打出来，空的再打就下来了。keep：创造模式不掉东西 */
@@ -110,6 +117,7 @@ export class Frames {
     if (f.item && !o.blast) {
       if (!o.keep) this.h.drop(f.pos, f.item)
       f.item = null
+      this.say(f, 'remove_item')
       return
     }
     this.breakOff(f, !o.keep)
@@ -117,6 +125,7 @@ export class Frames {
   }
   private breakOff(f: ItemFrame, drops: boolean): void {
     f.removed = true
+    this.say(f, 'break')
     if (!drops) return
     this.h.drop(f.pos, { item: f.glow ? 'minecraft:glow_item_frame' : 'minecraft:item_frame', count: 1 })
     if (f.item) this.h.drop(f.pos, f.item)

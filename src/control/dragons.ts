@@ -1,3 +1,5 @@
+import { sound, wobble } from '../sound/bus'
+import { DragonNoise } from '../sound/dragon'
 import { lineOfSight } from '../entity/clip'
 import { Crystal, CRYSTAL_SIZE, type CrystalSave } from '../entity/dragon/crystal'
 import { Dragon, DRAGON_SIZE, type DragonPart, type DragonSave, type DragonWorld, type Touched } from '../entity/dragon/dragon'
@@ -131,6 +133,7 @@ export class Dragons {
     const w = this.dragonWorld()
     for (const d of this.list) {
       if (d === this.fight?.dragon && !(this.fight.near && this.ready())) continue
+      this.noiseOf(d).tick() // v37
       d.tick({ ...w, fighting: () => d === this.fight?.dragon, crystals: () => (d === this.fight?.dragon ? this.fight.alive : 0) })
       if (d.dead && Math.random() < 0.6) this.h.boom(d.pos.x + (Math.random() - 0.5) * 8, d.pos.y + 2 + (Math.random() - 0.5) * 4, d.pos.z + (Math.random() - 0.5) * 8, d.deathTime >= 180 ? 4 : 1)
       if (d.phase.name === 'landing' || (d.phase.name === 'flaming' && (d.phase as { time?: number }).time! < 10)) this.breathFx(d)
@@ -145,6 +148,13 @@ export class Dragons {
     }
     for (const t of this.h.entities.thrown) if (t.kind === 'dragon_fireball') for (let i = 0; i < 4; i++) this.onBreath?.(t.pos.x + Math.random() - 0.5, t.pos.y + Math.random(), t.pos.z + Math.random() - 0.5, 0, 0.02, 0)
     if (this.crystals.some((c) => c.removed)) this.crystalsIn.set(this.dim, this.crystals.filter((c) => !c.removed))
+  }
+
+  private readonly noises = new WeakMap<Dragon, DragonNoise>()
+  private noiseOf(d: Dragon): DragonNoise {
+    let n = this.noises.get(d)
+    if (!n) this.noises.set(d, (n = new DragonNoise(d)))
+    return n
   }
 
   /** 从嘴里往下喷的紫烟 */
@@ -207,6 +217,7 @@ export class Dragons {
         const b = new ThrownItem('dragon_fireball', from.x, from.y, from.z, null)
         b.velocity = { x: dir.x * 0.1, y: dir.y * 0.1, z: dir.z * 0.1 }
         h.entities.thrown.push(b)
+        sound('entity.ender_dragon.shoot', from, 10, wobble(0.2), 'hostile')
       },
       breathe: (at) => {
         const c = new EffectCloud({ ...at }, [['instant_damage', 0, 1]], BREATH, 20, 200, 0, 0)

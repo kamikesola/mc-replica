@@ -1,3 +1,5 @@
+import { event } from '../../sound/blocks'
+import { revival } from '../../sound/dragon'
 import { AABB, type Vec3 } from '../../control/physics'
 import { BlockType, parseState } from '../../terrain/blocks'
 import { podium, podiumSpot } from '../../terrain/endPortal'
@@ -223,6 +225,7 @@ export class DragonFight {
     const at = gatewayAt(n)
     for (const [x, y, z, s] of gatewayCells(...at)) w.set(x, y, z, s)
     this.gates.push({ at, exit: null })
+    event('gateway', ...at) // v37
     return at
   }
 
@@ -278,6 +281,7 @@ export class DragonFight {
   }
 
   private advance(w: FightWorld, t: number): void {
+    revival(this.step!, t) // v37
     const four = this.four ?? []
     const aim = (to: Vec3 | null) => four.forEach((c) => (c.beam = to && { ...to }))
     if (this.step === 'start') {

@@ -1,3 +1,6 @@
+import { wobble } from '../sound/bus'
+import { broke } from '../sound/blocks'
+import { idleCall, MobNoise } from '../sound/mobs'
 import Player from '../player'
 import type { Minecart } from './cart'
 import { attributeValue } from '../items/enchant'
@@ -262,6 +265,9 @@ export class Mob {
   /** v31：要变成别的了（EntityManager 换） */
   becoming: MobKind | null = null
 
+  /** v37：嗓子和脚步 */
+  readonly noise: MobNoise
+
   protected goal: Goal | string = null
   protected goalTicks = 0
   protected path: PathNode[] | null = null
@@ -298,6 +304,13 @@ export class Mob {
     // v18：受伤就没心情了（原版 Animal.actuallyHurt → resetLove）
     this.vitals.onHurt = () => (this.love = 0)
     if (kind === 'chicken') this.eggTime = 6000 + Math.floor(Math.random() * 6000)
+    this.noise = this.body.noise = new MobNoise(this)
+    this.vitals.onCry = (_type, died) => this.noise.cry(died)
+  }
+
+  /** v37：平常怎么叫：看心情（末影人、猪灵……）；null 不出声 */
+  get mood(): string | null {
+    return idleCall(this.kind)
   }
 
   /** v20：被雷劈了（原版 Entity.thunderHit）：点着（已经着火的多烧 1 tick）、5 点伤害；苦力怕变成闪电苦力怕 */
@@ -374,6 +387,7 @@ export class Mob {
     if (this.hurtByPlayer >= 0 && ++this.hurtByPlayer > 100) this.hurtByPlayer = -1
     if (this.hurtByMob >= 0 && ++this.hurtByMob > 100) this.hurtByMob = -1
 
+    this.noise.tick()
     const input: MoveInput = { forward: 0, left: 0, jump: false, sneak: false, sprint: false, yaw: 0 }
     b.mobSpeed = 0
     this.beforeAi(world)
@@ -391,6 +405,7 @@ export class Mob {
       if (!b.onGround && b.velocity.y < 0) b.velocity.y *= 0.6
       this.flap += this.flapSpeed * 2
       if (!v.dead && !this.isBaby && --this.eggTime <= 0) {
+        this.noise.at('chicken.egg', 1, wobble(0.2))
         world.drop('minecraft:egg', b.pos.x, b.pos.y, b.pos.z)
         this.eggTime = 6000 + Math.floor(world.random() * 6000)
       }
@@ -553,7 +568,11 @@ export class Mob {
     const x = Math.floor(p.x)
     const y = Math.floor(p.y)
     const z = Math.floor(p.z)
-    const set = world.griefing === false ? () => {} : world.setBlock // 不让改方块的时候，毛照样长
+    const set = (x: number, y: number, z: number, s: number) => {
+      if (world.griefing === false) return // 不让改方块的时候，毛照样长
+      broke(x, y, z, world.block(x, y, z)) // v37
+      world.setBlock(x, y, z, s)
+    }
     if (NAME_BY_BLOCK[BLOCK_OF[world.block(x, y, z)]] === 'minecraft:short_grass') set(x, y, z, 0)
     else if (NAME_BY_BLOCK[BLOCK_OF[world.block(x, y - 1, z)]] === 'minecraft:grass_block') set(x, y - 1, z, world.grass.dirt)
     else return

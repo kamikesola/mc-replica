@@ -201,6 +201,10 @@ export class Vitals {
   onHurt: ((type: string, amount: number) => void) | null = null
   /** v13：受伤之前（过了免疫、和平模式 0 伤害、抗火这几关以后，原版在这里 stopSleeping）。Control 用它把玩家叫醒 */
   beforeHurt: (() => void) | null = null
+  /** v37：喊疼、死的那一声：无敌时间里又挨了更重的一下不喊（原版 hurtServer 的 v7） */
+  onCry: ((type: string, died: boolean) => void) | null = null
+  /** v37：摔下来要掉血了（在掉血之前） */
+  onLanded: ((damage: number) => void) | null = null
 
   get maxHealth(): number {
     const e = this.effects.get('health_boost')
@@ -268,11 +272,13 @@ export class Vitals {
     if (damageHas(type, 'is_fire') && (this.fireImmune || this.effects.has('fire_resistance'))) return false
     this.beforeHurt?.()
     amount = f32(Math.max(amount, 0))
+    let fresh = false
     if (this.invulnerableTime > 10 && !damageHas(type, 'bypasses_cooldown')) {
       if (amount <= this.lastHurt) return false
       this.actuallyHurt(type, f32(amount - this.lastHurt))
       this.lastHurt = amount
     } else {
+      fresh = true
       this.lastHurt = amount
       this.invulnerableTime = 20
       this.actuallyHurt(type, amount)
@@ -282,6 +288,7 @@ export class Vitals {
     this.lastAttacker = by ?? null
     this.onHurt?.(type, amount)
     if (this.health <= 0) this.dead = true
+    if (fresh) this.onCry?.(type, this.dead)
     return true
   }
 
@@ -336,7 +343,9 @@ export class Vitals {
     if ((this.isPlayer && this.creative) || this.fallDamageImmune) return
     const safe = 3 + (this.effects.get('jump_boost')?.amplifier ?? -1) + 1
     const i = Math.ceil(f32(f32(distance - safe) * multiplier))
-    if (i > 0) this.hurt(type, i)
+    if (i <= 0) return
+    this.onLanded?.(i)
+    this.hurt(type, i)
   }
 
   // ---------------------------------------------------------------- 着火

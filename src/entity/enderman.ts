@@ -204,10 +204,24 @@ export class Enderman extends Monster {
   }
 
   private target(): void {
-    if (!this.hasTarget) this.targetSince = this.ticks
+    if (!this.hasTarget) {
+      this.targetSince = this.ticks
+      this.glare()
+    }
     this.hasTarget = true
     this.unseen = 0
     if (this.anger <= 0) this.anger = 400 + Math.floor((this.world?.random() ?? 0.5) * 381)
+  }
+
+  /** v37：被盯翻脸了那一声（原版 playStareSound，20 秒里最多一次） */
+  private glare(): void {
+    if (!this.stared || this.ticks < this.glared + 400) return
+    this.glared = this.ticks
+    this.noise.at('enderman.stare', 2.5)
+  }
+  private glared = -400
+  override get mood(): string {
+    return `enderman.${this.hasTarget ? 'scream' : 'ambient'}`
   }
 
   private forget(): void {
@@ -276,8 +290,10 @@ export class Enderman extends Monster {
     if (!at) return false
     const from = { ...b.pos }
     if (h?.teleport?.(this, from, at) === false) return false
+    this.noise.at('enderman.teleport', 1) // v37：两头都响
     b.pos = at
     b.prevPos = { ...at }
+    this.noise.at('enderman.teleport', 1)
     this.path = null
     return true
   }

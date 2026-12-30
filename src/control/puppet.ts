@@ -16,6 +16,8 @@ export interface Brain {
   think(p: Person): void
   /** v43：拿主意的在线的另一头（net/door.ts）：来做客的，存档的时候和主人家的人分开记 */
   readonly remote?: boolean
+  /** v46：来做客的，一个来回多少毫秒 */
+  readonly ping?: number
 }
 
 /**

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { Door } from '../src/net/door'
 import { looksOf, type Thing } from '../src/net/looks'
 import type { Link } from '../src/net/messages'
-import { Mirror } from '../src/net/mirror'
+import { MINE, Mirror } from '../src/net/mirror'
 import type { Shadow } from '../src/net/watch'
 import { open, type World } from './realm'
 
@@ -70,7 +70,8 @@ export async function visit(o: { mode?: 'survival' | 'creative'; name?: string; 
 
 /** 主人那边看得见的每一样，在客人这边都有一样的一个，每个字段都一样 */
 export function alike(v: Awaited<ReturnType<typeof visit>>): number {
-  while (v.b.realm.tick()); // 客人那边攒着的都走完
+  v.mirror.listen(0) // 客人那边攒着的都走完
+  v.mirror.ahead.before() // 自己先走的那几步不算，看主人说的装得对不对
   const known = (v.door as unknown as { watch: { known: Map<object, { id: number; thing: Thing; last: unknown[] }> } }).watch.known
   const shadow = (v.mirror as unknown as { shadow: Shadow }).shadow
   const ids = new Map([...known.values()].map((k) => [shadow.of(k.id), k.id]))
@@ -78,7 +79,7 @@ export function alike(v: Awaited<ReturnType<typeof visit>>): number {
     const o = shadow.of(k.id)
     assert.ok(o, `客人那边没有 ${k.thing}`)
     looksOf(k.thing).forEach((f, i) => {
-      if (o === v.me && ['slot', 'held', 'sneaking', 'name'].includes(f.name)) return
+      if (o === v.me && MINE.test(f.name)) return
       const got = f.ref ? (ids.get(f.get(o) as object) ?? 0) : f.get(o)
       assert.deepEqual(got ?? null, k.last[i] ?? null, `${k.thing} 的 ${f.name}`)
     })
@@ -91,5 +92,6 @@ export function alike(v: Awaited<ReturnType<typeof visit>>): number {
   // 主人这一刻说完以后又掉下来的（战利品表要等一等才读好）不算
   const count = (...things: string[]) => [...known.values()].filter((k) => things.includes(k.thing.split(':')[0])).length
   assert.deepEqual(lists(v.b.realm), [count('person'), count('drop'), count('mob'), count('arrow', 'trident'), count('orb'), count('thrown', 'bullet'), count('eye'), count('tnt'), count('falling'), count('cloud'), count('cart'), count('boat'), count('rocket'), count('frame')])
+  v.mirror.ahead.after(0)
   return known.size
 }

@@ -385,19 +385,29 @@ export class Realm {
     f()
     this.aside = false
   }
-  /** v43：在别人家做客（net/mirror.ts）：这边的世界不自己动，等那边说。返回 false 是还没等到下一刻 */
-  visit: { tick(): boolean } | null = null
+  /** v46：正在做谁的事：这时候响的声音是他弄出来的 */
+  acting: Person | null = null
+  private by(p: Person, f: () => void): void {
+    this.acting = p
+    f()
+    this.acting = null
+  }
+  /**
+   * v43：在别人家做客（net/mirror.ts）：这边的世界不自己动，等那边说。返回 false 是还没开始。
+   * v46：late 是这一刻主人的话还没到，别的东西先停着；shift 是自己和主人说的差了一点，画面慢慢挪过去
+   */
+  visit: { tick(): boolean; readonly late?: boolean; shift?(t: number): Vec3 } | null = null
   /** v43：一个 tick 全做完了（net/door.ts 告诉来做客的人） */
   onBeat: (() => void) | null = null
 
   /** 一个 tick。顺序和原来只有一个人的时候一模一样：人先动，世界再动，人再动手 */
   tick(): boolean {
     if (this.visit) return this.visit.tick()
-    for (const p of this.people) p.brain?.think(p)
+    for (const p of this.people) this.by(p, () => p.brain?.think(p))
     this.wakeAll()
     for (const p of this.people) p.bed.tick()
     this.crossing.tick()
-    for (const p of this.people) p.move()
+    for (const p of this.people) p.resting ? p.rest() : this.by(p, () => p.move())
     this.dragons.tick() // v35
     this.bosses.tick() // v41
     this.entities.tick()
@@ -410,13 +420,13 @@ export class Realm {
     this.terrain.tick()
     // v16：mod 脚本的 tick 事件、随机刻
     this.scripts?.tick()
-    for (const p of this.people) p.act()
+    for (const p of this.people) p.resting || this.by(p, () => p.act())
     for (const t of this.entities.tnts) this.fx.onPuff?.(t.pos.x, t.pos.y + 1, t.pos.z, 'smoke')
     this.asideOf(() => this.fx.tick())
     for (const p of this.people) p.gather()
     this.tickDrops()
     this.onTick?.() // v37
-    for (const p of this.people) p.settle()
+    for (const p of this.people) p.resting || p.settle()
     for (const p of this.people) p.desk.tick() // v45
     // v42：刚加入的、死了又回来的：等脚下的区块好了站出来
     if (this.everyone.length > 1) for (const p of this.everyone) if (p !== this.leader && !(this.vacant && p === this.home) && !p.spawned && p.dimension === this.terrain.dimension) p.spawned = p.trySpawn()

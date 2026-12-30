@@ -77,6 +77,8 @@ const THINGS = {
   self: `inventory.slots cursor desk.page desk.cells desk.dials bed.sleepCounter+ attackTicker+ eye prevEye<eye work.mining portal.inside cooldowns
     vitals.health vitals.baseHealth vitals.absorption vitals.air vitals.maxAir vitals.tickCount+ vitals.armor vitals.toughness vitals.difficulty vitals.fullEffects
     vitals.food.foodLevel vitals.food.saturation xp.level xp.progress xp.total xp.score
+    player.horizontalCollision player.minorHorizontalCollision player.verticalCollision player.noJumpDelay player.jumpHeld player.glideTicks+ player.stuck player.climbing player.afloat player.ledge player.adrift
+    player.waterHeight player.lavaHeight player.sneakMultiplier player.waterEfficiency player.jumpBoost player.levitation player.slowFalling player.dolphinsGrace player.stepHeight
     player.onGround player.flying player.sprinting player.gliding player.walkDist player.prevWalkDist<player.walkDist player.bob player.prevBob<player.bob
     player.underWater player.underLava player.eyeInWater player.speedFactor player.fixedBody`,
   /** 整个世界的事 */

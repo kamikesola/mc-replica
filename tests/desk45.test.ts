@@ -7,7 +7,6 @@ import { savePeople, saveAbsent } from '../src/control/puppet'
 import { Boat } from '../src/entity/boat'
 import type { Horse } from '../src/entity/horse'
 import { newBeacon } from '../src/beacon/beacon'
-import { encode } from '../src/net/codec'
 import { Door } from '../src/net/door'
 import { readPress } from '../src/net/messages'
 import { EMERALD } from '../src/village/trades'
@@ -52,14 +51,13 @@ async function guest(o: { mode?: 'survival' | 'creative' } = {}): Promise<Hand &
     v, w: v.a, p, seen: v.me, desk: v.me.desk,
     press: async (x: Press) => {
       v.me.desk.press(x)
-      v.line.pass()
-      await v.go(1)
-      while (v.b.realm.tick());
+      await v.go(2)
+      v.mirror.listen(0)
     },
     click: (at: Place, i: number, how?: { right?: boolean; shift?: boolean }) => h.press({ do: 'click', at, i, ...how }),
     wait: async (n = 1) => {
       await v.go(n)
-      while (v.b.realm.tick());
+      v.mirror.listen(0)
     }
   }
   return h
@@ -498,7 +496,7 @@ test('两个人开着同一个箱子：一个拿走，另一个马上看见；�
       for (const v of [x, y]) v.line.pass()
       await null
       await null
-      for (const v of [x, y]) while (v.b.realm.tick());
+      for (const v of [x, y]) v.b.realm.tick()
       for (const v of [x, y]) v.line.pass()
     }
   }
@@ -508,7 +506,7 @@ test('两个人开着同一个箱子：一个拿走，另一个马上看见；�
     v.his().aim.target = { x: 1, y: 0, z: 1, nx: 0, ny: 1, nz: 0, distance: 1 } as never
     v.his().work.placeBlock()
   }
-  await go(2)
+  await go(6)
   assert.equal(names([x.me.desk.cells[5], y.me.desk.cells[5]]), 'diamond*9,diamond*9')
   assert.notEqual(x.me.desk.page!.id, y.me.desk.page!.id)
   for (const v of [x, y]) v.me.desk.press({ do: 'click', at: 'menu', i: 5 })
@@ -546,7 +544,7 @@ test('捣乱的消息：不认识的当没说，格子编号乱写、没翻开�
   assert.equal(readPress({ do: 'rename', name: 5 }), null)
   assert.deepEqual(readPress({ do: 'click', at: 'bag', i: 1.5, right: 'yes' }), { do: 'click', at: 'bag', i: -1, right: false, shift: false })
   const h = await guest()
-  const send = (press: unknown, id: unknown = h.p.desk.page?.id ?? 0) => h.v.line.guest.send(encode({ t: 'press', id, press }))
+  const send = (press: unknown, id: unknown = h.p.desk.page?.id ?? 0) => (h.v.mirror.ahead as unknown as { presses: unknown[] }).presses.push({ id, press })
   h.p.inventory.slots[0] = it('stone', 7)
   const before = JSON.stringify(h.p.inventory.toJSON())
   const nasty = () => {
@@ -580,7 +578,7 @@ test('捣乱的消息：不认识的当没说，格子编号乱写、没翻开�
   await h.press({ do: 'open' })
   for (let i = 0; i < 300; i++) send({ do: 'click', at: 'bag', i: 0 })
   await h.wait(1)
-  assert.ok((h.p.brain as unknown as { presses: unknown[] }).presses.length <= 32)
+  assert.equal(h.v.ended(), '')
   await h.wait(3)
   // 死了
   h.p.vitals.hurt('fall', 100)

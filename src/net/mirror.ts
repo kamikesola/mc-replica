@@ -24,10 +24,12 @@ import { Trident } from '../entity/trident'
 import type { MobKind } from '../entity/types'
 import { ItemEntity } from '../items/entities'
 import { ears } from '../sound/bus'
+import type { Vec3 } from '../control/physics'
 import type { WorldInfo } from '../terrain/worker/protocol'
+import { Ahead } from './ahead'
 import { decode, encode } from './codec'
 import type { Thing } from './looks'
-import { type Beat, type FromGuest, type FromHost, KEYS, type Link, sameness, type Tap, TAPS, type Welcome } from './messages'
+import { type Beat, Cushion, type FromGuest, type FromHost, type Link, sameness, type Welcome } from './messages'
 import { Shadow } from './watch'
 
 /** 攒着的多过这么多就快走几刻追上去 */
@@ -36,14 +38,14 @@ const BEHIND = 3
 /** 除了生物和人，每一类东西是哪个类。不走构造函数：它的字段全是主人说的 */
 const CLASSES: Partial<Record<Thing, { prototype: object }>> = {
   drop: ItemEntity, orb: ExperienceOrb, tnt: PrimedTnt, falling: FallingBlock, arrow: Arrow, trident: Trident, thrown: ThrownItem, bullet: ShulkerBullet,
-  cloud: EffectCloud, eye: EnderEye, cart: Minecart, boat: Boat, rocket: Rocket, frame: ItemFrame, crystal: Crystal, hook: FishingHook
+  cloud: EffectCloud, eye: EnderEye, cart: Minecart, boat: Boat, rocket: Rocket, crystal: Crystal, hook: FishingHook
 }
 
 /** 多久没有一点声音就当断了（毫秒）；主人没话说的时候每 3 秒也会说一声还在 */
 const QUIET = 20000
 
-/** 自己的这几样听自己的，不等主人说：手上是第几格马上就换，等一圈回来就慢了 */
-const MINE = new Set(['slot', 'held', 'sneaking', 'name'])
+/** 自己的这几样听自己的，不等主人说：手上是第几格马上就换，等一圈回来就慢了；v46：正在用什么、挖到哪、自己的样子 */
+export const MINE = /^(slot|held|sneaking|name|hands\.using|work\.mining|attackTicker|figure\..+)$/
 
 /**
  * 在别人家做客（v43，客人这边）：realm 里的东西不自己动，主人说什么样就什么样；键盘鼠标说给主人听。
@@ -56,7 +58,11 @@ export class Mirror {
   private own: Shadow | null = null
   /** 收到了还没走的 */
   private queue: Beat[] = []
-  private taps: Tap[] = []
+  /** 自己先走一步（v46） */
+  readonly ahead: Ahead
+  /** 这一刻没等到主人的话：别的东西先停着 */
+  late = false
+  private readonly cushion = new Cushion()
   private readonly asking = new Map<string, () => void>()
   private asked: number[] = []
   private dropped: number[] = []
@@ -91,20 +97,10 @@ export class Mirror {
     const me = realm.leader
     Object.defineProperties(me, { id: { value: name }, name: { value: name } })
     me.spawned = false
-    // 点一下就完的事都说给主人听，自己不算
-    const tap = (t: Tap) => () => void this.taps.push(t)
-    me.leftClick = tap('left')
-    me.rightTap = tap('right')
-    me.toggleFly = tap('fly')
-    me.pickBlock = tap('pick')
-    me.respawn = tap('respawn')
-    me.dropHeld = (all = false) => void this.taps.push(all ? 'dropAll' : 'drop')
-    me.hands.swap = tap('swap')
-    me.desk.shown = { page: null, cells: [], dials: [] }
-    me.desk.press = (press, id = me.desk.page?.id ?? 0) => this.shadow && !this.ended && this.say({ t: 'press', id, press })
-    me.bed.wakeUp = tap('wake')
+    this.ahead = new Ahead(me, (o) => this.shadow?.idOf(o) ?? 0)
     me.trySpawn = () => {
-      this.tick()
+      // 还没站出来的时候每一帧都会来问，不用每一帧都说
+      if (this.queue.length || Date.now() - this.spoke >= 50) this.tick()
       return me.spawned
     }
     realm.terrain.onUnload = (cx, cz) => void this.dropped.push(cx, cz)
@@ -135,7 +131,7 @@ export class Mirror {
   private end(why: string): void {
     if (this.ended) return
     this.ended = true
-    this.realm.visit = { tick: () => false }
+    this.realm.visit = { tick: () => false, late: true }
     this.onEnd?.(why)
   }
 
@@ -185,10 +181,9 @@ export class Mirror {
     realm.dragons.shown = { list: [], crystals: [], bar: null }
     realm.everyone.splice(0, realm.everyone.length, realm.leader)
     realm.leader.spawned = false
-    realm.leader.cursor = null
-    realm.leader.desk.shown = { page: null, cells: [], dials: [] }
+    this.ahead.reset()
     await this.onOpen?.(w.seed, w.settings)
-    const h = { make: this.make, filled: this.filled, gone: this.gone, mine: (o: object, name: string) => o === realm.leader && MINE.has(name) }
+    const h = { make: this.make, filled: this.filled, gone: this.gone, mine: (o: object, name: string) => o === realm.leader && MINE.test(name) }
     this.shadow = new Shadow(h)
     this.own = new Shadow({ ...h, make: () => realm.leader })
     this.shadow.apply({ born: w.everything.born, changed: [], gone: [] }, true)
@@ -218,6 +213,12 @@ export class Mirror {
       const d = new Dragon(value('pos.x') as number, value('pos.y') as number, value('pos.z') as number)
       realm.dragons.shown!.list.push(d)
       return d
+    }
+    if (thing === 'frame') {
+      // 占着的盒子是照位置算好的，准星要看（v46）
+      const f = new ItemFrame(value('x') as number, value('y') as number, value('z') as number, value('face') as never, value('glow') as boolean)
+      realm.frames.list.push(f)
+      return f
     }
     const kind = CLASSES[thing]
     // 会动的方块：就是 { x, y, z, of }
@@ -289,21 +290,40 @@ export class Mirror {
 
   // ---------------------------------------------------------------- 每一刻
 
-  /** 走一刻。还没等到返回 false：画面停在这一刻的末尾，不往回跳 */
+  /** 走一刻：主人说了什么先装上，自己再往前走一步。还没进门返回 false */
   tick(): boolean {
-    const next = !this.opening && !!this.shadow && this.queue.length > 0
-    // 等着的时候每一帧都会来问，不用每一帧都说
-    if (next || Date.now() - this.spoke >= 50) this.speak()
-    if (!next) return false
-    do this.play(this.queue.shift()!)
-    while (this.queue.length > BEHIND)
+    this.spoke = Date.now()
+    if (!this.ended && this.heard && Date.now() - this.heard > QUIET) this.end('很久没有主人的声音了，大概是断线了')
+    if (this.ended || !this.shadow || this.opening) return false
+    this.late = !this.listen(BEHIND)
+    if (this.cushion.spare(this.queue.length)) this.listen(this.queue.length)
+    this.say(this.ahead.step())
+    if (this.dropped.length) this.say({ t: 'drop', chunks: this.dropped.splice(0) })
+    if (this.asked.length) this.say({ t: 'want', chunks: this.asked.splice(0) })
     return true
   }
+  /** 把主人说的装上：先装一刻的，攒着的多过 most 就接着装。一刻都没有返回 false */
+  listen(most: number): boolean {
+    if (!this.shadow || this.opening || !this.queue.length) return false
+    this.ahead.before()
+    let ack: number
+    do ack = this.play(this.queue.shift()!)
+    while (this.queue.length > most)
+    this.ahead.after(ack)
+    return true
+  }
+  shift(t: number): Vec3 {
+    return this.ahead.shift(t)
+  }
+  /** 按一下到主人算完回来要多久（毫秒，F3 用） */
+  get ping(): number {
+    return this.ahead.pending.length * 50
+  }
 
-  private play(b: Beat): void {
+  private play(b: Beat): number {
     const { realm } = this
     const { terrain, fx, leader: me } = realm
-    for (let i = 0; i < b.writes.length; i += 4) terrain.receive(b.writes[i], b.writes[i + 1], b.writes[i + 2], b.writes[i + 3])
+    for (let i = 0; i < b.writes.length; i += 4) this.ahead.write(b.writes[i], b.writes[i + 1], b.writes[i + 2], b.writes[i + 3])
     this.shadow!.apply(b.diff)
     this.own!.apply(b.own)
     for (const [name, ...args] of b.shouts) {
@@ -315,26 +335,7 @@ export class Mirror {
     lookAround(me.player.pos, (x, y, z) => terrain.getBlock(x, y, z), fx.onMote)
     fx.tick()
     realm.onTick?.()
-  }
-
-  /** 说给主人听：按着什么、看着哪、点了什么；要哪些区块 */
-  private speak(): void {
-    if (!this.ended && this.heard && Date.now() - this.heard > QUIET) this.end('很久没有主人的声音了，大概是断线了')
-    if (this.ended || !this.shadow) return
-    this.spoke = Date.now()
-    const me = this.realm.leader
-    const i = me.input
-    this.say({
-      t: 'act',
-      move: [i.forward, i.left],
-      keys: KEYS.reduce((n, k, b) => n | (i[k] ? 1 << b : 0), 0),
-      yaw: me.head.rotation.y,
-      pitch: me.head.rotation.x,
-      slot: me.slot,
-      taps: this.taps.splice(0).map((t) => TAPS.indexOf(t))
-    })
-    if (this.dropped.length) this.say({ t: 'drop', chunks: this.dropped.splice(0) })
-    if (this.asked.length) this.say({ t: 'want', chunks: this.asked.splice(0) })
+    return b.ack
   }
 }
 

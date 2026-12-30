@@ -439,6 +439,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | | |
 | --- | --- |
 | `name`、`bot` | 叫什么；是不是没有人坐在键盘前（叫来的那种） |
+| `guest`、`ping` | 是不是从别的窗口、别的电脑来做客的；他的消息一个来回多少毫秒，不是客人的是 0（v46） |
 | `press({ forward, left, jump, sneak, sprint, dig, use })` | 一直按着哪些键，写哪个改哪个。`forward` 1 往前、-1 往后，`left` 1 往左、-1 往右；`dig` 是左键，`use` 是右键 |
 | `click('left' \| 'right')`、`jump()` | 点一下鼠标、跳一下 |
 | `lookAt(x, y, z)`、`select(第几格)` | 看过去；换快捷栏，0 到 8 |

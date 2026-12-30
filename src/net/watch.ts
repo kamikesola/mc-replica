@@ -65,6 +65,12 @@ export class Watch {
     return this.known.get(o as object)?.id ?? 0
   }
 
+  /** 这个编号是哪样东西；没盯着是 null（v46） */
+  of(id: number): object | null {
+    for (const [o, k] of this.known) if (k.id === id) return o
+    return null
+  }
+
   private read(k: Known, o: object): unknown[] {
     return k.fields.map((f) => (f.ref ? this.idOf(f.get(o)) : f.get(o)))
   }
@@ -138,6 +144,12 @@ export class Shadow {
 
   of(id: number): object | null {
     return this.known.get(id)?.of ?? null
+  }
+
+  /** 这样东西的编号；不认识是 0（v46） */
+  idOf(o: object): number {
+    for (const k of this.known.values()) if (k.of === o) return k.id
+    return 0
   }
 
   /** 接上主人那边的账（刚来的时候） */

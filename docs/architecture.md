@@ -305,7 +305,7 @@ Realm 的零件                               Person 的零件
 - `net/looks.ts`：每一类东西发哪些字段。`prevYaw<yaw` 是“上一刻的 yaw”，`age+` 是“每刻差不多多一样多”，`&riding` 是“指着另一样东西”。不是照抄的写在 `SPECIAL` 里
 - `net/watch.ts`：`Watch`（主人）和 `Shadow`（客人）记着同样的上一刻，用同一个 `guess` 猜，只发猜错的。改 `guess` 两边一起变；改了字段或者消息，`messages.ts` 的 `VERSION` 加 1
 - `net/door.ts`：客人是 realm 里的一个 `Person`，`brain` 是 `Remote`。走了以后收在 `realm.absent`，存档里是 `meta.absent`
-- `net/mirror.ts`：装上 `realm.visit` 以后 `Realm.tick` 就不自己动了。自己的 `leftClick`、`respawn` 这些换成“告诉主人”
+- `net/mirror.ts`：装上 `realm.visit` 以后 `Realm.tick` 就不自己动了。自己的 `leftClick`、`respawn` 这些换成“告诉主人”（v46 起多数自己先做，见“自己先走”）
 - 地：客人按种子自己造（`Ground.guestOf`），造一块问一次改过哪些；`receive` 只写格子、算光，不通知邻居、水、红石
 - 只和坐在键盘前的人有关的（他身边的小声音、小颜色）包在 `realm.asideOf` 里，不发，客人那边自己做
 
@@ -318,11 +318,31 @@ Realm 的零件                               Person 的零件
 
 造地形的活都在 `terrain/worker/handlers.ts`；谁来跑是一个 `Crew`：浏览器的 `WorkerPool`，node 的 `ThreadCrew`。
 
+### 自己先走（v46）
+
+```text
+客人的一刻                                        主人的一刻
+Mirror.tick 收到 Beat（ack = 做到他的第几步）      Remote.think 从队里拿一步，照着做
+  Ahead.before  退回主人上一次说的样子               没到 → resting，站着等
+  Shadow.apply  装上这一次变了的                     多了 → 先垫着，一刻最多补一步
+  Ahead.after   记下来，把 ack 以后的几步重走一遍   Beat.ack = 做到第几步
+Ahead.step      读键盘，编上号，自己走一步，寄 act
+```
+
+- 两边走的是同一段 `player/living.ts` 的 `livingTick`。改了走路、挖放、吃东西的规则，两边一起变，不用另外写
+- 随机数、别的生物、只有主人知道的东西都不能用来猜。要新猜一样，问自己：客人手上的数据够不够算得一模一样
+- `Ahead.do(f)` 是走之前做的事（换手、点格子），走着走着发生的（吃完了）记在这一步的 `after` 里，重走的时候一起重做
+- 先改的方块：`foresee.ts` 的 `clicked`、`dug` 说得准的才改，说不准返回 `'wait'`。每一格记着是第几步改的，重走的时候看那一步当时的样子
+- 界面：`Desk.rehearse` 照着发来的格子摆一份自己点。`page.kind` 不在里面的就等主人
+- 点的时候带上 `Claim`（点的是哪），主人的 `Aim.believe` 看够不够得着、隔没隔墙，不信就照自己这边的准星算
+- 自己先走了、主人不同意，`Ahead.corrected` 加一，画面用 `shift(t)` 慢慢挪过去。改完规则看看测试里这个数有没有变多
+- 自己的声音：`Realm.acting` 是这会儿在动的是谁，`Door` 里 `HIS_OWN` 那几种不说给本人听
+
 ### 翻开的界面（v45）
 
 ```text
 鼠标 → UI.press ─→ Desk.press（主人自己）
-                └→ Mirror：press 消息 ─→ Remote.presses ─→ Desk.press（客人在主人那边的那个人）
+                └→ Mirror：写在 act 里 ─→ Remote.play ─→ Desk.press（客人在主人那边的那个人）
                                                               │ 挪东西、算规则
 UI.syncScreen ←─ page、cells、dials ←─ 当场算出来的 / Shadow 写进 desk.shown 的
 ```

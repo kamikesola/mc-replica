@@ -1,9 +1,7 @@
 import { ShulkerBullet } from '../entity/shulker'
 import { Trident } from '../entity/trident'
 import type { Person } from '../control/person'
-import { still } from '../control/person'
-import { arriveFresh, type Brain, farewell, invite, packPerson, unpackPerson } from '../control/puppet'
-import type { Press } from '../control/desk'
+import { arriveFresh, farewell, invite, packPerson, unpackPerson } from '../control/puppet'
 import { itemOfBlock } from '../items/items'
 import { HOTBAR } from '../terrain/blocks'
 import type { Realm } from '../control/realm'
@@ -11,7 +9,8 @@ import { ears, type Heard } from '../sound/bus'
 import type { Vec3 } from '../control/physics'
 import type { Thing } from './looks'
 import { decode, encode } from './codec'
-import { type FromGuest, type FromHost, KEYS, type Link, readPress, sameness, type Shout, type Tap, TAPS } from './messages'
+import { type FromGuest, type FromHost, type Link, sameness, type Shout } from './messages'
+import { Remote } from './remote'
 import { Watch } from './watch'
 
 /** 多久没有一点消息就当他走了（毫秒） */
@@ -22,41 +21,8 @@ const [MOST_CHUNKS, LONGEST] = [4096, 256]
 const PULSE = 3000
 /** 一秒最多听他说几句：正常是 20 句出头 */
 const CHATTY = 200
-/** 一刻最多在界面上点几下 */
-const MOST_PRESSES = 32
-
-/** 客人的手：他那边每刻说一次按着什么，这里照着做 */
-class Remote implements Brain {
-  readonly remote = true
-  readonly keys = still()
-  yaw = 0
-  pitch = 0
-  slot = 0
-  taps: Tap[] = []
-  /** 在界面上点的（v45） */
-  presses: { press: Press; id: number }[] = []
-
-  think(p: Person): void {
-    p.head.rotation.set(this.pitch, this.yaw, 0)
-    p.slot = this.slot
-    Object.assign(p.input, p.vitals.dead ? still() : this.keys)
-    p.aim.update(1)
-    for (const t of this.taps.splice(0)) this.tap(p, t)
-    for (const { press, id } of this.presses.splice(0)) p.desk.press(press, id)
-  }
-  private tap(p: Person, t: Tap): void {
-    if (t === 'respawn') return p.vitals.dead ? p.respawn() : undefined
-    if (p.vitals.dead) return
-    if (t === 'wake') return p.bed.wakeUp()
-    if (t === 'left') return p.leftClick()
-    if (t === 'right') return p.rightTap()
-    if (p.bed.sleeping) return
-    if (t === 'fly') return p.toggleFly()
-    if (t === 'swap') return void p.hands.swap()
-    if (t === 'pick') return p.aim.target ? p.pickBlock() : undefined
-    p.dropHeld(t === 'dropAll')
-  }
-}
+/** 这些声音他自己那边当场就响了（v46）：自己的脚步、挖、放、吃 */
+const HIS_OWN = /^block\..+\.(step|hit|break|place|fall)$|^entity\.(player|generic)\.(swim|splash|small_fall|big_fall|eat|drink|burp)/
 
 interface Guest {
   link: Link
@@ -90,7 +56,8 @@ export class Door {
   private readonly watch = new Watch(this.ids)
   private writes: number[] = []
   private shouts: Shout[] = []
-  private sounds: Heard[] = []
+  /** 响了什么、谁弄出来的 */
+  private sounds: { s: Heard; by: Person | null }[] = []
   private readonly undo: (() => void)[] = []
   /** 有人来、有人走（界面上写有几个人） */
   onChange: (() => void) | null = null
@@ -113,7 +80,7 @@ export class Door {
     for (const k of ['onSparkle', 'onSweep', 'onSwirl', 'onPuff', 'onExplode'] as const) this.overhear(fx, k, k)
     this.overhear(realm.dragons, 'onBreath', 'onBreath')
     this.overhear(realm.flight, 'onTrail', 'onTrail')
-    this.overhear(ears, 'hear', (s: Heard) => !s.everywhere && void this.sounds.push(s))
+    this.overhear(ears, 'hear', (s: Heard) => !s.everywhere && void this.sounds.push({ s, by: realm.acting }))
   }
 
   private overhear<O extends object>(o: O, k: keyof O & string, name: string | ((...a: never[]) => void)): void {
@@ -131,7 +98,7 @@ export class Door {
 
   /** 有人来敲门了 */
   admit(link: Link): void {
-    const g: Guest = { link, person: null, hands: new Remote(), chunks: new Set(), own: new Watch(this.ids), paused: false, greet: false, heard: Date.now(), told: 0, said: { at: 0, n: 0 }, world: null }
+    const g: Guest = { link, person: null, hands: new Remote((id) => this.watch.of(id)), chunks: new Set(), own: new Watch(this.ids), paused: false, greet: false, heard: Date.now(), told: 0, said: { at: 0, n: 0 }, world: null }
     this.guests.push(g)
     link.onMessage = (bytes) => {
       g.heard = Date.now()
@@ -210,22 +177,8 @@ export class Door {
         this.tell(g, { t: 'chunk', cx, cz, edits: Int32Array.from(edits ? [...edits].flat() : []) })
       }
     } else if (m.t === 'drop') for (const [cx, cz] of pairs(m.chunks)) g.chunks.delete(`${cx},${cz}`)
-    else if (m.t === 'press') {
-      const press = readPress(m.press)
-      if (press && Number.isInteger(m.id) && g.hands.presses.length < MOST_PRESSES) g.hands.presses.push({ press, id: m.id })
-    } else if (m.t === 'say') this.say(p, String(m.text).slice(0, LONGEST))
-    else if (m.t === 'act') {
-      const { hands } = g
-      const one = (v: unknown) => Math.sign(Number(v)) || 0
-      hands.keys.forward = one(m.move[0])
-      hands.keys.left = one(m.move[1])
-      KEYS.forEach((k, i) => (hands.keys[k] = !!((m.keys >> i) & 1)))
-      if (Number.isFinite(m.yaw)) hands.yaw = m.yaw
-      if (Number.isFinite(m.pitch)) hands.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, m.pitch))
-      if (Number.isInteger(m.slot) && m.slot >= 0 && m.slot < 9) hands.slot = m.slot
-      // 一刻点不了几十下
-      for (const t of m.taps.slice(0, 8)) if (TAPS[t] && hands.taps.length < 16) hands.taps.push(TAPS[t])
-    }
+    else if (m.t === 'say') this.say(p, String(m.text).slice(0, LONGEST))
+    else if (m.t === 'act') g.hands.hear(m)
   }
 
   private hello(g: Guest, m: Extract<FromGuest, { t: 'hello' }>): void {
@@ -262,9 +215,6 @@ export class Door {
     }
     if (realm.empty) realm.leader = p
     p.brain = g.hands
-    g.hands.yaw = p.head.rotation.y
-    g.hands.pitch = p.head.rotation.x
-    g.hands.slot = p.slot
     p.onMessage = (text, where) => this.tell(g, { t: 'say', text, where })
     p.desk.attach()
     p.onDeath = (message) => this.tell(g, { t: 'died', message })
@@ -345,6 +295,7 @@ export class Door {
       if (p.dimension !== realm.terrain.dimension) {
         if (!g.paused) this.tell(g, { t: 'paused', you: false })
         g.paused = true
+        g.hands.skip()
         continue
       }
       if (g.paused || g.greet || g.world !== realm.terrain.info) {
@@ -356,9 +307,10 @@ export class Door {
         this.tell(g, { t: 'welcome', seed, settings, everything: this.watch.everything(), own: g.own.look([['self', p]]) })
         continue
       }
+      if (!p.spawned) g.hands.skip()
       const his: number[] = []
       for (let i = 0; i < writes.length; i += 4) if (g.chunks.has(`${writes[i] >> 4},${writes[i + 2] >> 4}`)) his.push(writes[i], writes[i + 1], writes[i + 2], writes[i + 3])
-      this.tell(g, { t: 'beat', writes: Int32Array.from(his), diff, own: g.own.look([['self', p]]), shouts, sounds })
+      this.tell(g, { t: 'beat', ack: g.hands.done, writes: Int32Array.from(his), diff, own: g.own.look([['self', p]]), shouts, sounds: sounds.filter((o) => o.by !== p || !HIS_OWN.test(o.s.id)).map((o) => o.s) })
     }
   }
 }

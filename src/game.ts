@@ -194,7 +194,7 @@ function enter(link: Link, name: string, packs: WorldInfo['packs'], key?: string
   ui.visit(name)
   const mirror = new Mirror(control.realm, link, name)
   ui.scripts = { input: (text) => (mirror.chat(text), []) }
-  ui.f3.traffic = { what: '听主人说', total: () => mirror.received }
+  ui.f3.traffic = { what: '听主人说', total: () => mirror.received, ping: () => mirror.ping }
   let first = true
   mirror.onOpen = async (seed, settings) => {
     const info = await terrain.init(seed, settings)
@@ -346,7 +346,7 @@ const clock = new THREE.Clock()
   items.update(control.drops, control.partialTick, f.lightmap)
   mobs.update(control.entities.mobs, control.partialTick, f.lightmap)
   mobs.updateCages(terrain.cages, control.feet, terrain.gameTick, control.partialTick, f.lightmap)
-  people.update(control.realm, control.perspective > 0, camera, control.partialTick, f.lightmap)
+  people.update(control.realm, control.perspective > 0, camera, control.partialTick, f.lightmap, control.selfPartial)
   dragons.update(control.dragons.list, control.dragons.crystals, control.partialTick, f.lightmap, () => control.dragons.podium)
   city.update(control.frames.list, control.entities.thrown, control.flight.rockets, control.partialTick, terrain.gameTick, f.lightmap)
   arrows.update(control.entities.arrows, control.partialTick, f.lightmap)

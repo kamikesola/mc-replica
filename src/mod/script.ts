@@ -118,6 +118,8 @@ export interface PlayerHandle {
   take?(): boolean
   /** v45：在别的电脑上来做客的 */
   readonly guest?: boolean
+  /** v46：他的消息一个来回多少毫秒；就在这台电脑上的是 0 */
+  readonly ping?: number
   /** v45：面前翻开着哪种界面；翻开 mod 自己的（没有人看着他的屏幕返回 false）；合上 */
   readonly screen?: string | null
   openMenu?(m: ModMenu): boolean
@@ -1240,6 +1242,13 @@ function playerApi(g: GameBridge, who: () => PlayerHandle) {
     /** 不是坐在键盘前的那个 */
     get bot() {
       return !!who().bot
+    },
+    /** v46：是不是从别的窗口、别的电脑来做客的；他的消息一个来回多少毫秒 */
+    get guest() {
+      return !!who().guest
+    },
+    get ping() {
+      return who().ping ?? 0
     },
     get x() {
       return who().x

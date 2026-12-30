@@ -266,25 +266,9 @@ export class Work {
     if (this.me.vehicles.placeCart(t.x, t.y, t.z)) return true
     // v17：锄头、骨粉
     if (this.useOnBlock(t.x, t.y, t.z, t.ny)) return true
-    // v10：手上的物品放下去是哪个方块（木棍、钻石之类放不下去）
     const held = this.me.held
-    const block = held && blockOfItem(held.item)
-    if (block === undefined || block === null) return false
-    // v9：状态按原版的规则定（terrain/placement.ts）：楼梯的朝向和上下、台阶叠放、门和床放两格、火把插墙上……
-    const result = placement(this.me.realm.placeWorld, {
-      block,
-      clicked: [t.x, t.y, t.z],
-      face: dirOf(t.nx, t.ny, t.nz),
-      hit: this.me.aim.hit,
-      yaw: this.me.yaw,
-      pitch: this.me.head.rotation.x,
-      sneaking: this.me.sneaking
-    })
+    const result = this.plan(t)
     if (!result) return false
-    // 不能把方块放进自己身体里
-    const b = this.me.player.body
-    for (const [x, y, z, s] of result)
-      if (collides(this.me.player.pos, b.width, b.height, (bx, by, bz) => (bx === x && by === y && bz === z ? collisionBoxes(s) : EMPTY))) return false
     // v16：mod 脚本的 placeBlock 事件（门、床这种放两格的，事件里是第一格）；cancel 就不放，但这次右键算用掉了
     if (this.me.scripts?.listens('placeBlock')) {
       const [x, y, z, s] = result[0]
@@ -304,6 +288,21 @@ export class Work {
       else this.me.inventory.take(this.me.slot, 1)
     }
     return true
+  }
+
+  /** 手上的方块放在这里会变成哪几格；放不下、手上的不是方块（木棍、钻石之类）是 null。只算不放（v46 拆出来：客人那边先看一眼） */
+  plan(t: RayHit): readonly (readonly [number, number, number, number])[] | null {
+    const { me } = this
+    const block = me.held && blockOfItem(me.held.item)
+    if (block === undefined || block === null) return null
+    // v9：状态按原版的规则定（terrain/placement.ts）：楼梯的朝向和上下、台阶叠放、门和床放两格、火把插墙上……
+    const result = placement(me.realm.placeWorld, { block, clicked: [t.x, t.y, t.z], face: dirOf(t.nx, t.ny, t.nz), hit: me.aim.hit, yaw: me.yaw, pitch: me.head.rotation.x, sneaking: me.sneaking })
+    if (!result) return null
+    // 不能把方块放进自己身体里
+    const b = me.player.body
+    for (const [x, y, z, s] of result)
+      if (collides(me.player.pos, b.width, b.height, (bx, by, bz) => (bx === x && by === y && bz === z ? collisionBoxes(s) : EMPTY))) return null
+    return result
   }
 
   useFrame(f: ItemFrame): boolean {

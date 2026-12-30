@@ -133,7 +133,7 @@ test('主人在 node 里、客人也在 node 里：地各造各的，改过的�
     both()
     await breathe()
   }
-  while (realm.tick());
+  mirror.listen(0)
   let cells = 0
   for (const c of lit(ground)) {
     const h = host.terrain.chunks.get(`${c.cx},${c.cz}`)

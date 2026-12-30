@@ -214,6 +214,10 @@ function personHandle(p: Person): PlayerHandle {
     get guest() {
       return !!p.brain?.remote
     },
+    // v46
+    get ping() {
+      return p.brain?.ping ?? 0
+    },
     get screen() {
       return p.desk.page?.kind ?? null
     },

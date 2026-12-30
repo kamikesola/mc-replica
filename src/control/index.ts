@@ -51,6 +51,10 @@ class Control {
   private acc = 0
   /** 两个 tick 之间走到哪儿了（0..1），画面插值用（v6：时间也按它插值，太阳动得平滑） */
   get partialTick(): number {
+    return this.realm.visit?.late ? 1 : this.selfPartial
+  }
+  /** 自己走到哪儿了：做客的时候主人的话没到，别的东西停着，自己照样走（v46） */
+  get selfPartial(): number {
     return this.acc / PHYSICS.TICK
   }
   /** 视野倍数：疾跑 1.15、飞行 1.1，每 tick 走一半（原版 GameRenderer.tickFov） */
@@ -209,8 +213,8 @@ class Control {
       if (!this.me.spawned) return this.render(1) // 走了、或者重生去了
     }
     me.vehicles.frame(dt)
-    this.render(this.partialTick)
-    me.aim.update(this.partialTick)
+    this.render(this.selfPartial)
+    me.aim.update(this.selfPartial)
     const { target } = me.aim
     if (target) this.view.highlight.show(target.x, target.y, target.z, outline(me.terrain.getBlock(target.x, target.y, target.z) ?? 0))
     else this.view.highlight.hide()
@@ -265,6 +269,9 @@ class Control {
     const lerp = (a: number, b: number) => a + (b - a) * t
     const eye = lerp(this.me.prevEye, this.me.eye)
     this.camera.position.set(lerp(p.prevPos.x, p.pos.x), lerp(p.prevPos.y, p.pos.y) + eye, lerp(p.prevPos.z, p.pos.z))
+    // v46：和主人说的差了一点：画面慢慢挪过去，不一下子跳
+    const off = this.realm.visit?.shift?.(t)
+    if (off) this.camera.position.add(off as THREE.Vector3)
     this.camera.quaternion.copy(this.me.head.quaternion)
     // v13：躺在床上（原版 Camera.setup）：朝着床脚的方向平视（床的朝向 − 180°），再往上抬 0.3
     if (this.me.bed.sleeping) {

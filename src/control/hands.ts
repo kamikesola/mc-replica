@@ -76,25 +76,28 @@ export class Hands {
     }
     if (this.h.instant(fresh)) return true
     if (!held || me.useDelay > 0) return false
-    const hold = (kind: Using['kind'], total: number) => {
-      this.using = { slot: me.slot, item: held.item, remaining: total, total, kind, ticks: 0 }
-      return true
-    }
-    const armed = me.mode === 'creative' || this.h.archery.arrowSlot() >= 0
-    // v12：弓（原版 BowItem.use）：背包里有箭（创造模式不用箭）才能拉
-    if (held.item === BOW) return armed && hold('bow', 20)
-    // v31：弩：上好弦了就射，不然开始拉（要有箭）
-    if (held.item === CROSSBOW) {
-      if (!held.charged) return armed && hold('crossbow', chargeTicks(held))
+    // v31：弩：上好弦了就射
+    if (held.item === CROSSBOW && held.charged) {
       this.h.archery.shootCrossbow(held)
       return true
     }
+    this.using = this.grip(held)
+    return !!this.using
+  }
+
+  /** 按住右键会怎么用它：拉弓、上弩、举盾、举三叉戟、吃；用不了是 null */
+  private grip(held: ItemStack): Using | null {
+    const me = this.me
+    const hold = (kind: Using['kind'], total: number): Using => ({ slot: me.slot, item: held.item, remaining: total, total, kind, ticks: 0 })
+    const armed = me.mode === 'creative' || this.h.archery.arrowSlot() >= 0
+    // v12：弓（原版 BowItem.use）：背包里有箭（创造模式不用箭）才能拉
+    if (held.item === BOW) return armed ? hold('bow', 20) : null
+    // v31：弩：没上好弦的开始拉（也要有箭）
+    if (held.item === CROSSBOW) return armed ? hold('crossbow', chargeTicks(held)) : null
     if (held.item === SHIELD) return hold('block', 1)
-    if (held.item === TRIDENT) return this.h.spear.ready(held) && hold('trident', AIM)
+    if (held.item === TRIDENT) return this.h.spear.ready(held) ? hold('trident', AIM) : null
     const food = this.h.edible(held)
-    if (!food || !me.vitals.canEat(food)) return false
-    this.using = { slot: me.slot, item: held.item, remaining: food.ticks, total: food.ticks }
-    return true
+    return food && me.vitals.canEat(food) ? { slot: me.slot, item: held.item, remaining: food.ticks, total: food.ticks } : null
   }
 
   /** 按住不放、对着方块也接着用的 */

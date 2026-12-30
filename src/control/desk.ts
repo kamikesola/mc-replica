@@ -2,6 +2,7 @@ import { wornAnvil } from '../items/anvil'
 import { BeaconMenu } from '../items/beaconMenu'
 import { BREW_FUEL, BREW_TICKS, type BlockEntity, type BrewingEntity, ContainerMenu, furnaceInputChanged, type FurnaceEntity, type MenuSlot } from '../items/containers'
 import { CraftingGrid } from '../items/crafting'
+import type { CookingKind } from '../items/smelting'
 import { countBookshelves } from '../items/enchant'
 import { HorseMenu } from '../items/horseMenu'
 import { OFFHAND } from '../items/inventory'
@@ -39,6 +40,9 @@ export interface Page {
   options?: ({ cost: number; clue: [string, number] | null; can: boolean } | null)[]
   /** 铁砧：花几级；过于昂贵；等级不够 */
   anvil?: { cost: number; dear: boolean; short: boolean }
+  /** 潜影盒：不能再放潜影盒；哪种熔炉（v46，客人先自己挪一下的时候要知道） */
+  box?: true
+  cooking?: CookingKind
   /** 马：能穿马铠 */
   wears?: boolean
   trade?: { offers: Offer[]; chosen: number; active: number; level: number; xp: number }
@@ -73,6 +77,13 @@ export interface ModMenu {
   close?(): void
 }
 
+/** 做客的时候主人说的：翻开着什么 */
+export interface Shown {
+  page: Page | null
+  cells: (ItemStack | null)[]
+  dials: number[]
+}
+
 /** 一共翻开过几次 */
 let pages = 0
 
@@ -97,7 +108,7 @@ export class Desk {
   /** 有人看着吗：坐在键盘前的、来做客的。没有人看就不用翻开（v42 的 /player） */
   watched = false
   /** 做客的时候（net/mirror.ts）：主人说翻开着什么就是什么，自己不算 */
-  shown: { page: Page | null; cells: (ItemStack | null)[]; dials: number[] } | null = null
+  shown: Shown | null = null
 
   private kind: PageKind | null = null
   private id = 0
@@ -124,6 +135,9 @@ export class Desk {
     if (menu instanceof StationMenu) {
       if (menu.kind === 'enchanting_table') p.options = [0, 1, 2].map((i) => (menu.options[i]?.cost ? { cost: menu.options[i].cost, clue: menu.options[i].clue, can: menu.canChoose(i) } : null))
       if (menu.kind === 'anvil') p.anvil = { cost: menu.cost, dear: menu.tooExpensive, short: me.mode !== 'creative' && menu.cost > me.xp.level }
+    } else if (menu instanceof ContainerMenu) {
+      if (menu.cooking) p.cooking = menu.cooking
+      if (this.parts.some((b) => b.kind === 'chest' && b.box)) p.box = true
     } else if (menu instanceof HorseMenu) p.wears = menu.wears
     else if (menu instanceof TradeMenu) {
       const { job, level, shop } = menu.villager
@@ -387,6 +401,31 @@ export class Desk {
       if (p.do === 'effect') menu.pick(p.effect, p.second)
       else if (menu.confirm()) this.close()
     }
+  }
+
+  /**
+   * 客人先在自己这份上点一下（v46），主人的回音来了再对。东西直接改在 shown 和 me 的背包里。
+   * 看得见的东西就够算的才点：背包、合成、箱子、熔炉、酿造台；铁砧、村民这些等主人
+   */
+  static rehearse(me: Person, shown: Shown, press: Press, id: number): void {
+    const { page, cells } = shown
+    if (!page || page.id !== id || press.do === 'open') return
+    const d = new Desk(me)
+    d.id = page.id
+    const inv = me.inventory.slots
+    if (page.kind === 'inventory' || page.kind === 'crafting_table') {
+      d.craft = new CraftingGrid(page.kind === 'inventory' ? 2 : 3)
+      cells.slice(0, -1).forEach((st, i) => (d.craft!.slots[i] = st))
+      d.made = cells[cells.length - 1]
+    } else if (page.kind === 'chest') d.menu = new ContainerMenu('chest', [{ kind: 'chest', items: cells, ...(page.box && { box: true }) }], inv)
+    else if (page.kind === 'furnace') d.menu = new ContainerMenu('furnace', [{ kind: 'furnace', cooking: page.cooking ?? 'smelting', items: cells, litTimeRemaining: 0, litTotalTime: 0, cookingTimeSpent: 0, cookingTotalTime: 0 }], inv)
+    else if (page.kind === 'brewing') d.menu = new ContainerMenu('brewing', [{ kind: 'brewing', items: cells, brewTime: 0, fuel: 0, ingredient: null }], inv)
+    // 别的只会合上，手上拿着的回背包
+    else if (press.do !== 'close') return
+    d.kind = page.kind
+    d.press(press)
+    shown.cells = d.kind ? d.cells : []
+    if (!d.kind) shown.page = null
   }
 
   private click(place: Place, i: number, right: boolean, shift: boolean): void {

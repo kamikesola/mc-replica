@@ -136,7 +136,7 @@ export class Person implements Me {
   attackTicker = 0
   private lastHeld: string | undefined
   /** 两只手：正在用的东西（按住右键：吃、拉弓、举盾……，v38 搬到 control/hands.ts） */
-  readonly hands: Hands
+  hands: Hands
   get using(): Using | null {
     return this.hands.using
   }
@@ -769,6 +769,14 @@ export class Person implements Me {
   }
 
   // ---------------------------------------------------------------- 每 tick（什么时候调哪一段见 Realm.tick）
+
+  /** 这一刻先不走（v46）：来做客的人，下一步还没寄到（net/remote.ts） */
+  resting = false
+  /** 不走的那一刻：停在原地，别人看着也不动 */
+  rest(): void {
+    this.player.prevPos = { ...this.player.pos }
+    this.prevEye = this.eye
+  }
 
   /** 动身子：走、摔、淹、烧、饿（v10.4，player/living.ts），坐着的开车划船 */
   move(): void {

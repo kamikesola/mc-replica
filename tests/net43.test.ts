@@ -60,7 +60,8 @@ test('客人按键，主人那边的人动，客人看见自己动', async () =>
   const x = v.me.player.pos.x
   await v.go(20)
   assert.ok(v.me.player.pos.x < x - 2, `走了 ${x - v.me.player.pos.x}`)
-  assert.equal(v.me.player.pos.x, v.his().player.pos.x)
+  // v46：客人先走一步；主人算到的正好是他上一步
+  assert.equal(v.me.player.prevPos.x, v.his().player.pos.x)
   assert.ok(v.his().player.sprinting && v.me.player.sprinting)
   keys.forward = 0
   await v.go(30)
@@ -103,6 +104,7 @@ test('别的东西也一样：箭、掉落物、经验、TNT、沙子、船、�
   a.me.rightTap()
   const seen = new Set<string>()
   for (let i = 0; i < 100; i++) {
+    v.me.head.rotation.set(Math.sin(i) - 0.3, i * 0.4, 0) // 四面看看：准星碰到什么都不出错
     await v.go()
     alike(v)
     for (const k of (v.door as unknown as { watch: { known: Map<object, { thing: string }> } }).watch.known.values()) seen.add(k.thing)
@@ -263,9 +265,9 @@ test('乱说话的请出去，主人这边没事', async () => {
   }
   // 进了门以后按键乱写：不听就是了
   const v = await visit()
-  v.line.guest.send(encode({ t: 'act', move: [1e9, NaN], keys: -1, yaw: Infinity, pitch: 1e9, slot: 99, taps: [77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }))
+  v.line.guest.send(encode({ t: 'act', n: 1e6, move: [1e9, NaN], keys: -1, yaw: Infinity, pitch: 1e9, slot: 99, taps: [[77, null], 5, null, [0, 5], [0, { id: 1e9 }], [1, { id: 'x' }], [1, { block: [1, 2] }], [1, { block: [NaN, 0, 0, 0, 0, 0, 0, 0, 0] }], [1, {}]], presses: [null, 5, { id: 1 }] }))
   v.line.pass()
-  v.a.realm.tick()
+  v.a.run(2)
   const p = v.his()
   assert.equal(p.input.forward, 1)
   assert.equal(p.slot, 0)
@@ -317,16 +319,18 @@ test('主人去了别的维度：客人停着；回来了从头说一遍，接�
   alike(v)
 })
 
-test('没等到下一刻就停着；攒多了快走几步追上', async () => {
+test('没等到下一刻，别的东西停着；攒多了快走几步追上', async () => {
   const v = await visit()
   v.a.mob('cow', 3, 3)
   await v.go(2)
-  assert.equal(v.b.realm.tick(), false)
+  v.b.realm.tick()
+  assert.ok(v.mirror.late)
   for (let i = 0; i < 10; i++) v.a.realm.tick()
   v.line.pass()
-  assert.equal(v.b.realm.tick(), true)
+  v.b.realm.tick()
+  assert.ok(!v.mirror.late)
   assert.equal((v.mirror as unknown as { queue: unknown[] }).queue.length, 3)
-  while (v.b.realm.tick());
+  v.mirror.listen(0)
   alike(v)
 })
 
@@ -479,12 +483,12 @@ test('别人的副手也看得见；一直不说话的当他走了；再来一�
   v.his().inventory.slots[36] = { item: 'minecraft:shield', count: 1 }
   await v.go(2)
   w.line.pass()
-  while (w.b.realm.tick());
+  w.mirror.listen(0)
   assert.equal(w.b.realm.everyone.find((o) => o.name === '小红')!.inventory.offhand?.item, 'minecraft:shield')
   const now = Date.now
   try {
     Date.now = () => now() + 31000
-    w.b.realm.tick() // 小明说了一句，小红没有
+    w.mirror.chat('还在') // 小明说了一句，小红没有
     w.line.pass()
     ;(door as unknown as { check(): void }).check() // 每 3 秒看一次
   } finally {
@@ -498,7 +502,7 @@ test('别人的副手也看得见；一直不说话的当他走了；再来一�
 
 test('要的区块太多、手上选第 10 格：不答应；进了门再敲一次门没事', async () => {
   const v = await visit()
-  v.line.guest.send(encode({ t: 'act', move: [0, 0], keys: 0, yaw: 0, pitch: 0, slot: 9, taps: [] }))
+  v.line.guest.send(encode({ t: 'act', n: 1e6, move: [0, 0], keys: 0, yaw: 0, pitch: 0, slot: 9, taps: [], presses: [] }))
   v.line.pass()
   v.a.realm.tick()
   assert.equal(v.his().slot, 0)

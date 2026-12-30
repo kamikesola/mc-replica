@@ -169,7 +169,7 @@ export default class F3 {
 
   /** v8：存档；原版存档还显示读了几个区块、换掉 / 不认识的方块 */
   /** v43：两个窗口之间一共说了多少字节；没开门、没做客是 null */
-  traffic: { what: string; total(): number } | null = null
+  traffic: { what: string; total(): number; /** v46：一个来回多久 */ ping?(): number } | null = null
   private counted = { at: 0, total: 0, rate: 0 }
   private trafficLine(): string[] {
     if (!this.traffic) return []
@@ -179,7 +179,7 @@ export default class F3 {
       const total = this.traffic.total()
       this.counted = { at: now, total, rate: ((total - this.counted.total) / past) * 1000 }
     }
-    return [`${this.traffic.what}: 每秒 ${(this.counted.rate / 1024).toFixed(1)} KB, 一共 ${(this.counted.total / 1048576).toFixed(1)} MB`]
+    return [`${this.traffic.what}: 每秒 ${(this.counted.rate / 1024).toFixed(1)} KB, 一共 ${(this.counted.total / 1048576).toFixed(1)} MB${this.traffic.ping ? `, 来回约 ${this.traffic.ping()} 毫秒` : ''}`]
   }
 
   private saveLine(): string {

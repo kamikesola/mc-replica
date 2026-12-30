@@ -7,7 +7,7 @@ import type { Diff } from './watch'
 /**
  * 两台电脑之间说的话（v43）。走什么线不管：Link 只要能按顺序把一段字节送到对面就行。
  *
- * 客人这边只说“我按着什么、看着哪”，不说“我到了哪、打掉几滴血”：算都是主人那边算的，所以客人改自己的游戏也占不到便宜。
+ * 客人这边只说“我按着什么、看着哪、点的是哪”，不说“我到了哪、打掉几滴血”：算都是主人那边算的，所以客人改自己的游戏也占不到便宜。
  */
 export interface Link {
   send(bytes: Uint8Array): void
@@ -28,12 +28,29 @@ export type FromGuest =
   | { t: 'want'; chunks: number[] }
   /** 这几个区块不用再告诉我了 */
   | { t: 'drop'; chunks: number[] }
-  /** 一刻一次：按着什么（KEYS 的顺序，一个键一位）、看着哪、手上是第几格、点了什么 */
-  | { t: 'act'; move: [forward: number, left: number]; keys: number; yaw: number; pitch: number; slot: number; taps: number[] }
-  /** 在翻开的界面上做了一件事（v45）；id：是哪一次翻开的 */
-  | { t: 'press'; id: number; press: Press }
+  | Act
   | { t: 'say'; text: string }
   | { t: 'bye' }
+
+/** 一刻一步（v46 起编了号）：按着什么（KEYS 的顺序，一个键一位）、看着哪、手上是第几格、点了什么 */
+export interface Act {
+  t: 'act'
+  /** 第几步。主人每刻说他做到第几步了，客人好对账 */
+  n: number
+  move: [forward: number, left: number]
+  keys: number
+  yaw: number
+  pitch: number
+  slot: number
+  /** 点了什么（TAPS 的第几个）、点的时候准星对着什么 */
+  taps: [tap: number, at: Claim | null][]
+  /** 在翻开的界面上做的事（v45）；id：是哪一次翻开的 */
+  presses: { id: number; press: Press }[]
+  /** 他量到的一个来回，毫秒 */
+  ping: number
+}
+/** 客人说他点的是哪：一格方块的哪一面、面上的哪一点；或者哪样东西（主人给的编号） */
+export type Claim = { block: number[] } | { id: number }
 
 export const KEYS = ['jump', 'sneak', 'sprint', 'dig', 'use'] as const
 
@@ -51,6 +68,8 @@ export interface Welcome {
 /** 一刻：写了哪些格子（x y z 状态 一组四个）、哪些东西变了、你自己的事、热闹、声音 */
 export interface Beat {
   t: 'beat'
+  /** 你的第几步已经算在里面了（v46） */
+  ack: number
   writes: Int32Array
   diff: Diff
   own: Diff
@@ -70,8 +89,27 @@ export type FromHost =
   /** 不让进、请出去：为什么 */
   | { t: 'no'; why: string }
 
+/**
+ * 垫着几刻（v46）：网一快一慢，消息有时候一下来两条、有时候没有，得攒一两条垫着才不卡。
+ * 可是攒多了就慢：每 SPAN 刻看一次，这段时间里最少的时候还剩着，说明用不上那么多，收回一条
+ */
+export class Cushion {
+  private least = Infinity
+  private n = 0
+  /** 这一刻用完还剩几条。返回 true 是该多用一条了 */
+  spare(left: number): boolean {
+    this.least = Math.min(this.least, left)
+    if (++this.n < SPAN) return false
+    const extra = this.least > 0
+    this.least = Infinity
+    this.n = 0
+    return extra
+  }
+}
+const SPAN = 40
+
 /** 改了消息的样子就加 1 */
-const VERSION = 3
+const VERSION = 4
 
 /**
  * 两边一样不一样：方块的编号、mod、地形用的数据包，差一样，同一个种子生成的地就对不上。

@@ -217,7 +217,7 @@ async function guest(url: string, name: string, i: number, key?: string) {
   mirror.knock(packs, key)
   const timer = setInterval(() => {
     if (!me.spawned) me.spawned = me.trySpawn()
-    else while (realm.tick());
+    else realm.tick()
     ground.update()
   }, 50)
   return {

@@ -320,7 +320,8 @@ export class PeopleRenderer {
   }
 
   /** self：看得见自己（第三人称） */
-  update(realm: Realm, self: boolean, camera: THREE.Camera, t: number, lightmap: Uint8Array): void {
+  /** own：自己走到两刻之间的哪了（做客的时候和别的东西不一样，v46） */
+  update(realm: Realm, self: boolean, camera: THREE.Camera, t: number, lightmap: Uint8Array, own = t): void {
     const { people, leader } = realm
     for (const [p, { model, tag }] of this.shown) {
       if (people.includes(p)) continue
@@ -330,7 +331,7 @@ export class PeopleRenderer {
       this.shown.delete(p)
     }
     for (const p of people) {
-      const own = p === leader
+      const mine = p === leader
       let s = this.shown.get(p)
       if (!s) {
         s = { model: new PlayerModel(this.mobs), tag: new NameTag(p.name) }
@@ -338,11 +339,11 @@ export class PeopleRenderer {
         this.shown.set(p, s)
       }
       const { model, tag } = s
-      model.root.visible = p.spawned && (!own || (self && !p.bed.sleeping))
+      model.root.visible = p.spawned && (!mine || (self && !p.bed.sleeping))
       tag.sprite.visible = false
       if (!model.root.visible) continue
-      this.draw(p, model, t, lightmap)
-      if (own || p.vitals.dead || p.sneaking || p.vitals.effects.has('invisibility')) continue
+      this.draw(p, model, mine ? own : t, lightmap)
+      if (mine || p.vitals.dead || p.sneaking || p.vitals.effects.has('invisibility')) continue
       const { x, y, z } = model.root.position
       tag.sprite.position.set(x, y + (p.bed.sleeping ? 0.4 : p.player.body.height) + TAG_ABOVE, z)
       tag.sprite.visible = tag.sprite.position.distanceTo(camera.position) < TAG_FAR

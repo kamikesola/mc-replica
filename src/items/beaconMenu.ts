@@ -3,6 +3,13 @@ import { clickMenuSlot, moveItemStackTo, type MenuSlot } from './containers'
 import { withCount } from './inventory'
 import { maxStack, type ItemStack } from './items'
 
+/** 这么多层、第一个选了 primary，够不够选这个 */
+export function allows(levels: number, primary: string | null, effect: string, second: boolean): boolean {
+  if (second) return levels >= 4 && !!primary && (effect === primary || TIERS[3].includes(effect))
+  const tier = TIERS.slice(0, 3).findIndex((t) => t.includes(effect))
+  return tier >= 0 && levels > tier
+}
+
 /**
  * 信标的界面（v41，原版 BeaconMenu、BeaconScreen）：0 付钱的（只放得下一个），1..36 是背包和快捷栏。
  * 先在左边挑一个，4 层的时候右边还能再要一个，点勾才真的付钱、换上。
@@ -33,9 +40,7 @@ export class BeaconMenu {
 
   /** 够不够层数选这个 */
   allows(effect: string, second = false): boolean {
-    if (second) return this.be.levels >= 4 && !!this.primary && (effect === this.primary || TIERS[3].includes(effect))
-    const tier = TIERS.slice(0, 3).findIndex((t) => t.includes(effect))
-    return tier >= 0 && this.be.levels > tier
+    return allows(this.be.levels, this.primary, effect, second)
   }
   pick(effect: string, second = false): void {
     if (!this.allows(effect, second)) return

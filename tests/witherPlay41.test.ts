@@ -551,9 +551,9 @@ test('右键信标打开界面；mod：beacon 事件能改效果、能拦；不�
   const w = setup({ on: (n, e) => (n === 'beacon' ? { effects: [...(e.effects as object[]), { id: 'minecraft:night_vision', amplifier: 0, seconds: 20 }] } : false) })
   const be = pyramid(w, 1)
   let menu: BeaconMenu | null = null
-  w.beacons.onOpen = (m) => void (menu = m)
-  assert.ok(!w.beacons.use(5, 3, 5, w.inventory))
-  assert.ok(w.beacons.use(5, 4, 5, w.inventory))
+  const open = (m: BeaconMenu) => void (menu = m)
+  assert.ok(!w.beacons.use(5, 3, 5, w.inventory, open))
+  assert.ok(w.beacons.use(5, 4, 5, w.inventory, open))
   assert.ok(menu!.be === be)
   assert.ok(w.beacons.set(5, 4, 5, 'speed', null) && !w.beacons.set(5, 3, 5, 'speed', null))
   w.tick(161)
@@ -608,8 +608,7 @@ test('mod 改过的信标效果：几级、几秒照它写的；不付正经东�
   w.tick(160)
   assert.deepEqual([...w.vitals.effects].map(([id, e]) => [id, e.amplifier, e.duration]), [['haste', 3, 140], ['speed', 0, 100]])
   let menu: BeaconMenu | null = null
-  w.beacons.onOpen = (m) => void (menu = m)
-  w.beacons.use(5, 4, 5, w.inventory)
+  w.beacons.use(5, 4, 5, w.inventory, (m) => void (menu = m))
   menu!.slots[0].items[0] = st('stick')
   menu!.pick('haste')
   assert.ok(!menu!.confirm())

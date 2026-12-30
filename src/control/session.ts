@@ -1,6 +1,6 @@
 import { type Dimension, dimensionOf } from '../save/dimension'
 import type { Opened, WorldSave } from '../save/WorldSave'
-import { recallPeople, saveAbsent, savePeople } from './puppet'
+import { belongings, recallPeople, saveAbsent, savePeople } from './puppet'
 import type { Realm } from './realm'
 import type { WorldInfo } from '../terrain/worker/protocol'
 
@@ -61,7 +61,7 @@ export function writeOut(realm: Realm): Promise<void> {
       dayTime: terrain.dayTime,
       daylightCycle: terrain.daylightCycle,
       mode: home.mode,
-      inventory: home.inventory.toJSON(),
+      inventory: belongings(home),
       people: savePeople(realm),
       absent: saveAbsent(realm),
       difficulty: realm.difficulty,
@@ -83,6 +83,7 @@ export async function travel(realm: Realm, to: Dimension, onOpen: (info: WorldIn
   const { terrain, crossing } = realm
   const w = terrain.world!
   const from = terrain.dimension
+  for (const p of realm.everyone) p.desk.close() // v45：手上拿着的先放回去，再存
   let opened: Opened
   try {
     await writeOut(realm)

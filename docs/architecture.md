@@ -125,7 +125,7 @@ v10.1：`recipes.ts`（`RecipeBook`：964 个工作台配方，`find(格子, 宽
 存档：`ChunkEdits.blockEntities`（有这个字段就以它为准）。原版存档：`anvil.decodeChunk` 读 `block_entities`（`blockEntityFromNbt`），
 经 Worker 的 `vanillaChunk` 交给主线程，区块第一次加载时 `importVanilla`。
 
-界面：右键 → `Person.onOpenScreen({ kind: 'container', x, y, z })` → `UI.openContainer`：大箱子按 `chestPartnerDir` 找另一半，
+界面：右键 → `Desk.openContainer(x, y, z)`（v45，见“翻开的界面”）：大箱子按 `chestPartnerDir` 找另一半，
 上面 27 格是 type=right 的那一半。打开着时容器和背包的格子都走 `ContainerMenu`。箱子放法、拼接在 `placement.ts`（`chestPlacement`、`chestShape`）。
 
 ## 生命值、饥饿、伤害（v10.4）
@@ -317,6 +317,26 @@ Realm 的零件                               Person 的零件
 `server/site.ts` 开端口：发 `dist/` 里的网页，把 WebSocket 交给 `Door.admit`。
 
 造地形的活都在 `terrain/worker/handlers.ts`；谁来跑是一个 `Crew`：浏览器的 `WorkerPool`，node 的 `ThreadCrew`。
+
+### 翻开的界面（v45）
+
+```text
+鼠标 → UI.press ─→ Desk.press（主人自己）
+                └→ Mirror：press 消息 ─→ Remote.presses ─→ Desk.press（客人在主人那边的那个人）
+                                                              │ 挪东西、算规则
+UI.syncScreen ←─ page、cells、dials ←─ 当场算出来的 / Shadow 写进 desk.shown 的
+```
+
+- `control/desk.ts`：每个 `Person` 一个 `Desk`。`watched` 是有没有人看着他的屏幕（`attach`：键盘前的人、来做客的），没人看就不翻开
+- `Page` 是普通的数据，能原样发出去；格子在 `cells`，每刻都在走的进度在 `dials`。分成三样是为了少发：熔炉在烧的时候只有 `dials` 在变
+- `Page.id`：全部人合着数，第几次翻开。`press` 带着它，对不上就不算
+- `Realm.tick` 的最后 `Desk.tick`：方块没了、走远了、村民死了就合上。`close` 把手上的、格子里的还回背包，死、走、换维度之前都先调它
+- `Desk.loose` 是这会儿不在背包里的东西，`puppet.ts` 的 `belongings` 存档的时候加上
+- 客人发来的先过 `messages.ts` 的 `readPress`，`Desk.click` 里再看一遍格子在不在
+- `Ground.setOpened(谁, 哪几格)`：几个人能开着同一个箱子
+
+加一种新界面：`PageKind` 加一个名字，`Desk` 里加一个 `openXxx`，要额外画的写进 `Page`；`ui/index.ts` 的 `AREAS` 和 `showScreen` 各加一行。客人那边不用动。
+按钮之类点了才算的东西别每刻重写 `innerHTML`，先比一比变了没有：按下和松开之间换掉了，这一下就点空了。
 
 ### 凋灵、信标（v41）
 

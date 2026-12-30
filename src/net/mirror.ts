@@ -100,6 +100,8 @@ export class Mirror {
     me.respawn = tap('respawn')
     me.dropHeld = (all = false) => void this.taps.push(all ? 'dropAll' : 'drop')
     me.hands.swap = tap('swap')
+    me.desk.shown = { page: null, cells: [], dials: [] }
+    me.desk.press = (press, id = me.desk.page?.id ?? 0) => this.shadow && !this.ended && this.say({ t: 'press', id, press })
     me.bed.wakeUp = tap('wake')
     me.trySpawn = () => {
       this.tick()
@@ -183,6 +185,8 @@ export class Mirror {
     realm.dragons.shown = { list: [], crystals: [], bar: null }
     realm.everyone.splice(0, realm.everyone.length, realm.leader)
     realm.leader.spawned = false
+    realm.leader.cursor = null
+    realm.leader.desk.shown = { page: null, cells: [], dials: [] }
     await this.onOpen?.(w.seed, w.settings)
     const h = { make: this.make, filled: this.filled, gone: this.gone, mine: (o: object, name: string) => o === realm.leader && MINE.has(name) }
     this.shadow = new Shadow(h)
@@ -219,6 +223,8 @@ export class Mirror {
     // 会动的方块：就是 { x, y, z, of }
     if (!kind) return { of: { items: [] } }
     const o = Object.create(kind.prototype) as object
+    // v45：谁坐在上面没有发过来，但准星要看（坐着船的时候不能点到同船的）
+    if (thing === 'boat') Object.assign(o, { riders: [] })
     const list = this.listOf(thing)
     list?.push(o)
     return o

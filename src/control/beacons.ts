@@ -16,9 +16,6 @@ export interface BeaconsHost {
 }
 
 export class Beacons {
-  /** 打开界面（ui） */
-  onOpen: ((m: BeaconMenu, x: number, y: number, z: number) => void) | null = null
-
   constructor(private readonly w: BeaconsHost) {}
 
   tick = (x: number, y: number, z: number, be: BeaconEntity): void => {
@@ -73,19 +70,19 @@ export class Beacons {
     return true
   }
 
-  /** 右键。不是信标返回 false */
-  use(x: number, y: number, z: number, inventory: Inventory, looks = true): boolean {
+  /** 右键。不是信标返回 false；open：翻开给他看（没有人看是 null，只算用过了） */
+  use(x: number, y: number, z: number, inventory: Inventory, open: ((m: BeaconMenu, x: number, y: number, z: number) => void) | null): boolean {
     const { terrain } = this.w
-    const be = this.onOpen && this.at(x, y, z)
+    const be = this.at(x, y, z)
     if (!be) return false
-    if (!looks) return true // 没有人坐在键盘前，打开了也没人看
+    if (!open) return true
     const menu = new BeaconMenu(be, inventory.slots, (_a, _b, paid) => {
       if (!isPayment(paid.item)) return false
       soundAt('block.beacon.power_select', x, y, z)
       queueMicrotask(() => terrain.blockEntityChanged(x, y, z))
       return true
     })
-    this.onOpen!(menu, x, y, z)
+    open(menu, x, y, z)
     return true
   }
 }

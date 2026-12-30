@@ -79,6 +79,7 @@ class Control {
     this.realm = new Realm(terrain)
     const me = this.realm.join(new Person(this.realm, PLAYER_ID, '玩家', player))
     me.input = this.pressed
+    me.desk.attach()
     this.realm.onSeat = (from, to) => this.moveTo(from, to)
     this.control = new PointerLockControls(me.head as unknown as THREE.Camera, document.body)
     this.initKeyboard()
@@ -94,10 +95,9 @@ class Control {
   private moveTo(from: Person, to: Person): void {
     to.input = this.pressed
     this.control.object = to.head as unknown as THREE.Camera
-    for (const k of ['onDeath', 'onMessage', 'onSleep', 'onOpenScreen'] as const) [to[k] as unknown, from[k]] = [from[k], null]
-    ;[to.village.onOpen, from.village.onOpen] = [from.village.onOpen, null]
-    ;[to.vehicles.onOpen, from.vehicles.onOpen] = [from.vehicles.onOpen, null]
-    ;[to.vehicles.onOpenHorse, from.vehicles.onOpenHorse] = [from.vehicles.onOpenHorse, null]
+    for (const k of ['onDeath', 'onMessage', 'onSleep'] as const) [to[k] as unknown, from[k]] = [from[k], null]
+    from.desk.detach()
+    to.desk.attach()
   }
 
   /** 键盘鼠标现在按着什么 → 人想干什么 */
@@ -353,7 +353,7 @@ class Control {
 }
 
 /** control.X 其实是 control.me.X */
-const FROM_ME = ['player', 'head', 'spawned', 'slot', 'mode', 'inventory', 'cursor', 'vitals', 'xp', 'enchantSeed', 'melee', 'archery', 'angler', 'vehicles', 'animals', 'village', 'guard', 'spear', 'hands', 'using', 'held', 'figure', 'eye', 'medium', 'setMode', 'feet', 'teleport', 'yaw', 'eyePosition', 'throwStack', 'cooldowns', 'enderChest', 'respawn', 'resume', 'saveState', 'smithed', 'equipment', 'onDeath', 'onOpenScreen', 'onMessage', 'onSleep'] as const
+const FROM_ME = ['player', 'head', 'spawned', 'slot', 'mode', 'inventory', 'cursor', 'vitals', 'xp', 'enchantSeed', 'melee', 'archery', 'angler', 'vehicles', 'animals', 'village', 'guard', 'spear', 'hands', 'using', 'held', 'figure', 'eye', 'medium', 'setMode', 'feet', 'teleport', 'yaw', 'eyePosition', 'throwStack', 'cooldowns', 'enderChest', 'respawn', 'resume', 'saveState', 'smithed', 'equipment', 'onDeath', 'onMessage', 'onSleep'] as const
 /** control.X 其实是 control.realm.X */
 const FROM_REALM = ['terrain', 'drops', 'entities', 'dragons', 'projectiles', 'flight', 'frames', 'bosses', 'beacons', 'scripts', 'difficulty', 'skyDarken', 'spawnCenter', 'weatherSave', 'setWeather', 'dropFurnaceXp', 'mobGriefing', 'doMobSpawning', 'crossing', 'fx', 'onTick'] as const
 interface Control extends Pick<Person, (typeof FROM_ME)[number]>, Pick<Realm, (typeof FROM_REALM)[number]> {}

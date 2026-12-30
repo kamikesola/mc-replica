@@ -1,6 +1,7 @@
 import { mods } from '../mod/content'
 import { NAME_BY_STATE } from '../terrain/blocks'
 import type { Heard } from '../sound/bus'
+import { PLACES, type Place, type Press } from '../control/desk'
 import type { Diff } from './watch'
 
 /**
@@ -29,6 +30,8 @@ export type FromGuest =
   | { t: 'drop'; chunks: number[] }
   /** 一刻一次：按着什么（KEYS 的顺序，一个键一位）、看着哪、手上是第几格、点了什么 */
   | { t: 'act'; move: [forward: number, left: number]; keys: number; yaw: number; pitch: number; slot: number; taps: number[] }
+  /** 在翻开的界面上做了一件事（v45）；id：是哪一次翻开的 */
+  | { t: 'press'; id: number; press: Press }
   | { t: 'say'; text: string }
   | { t: 'bye' }
 
@@ -68,7 +71,7 @@ export type FromHost =
   | { t: 'no'; why: string }
 
 /** 改了消息的样子就加 1 */
-const VERSION = 2
+const VERSION = 3
 
 /**
  * 两边一样不一样：方块的编号、mod、地形用的数据包，差一样，同一个种子生成的地就对不上。
@@ -78,4 +81,28 @@ export function sameness(packs: readonly { name: string; count: number }[]): str
   let h = 0
   for (const n of NAME_BY_STATE) for (let i = 0; i < n.length; i++) h = (Math.imul(h, 31) + n.charCodeAt(i)) | 0
   return [`v${VERSION}`, `${NAME_BY_STATE.length} 种方块状态 ${(h >>> 0).toString(36)}`, `mod ${mods().map((m) => `${m.manifest.id} ${m.manifest.version ?? ''}`.trim()).join('、') || '没有'}`, `数据包 ${packs.map((p) => `${p.name}(${p.count})`).join('、')}`].join('；')
+}
+
+/** 客人说点了什么：每一样都看看是不是那种东西，不认识的当没说（v45） */
+export function readPress(v: unknown): Press | null {
+  if (!v || typeof v !== 'object') return null
+  const p = v as Record<string, unknown>
+  const i = Number.isInteger(p.i) ? (p.i as number) : -1
+  switch (p.do) {
+    case 'open':
+    case 'close':
+    case 'confirm':
+      return { do: p.do }
+    case 'click':
+      return PLACES.includes(p.at as Place) ? { do: 'click', at: p.at as Place, i, right: p.right === true, shift: p.shift === true } : null
+    case 'swap':
+    case 'choose':
+    case 'offer':
+      return { do: p.do, i }
+    case 'rename':
+      return typeof p.name === 'string' ? { do: 'rename', name: p.name } : null
+    case 'effect':
+      return typeof p.effect === 'string' ? { do: 'effect', effect: p.effect, second: p.second === true } : null
+  }
+  return null
 }

@@ -106,7 +106,7 @@ export default class Ground {
       const c = containerAt(this.hopperWorld, x, y, z)
       return c && fullnessOf(Array.from({ length: c.size }, (_, i) => c.get(i)), (i) => maxStack(c.get(i)!.item))
     },
-    openers: (x, y, z) => (this.opened.some((p) => p[0] === x && p[1] === y && p[2] === z) ? 1 : 0),
+    openers: (x, y, z) => this.openersOf(x, y, z),
     pressing: (x, y, z, s) => {
       const [x0, y0, z0, x1, y1, z1] = touchBox(s)
       return this.hooks.pressing?.(x + x0, y + y0, z + z0, x + x1, y + y1, z + z1) ?? { all: 0, living: 0, arrows: 0 }
@@ -143,28 +143,34 @@ export default class Ground {
   readonly beacons: { x: number; y: number; z: number; be: BeaconEntity }[] = []
   readonly cages: { x: number; y: number; z: number; be: SpawnerEntity }[] = []
 
-  /** v23：玩家开着的箱子（陷阱箱会发信号） */
-  private opened: [number, number, number][] = []
+  /** v23：谁开着哪些箱子（陷阱箱会发信号）；v45：好几个人能开着同一个 */
+  private readonly opened = new Map<object, readonly (readonly [number, number, number])[]>()
+  private openersOf(x: number, y: number, z: number): number {
+    let n = 0
+    for (const cells of this.opened.values()) if (cells.some((p) => p[0] === x && p[1] === y && p[2] === z)) n++
+    return n
+  }
   /** v39：这个箱子有人开着（猫不去坐） */
   isOpened(x: number, y: number, z: number): boolean {
-    return this.opened.some((p) => p[0] === x && p[1] === y && p[2] === z)
+    return this.openersOf(x, y, z) > 0
   }
-  setOpened(at: [number, number, number][]): void {
-    this.lids(at)
-    const cells = [...this.opened, ...at].filter(([x, y, z]) => NAME_BY_STATE[this.getBlock(x, y, z) ?? BlockType.air] === 'minecraft:trapped_chest')
-    this.opened = at
+  /** who 开着这几格；空的是合上了。第一个人打开、最后一个人合上的时候盖子才响（原版 ContainerOpenersCounter） */
+  setOpened(who: object, at: readonly (readonly [number, number, number])[]): void {
+    const was = this.opened.get(who) ?? []
+    this.opened.delete(who)
+    if (was.length && !this.isOpened(...was[0])) this.lid(was, false)
+    if (at.length && !this.isOpened(...at[0])) this.lid(at, true)
+    if (at.length) this.opened.set(who, at)
+    const cells = [...was, ...at].filter(([x, y, z]) => NAME_BY_STATE[this.getBlock(x, y, z) ?? BlockType.air] === 'minecraft:trapped_chest')
     for (const c of cells) this.redstone.changed(...c)
     if (cells.length) this.redstone.process()
   }
 
   /** v37：箱子的盖子响一声；大箱子在两半中间响一次 */
-  private lids(at: [number, number, number][]): void {
-    for (const [cells, open] of [[this.opened, false], [at, true]] as const) {
-      if (!cells.length || (this.opened.length && at.length && this.opened[0].join() === at[0].join())) continue
-      const n = cells.length
-      const s = this.getBlock(...cells[0])
-      if (s !== null) heard.lid(cells.reduce((a, c) => a + c[0], 0) / n, cells[0][1], cells.reduce((a, c) => a + c[2], 0) / n, s, open)
-    }
+  private lid(cells: readonly (readonly [number, number, number])[], open: boolean): void {
+    const n = cells.length
+    const s = this.getBlock(...cells[0])
+    if (s !== null) heard.lid(cells.reduce((a, c) => a + c[0], 0) / n, cells[0][1], cells.reduce((a, c) => a + c[2], 0) / n, s, open)
   }
 
   /** v22：沙子、沙砾、粉末、铁砧：脚下空了就掉 */

@@ -210,6 +210,15 @@ function personHandle(p: Person): PlayerHandle {
       if (left > 0) p.throwStack({ ...st, count: left })
     },
     message: (text, where) => void p.onMessage?.(text, where),
+    // v45
+    get guest() {
+      return !!p.brain?.remote
+    },
+    get screen() {
+      return p.desk.page?.kind ?? null
+    },
+    openMenu: (m) => p.desk.openMod(m),
+    closeScreen: () => p.desk.close(),
     leave: () => farewell(p),
     say: (text) => p.realm.say(`<${p.name}> ${text}`, 'chat'),
     setMode: (mode) => p.setMode(mode),

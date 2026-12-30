@@ -186,7 +186,7 @@ export class Work {
       const s = this.me.terrain.getBlock(t.x, t.y, t.z)
       // v9.1：拉杆、按钮、中继器
       if (this.me.village.useBell(t.x, t.y, t.z, t, this.me.eyePosition.y + this.me.lookDirection.y * t.distance)) return true // v40
-      if (this.me.realm.beacons.use(t.x, t.y, t.z, this.me.inventory, this.me.seated)) return true // v41
+      if (this.me.realm.beacons.use(t.x, t.y, t.z, this.me.inventory, this.me.desk.watched ? this.me.desk.openBeacon : null)) return true // v41
       // v13：床 → 睡觉（或者在下界、末地爆炸）
       if (s !== null && isBed(s)) {
         this.me.bed.useBed(t.x, t.y, t.z)
@@ -194,22 +194,20 @@ export class Work {
       }
       // v10.1：工作台打开 3×3 合成界面
       if (s !== null && NAME_BY_BLOCK[BLOCK_OF[s]] === 'minecraft:crafting_table') {
-        this.me.onOpenScreen?.({ kind: 'crafting_table' })
+        this.me.desk.openCrafting(t.x, t.y, t.z)
         return true
       }
       // v19：附魔台、铁砧、砂轮
       const screen = s === null ? undefined : ({ 'minecraft:enchanting_table': 'enchanting_table', 'minecraft:anvil': 'anvil', 'minecraft:chipped_anvil': 'anvil', 'minecraft:damaged_anvil': 'anvil', 'minecraft:grindstone': 'grindstone', 'minecraft:smithing_table': 'smithing_table' } as const)[NAME_BY_BLOCK[BLOCK_OF[s]]]
       if (screen) {
-        this.me.onOpenScreen?.({ kind: screen, x: t.x, y: t.y, z: t.z })
+        this.me.desk.openStation(screen, t.x, t.y, t.z)
         return true
       }
       // v10.3：箱子、木桶、熔炉打开界面（箱子上面压着能导电的方块打不开，原版 ChestBlock.isChestBlockedAt；大箱子两半都要看）
       if (s !== null && (isContainer(NAME_BY_BLOCK[BLOCK_OF[s]]) || NAME_BY_STATE[s] === 'minecraft:ender_chest')) {
         // v42：没有人坐在键盘前的，打开了也没人看，只算用过了
-        if (this.me.onOpenScreen && !this.chestBlocked(t.x, t.y, t.z, s) && !this.boxBlocked(t.x, t.y, t.z, s)) {
-          const seen = this.me.onOpenScreen({ kind: 'container', x: t.x, y: t.y, z: t.z }) !== false
-          if (seen && /chest$|barrel$|shulker_box$/.test(NAME_BY_STATE[s])) this.me.annoyPiglins(true) // v31
-        }
+        const seen = !this.chestBlocked(t.x, t.y, t.z, s) && !this.boxBlocked(t.x, t.y, t.z, s) && this.me.desk.openContainer(t.x, t.y, t.z)
+        if (seen && /chest$|barrel$|shulker_box$/.test(NAME_BY_STATE[s])) this.me.annoyPiglins(true) // v31
         return true
       }
       // v35：龙蛋点一下就跑

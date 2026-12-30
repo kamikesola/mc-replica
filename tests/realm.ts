@@ -51,7 +51,14 @@ export function open(o: { mode?: 'survival' | 'creative'; dayTime?: number } = {
     topSolidY: () => -1,
     floorBelow: () => -1,
     climateAt: () => null,
-    isOpened: () => false,
+    opened: new Map<object, readonly (readonly number[])[]>(),
+    isOpened(x: number, y: number, z: number): boolean {
+      return [...this.opened.values()].flat().some((p) => p.join() === [x, y, z].join())
+    },
+    setOpened(who: object, at: readonly (readonly number[])[]) {
+      this.opened.delete(who)
+      if (at.length) this.opened.set(who, at)
+    },
     ownPortals: () => [],
     portalWorld: { get, minY: -64, maxY: 319 },
     placeWorld: { get, set: put },

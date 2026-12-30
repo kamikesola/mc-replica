@@ -311,6 +311,7 @@ export class Realm {
   part(p: Person): boolean {
     const i = this.everyone.indexOf(p)
     if (i <= 0 || (p === this.leader && !this.vacant)) return false
+    p.desk.close()
     if (p.bed.sleeping) p.bed.stopSleeping()
     p.vehicles.leave()
     p.angler.hook = null
@@ -416,6 +417,7 @@ export class Realm {
     this.tickDrops()
     this.onTick?.() // v37
     for (const p of this.people) p.settle()
+    for (const p of this.people) p.desk.tick() // v45
     // v42：刚加入的、死了又回来的：等脚下的区块好了站出来
     if (this.everyone.length > 1) for (const p of this.everyone) if (p !== this.leader && !(this.vacant && p === this.home) && !p.spawned && p.dimension === this.terrain.dimension) p.spawned = p.trySpawn()
     this.onBeat?.()

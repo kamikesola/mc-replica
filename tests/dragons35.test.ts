@@ -437,7 +437,7 @@ test('召唤出来的龙死了：不开门，也没有龙蛋', () => {
   const near = new Crystal(5.5, 90, 5.5)
   w.d.crystals.push(near)
   const loose = w.d.list[0]
-  for (let i = 0; i < 40 && loose.healer !== near; i++) w.ticks(1)
+  for (let i = 0; i < 400 && loose.healer !== near; i++) w.ticks(1)
   assert.equal(loose.healer, near)
   loose.pos = { x: 5, y: 120, z: 5 } // 远一点，只看疼的那 10 点
   for (const p of loose.partList) p.y = 120

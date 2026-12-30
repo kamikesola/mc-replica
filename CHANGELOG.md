@@ -2,6 +2,34 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v45 · 客人也能翻背包
+
+文章：[docs/articles/v45-客人也能翻背包.md](docs/articles/v45-客人也能翻背包.md) · 日志：[docs/notes/v45-notes.md](docs/notes/v45-notes.md)
+
+**新增**
+
+- 来做客的人能用所有的界面：背包、工作台、箱子、熔炉、酿造台、附魔台、铁砧、砂轮、锻造台、村民、信标、马和船上的箱子
+- 几个人能开着同一个箱子；陷阱箱开着的人越多信号越强，木桶等最后一个人合上才盖
+- mod：`mc.openMenu` 翻开自己的界面，客人也看得见；`openScreen`、`closeScreen` 事件；`player.screen`、`player.closeScreen()`
+- 自带的保镖 mod：拿着钟按右键，叫他跟着你、守在这里、走吧
+
+**改动**
+
+- 界面的规则从 `ui/index.ts` 搬到 `control/desk.ts`，每个人一份
+- 手上拿着东西的时候存档、关网页，东西不会丢
+- 工作台走远了自己合上，和原版一样
+- 所有测试的随机数都固定了（`tests/always.ts`）。上一版只固定了联机那几个，这次整套跑又碰上一个：v35 的末影龙，一百次错一两次
+- 脚本里 `player.message()`、`player.actionBar()` 只说给这个人听；`player.changeDimension()` 对客人返回 `false`
+
+**修正**
+
+- 客人坐在船上、准星对着生物的时候，画面会停住（v43 起）
+
+**已知问题**
+
+- 客人点一下，要等一个来回才看见东西动
+- 创造模式的客人只有主人快捷栏上的九样，和中键照着拿的
+
 ## v44 · 连上网
 
 文章：[docs/articles/v44-连上网.md](docs/articles/v44-连上网.md) · 日志：[docs/notes/v44-notes.md](docs/notes/v44-notes.md)

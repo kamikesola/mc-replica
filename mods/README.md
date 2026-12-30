@@ -2,7 +2,7 @@
 
 mc-replica 的 mod 是 `mods/` 下的一个文件夹：在 `mod.json` 里声明方块、物品、纹理，
 在 `data/` 下放原版格式的数据包文件（配方、战利品表、方块标签、世界生成），要自定义行为再加一个 JavaScript 脚本（v16）。
-示例见 [rubies/](rubies/)（红宝石，只有数据）、[garden/](garden/)（魔法花园，带脚本）和 [buddy/](buddy/)（保镖，叫一个人来替他按键，v42）。
+示例见 [rubies/](rubies/)（红宝石，只有数据）、[garden/](garden/)（魔法花园，带脚本）和 [buddy/](buddy/)（保镖，叫一个人来替他按键，v42；自己的界面，v45）。
 
 启动时游戏先读 mod，再建方块表、物品表：mod 的东西和原版走同一套注册流程，接在原版后面。
 存档里按名字存方块（`rubies:ruby_ore`），装上、卸掉、换 mod 都不会让别的方块错位；卸掉 mod 后，它的方块读进来是空气。
@@ -425,7 +425,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.player.gliding`、`mc.player.velocity` | 是不是在滑翔；现在的速度 `{ x, y, z }`，格 / tick（v36） |
 | `mc.player.setVelocity(x, y, z)` | 改速度：往上弹一下、推一把（v36） |
 | `mc.player.changeDimension(维度, { x, y, z }?)` | 去另一个维度，这一 tick 跑完才走；不写坐标就在对应的位置附近找地方站。去不了（已经在那边、正在路上、死了、被拦了）返回 `false`（v28） |
-| `mc.player.message(文字) / actionBar(文字)` | 聊天栏、快捷栏上方的提示 |
+| `mc.player.message(文字) / actionBar(文字)` | 聊天栏、快捷栏上方的提示，只有这个人看得见（v45）；`mc.message` 是说给大家听 |
 | `mc.players` | 每一个人，第一个是存档的主人（v42） |
 | `mc.addPlayer(名字, { x, y, z, mode }?)` | 叫一个人来，返回他；不写就站在你这里、和你一样的模式。名字用过了、不合规矩会抛错（v42） |
 | `mc.exists(id)` | 有没有这个物品或方块 |
@@ -446,7 +446,35 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `say(文字)`、`leave()` | 在聊天栏里说话；离开游戏 |
 
 按键的那几个只能对叫来的人用，坐在键盘前的人自己按。他们和你走同一套规则：会饿、会摔、会死，挖方块一样要时间。
-例子是 [buddy/](buddy/)：五十多行，教一个人跟着你、替你打怪、血少了吃面包。
+例子是 [buddy/](buddy/)：七十多行，教一个人跟着你、替你打怪、血少了吃面包，还有一个自己的界面。
+
+### 自己的界面（v45）
+
+```js
+const menu = mc.openMenu(e.player, {
+  title: '商店',
+  rows: 2,                                   // 1 到 6 排，一排 9 格
+  items: { 0: 'bread', 4: { item: 'diamond', count: 3, name: '买' } },
+  onClick: ({ slot, right, shift, item, menu }) => {
+    if (slot === 4) {
+      e.player.give('diamond', 3)
+      menu.set(4, null)
+      menu.title = '卖完了'
+    }
+  },
+  onClose: () => {}
+})
+```
+
+点了哪格告诉你，格子里的东西拿不走。`menu` 有 `set(第几格, 物品)`、`title`、`open`、`close()`。
+来做客的人也能用，脚本还是只在主人那边跑。没有人看着他的屏幕（叫来的人）、他死了、在睡觉，返回 `null`。
+
+每个玩家还有：`screen` 是现在翻开着哪种界面（没有是 `null`），`closeScreen()` 合上它。
+
+| 事件 | |
+| --- | --- |
+| `openScreen` | 要翻开一个界面了：`e.screen` 是 `inventory`、`crafting_table`、`chest`、`furnace`、`brewing`、`enchanting_table`、`anvil`、`grindstone`、`smithing_table`、`horse`、`trade`、`beacon`、`menu`，`e.x / y / z` 是那个方块；`cancel()` 就不开 |
+| `closeScreen` | 合上了：`e.screen` |
 
 `getMobs` 拿到的每只生物（v30）：
 

@@ -12,6 +12,7 @@ import { Melee } from './melee'
 import type { Me } from './me'
 import { Crystal } from '../entity/dragon/crystal'
 import type { DragonPart } from '../entity/dragon/dragon'
+import { Desk } from './desk'
 import { Figure } from '../player/figure'
 import Player, { PHYSICS } from '../player'
 import type Ground from '../terrain/ground'
@@ -107,11 +108,8 @@ export class Person implements Me {
   inventory = new Inventory()
   /** 背包界面里“拿在鼠标上”的东西（v10） */
   cursor: ItemStack | null = null
-  /**
-   * 打开界面（v10.1）：右键工作台时调用，UI 那边打开 3×3 的合成界面
-   */
-  /** 右键打开界面，没打开返回 false（v10.1 工作台；v10.3 箱子、木桶、熔炉：带方块的位置） */
-  onOpenScreen: ((screen: { kind: 'crafting_table' } | { kind: 'container' | 'enchanting_table' | 'anvil' | 'grindstone' | 'smithing_table'; x: number; y: number; z: number }) => void | false) | null = null
+  /** 面前翻开的界面（v45）：背包、箱子、工作台…… */
+  readonly desk = new Desk(this)
   /** 生命值、饥饿、氧气、着火、药水效果（v10.4） */
   vitals = new Vitals()
   /** 经验（v18） */
@@ -540,7 +538,7 @@ export class Person implements Me {
     this.work.mining = null
     if (this.bed.sleeping) this.bed.stopSleeping()
     this.vehicles.leave()
-    // 先让 UI 关掉背包（手上、合成格子里的东西放回背包），再一起撒出去
+    this.desk.close() // 手上、合成格子里的东西放回背包，再一起撒出去
     const said = deathMessage(this.vitals.lastDamage, this.vitals.lastAttacker, this.vitals.lastClimbable, this.name)
     this.onDeath?.(said)
     if (!this.seated) this.realm.say(said, 'chat')
@@ -738,6 +736,7 @@ export class Person implements Me {
   }
   /** 世界要换了：先收起来，回来的时候站回原地 */
   pause(): void {
+    this.desk.close()
     this.resume = this.saveState
     this.vehicles.leave()
     this.hands.using = null

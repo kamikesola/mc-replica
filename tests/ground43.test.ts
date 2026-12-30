@@ -8,6 +8,7 @@ import { Door } from '../src/net/door'
 import type { Link } from '../src/net/messages'
 import { Mirror } from '../src/net/mirror'
 import { Person } from '../src/control/person'
+import { ears } from '../src/sound/bus'
 import { Realm } from '../src/control/realm'
 import { MemoryStore } from '../src/save/store'
 import { packsOnDisk } from '../src/server/files'
@@ -144,4 +145,30 @@ test('主人在 node 里、客人也在 node 里：地各造各的，改过的�
   assert.ok(cells >= 49 * 98304, `比了 ${cells} 格`)
   assert.equal(realm.leader.player.pos.x, host.realm.everyone[1].player.pos.x)
   assert.ok(bytes > 1000)
+})
+
+test('陷阱箱：开着的人越多信号越强；第一个打开、最后一个合上盖子才响（v45）', async () => {
+  const { host } = await start()
+  const { terrain, realm } = host
+  const { x, y, z } = realm.leader.player.pos
+  const [bx, by, bz] = [Math.floor(x) + 2, Math.floor(y) + 8, Math.floor(z)]
+  const set = (dx: number, dy: number, s: string) => terrain.updateBlock(bx + dx, by + dy, bz, parseState(s)!)
+  set(0, -1, 'minecraft:stone')
+  set(1, -1, 'minecraft:stone')
+  set(0, 0, 'minecraft:trapped_chest[facing=north,type=single]')
+  set(1, 0, 'minecraft:redstone_wire')
+  const power = () => /power=(\d+)/.exec(fullStateName(terrain.getBlock(bx + 1, by, bz)!))![1]
+  const heard: string[] = []
+  const old = ears.hear
+  ears.hear = (s) => void (/chest/.test(s.id) && heard.push(s.id))
+  const [a, b] = [{}, {}]
+  const seen = [power()]
+  for (const [who, on] of [[a, true], [b, true], [a, false], [b, false], [b, false]] as const) {
+    terrain.setOpened(who, on ? [[bx, by, bz]] : [])
+    seen.push(power())
+  }
+  ears.hear = old
+  assert.deepEqual(seen, ['0', '1', '2', '1', '0', '0'])
+  assert.deepEqual(heard.map((s) => s.split('.').pop()), ['open', 'close'])
+  assert.ok(!terrain.isOpened(bx, by, bz))
 })

@@ -3,6 +3,7 @@ import { Trident } from '../entity/trident'
 import type { Person } from '../control/person'
 import { still } from '../control/person'
 import { arriveFresh, type Brain, farewell, invite, packPerson, unpackPerson } from '../control/puppet'
+import type { Press } from '../control/desk'
 import { itemOfBlock } from '../items/items'
 import { HOTBAR } from '../terrain/blocks'
 import type { Realm } from '../control/realm'
@@ -10,7 +11,7 @@ import { ears, type Heard } from '../sound/bus'
 import type { Vec3 } from '../control/physics'
 import type { Thing } from './looks'
 import { decode, encode } from './codec'
-import { type FromGuest, type FromHost, KEYS, type Link, sameness, type Shout, type Tap, TAPS } from './messages'
+import { type FromGuest, type FromHost, KEYS, type Link, readPress, sameness, type Shout, type Tap, TAPS } from './messages'
 import { Watch } from './watch'
 
 /** 多久没有一点消息就当他走了（毫秒） */
@@ -21,6 +22,8 @@ const [MOST_CHUNKS, LONGEST] = [4096, 256]
 const PULSE = 3000
 /** 一秒最多听他说几句：正常是 20 句出头 */
 const CHATTY = 200
+/** 一刻最多在界面上点几下 */
+const MOST_PRESSES = 32
 
 /** 客人的手：他那边每刻说一次按着什么，这里照着做 */
 class Remote implements Brain {
@@ -30,6 +33,8 @@ class Remote implements Brain {
   pitch = 0
   slot = 0
   taps: Tap[] = []
+  /** 在界面上点的（v45） */
+  presses: { press: Press; id: number }[] = []
 
   think(p: Person): void {
     p.head.rotation.set(this.pitch, this.yaw, 0)
@@ -37,6 +42,7 @@ class Remote implements Brain {
     Object.assign(p.input, p.vitals.dead ? still() : this.keys)
     p.aim.update(1)
     for (const t of this.taps.splice(0)) this.tap(p, t)
+    for (const { press, id } of this.presses.splice(0)) p.desk.press(press, id)
   }
   private tap(p: Person, t: Tap): void {
     if (t === 'respawn') return p.vitals.dead ? p.respawn() : undefined
@@ -181,7 +187,8 @@ export class Door {
     if (i < 0) return
     this.guests.splice(i, 1)
     if (g.person) {
-      // 东西替他留着，下次来还在
+      // 东西替他留着，下次来还在；开着的箱子先合上
+      g.person.desk.detach()
       this.realm.absent.set(g.person.name, packPerson(g.person))
       farewell(g.person)
     }
@@ -203,7 +210,10 @@ export class Door {
         this.tell(g, { t: 'chunk', cx, cz, edits: Int32Array.from(edits ? [...edits].flat() : []) })
       }
     } else if (m.t === 'drop') for (const [cx, cz] of pairs(m.chunks)) g.chunks.delete(`${cx},${cz}`)
-    else if (m.t === 'say') this.say(p, String(m.text).slice(0, LONGEST))
+    else if (m.t === 'press') {
+      const press = readPress(m.press)
+      if (press && Number.isInteger(m.id) && g.hands.presses.length < MOST_PRESSES) g.hands.presses.push({ press, id: m.id })
+    } else if (m.t === 'say') this.say(p, String(m.text).slice(0, LONGEST))
     else if (m.t === 'act') {
       const { hands } = g
       const one = (v: unknown) => Math.sign(Number(v)) || 0
@@ -244,7 +254,7 @@ export class Door {
         return this.refuse(g, (e as Error).message)
       }
       if (was && was.dimension !== terrain.dimension) p.inventory.load(was.inventory)
-      // 第一次来、创造模式：主人快捷栏上有什么就给他什么（做客还打不开背包）；没有主人就给一开始的那九样
+      // 第一次来、创造模式：主人快捷栏上有什么就给他什么；没有主人就给一开始的那九样
       if (!was && p.mode === 'creative') {
         const nine = realm.vacant ? HOTBAR.map(itemOfBlock).map((item) => item && { item, count: 1 }) : leader.inventory.slots.slice(0, 9)
         nine.forEach((st, i) => (p!.inventory.slots[i] = st ? { ...st } : null))
@@ -256,10 +266,7 @@ export class Door {
     g.hands.pitch = p.head.rotation.x
     g.hands.slot = p.slot
     p.onMessage = (text, where) => this.tell(g, { t: 'say', text, where })
-    p.onOpenScreen = () => {
-      p!.onMessage?.('做客的时候还用不了箱子、工作台', 'actionbar')
-      return false
-    }
+    p.desk.attach()
     p.onDeath = (message) => this.tell(g, { t: 'died', message })
     g.person = p
     g.greet = true

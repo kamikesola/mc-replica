@@ -2,6 +2,7 @@ import { PLAYER_ID } from './me'
 import { Person, still, type Intent } from './person'
 import type { Vec3 } from './physics'
 import type { Realm } from './realm'
+import { Inventory } from '../items/inventory'
 import type { PuppetHandle } from '../mod/script'
 import type { SavedPerson } from '../save/store'
 
@@ -158,13 +159,22 @@ function arrive(p: Person): void {
 export function savePeople(realm: Realm): SavedPerson[] {
   return realm.everyone.filter((p) => p !== realm.home && !p.brain?.remote).map(packPerson)
 }
+/** 背包里的东西；v45：正拿在鼠标上的、摆在合成格子和铁砧上的也算，这时候关掉网页不会丢 */
+export function belongings(p: Person): SavedPerson['inventory'] {
+  const { loose } = p.desk
+  if (!loose.length) return p.inventory.toJSON()
+  const all = new Inventory()
+  all.load(p.inventory.toJSON())
+  for (const st of loose) all.addStack(st)
+  return all.toJSON()
+}
 /** 一个人收起来（v43：做客的走了也这样留着） */
 export function packPerson(p: Person): SavedPerson {
   return {
     name: p.name,
     dimension: p.dimension,
     mode: p.mode,
-    inventory: p.inventory.toJSON(),
+    inventory: belongings(p),
     at: p.spawned || !p.resume ? p.saveState : { ...p.saveState, ...p.resume }
   }
 }

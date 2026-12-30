@@ -7,98 +7,11 @@ import { Dragon } from '../src/entity/dragon/dragon'
 import { FallingBlock } from '../src/entity/fallingBlock'
 import { decode, encode } from '../src/net/codec'
 import { Door } from '../src/net/door'
-import { looksOf, type Thing } from '../src/net/looks'
-import type { FromGuest, FromHost, Link } from '../src/net/messages'
-import { Mirror } from '../src/net/mirror'
+import type { FromGuest, FromHost } from '../src/net/messages'
 import { Shadow, Watch } from '../src/net/watch'
 import { ears } from '../src/sound/bus'
-import { hold, open, S, type World } from './realm'
-
-/** 测试里一秒走几百刻，不嫌他话多 */
-const FAST = { chatty: Infinity }
-
-/** 一根线的两头：说的话先攒着，pass 的时候送到对面（真的变成字节再变回来） */
-function wire(): { host: Link; guest: Link; pass(): void; bytes: number } {
-  const make = () => ({ out: [] as Uint8Array[], onMessage: null, onClose: null, closed: false }) as unknown as Link & { out: Uint8Array[]; closed: boolean }
-  const [host, guest] = [make(), make()]
-  const w = {
-    host,
-    guest,
-    bytes: 0,
-    pass() {
-      for (const [a, b] of [[guest, host], [host, guest]])
-        for (const m of a.out.splice(0)) {
-          w.bytes += m.length
-          b.onMessage?.(m)
-        }
-    }
-  }
-  for (const [a, b] of [[host, guest], [guest, host]]) {
-    a.send = (m) => void a.out.push(m)
-    a.close = () => {
-      a.closed = true
-      w.pass()
-      b.onClose?.()
-    }
-  }
-  return w
-}
-
-/** 主人的世界、客人的世界，中间一根线 */
-async function visit(o: { mode?: 'survival' | 'creative'; name?: string; host?: World; door?: Door } = {}) {
-  const a = o.host ?? open({ mode: o.mode })
-  const door = o.door ?? new Door(a.realm, FAST)
-  const b = open()
-  b.realm.scripts = null
-  const line = wire()
-  const mirror = new Mirror(b.realm, line.guest, o.name ?? '小红')
-  let ended = ''
-  mirror.onOpen = async () => b.t.info as never
-  mirror.onEnd = (why) => (ended = why)
-  door.admit(line.host)
-  mirror.knock([])
-  line.pass()
-  /** 两边各走 n 刻 */
-  const go = async (n = 1) => {
-    for (let i = 0; i < n; i++) {
-      a.realm.tick()
-      line.pass()
-      await null
-      await null
-      b.realm.tick()
-      line.pass()
-    }
-  }
-  await go(4)
-  const his = () => a.realm.everyone.find((p) => p.name === mirror.name)!
-  return { a, b, door, mirror, line, go, his, me: b.me, ended: () => ended }
-}
-
-/** 主人那边看得见的每一样，在客人这边都有一样的一个，每个字段都一样 */
-function alike(v: Awaited<ReturnType<typeof visit>>): number {
-  while (v.b.realm.tick()); // 客人那边攒着的都走完
-  const known = (v.door as unknown as { watch: { known: Map<object, { id: number; thing: Thing; last: unknown[] }> } }).watch.known
-  const shadow = (v.mirror as unknown as { shadow: Shadow }).shadow
-  const ids = new Map([...known.values()].map((k) => [shadow.of(k.id), k.id]))
-  for (const k of known.values()) {
-    const o = shadow.of(k.id)
-    assert.ok(o, `客人那边没有 ${k.thing}`)
-    looksOf(k.thing).forEach((f, i) => {
-      if (o === v.me && ['slot', 'held', 'sneaking', 'name'].includes(f.name)) return
-      const got = f.ref ? (ids.get(f.get(o) as object) ?? 0) : f.get(o)
-      assert.deepEqual(got ?? null, k.last[i] ?? null, `${k.thing} 的 ${f.name}`)
-    })
-  }
-  // 客人那边也没有多出来的
-  const lists = (r: World['realm']) => {
-    const e = r.entities
-    return [r.everyone, r.drops, e.mobs, e.arrows, e.orbs, e.thrown, e.eyes, e.tnts, e.falling, e.clouds, e.fleet.carts, e.fleet.boats, r.flight.rockets, r.frames.list].map((l) => l.length)
-  }
-  // 主人这一刻说完以后又掉下来的（战利品表要等一等才读好）不算
-  const count = (...things: string[]) => [...known.values()].filter((k) => things.includes(k.thing.split(':')[0])).length
-  assert.deepEqual(lists(v.b.realm), [count('person'), count('drop'), count('mob'), count('arrow', 'trident'), count('orb'), count('thrown', 'bullet'), count('eye'), count('tnt'), count('falling'), count('cloud'), count('cart'), count('boat'), count('rocket'), count('frame')])
-  return known.size
-}
+import { hold, open, S } from './realm'
+import { alike, FAST, visit, wire } from './visit'
 
 test('字节：什么都能发，一个数都不差；-0 还是 -0；坏了的说得出来', () => {
   const v = {

@@ -74,7 +74,7 @@ const THINGS = {
     figure.walkPos figure.walkSpeed figure.prevWalkSpeed<figure.walkSpeed figure.glide+ figure.attack figure.prevAttack<figure.attack
     figure.ticks+ figure.wings figure.prevWings<figure.wings`,
   /** 自己的事，只告诉本人：血、饿不饿、背包、经验…… */
-  self: `inventory.slots bed.sleepCounter+ attackTicker+ eye prevEye<eye work.mining portal.inside cooldowns
+  self: `inventory.slots cursor desk.page desk.cells desk.dials bed.sleepCounter+ attackTicker+ eye prevEye<eye work.mining portal.inside cooldowns
     vitals.health vitals.baseHealth vitals.absorption vitals.air vitals.maxAir vitals.tickCount+ vitals.armor vitals.toughness vitals.difficulty vitals.fullEffects
     vitals.food.foodLevel vitals.food.saturation xp.level xp.progress xp.total xp.score
     player.onGround player.flying player.sprinting player.gliding player.walkDist player.prevWalkDist<player.walkDist player.bob player.prevBob<player.bob
@@ -143,6 +143,10 @@ const SPECIAL: Record<string, { get(o: Bag): unknown; set(o: Bag, v: unknown): v
     set: (o, v) => Object.assign(dig(o, ['inventory', 'slots'])!, v)
   },
   'inventory.armor': { get: (o) => dig(o, ['inventory'])!.armor, set: (o, v) => Object.assign(dig(o, ['inventory', 'armor'])!, v) },
+  // 面前翻开的界面（v45）：主人那边是算出来的，这边写进 shown
+  'desk.page': opened('page'),
+  'desk.cells': opened('cells'),
+  'desk.dials': opened('dials'),
   cooldowns: {
     get: (o) => [...(o.cooldowns as Map<string, number>)],
     set: (o, v) => {
@@ -175,6 +179,12 @@ const SPECIAL: Record<string, { get(o: Bag): unknown; set(o: Bag, v: unknown): v
   },
   'bosses.bars': { get: (o) => dig(o, ['bosses'])!.bars, set: (o, v) => void (dig(o, ['bosses'])!.shown = v) },
   'dragons.bar': { get: (o) => dig(o, ['dragons'])!.bar, set: (o, v) => void ((dig(o, ['dragons', 'shown']) as Bag).bar = v) }
+}
+function opened(name: 'page' | 'cells' | 'dials') {
+  return {
+    get: (o: Bag) => dig(o, ['desk'])![name],
+    set: (o: Bag, v: unknown) => void (((o.desk as Bag).shown as Bag)[name] = v)
+  }
 }
 function memory(name: string) {
   return {

@@ -28,6 +28,8 @@
  *   mc.on('tame', ...)、mc.on('mount', ...)           马、狼、猫要认主了；要骑上马了，e.tame 是驯服了没有：cancel 就不认、不上去（v39）
  *   mc.on('tradeOpen', ...)、mc.on('trade', ...)、mc.on('hire', ...)   要和村民做买卖了（cancel 就不开张）；做成一笔：e.paid、e.got；村民找到了工作：e.profession（v40）
  *   mc.on('witherSummon', ...)、mc.on('beacon', ...)   要叫出凋灵了；信标要给玩家效果了：e.levels、e.effects（能改）；cancel 就不做（v41）
+ *   mc.on('openScreen', ...)、mc.on('closeScreen', ...)   要翻开一个界面了：e.screen，cancel 就不开；合上了（v45）
+ *   mc.openMenu(e.player, { title, rows, items, onClick })   翻开一个自己的界面，来做客的人也看得见（v45）
  *   mc.bossBar('mymod:raid', { text, progress, color })   屏幕上面加一条血条，写 null 拿掉（v41）
  *   mc.on('spawn', ...)                              要自己刷一只怪物了：e.entity、e.x / y / z，cancel 就不刷（v27）；刷怪笼刷的 e.spawner 是笼子的位置（v29）
  *   mc.on('convert', ...)                            一种生物要变成另一种（猪被雷劈成僵尸猪灵）：e.from、e.to、e.x / y / z，cancel 就不变（v30）
@@ -49,6 +51,7 @@
  *
  * 游戏这边只通过 GameBridge 和脚本打交道（control/bridge.ts 实现），测试里用一个假的世界。
  */
+import type { ModMenu } from '../control/desk'
 import { BAR_COLORS, type BarColor } from '../control/bars'
 import { SOURCES, type Source } from '../sound/bus'
 import { ITEM_TAGS } from '../items/recipes'
@@ -113,6 +116,12 @@ export interface PlayerHandle {
   leave?(): boolean
   /** 坐到他的位子上，用键盘操作他 */
   take?(): boolean
+  /** v45：在别的电脑上来做客的 */
+  readonly guest?: boolean
+  /** v45：面前翻开着哪种界面；翻开 mod 自己的（没有人看着他的屏幕返回 false）；合上 */
+  readonly screen?: string | null
+  openMenu?(m: ModMenu): boolean
+  closeScreen?(): void
   /** 替他按键；坐在键盘前的人是 null */
   puppet?(): PuppetHandle | null
 }
@@ -390,6 +399,9 @@ interface EventFields {
   join: { name: string }
   leave: { name: string }
   death: { name: string; message: string; x: number; y: number; z: number }
+  /** v45：要翻开一个界面了：screen 是哪种（inventory、chest、trade……），x、y、z 是那个方块，没有方块的是玩家自己；cancel 就不开。合上了 */
+  openScreen: Cancellable & { screen: string; x: number; y: number; z: number }
+  closeScreen: { screen: string }
   hire: { entity: string; profession: string; x: number; y: number; z: number }
   /** v38：举着的盾要挡住一下：damage 是多少伤害、type 是哪种、attacker 是谁；cancel 就是没挡住 */
   shield: Cancellable & { damage: number; type: string; attacker: string | null }
@@ -407,7 +419,7 @@ export type ScriptEvents = { [K in EventName]: EventFields[K] & { player: Script
 type Payload<K extends EventName> = Omit<EventFields[K], 'cancelled' | 'cancel'> & { player?: boolean }
 
 /** 只有玩家会做的 */
-const BY_PLAYER = new Set<EventName>(['join', 'leave', 'death', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade', 'witherSummon', 'beacon'])
+const BY_PLAYER = new Set<EventName>(['join', 'leave', 'death', 'openScreen', 'closeScreen', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade', 'witherSummon', 'beacon'])
 /** 是不是玩家做的：游戏这边说了算；没说的看是哪种事件、写的是谁 */
 function byPlayer(name: EventName, p: { player?: boolean; entity?: string; by?: string | null; byPlayer?: boolean }): boolean {
   return p.player ?? (BY_PLAYER.has(name) || p.byPlayer === true || p.entity === 'minecraft:player' || p.by === 'minecraft:player')
@@ -425,7 +437,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['join', 'leave', 'death', 'witherSummon', 'beacon', 'sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade', 'hire', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
+const EVENTS: EventName[] = ['join', 'leave', 'death', 'openScreen', 'closeScreen', 'witherSummon', 'beacon', 'sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade', 'hire', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
 
 // ---------------------------------------------------------------- 工具
 
@@ -617,6 +629,11 @@ export class ScriptHost {
     let a = this.apis.get(p)
     if (!a) this.apis.set(p, (a = playerApi(this.game, () => p)))
     return a
+  }
+  /** 脚本手里的这个人是谁 */
+  private handleOf(a: ScriptPlayer): PlayerHandle | null {
+    if (a === this.player) return this.game.player()
+    return this.game.players?.().find((p) => this.apis.get(p) === a) ?? null
   }
   /** 这个人做的事从这里发：和自己是同一份登记，只是事件里的 e.player 是他 */
   as(p: PlayerHandle): ScriptHost {
@@ -1170,6 +1187,12 @@ export class ScriptHost {
         if (!BAR_COLORS.includes(color)) throw new Error(`血条没有这种颜色：${color}（有 ${BAR_COLORS.join('、')}）`)
         g.bossBar?.(key, { text: String(bar.text ?? ''), progress: Math.min(Math.max(num(bar.progress ?? 1, '血条多长'), 0), 1), color })
       },
+      // v45
+      openMenu(player: ScriptPlayer, opts: MenuOptions): MenuHandle | null {
+        const p = host.handleOf(player)
+        if (!p?.openMenu) throw new Error('mc.openMenu 的第一个参数要是一个玩家（mc.player、e.player……）')
+        return openMenu(p, opts, (where, e) => host.report(mod, where, e))
+      },
       command(name: string, fn: CommandFn, opts?: { usage?: string; description?: string }) {
         if (typeof fn !== 'function') throw new Error(`mc.command('${name}', …) 的第二个参数要是函数`)
         host.addCommand(mod, String(name), fn, opts)
@@ -1309,7 +1332,7 @@ function playerApi(g: GameBridge, who: () => PlayerHandle) {
     changeDimension(to: string, at?: { x: number; y: number; z: number }): boolean {
       const d = parseDimension(String(to))
       if (!d) throw new Error(`没有这个维度：${to}（overworld、nether、end）`)
-      if (who().bot) return false // v42：只有坐在键盘前的人能换维度
+      if (who().bot || who().guest) return false // v42：只有坐在键盘前的人能换维度
       return g.changeDimension(d, at && { x: num(at.x, 'x'), y: num(at.y, 'y'), z: num(at.z, 'z') })
     },
     teleport(x: number, y: number, z: number) {
@@ -1317,13 +1340,18 @@ function playerApi(g: GameBridge, who: () => PlayerHandle) {
     },
     message(text: unknown) {
       const p = who()
-      if (p.bot) p.message?.(String(text), 'chat')
-      else g.message(String(text), 'chat')
+      p.message ? p.message(String(text), 'chat') : g.message(String(text), 'chat') // v45：只说给他听
     },
     actionBar(text: unknown) {
       const p = who()
-      if (p.bot) p.message?.(String(text), 'actionbar')
-      else g.message(String(text), 'actionbar')
+      p.message ? p.message(String(text), 'actionbar') : g.message(String(text), 'actionbar')
+    },
+    // v45
+    get screen(): string | null {
+      return who().screen ?? null
+    },
+    closeScreen() {
+      who().closeScreen?.()
     },
     // v42：替叫来的人按键
     /** 一直按着哪些键；没写的不变，{} 什么都不改 */
@@ -1367,6 +1395,73 @@ function playerApi(g: GameBridge, who: () => PlayerHandle) {
   })
 }
 export type ScriptPlayer = ReturnType<typeof playerApi>
+
+// ---------------------------------------------------------------- mod 自己的界面（v45）
+
+/** 格子里放什么：物品的写法，或者再加上个数、名字 */
+type MenuItem = string | { item: string; count?: number; name?: string } | null
+export interface MenuOptions {
+  title?: string
+  /** 几排，一排 9 格 */
+  rows?: number
+  /** 第几格 → 放什么 */
+  items?: Record<number, MenuItem> | MenuItem[]
+  /** 点了一格：e.slot 第几格、e.right、e.shift、e.item 那格里是什么、e.menu 就是这个界面 */
+  onClick?: (e: { slot: number; right: boolean; shift: boolean; item: ItemInfo | null; menu: MenuHandle }) => void
+  onClose?: () => void
+}
+export interface MenuHandle {
+  title: string
+  readonly open: boolean
+  set(slot: number, item: MenuItem): void
+  close(): void
+}
+
+function openMenu(p: PlayerHandle, o: MenuOptions, report: (where: string, e: unknown) => void): MenuHandle | null {
+  const rows = num(o?.rows ?? 1, '几排')
+  if (!Number.isInteger(rows) || rows < 1 || rows > 6) throw new Error(`界面是 1 到 6 排：${rows}`)
+  const items: (ItemStack | null)[] = new Array(rows * 9).fill(null)
+  let open = true
+  const safely = (where: string, f: () => void) => {
+    try {
+      f()
+    } catch (e) {
+      report(where, e)
+    }
+  }
+  const menu: ModMenu = {
+    title: String(o.title ?? ''),
+    items,
+    click: (slot, how) => o.onClick && safely('界面 onClick', () => o.onClick!({ slot, ...how, item: itemInfo(items[slot]), menu: handle })),
+    close: () => {
+      open = false
+      if (o.onClose) safely('界面 onClose', o.onClose)
+    }
+  }
+  const handle: MenuHandle = Object.freeze({
+    get title() {
+      return menu.title
+    },
+    set title(t: string) {
+      menu.title = String(t)
+    },
+    get open() {
+      return open
+    },
+    set(slot: number, item: MenuItem) {
+      if (!Number.isInteger(slot) || slot < 0 || slot >= items.length) throw new Error(`这个界面是 0 到 ${items.length - 1} 格：${slot}`)
+      const from = typeof item === 'string' ? { item } : item
+      if (!from) return void (items[slot] = null)
+      const st = parseItem(from.item)
+      items[slot] = { ...st, count: Math.max(1, Math.min(Math.floor(num(from.count ?? 1, '数量')), maxStack(st.item))), ...(from.name !== undefined && { name: String(from.name) }) }
+    },
+    close() {
+      if (open) p.closeScreen!()
+    }
+  })
+  for (const [i, item] of Object.entries(o.items ?? {})) handle.set(Number(i), item)
+  return p.openMenu!(menu) ? handle : null
+}
 
 const isWeather = (k: unknown): k is WeatherKind => k === 'clear' || k === 'rain' || k === 'thunder'
 

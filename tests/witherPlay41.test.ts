@@ -8,11 +8,11 @@ import { test } from 'node:test'
 import * as THREE from 'three'
 import { baseLevels, beaconTick, beamOf, newBeacon, TIERS, type BeaconEntity, type BeaconWorld } from '../src/beacon/beacon'
 import { Beacons } from '../src/control/beacons'
-import { Blast } from '../src/control/blast'
+import { Blast, type Blasted } from '../src/control/blast'
 import { Bosses } from '../src/control/bosses'
 import type { Me } from '../src/control/me'
 import { EMPTY, type ShapeFn, type Vec3 } from '../src/control/physics'
-import { Projectiles } from '../src/control/projectiles'
+import { Projectiles, type Shooter } from '../src/control/projectiles'
 import { collisionBoxes } from '../src/control/shapes'
 import { EntityManager } from '../src/entity'
 import { createMob, loadMob } from '../src/entity/bestiary'
@@ -95,10 +95,19 @@ function setup(o: Opts = {}) {
   entities.load(new Map())
   const me = {
     player, vitals, inventory, head: new THREE.Object3D(), entities, eye: 1.62, mode: opts.mode, slot: 0, scripts, terrain,
+    get leader() {
+      return me
+    },
+    get living() {
+      return vitals.dead ? [] : [me]
+    },
+    hurtByMob: (by: { name: string }, type: string, n: number) => vitals.hurt(type, n, by.name || undefined),
+    playerArrowTarget: () => target,
+    enchantMods: [],
     get drops() {
       return boxes.drops
     }
-  } as unknown as Me
+  } as unknown as Me & Blasted & Shooter & { leader: Me; living: Me[] }
   const bosses = new Bosses(me, { difficulty: () => opts.difficulty, griefing: () => opts.griefing, dragon: () => null, puff: () => {}, swirl: () => {} })
   const beacons = new Beacons(me)
   const none = { blast: () => {}, targets: () => [], fireball: () => {} }
@@ -106,20 +115,16 @@ function setup(o: Opts = {}) {
     terrain: terrain as never,
     world: { block, shape },
     entities,
-    player,
+    people: () => [me],
     get drops() {
       return boxes.drops
     },
     set drops(l) {
       boxes.drops = l
     },
-    eye: () => 1.62,
-    creative: () => opts.mode === 'creative',
-    enchantMods: () => [],
     dragons: () => none as never,
     frames: () => none as never,
     vehicles: () => none as never,
-    hurtPlayer: (by, type, n) => vitals.hurt(type, n, by.name || undefined),
     set: put,
     loot: () => Promise.resolve(null),
     dropFurnaceXp: () => {},
@@ -127,11 +132,10 @@ function setup(o: Opts = {}) {
   })
   const target = { pos: player.pos, width: 0.6, height: 1.8, kind: 'player', hurtByArrow: () => true, hurtByThrown: () => {} }
   const projectiles = new Projectiles({
-    terrain: terrain as never, entities, dragons: () => none as never, scripts: () => null, shape, block, inWater: () => false, player: target as never, playerBody: player,
-    dead: () => vitals.dead, survival: () => opts.mode === 'survival', vitals, griefing: () => opts.griefing, look: () => ({ x: 0, y: 0, z: 1 }), others: () => [], drenched: () => [],
-    hurtPlayer: (name, type, n) => vitals.hurt(type, n, name || undefined),
+    terrain: terrain as never, entities, dragons: () => none as never, scripts: () => null, shape, block, inWater: () => false, living: () => (vitals.dead ? [] : [me]), personOf: (o) => (o === target ? me : null),
+    difficulty: () => opts.difficulty, griefing: () => opts.griefing, others: () => [], drenched: () => [],
     explode: (x, y, z, r, more) => blast.explode(null, x, y, z, r, more),
-    set: put, prime: () => {}, bullseye: () => {}, pearl: () => {}, swirl: () => {}
+    set: put, prime: () => {}, bullseye: () => {}, swirl: () => {}
   })
   const world = (): MobWorld =>
     ({
@@ -548,8 +552,8 @@ test('右键信标打开界面；mod：beacon 事件能改效果、能拦；不�
   const be = pyramid(w, 1)
   let menu: BeaconMenu | null = null
   w.beacons.onOpen = (m) => void (menu = m)
-  assert.ok(!w.beacons.use(5, 3, 5))
-  assert.ok(w.beacons.use(5, 4, 5))
+  assert.ok(!w.beacons.use(5, 3, 5, w.inventory))
+  assert.ok(w.beacons.use(5, 4, 5, w.inventory))
   assert.ok(menu!.be === be)
   assert.ok(w.beacons.set(5, 4, 5, 'speed', null) && !w.beacons.set(5, 3, 5, 'speed', null))
   w.tick(161)
@@ -605,7 +609,7 @@ test('mod 改过的信标效果：几级、几秒照它写的；不付正经东�
   assert.deepEqual([...w.vitals.effects].map(([id, e]) => [id, e.amplifier, e.duration]), [['haste', 3, 140], ['speed', 0, 100]])
   let menu: BeaconMenu | null = null
   w.beacons.onOpen = (m) => void (menu = m)
-  w.beacons.use(5, 4, 5)
+  w.beacons.use(5, 4, 5, w.inventory)
   menu!.slots[0].items[0] = st('stick')
   menu!.pick('haste')
   assert.ok(!menu!.confirm())

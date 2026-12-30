@@ -2,7 +2,7 @@
 
 mc-replica 的 mod 是 `mods/` 下的一个文件夹：在 `mod.json` 里声明方块、物品、纹理，
 在 `data/` 下放原版格式的数据包文件（配方、战利品表、方块标签、世界生成），要自定义行为再加一个 JavaScript 脚本（v16）。
-示例见 [rubies/](rubies/)（红宝石，只有数据）和 [garden/](garden/)（魔法花园，带脚本）。
+示例见 [rubies/](rubies/)（红宝石，只有数据）、[garden/](garden/)（魔法花园，带脚本）和 [buddy/](buddy/)（保镖，叫一个人来替他按键，v42）。
 
 启动时游戏先读 mod，再建方块表、物品表：mod 的东西和原版走同一套注册流程，接在原版后面。
 存档里按名字存方块（`rubies:ruby_ore`），装上、卸掉、换 mod 都不会让别的方块错位；卸掉 mod 后，它的方块读进来是空气。
@@ -297,7 +297,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 
 ### 事件：`mc.on(名字, (e) => …)`
 
-每个事件都有 `e.player`（v36）：是谁做的，用法和 `mc.player` 一样；不是玩家做的是 `null`。现在只有一个玩家，两个写法没有区别；以后能联机了，`e.player` 才分得清是谁，新写的脚本请用它。
+每个事件都有 `e.player`（v36）：是谁做的，用法和 `mc.player` 一样；不是玩家做的是 `null`。v42 起世界里可以有好几个人，`mc.player` 是坐在键盘前的那个，`e.player` 才分得清是谁做的，新写的脚本请用它。
 
 | 事件 | 什么时候 | e 里有 | 能 `e.cancel()` |
 | --- | --- | --- | --- |
@@ -335,6 +335,8 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `trade` | 做成了一笔（v40） | 同上，还有 `paid`（付了什么，一个或两个物品） `got`（得了什么） | 不能 |
 | `hire` | 一个村民找到了工作（v40） | `entity` `profession` `x` `y` `z` | 不能 |
 | `witherSummon` | 灵魂沙和头搭好了，凋灵要出来了（v41；`/summon` 不算） | `x` `y` `z` | 能：不出来，搭的东西还在 |
+| `join`、`leave` | 有人来了、走了（v42；不算坐在键盘前的） | `name` | 不能 |
+| `death` | 有人死了（v42，坐在键盘前的也算） | `name` `message` `x` `y` `z` | 不能 |
 | `beacon` | 信标要给一个玩家效果了，4 秒一次（v41） | `x` `y` `z` `levels` `effects`（每个是 `{ id, amplifier, seconds }`，可以改、可以加、可以清空） | 能：这次不给 |
 | `trident` | 三叉戟要扔出去了（v38） | `item` `riptide`（`true` 是激流，扔的是人） | 能：不扔 |
 | `spawn` | 要自己刷出一只怪物了（v27；刷怪蛋、`/summon`、存档里的不算） | `entity`（`'minecraft:slime'`……） `x y z` `spawner`（刷怪笼刷的是笼子的 `{ x, y, z }`，自己刷的是 `null`，v29） | 能：不刷 |
@@ -424,9 +426,25 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.player.setVelocity(x, y, z)` | 改速度：往上弹一下、推一把（v36） |
 | `mc.player.changeDimension(维度, { x, y, z }?)` | 去另一个维度，这一 tick 跑完才走；不写坐标就在对应的位置附近找地方站。去不了（已经在那边、正在路上、死了、被拦了）返回 `false`（v28） |
 | `mc.player.message(文字) / actionBar(文字)` | 聊天栏、快捷栏上方的提示 |
+| `mc.players` | 每一个人，第一个是存档的主人（v42） |
+| `mc.addPlayer(名字, { x, y, z, mode }?)` | 叫一个人来，返回他；不写就站在你这里、和你一样的模式。名字用过了、不合规矩会抛错（v42） |
 | `mc.exists(id)` | 有没有这个物品或方块 |
 | `mc.message(文字)`、`mc.log(…)` | 聊天栏、浏览器控制台（F12） |
 | `mc.mod` | `{ id, name, version }` |
+
+`mc.players` 里的、`mc.addPlayer` 返回的、事件里的 `e.player`，都能用上面 `mc.player` 的那些，再加上（v42）：
+
+| | |
+| --- | --- |
+| `name`、`bot` | 叫什么；是不是没有人坐在键盘前（叫来的那种） |
+| `press({ forward, left, jump, sneak, sprint, dig, use })` | 一直按着哪些键，写哪个改哪个。`forward` 1 往前、-1 往后，`left` 1 往左、-1 往右；`dig` 是左键，`use` 是右键 |
+| `click('left' \| 'right')`、`jump()` | 点一下鼠标、跳一下 |
+| `lookAt(x, y, z)`、`select(第几格)` | 看过去；换快捷栏，0 到 8 |
+| `follow(名字)`、`stop()` | 跟着谁走，`null` 是不跟了；松开所有的键 |
+| `say(文字)`、`leave()` | 在聊天栏里说话；离开游戏 |
+
+按键的那几个只能对叫来的人用，坐在键盘前的人自己按。他们和你走同一套规则：会饿、会摔、会死，挖方块一样要时间。
+例子是 [buddy/](buddy/)：五十多行，教一个人跟着你、替你打怪、血少了吃面包。
 
 `getMobs` 拿到的每只生物（v30）：
 

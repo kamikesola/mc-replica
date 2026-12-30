@@ -40,7 +40,7 @@ import { MOB_NAMES, WEAPONS, type FolkKind, type MobKind, type MonsterKind } fro
  * l/15 ÷ (4 - 3·l/15) 换成 0..1。白天外面是 1，晚上外面（天空光 15 - 11 = 4）是 0.08，所以晚上不会晒着火、蜘蛛会打人。
  */
 
-/** 怪物要用的世界（Control 提供） */
+/** 怪物要用的世界（control/realm.ts 的 hostileWorld） */
 export interface HostileWorld {
   difficulty: Difficulty
   /** 原版 Level.skyDarken：白天 0，半夜 11（天空光要减掉这么多才是“现在的亮度”） */
@@ -56,7 +56,7 @@ export interface HostileWorld {
   light(x: number, y: number, z: number): { sky: number; block: number } | null
   /** 两点之间没有方块挡着（clip.ts） */
   lineOfSight(from: Vec3, to: Vec3): boolean
-  /** 近战打玩家：返回有没有伤到（伤害随难度变、击退在 Control 里） */
+  /** 近战打玩家：返回有没有伤到（伤害随难度变、击退在 control/person.ts 里） */
   attackPlayer(m: Mob & { readonly name: string }, damage: number): boolean
   /** 点着玩家（着火的僵尸打人） */
   ignitePlayer(ticks: number): void

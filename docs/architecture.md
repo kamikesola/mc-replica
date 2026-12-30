@@ -7,7 +7,7 @@
 const core = new Core()                               // 场景、相机、渲染器
 const player = new Player()                           // 玩家参数
 const terrain = new Terrain(scene, camera)            // 区块
-const control = new Control(scene, camera, player, terrain)  // 输入、移动、挖放
+const control = new Control(scene, camera, player, terrain)  // 键盘、鼠标、相机；control.realm 是世界，control.me 是现在操作的人（v42）
 const ui = new UI(core, terrain, control)             // 菜单、HUD、调试
 
 terrain.init(seed, settings)                          // 让 Worker 换种子
@@ -21,7 +21,7 @@ terrain.init(seed, settings)                          // 让 Worker 换种子
 })()
 ```
 
-模块之间的依赖是单向的：`UI → Control → Terrain`，`Control → Player`。Terrain 不知道玩家和界面的存在。
+模块之间的依赖是单向的：`UI → Control → Terrain`，`Control → Player`。Terrain 不知道玩家和界面的存在。v42 起 Control 中间又分了三层，见“好几个人（v42）”。
 
 ## 一个区块是怎么来的
 
@@ -95,12 +95,12 @@ Chunk（16×16×384）
 
 `blocks.ts` 里手写的 234 种（编号从 v1 起就定了）后面，按原版注册顺序接上其余的方块（`blockList.json`），一共 1109 种（含流体的各个状态）、27816 个状态，
 调色板直接模式 15 位。新方块的属性全部来自原版：属性和取值（数据报告），光照、碰撞箱、破坏时间（`BlockDump.java` 从服务端导出），样子（资源包的模型）。
-按状态的数据都按原版的状态顺序存，`states.vanillaIndex` 把我们的状态换算成原版的下标。玩家的碰撞用 `COLLISION`（`control/index.ts` 的 `collisionBoxes`）。
+按状态的数据都按原版的状态顺序存，`states.vanillaIndex` 把我们的状态换算成原版的下标。玩家的碰撞用 `COLLISION`（`control/shapes.ts` 的 `collisionBoxes`）。
 
 ## 放方块（v9）
 
 `terrain/placement.ts`，纯函数，世界通过 `PlaceWorld.get` 读：`placement` 算出要写的格子（门、床是两格），
-`updateShape` 是“邻居变了我变成什么”，`neighborUpdates` 把变化一层层往外传。`Control.placeBlock` / `breakBlock` 调用它们，
+`updateShape` 是“邻居变了我变成什么”，`neighborUpdates` 把变化一层层往外传。`Work.placeBlock` / `breakBlock` 调用它们，
 写入走 `Terrain.setBlock`（重建网格、更新光照、记改动）。连接要看邻居“坚固的面”（`STURDY`，原版 isFaceSturdy）。
 
 ## 物品和生存模式（v10）
@@ -112,7 +112,7 @@ Chunk（16×16×384）
 v10.1：`recipes.ts`（`RecipeBook`：964 个工作台配方，`find(格子, 宽)` 先裁掉空行空列再逐个比）、`crafting.ts`（`CraftingGrid`：
 合成格子、结果格的点击、Shift 连续合成、剩余物）、`tools.ts`（`miningSpeed` / `isCorrectTool` / `damageTool`，原版 tool 组件的规则）。
 数据都由 `tools/vanilla/gen-items.py` 从数据报告和 jar 生成（`recipes.json`、`tools.json`，进 git）。合成格子归 UI 管（关界面时清空），
-右键工作台由 `Control.onOpenScreen` 通知 UI 打开 3×3。`ItemStack.damage` 是用掉的耐久，背包的叠放比较 `sameItem`（物品和耐久都一样）。
+右键工作台由 `Person.onOpenScreen` 通知 UI 打开 3×3。`ItemStack.damage` 是用掉的耐久，背包的叠放比较 `sameItem`（物品和耐久都一样）。
 
 ## 箱子和熔炉（v10.3）
 
@@ -125,7 +125,7 @@ v10.1：`recipes.ts`（`RecipeBook`：964 个工作台配方，`find(格子, 宽
 存档：`ChunkEdits.blockEntities`（有这个字段就以它为准）。原版存档：`anvil.decodeChunk` 读 `block_entities`（`blockEntityFromNbt`），
 经 Worker 的 `vanillaChunk` 交给主线程，区块第一次加载时 `importVanilla`。
 
-界面：右键 → `Control.onOpenScreen({ kind: 'container', x, y, z })` → `UI.openContainer`：大箱子按 `chestPartnerDir` 找另一半，
+界面：右键 → `Person.onOpenScreen({ kind: 'container', x, y, z })` → `UI.openContainer`：大箱子按 `chestPartnerDir` 找另一半，
 上面 27 格是 type=right 的那一半。打开着时容器和背包的格子都走 `ContainerMenu`。箱子放法、拼接在 `placement.ts`（`chestPlacement`、`chestShape`）。
 
 ## 生命值、饥饿、伤害（v10.4）
@@ -143,7 +143,7 @@ v10.1：`recipes.ts`（`RecipeBook`：964 个工作台配方，`find(格子, 宽
 竖直方向撞到东西后看脚下的方块决定速度（黏液块反弹、床弹 0.66），`stuck` 是蜘蛛网和浆果丛的减速。
 同一个 `livingTick` 在测试里拿来模拟原版的猪（`Player.fixedBody` 换成猪的大小，`Vitals.isPlayer = false`），和原版服务端逐 tick 对照。
 
-游戏里：`Control.tick` 调 `livingTick`；右键先“用方块”（`placeBlock` 返回有没有做事），没做事就开始吃（`using`，按住右键每 tick 减 1，到 0 吃完）；
+游戏里：`Person.tick` 调 `livingTick`；右键先“用方块”（`placeBlock` 返回有没有做事），没做事就开始吃（`using`，按住右键每 tick 减 1，到 0 吃完）；
 `vitals.dead` 时 `die()` 把背包撒出去、`onDeath` 让 UI 显示死亡界面，`respawn()` 回出生点。HUD 在 `ui/hud.ts`（自己画的 9×9 图标，不用资源包）。
 存档：`PlayerSave.vitals`，`WorldMeta.difficulty`；导入原版存档时从 `level.dat` 的 `Player` 读 `Health`、`foodLevel`、`Air`、`active_effects` 等。
 
@@ -158,7 +158,7 @@ v10.1：`recipes.ts`（`RecipeBook`：964 个工作台配方，`find(格子, 宽
   每 tick 先 AI 出 `MoveInput`，再调 v10.4 的 `livingTick`
 - `path.ts`：简化的 A*
 - `index.ts`：`EntityManager`：所有生物、区块卸载时存起来、死了掉东西（战利品表从外面注入，Node 测试不带 Vite 的 glob）、准星选中（射线和碰撞箱）、存档
-- `combat.ts`：攻击冷却、伤害、暴击（Control.attack 用）
+- `combat.ts`：攻击冷却、伤害、暴击（Melee.attack 用）
 - `models.ts` / `textures.ts` / `render.ts`：原版部件和盒子 UV、程序画的贴图、three.js 渲染（main.ts 每帧 `MobRenderer.update`）
 
 Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `interactMob`（剪毛、挤奶）；`mobWorld()` 把方块、玩家、掉落物交给生物。
@@ -171,7 +171,7 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 - `natural.ts`：`spawnMonsters(NaturalWorld)` 每 tick 刷怪（EntityManager.tick 末尾调），`shouldDespawn` 每只每 tick 看要不要消失。
   群系的怪物表：Worker 的 `monsterSpawners` 任务按区块算好每个 4×4×4 小格的表，Control 缓存
 - `arrow.ts`：`Arrow`，EntityManager.arrows；`ArrowWorld` 给方块和能射中的东西（玩家 + 生物，`mobTarget()` 把生物包成箭的目标）
-- `explosion.ts`：纯函数：`explodedBlocks`（炸哪些方块，随机数从外面传）、`explosionHit`（对一个碰撞箱的伤害和推力）。Control.explode 把它们用在
+- `explosion.ts`：纯函数：`explodedBlocks`（炸哪些方块，随机数从外面传）、`explosionHit`（对一个碰撞箱的伤害和推力）。Blast.explode 把它们用在
   玩家、生物、地上的物品和方块上，再调 `onExplode` 让 main.ts 画烟
 - `clip.ts`：线段和方块碰撞箱（原版 `BlockGetter.clip` 的 DDA + `AABB.clip` 的“只看朝着的面、t > 0”）
 - 伤害：`Vitals.hurt(类型, 伤害, 是谁)`：玩家被怪物伤到时按难度变（`scaleForDifficulty`），`armor` 字段减伤，`lastAttacker` 给死亡信息
@@ -230,13 +230,57 @@ Control：`mobTarget`（比方块近时优先）；左键 `attack`，右键 `int
 | 凋灵骷髅 | `Monster` | 几个 `kind === 'wither_skeleton'` |
 
 - `Player.drifting`：没有重力，每 tick 速度 × 0.91（原版 `FlyingMob.travel`）。会飞的怪物都可以用它
-- 大火球是 `ThrownItem('fireball')`：`power` 是炸多大，`deflect(方向, 谁)` 打回去并换主人。`Control.ballTarget` 是准星对着的那颗，`ballTargets` 让箭和雪球也能打到它。打中以后的事在 `Control.bigFireballHit`
+- 大火球是 `ThrownItem('fireball')`：`power` 是炸多大，`deflect(方向, 谁)` 打回去并换主人。`Aim.ballTarget` 是准星对着的那颗，`ballTargets` 让箭和雪球也能打到它。打中以后的事在 `Control.bigFireballHit`
 - 被自己的火球打回来，伤害 1000，写在 `Ghast.hurtBy`，要先绕过 `fireImmune`
 - 每种怪在哪能刷：`natural.ts` 的 `freeRule`（不看亮度的那几种）、`walks`（要不要看“走路价值”），刷怪笼也用。规则的名字在 `entities.json` 的 `rule.kind`
 - `SpawnField`：原版的 `PotentialCalculator`。群系的 `spawn_costs` 由 Worker 的 `monsterSpawners` 带回主线程（`costs`），`NaturalWorld.cost` 查
 - `Mob.kept`：不会自己消失，也不占刷怪上限（原版 `setPersistenceRequired`）。`EntityManager.convert` 把一只生物原地换成另一种
-- 传送门自己刷怪：`growth.ts` 把 `nether_portal` 算进随机刻 → `terrain.hooks.portalMob` → `Control.portalMob`，规则是 `portal.ts` 的 `portalSpawn`
+- 传送门自己刷怪：`growth.ts` 把 `nether_portal` 算进随机刻 → `terrain.hooks.portalMob` → `Spawning.portalMob`，规则是 `portal.ts` 的 `portalSpawn`
 - 手里拿什么、加多少伤害：`types.ts` 的 `HOLDING`、`WEAPONS`；掉不掉：`heldDrop`
+
+### 好几个人（v42）
+
+以前的 `Control` 有三千五百多行：键盘、相机、世界、玩家全在一起。现在分成三层：
+
+```text
+control/index.ts    Control   键盘、鼠标、相机、视野。只有这一层碰浏览器
+control/realm.ts    Realm     一个开着的世界：方块、生物、掉落物、爆炸、天气，和里面的每一个人；tick 的顺序
+control/person.ts   Person    一个人：身子、血、背包、经验、手；实现了 Me
+
+Realm 的零件                               Person 的零件
+  bodies.ts      谁占着哪、压着什么            aim.ts     准星对着什么
+  spawning.ts    怪从哪来、刷怪笼              work.ts    挖、放、右键方块、桶和瓶子
+  crossing.ts    换维度、传送门、折跃门        sleep.ts   床和重生点
+  dispensing.ts  发射器、往下掉的沙子          melee.ts、hands.ts、archery.ts……（v37 起就在外面）
+  farewell.ts    带着药水效果死的
+  fx.ts          只管看的：烟、颜色、小心心    puppet.ts  没有人坐在键盘前的那种玩家：命令和 mod 替他按键
+  regard.ts      每只生物盯着哪个人            death.ts   死亡信息
+  bridge.ts      给 mod 的接口
+```
+
+一个 tick（`Realm.tick`）：
+
+```text
+每个人的 brain 想一想（机器人把“想干什么”写进 input）
+睡够了没有 → 每个人 bed.tick → 传送门
+每个人 move()        走、摔、饿
+龙、凋灵、生物、箭、烟花、展示框
+每个人 vehicles.sit → 压力板 → 地形 → mod 的 tick
+每个人 act()         挖、吃、拉弓
+每个人 gather()      捡箭、捡经验；然后是地上的东西
+```
+
+- 人想干什么是一份 `Intent`：往前、往左、跳、蹲、跑、左键、右键。键盘（`Control.pressed`）、`Puppet`、以后的网络，写的都是它。点一下是 `leftClick()`、`rightTap()`
+- 生物的脑子里还是只有一个玩家。`Regard` 每 tick 替每只生物挑好一个人，把“这个人眼前的世界”（`Person.mobWorld()`）递给它。`HostileWorld.attackPlayer` 这些也绑在这个人身上。只有一个人的时候直接返回原来那一份
+- 人打到生物之前要叫 `regard.provoke(生物, 人)`，它才知道该找谁还手。近战在 `Melee` 里叫，箭和雪球走 `onHitTarget`，药水在 `Realm.drenched`
+- `realm.people` 是这个维度里站好了的人，`living` 是还活着的，`everyone` 连别的维度的也算。写新东西的时候用 `living` 走一圈，或者用 `near(在哪)` 找最近的
+- `realm.leader` 是坐在键盘前的，`realm.home` 是存档的主人，一般是同一个。`realm.seat(谁)` 把键盘交给别人，`Control.moveTo` 把界面也搬过去
+- 同时只开着一个维度，所以只有 `leader` 能换维度。留在那边的人 `pause()`，等他回来
+- 区块按镜头加载；别的人脚下另外留 7×7 个（`Terrain.anchors`）
+- 存档：`WorldMeta.people` 一人一份（`savePeople`、`recallPeople`），自己的还在原来的地方，旧存档照样读
+- 界面和画面照旧写 `control.vitals`、`control.entities`：`FROM_ME`、`FROM_REALM` 两张名单里的名字会转到 `me`、`realm` 身上
+- `scripts.as(谁)`：从这里发出去的事件，`e.player` 就是他。`Person.scripts` 已经是这样的了
+- `items/lootFiles.ts` 是唯一要打包工具才知道有哪些文件的地方，从 `lootLoader.ts` 分了出来，不然 `Realm` 在 node 里加载不了
 
 ### 凋灵、信标（v41）
 
@@ -277,7 +321,7 @@ village/zombieVillager.ts  治好要多久；models.ts、art.ts、render.ts 样�
 village/modTrades.ts   读 mod 的 villager_profession、villager_trade
 control/village.ts     玩家这边：右键开张、敲钟、搭铁傀儡，实现 VillageWorld
 items/tradeMenu.ts     交易界面的格子；ui/trade.ts 画出来
-control/mobSight.ts    生物看见的世界（以前是 Control.mobWorld）
+control/mobSight.ts    生物看见的世界（以前是 Person.mobWorld）
 ```
 
 - 村民用 v31 的大脑：一个活动是一组行为，几点钟换哪个活动由 `plan` 说。害怕、躲起来不看钟点，随时插进来
@@ -303,7 +347,7 @@ items/horseMenu.ts    马背上的格子
 
 - 加一种新的动物：`types.ts` 的 `ANIMAL_KINDS` 加名字，写一个类继承 `Critter`（能认主的继承 `Tamable`），在构造函数里排目标，在 `bestiary.ts` 登记。猪牛羊鸡没登记，还是 `Mob` 自己
 - 右键它会怎样，由它的 `use(world, hand)` 说。返回 `Used`：用掉几个、掉几点耐久、还给你什么、要不要坐上去、打不打开。扣东西是 `Animals` 的事
-- 主人记的是名字（`owner: string`），不是“玩家”。现在只有一个名字 `PLAYER_ID`，以后联机每人一个
+- 主人记的是名字（`owner: string`），不是“玩家”。坐在键盘前的叫 `PLAYER_ID`，v42 起别的人用自己的名字
 - 马是 `Vehicle`，坐上去、下来、镜头、存档坐回去和船走同一条路。`horse.reins` 是人按着什么，和 `boat.oars` 一样
 - `MoveInput.deg`：被人骑着的，朝向是原版的度数，正弦查原版的表，输入不再乘 0.98
 - `Player.ledge`：走出边缘的那一 tick 还算踩着刚才那一格。在冰上、灵魂沙上才看得出来
@@ -353,7 +397,7 @@ sound/live.ts           接到游戏上，只有 game.ts 用
 - 每 tick 说一遍“还在响”的（风声、矿车、水下）用 `engine.hum`，这一 tick 没说的就停
 - 合成（`synth/`）是纯函数：`make(名字, 第几种)` → 样本，每次一样。`dsp.ts` 四种基本的，`materials.ts` 按材料，`voices.ts` 按嗓子，`things.ts` 其余的
 - 新加一种生物：`tables.ts` 里没有的要在 `vanilla.json` 里补，`voices.ts` 加一副嗓子（没加就按 `LIKE` 挑个像的），`subtitles.ts` 不用改
-- `Me`（`control/me.ts`）：打人、射箭、钓鱼只认它。现在 `Control` 就是一个 `Me`；以后服务器上每个玩家一个
+- `Me`（`control/me.ts`）：打人、射箭、钓鱼只认它。v42 起每个 `Person` 是一个 `Me`
 
 ### 末地城、鞘翅（v36）
 
@@ -412,7 +456,7 @@ silverfish.ts   蠹虫：叫同伴、钻回石头里
 - 找群系要按原版的顺序搜，不能先看近的：几种群系一样合适的时候，原版留下的是最后碰到的那个。`Climate.ts` 的 `OrderedSearch` 只给这里用，平时生成地形还是原来那个快的
 - 地形和结构互相要对方：要塞改地形（`beardAt`），贴着地面的结构要问地面多高（`surface`）。所以 `ChunkSource` 有两份原型：`bare` 是没让过位置的，回答“地面多高”；`proto` 是让过的，拿去盖方块。附近没有要塞时两份是同一个
 - 结构写过的格子记在 `Decoration.made` 里，邻居区块的地物不能盖掉它
-- 去末地：`Control.touchBlocks` 碰到传送门 → `fallThrough` → 这一 tick 结束时 `tickEndPortals` 换维度，不用等。`changeDimension` 的 `{ kind: 'at' }` 是去一个固定的位置，到了先 `layPlatform`
+- 去末地：`Bodies.touchBlocks` 碰到传送门 → `fallThrough` → 这一 tick 结束时 `tickEndPortals` 换维度，不用等。`changeDimension` 的 `{ kind: 'at' }` 是去一个固定的位置，到了先 `layPlatform`
 - 回去的门：v35 起归 `DragonFight` 管，打死龙才开
 - 星空是着色器画的（`mesh/materials.ts`），10 层随机点按不同的深浅错开，不用贴图
 - 公开版的简化末地 `demo:end_lite`：一个圆的岛，黑曜石柱用原版的算法。没有地物数据，柱子由 `ChunkSource` 直接放
@@ -483,7 +527,7 @@ light ─────► settleFences：3×3 个区块都在了，栅栏按邻�
 - 加一种结构：在 `generate` 里按 `type` 拼出 `pieces`，`placePiece` 里写每一块。坐标系、镜像、打桩在 `piece.ts` 的 `Pen`
 - 放下的刷怪笼、箱子通过 `StructureNotes` 记到 `Decoration[].entities`，地牢（`monsterRoom`）用的也是它。`Terrain.onChunk` 收到 `made`：以前没记过、玩家没动过的才放进 `blockEntities`
 - `ChestEntity.loot`：表名和种子。`BlockEntities.get / getOrCreate / remove` 碰到它才摇（`unpack`），`has`、`save` 不会。所以漏斗、比较器、挖掉、打开都算“碰到”
-- `entity/spawner.ts`：规则，世界走 `SpawnerWorld`。每 tick 由 `Terrain.tickBlockEntities` 通过 `hooks.cage` 叫 `Control.cage`。画在 `MobRenderer.updateCages`，里面的小怪是一只真的 `Mob`，只摆姿势不 tick
+- `entity/spawner.ts`：规则，世界走 `SpawnerWorld`。每 tick 由 `Terrain.tickBlockEntities` 通过 `hooks.cage` 叫 `Spawning.cage`。画在 `MobRenderer.updateCages`，里面的小怪是一只真的 `Mob`，只摆姿势不 tick
 - 要塞里刷什么：Worker 的 `monsterSpawners` 顺便带上附近要塞的盒子（`fortress`），主线程用 `inFortress` 判断换不换表
 - 维度的亮度规矩在 `HostileWorld.ambient`、`spawnLight`，v28 的下界漏了，这一版补上
 - `Vitals.fireImmune`：不怕火的生物只要在 `entities.json` 里有 `fireImmune` 就行
@@ -493,13 +537,13 @@ light ─────► settleFences：3×3 个区块都在了，栅栏按邻�
 同时只开着一个维度。`Terrain`、`EntityManager`、Worker 里都只有现在这个维度的东西，换维度就是整个换掉：
 
 ```text
-Control.leave ──► game.ts onTravel
-                    1. 存旧的（失败就 Control.stay，留在原地）
+Crossing.leave ──► game.ts onTravel
+                    1. 存旧的（失败就 Crossing.stay，留在原地）
                     2. WorldSave.enter：读新维度改过的区块
-                    3. Control.swapWorld：地上的东西按维度收着；entities.load
+                    3. Crossing.swapWorld：地上的东西按维度收着；entities.load
                     4. terrain.init：Worker 换 noise_settings
-                    5. Control.arrive(附近的传送门)
-Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.finish 找门或者造门 → 等点亮 → 放人
+                    5. Crossing.arrive(附近的传送门)
+Person.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.finish 找门或者造门 → 等点亮 → 放人
 ```
 
 这段时间 `control.spawned` 是 `false`，不跑 tick，也不自动保存。
@@ -523,7 +567,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 - `entity/teleport.ts` 的 `landing`：末影人和紫颂果共用
 - `Vitals.resist`：这种伤害打几折（女巫）；`Player.stepHeight`：走多高的台阶不用跳（末影人 1 格）
 - 刷怪：`NaturalWorld.slimy`（Worker 按群系给出，和怪物表一起缓存）、`seed`、`moonPhase`、`allow`
-- `Control.cooldowns`：物品冷却，物品名 → 还剩几 tick，`UI` 每帧读它画快捷栏上的白层
+- `Person.cooldowns`：物品冷却，物品名 → 还剩几 tick，`UI` 每帧读它画快捷栏上的白层
 - 部件可以有 `parent`，`buildModel` 按数组顺序接，父部件要写在前面
 
 ### 酿造和药水（v26）
@@ -533,7 +577,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 - `Vitals`：`maxHealth` 是算出来的（`baseHealth` + 生命提升）；`undead`、`immuneTo` 决定哪些效果加不上；`applyInstant` 是瞬间治疗、伤害。存档里一个效果是 `[等级, 剩余, 等级, 剩余……]`，后面的是藏着的
 - `living.ts` 的 `feelEffects` 每 tick 把效果写到 `Player` 上（`speedFactor`、`jumpBoost`、`levitation`、`slowFalling`），`movement.ts` 只认这几个字段，不知道有药水
 - 酿造台是 `kind: 'brewing'` 的方块实体，`brewTick` 对应原版 `serverTick`；`Terrain.tickBlockEntities` 把 `has_bottle_*` 写回方块状态，酿好了走 `hooks.brewed`
-- `entity/splash.ts`：`splash`、`EffectCloud`、`tipHit` 只认 `Drenched`（位置、大小、`Vitals`、怎么扣血），玩家和生物由 `Control.drenched` 包成一样的。`EntityManager.gone` 是死了的生物从世界里拿走的那一刻，蓄风、盘丝在这时候起作用
+- `entity/splash.ts`：`splash`、`EffectCloud`、`tipHit` 只认 `Drenched`（位置、大小、`Vitals`、怎么扣血），玩家和生物由 `Realm.drenched` 包成一样的。`EntityManager.gone` 是死了的生物从世界里拿走的那一刻，蓄风、盘丝在这时候起作用
 - 画面：`Control.sight` 告诉 `Sky` 夜视多亮、失明多近；反胃在 `Control.render` 里直接改投影矩阵；`entity/swirls.ts` 用一个 `THREE.Points` 画所有小漩涡
 - 图标按 `iconKey`（物品 + 颜色）缓存，`stackIcon` 能画两层
 
@@ -541,7 +585,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 
 - `terrain/rails.ts`：规则，不碰红石队列。`Rail` 对应原版 `RailState`（连着哪两头、看四周定形状、让邻居连过来），`railPower` 是动力铁轨顺着传的那一段。读写世界走 `RailWorld {get, set}`
 - `Redstone.railShape`：刚放下的铁轨用 `railsNow`，每写一格就把引起的通知当场处理完再继续；别的时候用 `rails`，照常排队。`Pending.signal` 记“是不是有信号的方块通知的”，三岔口只听它；同一块铁轨第二次被这样通知时单独再排一次（键后面加 `AGAIN`）
-- `entity/cart.ts`：`Minecart` 对应原版 `AbstractMinecart` + `OldMinecartBehavior`，不碰 three.js，要什么都从 `CartWorld` 拿。`rider` 是坐着的那个（`Mob` 或者 `Player`），反过来的 `Mob.riding` / `Control.riding` 由外面维护
+- `entity/cart.ts`：`Minecart` 对应原版 `AbstractMinecart` + `OldMinecartBehavior`，不碰 three.js，要什么都从 `CartWorld` 拿。`rider` 是坐着的那个（`Mob` 或者 `Player`），反过来的 `Mob.riding` / `Vehicles.riding` 由外面维护
 - `EntityManager.tickCarts`：生物动完以后，先让挤着车的推一下，再走车，最后 `seatRiders` 把坐着的放到车上。区块卸载时车和坐着的生物一起存进 `storedCarts`；坐着的生物不进 `entities`，只存在 `CartSave.rider` 里
 - `Control`：`rideCart` / `leaveCart` / `sit`。`Player.riding` 是真的时候 `livingTick` 跳过移动，位置在 `entities.tick` 之后由车定，所以上一 tick 的位置到这一 tick 的位置照常插值
 - 存档：`ChunkEdits.carts`；`PlayerSave.riding` 只记“坐着”，读档后头 20 tick 里找 2 格内最近的空车坐上去
@@ -555,7 +599,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 - `changed` 的 `direct`：曼哈顿距离 2 以内都会重新算，但只有原版真的会通知到的（`notifies`）才是 `direct`；活塞、发射器只认 `direct`。加新的红石零件时，它通知谁写在 `notifies` 里
 - `ShapeFn.reach`：碰撞箱会伸到旁边一格（正在动的方块）时，`collectColliders` 往外多看一格。没有东西在动时是 0
 - `Terrain.movings`：正在动的方块，每 tick 更新，`PistonRenderer` 按 `partialTick` 插值着画。格子里的 `moving_piston` 自己不画（形状 `none`）
-- `entity/move.ts` 的 `moveBy`：给一个位移走一步（`moveEntity` 是用速度走）。`pushBody` 把任何有位置、速度的东西包成能被推的，`Control.pushables` 列出附近所有的
+- `entity/move.ts` 的 `moveBy`：给一个位移走一步（`moveEntity` 是用速度走）。`pushBody` 把任何有位置、速度的东西包成能被推的，`Bodies.pushables` 列出附近所有的
 - `control/ground.ts`：摩擦、快慢、跳多高、贴着蜂蜜块滑，玩家、生物、掉落物共用
 - 存档：`Moving.block` 存方块名，读回来重新查编号
 
@@ -566,7 +610,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 - 侦测器不走 `changed`，走 `observed`：`Terrain.writeBlock` 每改写一格叫一次
 - 比较器的强度存在方块实体（`kind: 'comparator'`，没有格子）。`analogOf` 读方块状态，`fullnessOf` 算容器；容器里的东西变了统一走 `Terrain.blockEntityChanged` → `analogChanged`。`isContainer` 才是能右键打开的
 - 右键改了比较器、阳光探测器以后要叫 `Redstone.used`，放下以后叫 `placed`（原版的 setPlacedBy）
-- `Control.touchBlocks` 每 tick 看每个实体碰到的格子（`TOUCHABLE` 表），碰到压力板、按钮就 `touched`；松开是计划刻自己回头看
+- `Bodies.touchBlocks` 每 tick 看每个实体碰到的格子（`TOUCHABLE` 表），碰到压力板、按钮就 `touched`；松开是计划刻自己回头看
 - 支撑：`plants.ts` 的 `attached`，顶面托不托得住在 `support.json`（1 正中间，2 四边）。`NEEDS_SUPPORT` 现在也包括这些零件
 - 计划刻不存档：区块读进来时 `WAKES` 里的状态重新约一次
 
@@ -584,11 +628,11 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 ### 桶、TNT 和钓鱼（v21）
 
 - `entity/move.ts`：不是活物的东西共用的移动（原版 `Entity.move` 里它们用得到的部分）：`moveEntity`（碰撞、粘液块、灵魂沙）、`fluidPush`（水流推，返回泡了多深）、`stuckIn`（蜘蛛网）、`pushOut`（卡在方块里）。经验球、掉落物、TNT、浮标都走它；玩家和生物还是 `control/movement.ts`。`MoverSize.below`：掉落物、经验球看脚下 0.999999 格，别的看 0.500001 格
-- `items/bucket.ts`：纯函数。`pour(状态, 水/岩浆)`、`scoop(状态)`、`useCauldron(状态, 物品)` 只说结果，写世界、换手上的东西在 `Control.useBucket / useCauldronAt / swapHeld`（挤牛奶也用 `swapHeld`）
+- `items/bucket.ts`：纯函数。`pour(状态, 水/岩浆)`、`scoop(状态)`、`useCauldron(状态, 物品)` 只说结果，写世界、换手上的东西在 `Work.useBucket / useCauldronAt / swapHeld`（挤牛奶也用 `swapHeld`）
 - `terrain/forceSolid.json`：原版写明“算实心 / 不算实心”的方块（导出的），`plants.isSolidBlock` 先看它再看碰撞箱。桶、流体、耕地、仙人掌共用
-- 点 TNT 的入口：`EntityManager.primeTnt`。红石（`Redstone.neighborChanged`）和火（`Fire.burnOut`）拿掉方块以后调 `Terrain.hooks.prime`；玩家、着火的箭走 `Control.primeAt`；被炸到的在 `Control.explode` 里直接点，引线 `chainFuse`
-- `Control.explode(…, { decay: false })`：TNT 炸掉的方块全都掉东西。掉落物先并成堆（最多 16 个一堆）再放出来，网格等这一帧结束一起重建
-- `entity/fishing.ts`：`FishingHook` 只通过 `HookWorld` 看世界，随机数从外面给（测试里换成原版的种子）。`Control.hook` 是甩出去的那一个，`tickHook` 每 tick 看该不该收
+- 点 TNT 的入口：`EntityManager.primeTnt`。红石（`Redstone.neighborChanged`）和火（`Fire.burnOut`）拿掉方块以后调 `Terrain.hooks.prime`；玩家、着火的箭走 `Realm.primeAt`；被炸到的在 `Blast.explode` 里直接点，引线 `chainFuse`
+- `Blast.explode(…, { decay: false })`：TNT 炸掉的方块全都掉东西。掉落物先并成堆（最多 16 个一堆）再放出来，网格等这一帧结束一起重建
+- `entity/fishing.ts`：`FishingHook` 只通过 `HookWorld` 看世界，随机数从外面给（测试里换成原版的种子）。`Angler.hook` 是甩出去的那一个，`tickHook` 每 tick 看该不该收
 - 钓上来什么：`LootTables.fishing`，表在 `items/fishingLoot.json`（原版格式，数据包和 mod 的同名表优先）。给了 `rng` 就和原版一样消耗随机数
 - 画：`TntRenderer`、`HookRenderer`、`PuffFx` 在 `entity/render.ts`。贴图一律 `NoColorSpace`：画面直接写 sRGB，标了 sRGB 会偏暗
 
@@ -599,7 +643,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 - 雨落到哪：`Chunk.top`（原版 MOTION_BLOCKING 高度），第一次问时整个区块算一遍，之后 `Chunk.set` 跟着改。哪些方块不挡雨在 `passRain.json`（原版导出）
 - 下雨还是下雪：主线程不知道群系，`Terrain.climateAt` 第一次问一个区块时让 Worker 算（`climate` 任务：每一列地面的群系和气候），算好之前是 null，当成不下。数据包里没有群系文件时用 `climates.json`
 - `Terrain.weather.rainingAt`（原版 isRainingAt）是大家共用的入口：耕地、火、`livingTick`（灭火）、怪物晒太阳、箭
-- 天黑的程度 `Control.skyDarken` 乘上了雨和雷，睡觉、刷怪、晒太阳都看它，所以这些地方几乎没改；只有雷暴刷怪单独看 `HostileWorld.thundering`
+- 天黑的程度 `Realm.skyDarken` 乘上了雨和雷，睡觉、刷怪、晒太阳都看它，所以这些地方几乎没改；只有雷暴刷怪单独看 `HostileWorld.thundering`
 - `weather/lightning.ts`：`LightningBolt` 不是实体，在 `WeatherSystem.bolts` 里，不存档。`struck`（Control）管伤人。避雷针通电后 `Redstone.schedule` 8 tick 关掉
 - `terrain/fire.ts`：`Fire`，和 `Growth` 一样自己管计划刻，`Terrain.updateBlock` 每写一格调 `changed`。存档不存计划刻，区块加载时看到火就重新安排。变老走 `setQuiet`（不重建网格）。能不能待住、贴着哪几面在 `placement.updateShape` 里
 - 画：`weather/render.ts`、`sky/clouds.ts` 直接往画面写 sRGB（和天空盘一样自己写着色器）。绘制顺序：水 1 → 云 4、5 → 雨雪 6 → 闪电 7
@@ -612,7 +656,7 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 - `ItemStack` 多了 `ench`、`name`、`repairCost`。拆分、复制都走 `withCount`，能不能叠看 `sameItem`；掉耐久只走 `tools.ts` 的 `wear`（耐久附魔在这里）
 - 附魔台：`tableOptions(随机数, 种子, 物品, 书架数)`。玩家有一个 `enchantSeed`（存档），附一次换一个，所以没附之前选项不会变。
   铁砧、砂轮：`anvilResult`、`grindResult`，纯函数。`items/station.ts` 的 `StationMenu` 是四种台子共用的格子和花费（v33 加了锻造台），东西关掉界面就还
-- 谁用：`Control.attack`（锋利、击退、横扫、火焰附加）、`hurtByMob`（荆棘）、`releaseBow` 和 `Arrow.weapon`（力量、冲击、火矢、无限）、`updateArmor`（每 tick 把属性写到 `Player.sneakMultiplier / waterEfficiency`、`Vitals.oxygenBonus / burningTime`）、
+- 谁用：`Melee.attack`（锋利、击退、横扫、火焰附加）、`hurtByMob`（荆棘）、`releaseBow` 和 `Arrow.weapon`（力量、冲击、火矢、无限）、`updateArmor`（每 tick 把属性写到 `Player.sneakMultiplier / waterEfficiency`、`Vitals.oxygenBonus / burningTime`）、
   `Vitals.equipment`（保护类、免疫）、`mend`（经验修补）、`die`（消失诅咒）、`Inventory.stuckOn`（绑定诅咒）、`LootTables` 和 `builtinLoot`（时运、精准采集、抢夺：传整组物品进去）
 
 ### 动物繁殖和经验（v18）
@@ -620,21 +664,21 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 - `player/xp.ts`：`Experience`（等级、进度、总数、分数）。进度是 float，每一步都 `fround`
 - `entity/orb.ts`：`ExperienceOrb.tick(OrbWorld)`、`awardXp`（拆成球、和旁边的并）、`blockXp`（挖矿给多少；mod 方块的 `experience` 也在这里查）。
   `entity/thrown.ts`：`ThrownItem`。两种都由 `EntityManager` 拿着（`orbs`、`thrown`，和箭一样不存档），`dropXp(x, y, z, 点数)` 是唯一的入口
-- 谁给经验：`Control.breakBlock`、`EntityManager.tick`（死的时候看 `killedByPlayer`）、`dropFurnaceXp`（`FurnaceEntity.used` 记着烧了什么，`ContainerMenu` 的 `onFurnaceTake` 或者挖掉熔炉时结账）、`EntityManager.breed`、`Control.die`。
-  玩家每 2 tick 捡一份（`Control.pickUpXp`）
+- 谁给经验：`Work.breakBlock`、`EntityManager.tick`（死的时候看 `killedByPlayer`）、`dropFurnaceXp`（`FurnaceEntity.used` 记着烧了什么，`ContainerMenu` 的 `onFurnaceTake` 或者挖掉熔炉时结账）、`EntityManager.breed`、`Person.die`。
+  玩家每 2 tick 捡一份（`Person.pickUpXp`）
 - 繁殖：`Mob.feed` → `love`（600 tick）→ AI 的 `breed` 目标（优先级在恐慌和被诱惑中间）→ `MobWorld.love.breed`。`age` > 0 是冷却。受伤清空 `love`（`vitals.onHurt`）。
   `ageUp(秒, forced)` 是催熟，`forcedAge` 照原版
 - `entity/breed.ts`：`mixWool` 用合成表（`recipeBook`）算颜色
 - 存档：`ChunkEdits.strays` 是还没放过动物的区块里的生物（`EntityManager.strays`），和 `entities`（同时表示“放过了”）分开
-- 画：`entity/render.ts` 的 `OrbRenderer`、`ThrownRenderer`、`SparkleFx`（小心心，`Control.onSparkle`）；经验条在 `ui/hud.ts`
+- 画：`entity/render.ts` 的 `OrbRenderer`、`ThrownRenderer`、`SparkleFx`（小心心，`Fx.onSparkle`）；经验条在 `ui/hud.ts`
 
 ### 脚本 mod（v16）
 
 - `mod/script.ts`：`ScriptHost`。`load(mods())` 按 id 顺序用 `new Function('mc', 源代码)` 运行每个 mod 的脚本，给它一个自己的 `mc` 对象；
   加载到一半抛错时撤掉这个 mod 已经登记的东西。`emit(事件, 字段)` 按登记顺序调处理函数，返回带 `cancelled` 的事件对象；
   处理函数抛错时每个 mod 每个地方只在聊天栏报一次（`onError` → mod 列表）。`input(文字)` 是聊天栏：`/` 开头走命令。
-- 游戏这边只通过 `GameBridge`（`Control.scriptBridge()`）：读写方块（状态编号）、掉落物、给物品、玩家、消息、区块、时间。脚本看到的方块是 `{ id, props, state }`
-- 事件在 `control/index.ts` 里发：`placeBlock`（右键）开头 `useBlock`，放之前 `placeBlock`；`breakBlock` 开头；鼠标右键没用掉时 `useItem`（在吃、拉弓之前）；
+- 游戏这边只通过 `GameBridge`（`Bridge.scriptBridge()`）：读写方块（状态编号）、掉落物、给物品、玩家、消息、区块、时间。脚本看到的方块是 `{ id, props, state }`
+- 事件在 `control/work.ts`、`person.ts` 里发：`placeBlock`（右键）开头 `useBlock`，放之前 `placeBlock`；`breakBlock` 开头；鼠标右键没用掉时 `useItem`（在吃、拉弓之前）；
   `tickUsing` 吃完 `eat`；`attack` 算完伤害、还没扣血时（能改 `damage`）；`tick()` 里 `scripts.tick()`（`tick` 事件 + 随机刻）。没人听的事件不准备事件对象
 - `terrain/randomTick.ts`：`RandomTicker`，原版 `ServerLevel.tickChunk` 的随机刻：区块中心离玩家 < 128 格，每个 section 挑 `speed` 格，原版的 LCG；
   用调色板跳过没有会随机刻的方块的 section。v17 起会随机刻的 = `growth.ts` 的 `RANDOM_TICKING` + `mc.onRandomTick` 登记的（`GameBridge.vanillaTicking`、`vanillaRandomTick`）
@@ -833,6 +877,8 @@ Control.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.fini
 | `tests/boat38.test.ts` | 28 段船（漂、划、上岸、冰上、河里、沉下去），60 次下船站哪，17 种坐法，13 段三叉戟，4 次打中生物，96 次挡，40 次激流，15 次互相推开，和原版服务端对照（v38） |
 | `tests/wither41.test.ts` | 26 段凋灵打架的每一 tick（在哪、三个头盯着谁往哪转、什么时候往哪吐），88 次挨打，撞碎哪些方块，头颅怎么飞，25 种搭法，25 个底座，26 根光柱，每种状态挡不挡光柱，108 个人得到什么 |
 | `tests/witherPlay41.test.ts` | 接到游戏里的那一层：叫出来、11 秒以后炸、打谁、头颅砸中（和原版对照）、蓝头颅、凋灵玫瑰、下界之星、存档；信标亮和灭、付钱、升到 II、mod 事件；爆炸点火、掉东西 |
+| `tests/people42.test.ts` | 真的世界、真的人，在 node 里跑（`tests/realm.ts` 搭的，只有地形是假的）：来和走、按键、跟着走、怪物盯谁、狗认主、箭和剑打人、谁捡到归谁、睡觉、挖和放、爆炸、刷怪、坐船、死了回来、换人操作、存档、换维度、mod 接口、`/player`、保镖 mod |
+| `tests/realm42.test.ts` | 从主控类里搬出来的老规则，以前只能在浏览器里试：生物看哪个人、矿车、雷、床、末影珍珠、捡经验、横扫和击退、准星、吃喝、换维度之前收手、读档站哪儿；还有公开版的盔甲贴图归谁画 |
 | `tests/village40.test.ts` | 100 个格子里有没有村庄、每一块在哪，30 个盖好的区块的每一格、箱子、生物，78 个村民从新手到大师挂出来的买卖，60 串价钱，40 串名声，40 间铺子几天的买卖，65 个群系的人穿什么，一天的安排，全部方块状态六个面挡不挡光，和原版服务端对照；公开版的村庄（v40）。前两项要有原版数据才跑 |
 | `tests/villagePlay40.test.ts` | 接到游戏里的那一层：找工作、上班、睡觉、开门、种地、生孩子、敲钟、逃跑、叫铁傀儡、交易界面、升级、补货、名声、搭铁傀儡、变僵尸村民和治好、存档、mod（v40） |
 | `tests/pets39.test.ts` | 19 段骑马，40 次下马，404 次右键，40 窝宝宝，36 匹刚生成的马，65 个群系的狼，40 次挨打，30 次摔，36 次骑野马，26 次传送，17 段蹄声，和原版服务端逐个对照（v39） |

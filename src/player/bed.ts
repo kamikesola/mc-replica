@@ -1,5 +1,5 @@
 /**
- * 床（v13）：右键睡觉、跳过夜晚、设重生点、起床站在哪。这里只放和画面无关的规则，Control 负责把它们接到游戏里。
+ * 床（v13）：右键睡觉、跳过夜晚、设重生点、起床站在哪。这里只放和画面无关的规则，control/sleep.ts 把它们接到游戏里。
  *
  * 全部对着原版 1.21.4 的字节码核对过（BedBlock、ServerPlayer.startSleepInBed、Player.tick、ServerLevel.tick、
  * LivingEntity.stopSleeping、DismountHelper），起床位置还有原版服务端生成的 tests/fixtures/bed13.json 对照。

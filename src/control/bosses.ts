@@ -34,7 +34,7 @@ export class Bosses {
   readonly extra = new Map<string, BossBar>()
 
   constructor(
-    private readonly me: Me,
+    private readonly me: Pick<Me, 'terrain' | 'entities' | 'drops' | 'scripts'> & { readonly leader: Pick<Me, 'player'> },
     private readonly h: BossesHost
   ) {}
 
@@ -66,7 +66,7 @@ export class Bosses {
     else drops.push(popResource(x, y, z, { item: 'minecraft:wither_rose', count: 1 }))
   }
   /** 到处都听得见（原版 globalLevelEvent） */
-  boom = (id: string): void => sound(id, this.me.player.pos, 1, 1, 'hostile', true)
+  boom = (id: string): void => sound(id, this.me.leader.player.pos, 1, 1, 'hostile', true)
 
   /** 三个头都冒烟；护甲亮着、刚叫出来的时候还冒药水那样的颜色 */
   tick(): void {
@@ -84,7 +84,7 @@ export class Bosses {
   // ---------------------------------------------------------------- 血条
 
   private get withers(): Wither[] {
-    const p = this.me.player.pos
+    const p = this.me.leader.player.pos
     return this.me.entities.mobs.filter((m): m is Wither => m instanceof Wither && !m.removed && Math.hypot(m.pos.x - p.x, m.pos.z - p.z) <= SEEN)
   }
   get bars(): BossBar[] {

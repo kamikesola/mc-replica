@@ -246,7 +246,7 @@ function flat(random: () => number = () => 0.999): MobWorld {
 function farm() {
   const hearts: string[] = []
   const w: MobWorld = { ...flat(), sparkle: (_m, k) => void hearts.push(k) }
-  const em = new EntityManager({ ready: () => true, world: () => w, addDrop: () => {}, orbWorld: () => ({ ...orbWorld(), shape: w.shape, block: w.block, fluidAt: () => null }) })
+  const em = new EntityManager({ ready: () => true, world: () => w, addDrop: () => {}, orbWorld: () => ({ ...orbWorld(), players: [], shape: w.shape, block: w.block, fluidAt: () => null }) })
   w.love = { mate: (m) => em.findMate(m), breed: (a, b) => void em.breed(a, b) }
   return { em, w, hearts }
 }

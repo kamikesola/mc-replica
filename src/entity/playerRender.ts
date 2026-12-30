@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import type Control from '../control'
+import type { Person } from '../control/person'
+import type { Realm } from '../control/realm'
 import { blockOfItem, type ItemStack } from '../items/items'
 import { BLOCKS } from '../terrain/blocks'
 import { itemArt } from '../ui/itemArt'
@@ -261,7 +262,7 @@ function heldBlock(item: string): number {
 }
 
 /** 拿着东西时手怎么放 */
-export function armsOf(c: Control): Pick<PlayerPose, 'arms' | 'charge' | 'off' | 'offUsed'> {
+export function armsOf(c: Pick<Person, 'using' | 'inventory' | 'held'>): Pick<PlayerPose, 'arms' | 'charge' | 'off' | 'offUsed'> {
   const u = c.using
   if (u?.kind === 'block' || u?.kind === 'trident') return { arms: u.kind === 'block' ? 'block' : 'spear', charge: 0, off: !!c.inventory.offhand, offUsed: u.slot === OFFHAND }
   if (u?.kind === 'bow') return { arms: 'bow', charge: 0 }
@@ -270,28 +271,85 @@ export function armsOf(c: Control): Pick<PlayerPose, 'arms' | 'charge' | 'off' |
   return { arms: c.held ? 'item' : 'empty', charge: 0, off: !!c.inventory.offhand }
 }
 
-/** 第三人称看见的自己（F5） */
-export class PlayerRenderer {
-  private readonly model: PlayerModel
+/** 名牌离头顶多高、多远以外不画（原版 EntityRenderer.renderNameTag：0.5 格、64 格） */
+const [TAG_ABOVE, TAG_FAR] = [0.5, 64]
+/** 名牌一个像素多大（格） */
+const TAG_PIXEL = 0.025 / 2
+
+/** 头顶上的名字（v42）：一直正对着镜头 */
+class NameTag {
+  readonly sprite: THREE.Sprite
+  private readonly texture: THREE.CanvasTexture
+
+  constructor(text: string) {
+    const canvas = document.createElement('canvas')
+    const c = canvas.getContext('2d')!
+    const font = '18px sans-serif'
+    c.font = font
+    canvas.width = Math.ceil(c.measureText(text).width) + 8
+    canvas.height = 24
+    c.font = font
+    c.fillStyle = 'rgba(0, 0, 0, 0.35)'
+    c.fillRect(0, 0, canvas.width, canvas.height)
+    c.fillStyle = '#fff'
+    c.textBaseline = 'middle'
+    c.fillText(text, 4, 13)
+    this.texture = new THREE.CanvasTexture(canvas)
+    this.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.texture, transparent: true, depthWrite: false }))
+    this.sprite.scale.set(canvas.width * TAG_PIXEL, canvas.height * TAG_PIXEL, 1)
+  }
+  dispose(): void {
+    this.texture.dispose()
+    this.sprite.material.dispose()
+  }
+}
+
+/** 世界里的每一个人（v42，以前只画自己）：自己在第一人称里不画，也没有名牌 */
+export class PeopleRenderer {
+  private readonly shown = new Map<Person, { model: PlayerModel; tag: NameTag }>()
   constructor(
-    scene: THREE.Scene,
+    private readonly scene: THREE.Scene,
     private readonly terrain: Terrain,
-    mobs: MobRenderer
-  ) {
-    this.model = new PlayerModel(mobs)
-    this.model.root.visible = false
-    scene.add(this.model.root)
+    private readonly mobs: MobRenderer
+  ) {}
+
+  /** 右手在哪（鱼线从这里出去）；第一人称的自己是 null */
+  hand(p: Person): THREE.Vector3 | null {
+    const m = this.shown.get(p)?.model
+    return m?.root.visible ? m.hand() : null
   }
 
-  /** 右手在哪（鱼线从这里出去）；第一人称是 null */
-  hand(): THREE.Vector3 | null {
-    return this.model.root.visible ? this.model.hand() : null
+  /** self：看得见自己（第三人称） */
+  update(realm: Realm, self: boolean, camera: THREE.Camera, t: number, lightmap: Uint8Array): void {
+    const { people, leader } = realm
+    for (const [p, { model, tag }] of this.shown) {
+      if (people.includes(p)) continue
+      this.scene.remove(model.root, tag.sprite)
+      model.dispose()
+      tag.dispose()
+      this.shown.delete(p)
+    }
+    for (const p of people) {
+      const own = p === leader
+      let s = this.shown.get(p)
+      if (!s) {
+        s = { model: new PlayerModel(this.mobs), tag: new NameTag(p.name) }
+        this.scene.add(s.model.root, s.tag.sprite)
+        this.shown.set(p, s)
+      }
+      const { model, tag } = s
+      model.root.visible = p.spawned && (!own || (self && !p.bed.sleeping))
+      tag.sprite.visible = false
+      if (!model.root.visible) continue
+      this.draw(p, model, t, lightmap)
+      if (own || p.vitals.dead || p.sneaking || p.vitals.effects.has('invisibility')) continue
+      const { x, y, z } = model.root.position
+      tag.sprite.position.set(x, y + (p.bed.sleeping ? 0.4 : p.player.body.height) + TAG_ABOVE, z)
+      tag.sprite.visible = tag.sprite.position.distanceTo(camera.position) < TAG_FAR
+    }
   }
 
-  update(c: Control, t: number, lightmap: Uint8Array): void {
-    const m = this.model
-    m.root.visible = c.spawned && c.perspective > 0 && !c.sleeping
-    if (!m.root.visible) return
+  private draw(c: Person, m: PlayerModel, t: number, lightmap: Uint8Array): void {
     const f = c.figure
     const p = c.player
     const lerp = (a: number, b: number) => a + (b - a) * t
@@ -315,8 +373,14 @@ export class PlayerRenderer {
       spin: p.spinTicks > 0,
       ...armsOf(c)
     })
-    // 死了往边上倒
+    // 死了往边上倒；睡着了平躺在床上，头朝床头（自己睡觉的时候看不见自己）
     m.root.rotation.z = c.vitals.dead ? Math.PI / 2 : 0
+    m.root.rotation.x = 0
+    if (c.bed.sleeping) {
+      const [dx, dz] = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] }[c.bed.sleeping.facing]
+      m.root.rotation.set(Math.PI / 2, Math.atan2(-dx, -dz) + Math.PI, 0)
+      m.root.position.set(x - dx * LYING, y + 0.1, z - dz * LYING)
+    }
     m.hurt(c.vitals.hurtTime > 0 || c.vitals.dead)
     const l = this.terrain.lightAt(Math.floor(x), Math.floor(y + p.body.eye), Math.floor(z))
     const [sky, block] = [l?.sky ?? 15, l?.block ?? 0]
@@ -324,6 +388,8 @@ export class PlayerRenderer {
     m.light(lightmap[i] / 255, lightmap[i + 1] / 255, lightmap[i + 2] / 255, sky, block)
   }
 }
+/** 躺着的时候脚离床头那一格的中间多远（身高 1.8 × 0.9375，头枕在床头） */
+const LYING = 1.3
 
 /**
  * 背包、锻造台里的人像（原版 InventoryScreen.renderEntityInInventoryFollowsMouse）：看着鼠标。

@@ -529,7 +529,7 @@ test('下界刷怪看亮度的规矩：方块光不拦，总亮度 7 以下就�
     surface: () => 60,
     monsters: () => FORTRESS_MONSTERS,
     chunks: () => Array.from({ length: 289 }, (_, i) => [(i % 17) - 8, Math.floor(i / 17) - 8] as [number, number]),
-    player: { x: 0, y: 60, z: 0 },
+    players: [{ x: 0, y: 60, z: 0 }],
     spawn: { x: 9999, z: 0 },
     mobs,
     random: Math.random

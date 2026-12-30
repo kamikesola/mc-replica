@@ -16,8 +16,10 @@ export type RideSave = CartSave | BoatSave | TridentSave
 
 /** 矿车、船看到的世界；玩家也在 bodies 里，生物这里自己加 */
 export interface RideWorld extends Omit<CartWorld, 'carts' | 'bodies' | 'eject' | 'changed'> {
-  player(): CartBody | null
-  ejectPlayer(v: Vehicle): void
+  /** 会挤到车船的人（v42：可能好几个） */
+  people(): CartBody[]
+  /** 把坐在 v 上的 who 这个人请下去 */
+  ejectPlayer(v: Vehicle, who: object): void
   /** 碎了：掉东西 */
   broken(v: Vehicle, item: boolean): void
   /** 船压碎了睡莲 */
@@ -115,10 +117,9 @@ export class Fleet {
     if (!env || !(this.carts.length || this.boats.length)) return
     const w = this.cartWorld(env)
     // 生物、玩家挤到车船（原版 LivingEntity.pushEntities）；谁动谁推，所以在车船走之前
-    const player = env.player()
     for (const v of this.all) {
       const box = v.box
-      for (const b of [...(player ? [player] : []), ...this.mobBodies(box)]) {
+      for (const b of [...env.people(), ...this.mobBodies(box)]) {
         if (!b.box.intersects(box) || v.riders.includes(b.key)) continue
         if (v instanceof Boat) v.pushBy(b)
         else v.pushAway(b)
@@ -195,7 +196,7 @@ export class Fleet {
 
   private eject(v: Vehicle, who: object, env: RideWorld): void {
     if (who instanceof Mob) this.leave(who, v, env)
-    else env.ejectPlayer(v)
+    else env.ejectPlayer(v, who)
   }
   private leave(m: Mob, v: Vehicle, w: MoverWorld): void {
     v.drop(m)
@@ -218,8 +219,7 @@ export class Fleet {
       ...env,
       carts: this.carts,
       bodies: (region) => {
-        const p = env.player()
-        return [...(p && p.box.intersects(region) ? [p] : []), ...this.mobBodies(region)]
+        return [...env.people().filter((p) => p.box.intersects(region)), ...this.mobBodies(region)]
       },
       eject: (c, who) => this.eject(c, who, env)
     }

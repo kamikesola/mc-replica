@@ -50,6 +50,8 @@ export interface ArrowWorld {
   rainingAt?(x: number, y: number, z: number): boolean
   /** 这一段路上可能射中的（玩家、生物） */
   targets(): ArrowTarget[]
+  /** v42：射中了，马上要扣血 */
+  onHitTarget?(a: Arrow, t: ArrowTarget): void
   /** v21：插进方块（着火的箭点着 TNT） */
   onHitBlock?(a: Arrow, x: number, y: number, z: number, state: number): void
 }
@@ -164,11 +166,13 @@ export class Arrow {
     let hit = this.strikes ? this.findTarget(world, from, end) : null
     // v31：穿透的箭打中了接着飞，同一 tick 可能打中好几只
     while (hit && this.pierce > 0 && !this.removed) {
+      world.onHitTarget?.(this, hit.target)
       this.hitTarget(hit.target)
       hit = this.removed ? null : this.findTarget(world, hit.at, end)
     }
     if (hit) {
       this.pos = hit.at
+      world.onHitTarget?.(this, hit.target)
       this.hitTarget(hit.target)
     } else if (!this.removed) {
       this.pos = end

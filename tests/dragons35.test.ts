@@ -53,22 +53,34 @@ function end(save?: DragonsSave) {
   const entities = new EntityManager({ ready: () => true, world: () => null as never, addDrop() {} })
   const host = new ScriptHost({ rules: {} } as never)
   const on = (name: string, fn: (e: never) => void) => (host as unknown as { handlers: Map<string, unknown[]> }).handlers.get(name)!.push({ mod: 't', fn })
+  const who = {
+    get mode() {
+      return me.mortal ? ('survival' as const) : ('creative' as const)
+    },
+    vitals: { dead: false },
+    get player() {
+      return { pos: me.pos, velocity: me.velocity, body: me }
+    },
+    get box() {
+      return AABB.body(me.pos, me.width, me.height)
+    },
+    mobWorld: () => ({ player: null }),
+    hurtByMob: (_by: { name: string }, type: string, n: number) => !!hurts.push([type, n])
+  }
   const h = {
     terrain,
     entities,
     shape,
     scripts: () => host,
-    player: () => null,
-    mortal: () => me.mortal,
-    body: () => me,
-    hurtPlayer: (_n: string, type: string, n: number) => hurts.push([type, n]),
+    people: () => [who],
+    near: () => who,
     griefing: () => true,
     explode: (x: number, y: number, z: number, r: number, o: never) => {
       booms.push([x, y, z, r, o])
       d.blast({ x, y, z }, r, 'explosion', o)
     },
     boom() {},
-    occupied: (b: AABB) => b.intersects(AABB.body(me.pos, me.width, me.height))
+    occupied: (b: AABB) => b.intersects(who.box)
   }
   const d = new Dragons(h as unknown as DragonsHost)
   d.load(save)
@@ -273,10 +285,10 @@ test('龙息：火球砸在 4 格以内的活物脚下，不然就在砸到的�
   assert.ok(near.radius > 6 && near.radius < 6.3, `${near.radius}`)
   w.me.pos = { x: 0, y: 61, z: 0 }
   const before = near.radius + far.radius
-  assert.equal(w.d.bottle(), true)
+  assert.equal(w.d.bottle(AABB.body(w.me.pos, 0.6, 1.8)), true)
   assert.ok(Math.abs(before - near.radius - far.radius - 0.5) < 1e-6)
   w.entities.clouds = [new EffectCloud({ x: 0, y: 61, z: 0 }, [], 0)]
-  assert.equal(w.d.bottle(), false)
+  assert.equal(w.d.bottle(AABB.body(w.me.pos, 0.6, 1.8)), false)
 })
 
 test('龙的火球：没有重力，越飞越快', () => {

@@ -2,7 +2,7 @@ import * as THREE from 'three'
 
 /**
  * 准星对准的方块外面画一圈黑色边框（对应原项目的 terrain/highlight）。
- * 选哪个方块由 Control 里的射线检测决定，这里只负责显示。
+ * 选哪个方块由 control/aim.ts 决定，这里只负责显示。
  *
  * 为什么不用 LineSegments：WebGL 里线宽永远是 1 像素（lineWidth 参数在大多数浏览器里无效），
  * 高分屏上几乎看不见。所以这里用 12 根细长的长方体拼出立方体的 12 条棱，粗细就能自己控制。

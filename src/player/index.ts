@@ -127,7 +127,7 @@ export default class Player {
    * 撞着墙（或者按着跳）时竖直速度变成 0.2 往上爬。玩家的梯子还没做
    */
   climbing = false
-  /** 坐在矿车上（v25）：自己走不动，位置由车定（control/index.ts） */
+  /** 坐在矿车上（v25）：自己走不动，位置由车定（control/vehicles.ts） */
   riding = false
   /** v38：坐在船里：脚虽然比水面低，但是不算在水里（原版 updateInWaterStateAndDoWaterCurrentPushing） */
   afloat = false

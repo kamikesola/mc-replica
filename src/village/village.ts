@@ -4,7 +4,7 @@ import type { MobKind } from '../entity/types'
 import type { Gossip } from './gossip'
 import type { Place, Poi } from './poi'
 
-/** 村民要的世界（v40）：Control 提供（control/village.ts），别的生物用不着 */
+/** 村民要的世界（v40）：control/village.ts 提供，别的生物用不着 */
 export interface VillageWorld {
   poi: Poi
   /** 世界跑了多少 tick */

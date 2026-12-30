@@ -128,7 +128,7 @@ export default class UI {
         this.control.control.unlock() // 原版躺下时打开 InBedChatScreen，鼠标松开
       } else if (!this.control.vitals.dead) this.control.control.lock() // 点“离开床”是用户操作，能直接锁鼠标；被叫醒锁不上就显示菜单（见 unlock）
     }
-    $('leaveBed').addEventListener('click', () => this.control.wakeUp())
+    $('leaveBed').addEventListener('click', () => this.control.me.bed.wakeUp())
     // 被叫醒时（天亮、跳过夜晚、受伤）不是用户操作，浏览器不让锁鼠标 → 显示菜单，点“继续游戏”
     document.addEventListener('pointerlockerror', () => {
       if (!this.control.vitals.dead && !this.inventoryOpen) {
@@ -138,7 +138,7 @@ export default class UI {
     })
     // 躺着时按 Esc 也是离开床（原版 InBedChatScreen.onClose）
     document.addEventListener('keydown', (e) => {
-      if (e.code === 'Escape' && this.control.sleeping) this.control.wakeUp()
+      if (e.code === 'Escape' && this.control.me.bed.sleeping) this.control.me.bed.wakeUp()
     })
   }
 
@@ -161,7 +161,7 @@ export default class UI {
       if (this.inventoryOpen) return // v10：打开背包时也会松开鼠标，但不显示菜单
       if (this.chatOpen) return // v16：聊天栏打开时也是
       if (this.control.vitals.dead) return // v10.4：死了显示死亡界面，不显示菜单
-      if (this.control.sleeping) return // v13：躺在床上显示“离开床”按钮，不显示菜单
+      if (this.control.me.bed.sleeping) return // v13：躺在床上显示“离开床”按钮，不显示菜单
       this.menu.classList.remove('hidden')
       this.playButton.textContent = '继续游戏'
     })
@@ -236,7 +236,7 @@ export default class UI {
       $('portalOverlay').style.opacity = String((this.lastVeil = veil))
       this.paintPortal()
     }
-    const to = this.control.heading
+    const to = this.control.crossing.heading
     if (to === this.lastHeading) return
     this.lastHeading = to
     this.paintPortal()
@@ -1012,7 +1012,7 @@ export default class UI {
     $('chat').classList.remove('open')
     input.classList.add('hidden')
     input.blur()
-    if (!this.control.vitals.dead && !this.control.sleeping) this.control.control.lock()
+    if (!this.control.vitals.dead && !this.control.me.bed.sleeping) this.control.control.lock()
   }
 
   private lastSleepAlpha = 0
@@ -1100,7 +1100,7 @@ export default class UI {
       this.timeInput.value = String(((this.terrain.dayTime % 24000) + 24000) % 24000)
     this.syncWeather()
     // v13：睡觉时屏幕变暗
-    const sleepAlpha = sleepOverlayAlpha(this.control.sleepCounter)
+    const sleepAlpha = sleepOverlayAlpha(this.control.me.bed.sleepCounter)
     if (sleepAlpha !== this.lastSleepAlpha) $('sleepOverlay').style.opacity = String((this.lastSleepAlpha = sleepAlpha))
     // v10.4：心、饥饿值、氧气；右上角的药水效果（每秒变一次，按秒比较）
     this.hud.update()

@@ -47,7 +47,7 @@
  * 这里不防恶意脚本，只防写错：事件里抛错不会让游戏停下，在聊天栏报一次、记在 mod 列表里，别的照常。
  * 死循环防不了（主线程卡住）——打不开的时候用地址栏 ?mods= 不加载任何 mod，再到菜单里关掉它。
  *
- * 游戏这边只通过 GameBridge 和脚本打交道（control/index.ts 实现），测试里用一个假的世界。
+ * 游戏这边只通过 GameBridge 和脚本打交道（control/bridge.ts 实现），测试里用一个假的世界。
  */
 import { BAR_COLORS, type BarColor } from '../control/bars'
 import { SOURCES, type Source } from '../sound/bus'
@@ -58,6 +58,7 @@ import { BLOCK_BY_NAME, BLOCK_OF, fullStateName, NAME_BY_BLOCK, parseState, STAT
 import { compatible, ENCHANTED_BOOK, enchantName, ENCHANTMENTS, enchantsOf, setEnchants } from '../items/enchant'
 import { isItem, maxStack, type ItemStack } from '../items/items'
 import { isPotionItem, POTIONS, potionStack } from '../items/potions'
+import { PLAYER_USAGE, playerCommand } from './playerCommand'
 import { effectName, effectTime, isEffect, isInstant } from '../player/effects'
 import type { ContainerView } from '../items/hopper'
 import { RandomTicker } from '../terrain/randomTick'
@@ -100,6 +101,44 @@ export interface PlayerHandle {
   effects(): EffectHandle[]
   addEffect(id: string, amplifier: number, ticks: number): boolean
   removeEffect(id: string | null): boolean
+  /** v42：叫什么；是不是叫来的（没有人坐在键盘前） */
+  readonly name?: string
+  readonly bot?: boolean
+  give?(stack: ItemStack): void
+  message?(text: string, where: 'chat' | 'actionbar'): void
+  /** 在聊天栏里说话 */
+  say?(text: string): void
+  setMode?(mode: 'creative' | 'survival'): void
+  /** 走了；坐在键盘前的走不了，返回 false */
+  leave?(): boolean
+  /** 坐到他的位子上，用键盘操作他 */
+  take?(): boolean
+  /** 替他按键；坐在键盘前的人是 null */
+  puppet?(): PuppetHandle | null
+}
+
+/** 一直按着哪些键（v42） */
+export interface Pressed {
+  /** 1 往前、-1 往后；1 往左、-1 往右 */
+  forward: number
+  left: number
+  jump: boolean
+  sneak: boolean
+  sprint: boolean
+  /** 左键、右键 */
+  dig: boolean
+  use: boolean
+}
+/** 叫来的人的键盘鼠标（v42，control/puppet.ts） */
+export interface PuppetHandle {
+  readonly keys: Pressed
+  click(button: 'left' | 'right'): void
+  jump(): void
+  look(at: { x: number; y: number; z: number }): void
+  select(slot: number): void
+  /** 跟着叫这个名字的人走，没有这个人就报错；null 不跟了 */
+  trail(name: string | null): void
+  stop(): void
 }
 
 export interface EffectHandle {
@@ -200,7 +239,11 @@ export interface GameBridge {
   /** 放进背包，放不下的扔在玩家脚下 */
   give(stack: ItemStack): void
   message(text: string, where: 'chat' | 'actionbar'): void
+  /** 坐在键盘前的人 */
   player(): PlayerHandle
+  /** v42：每一个人，第一个是坐在键盘前的；叫一个来（名字不行、用过了就报错） */
+  players?(): PlayerHandle[]
+  addPlayer?(name: string, at: { x: number; y: number; z: number }, mode: 'creative' | 'survival'): PlayerHandle
   /** 加载着的区块（随机刻用） */
   chunks(): Iterable<Chunk>
   getTime(): number
@@ -343,6 +386,10 @@ interface EventFields {
   /** v41：要叫出凋灵了；信标要给效果了（一次一个玩家），effects 能改、能清空 */
   witherSummon: Cancellable & { x: number; y: number; z: number }
   beacon: Cancellable & { x: number; y: number; z: number; levels: number; effects: { id: string; amplifier: number; seconds: number }[] }
+  /** v42：有人来了、走了；死了（message 是死亡信息）。e.player 是他 */
+  join: { name: string }
+  leave: { name: string }
+  death: { name: string; message: string; x: number; y: number; z: number }
   hire: { entity: string; profession: string; x: number; y: number; z: number }
   /** v38：举着的盾要挡住一下：damage 是多少伤害、type 是哪种、attacker 是谁；cancel 就是没挡住 */
   shield: Cancellable & { damage: number; type: string; attacker: string | null }
@@ -360,7 +407,7 @@ export type ScriptEvents = { [K in EventName]: EventFields[K] & { player: Script
 type Payload<K extends EventName> = Omit<EventFields[K], 'cancelled' | 'cancel'> & { player?: boolean }
 
 /** 只有玩家会做的 */
-const BY_PLAYER = new Set<EventName>(['useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade', 'witherSummon', 'beacon'])
+const BY_PLAYER = new Set<EventName>(['join', 'leave', 'death', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade', 'witherSummon', 'beacon'])
 /** 是不是玩家做的：游戏这边说了算；没说的看是哪种事件、写的是谁 */
 function byPlayer(name: EventName, p: { player?: boolean; entity?: string; by?: string | null; byPlayer?: boolean }): boolean {
   return p.player ?? (BY_PLAYER.has(name) || p.byPlayer === true || p.entity === 'minecraft:player' || p.by === 'minecraft:player')
@@ -378,7 +425,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['witherSummon', 'beacon', 'sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade', 'hire', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
+const EVENTS: EventName[] = ['join', 'leave', 'death', 'witherSummon', 'beacon', 'sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade', 'hire', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
 
 // ---------------------------------------------------------------- 工具
 
@@ -546,9 +593,11 @@ export class ScriptHost {
 
   /** 脚本看到的玩家 */
   private readonly player: ScriptPlayer
+  /** v42：从这里发出去的事件是谁做的；null 是坐在键盘前的 */
+  private readonly actor: ScriptPlayer | null = null
 
   constructor(private game: GameBridge) {
-    this.player = playerApi(game)
+    this.player = playerApi(game, () => game.player())
     this.builtins()
     this.rebuildTicking()
   }
@@ -556,6 +605,25 @@ export class ScriptHost {
   /** 有没有登记任何东西（没有 mod 脚本时游戏这边可以跳过） */
   get active(): boolean {
     return this.random.size > 0 || this.signals.size > 0 || EVENTS.some((e) => this.handlers.get(e)!.length > 0) || [...this.commands.values()].some((c) => c.mod)
+  }
+
+  // ---------------------------------------------------------------- 好几个人（v42）
+
+  private readonly apis = new WeakMap<PlayerHandle, ScriptPlayer>()
+  private readonly acting = new WeakMap<PlayerHandle, ScriptHost>()
+  /** 脚本看到的这个人；坐在键盘前的就是 mc.player */
+  private apiOf(p: PlayerHandle): ScriptPlayer {
+    if (p === this.game.player()) return this.player
+    let a = this.apis.get(p)
+    if (!a) this.apis.set(p, (a = playerApi(this.game, () => p)))
+    return a
+  }
+  /** 这个人做的事从这里发：和自己是同一份登记，只是事件里的 e.player 是他 */
+  as(p: PlayerHandle): ScriptHost {
+    if (p === this.game.player()) return this
+    let h = this.acting.get(p)
+    if (!h) this.acting.set(p, (h = Object.create(this, { actor: { value: this.apiOf(p) } }) as ScriptHost))
+    return h
   }
 
   // ---------------------------------------------------------------- 加载
@@ -617,7 +685,7 @@ export class ScriptHost {
   emit<K extends EventName>(name: K, payload: Payload<K>): ScriptEvents[K] {
     let cancelled = false
     // 不能用 Object.assign：它会把 getter 读一次、存成固定的 false
-    const e = Object.defineProperties(Object.assign(payload, { player: byPlayer(name, payload) ? this.player : null }), {
+    const e = Object.defineProperties(Object.assign(payload, { player: byPlayer(name, payload) ? (this.actor ?? this.player) : null }), {
       cancelled: { get: () => cancelled, enumerable: true },
       cancel: { value: () => void (cancelled = true) }
     }) as unknown as ScriptEvents[K]
@@ -673,7 +741,7 @@ export class ScriptHost {
     if (!t) return []
     if (!t.startsWith('/')) {
       const e = this.emit('chat', { text: t })
-      return e.cancelled ? [] : [`<玩家> ${t}`]
+      return e.cancelled ? [] : [`<${this.game.player().name ?? '玩家'}> ${t}`]
     }
     return this.runCommand(t.slice(1))
   }
@@ -743,6 +811,7 @@ export class ScriptHost {
       },
       { usage: '<x> <y> <z>', description: '传送' }
     )
+    this.addCommand(null, 'player', (args) => playerCommand(g, args, { coords, parseItem, giveMany }), { usage: PLAYER_USAGE, description: '叫别的人来、告诉他做什么' }) // v42
     // v28：原版要写成 /execute in minecraft:the_nether run tp @s …，这里直接给个短的
     this.addCommand(
       null,
@@ -1116,114 +1185,184 @@ export class ScriptHost {
         console.log(`[${mod}]`, ...args)
       },
       player: this.player,
+      // v42
+      get players(): ScriptPlayer[] {
+        return (g.players?.() ?? [g.player()]).map((p) => host.apiOf(p))
+      },
+      addPlayer(name: string, opts: { x?: number; y?: number; z?: number; mode?: 'creative' | 'survival' } = {}): ScriptPlayer {
+        const me = g.player()
+        const mode = opts.mode ?? me.mode
+        if (mode !== 'creative' && mode !== 'survival') throw new Error(`模式只有 creative、survival：${String(mode)}`)
+        if (!g.addPlayer) throw new Error('这里叫不来别的人')
+        return host.apiOf(g.addPlayer(String(name), { x: num(opts.x ?? me.x, 'x'), y: num(opts.y ?? me.y, 'y'), z: num(opts.z ?? me.z, 'z') }, mode))
+      },
       world: Object.freeze(world)
     })
   }
 }
 
-/** mc.player 和事件里的 e.player（v36）：同一个东西 */
-function playerApi(g: GameBridge) {
+/** mc.player 和事件里的 e.player（v36）：同一个东西；v42 起别的人也是这个样子，who 是哪一个 */
+function playerApi(g: GameBridge, who: () => PlayerHandle) {
+  /** 他的按键；坐在键盘前的人按什么由他自己定 */
+  const keys = () => {
+    const k = who().puppet?.()
+    if (!k) throw new Error('只能替 mc.addPlayer、/player 叫来的人按键')
+    return k
+  }
   return Object.freeze({
+    // v42
+    get name() {
+      return who().name ?? '玩家'
+    },
+    /** 不是坐在键盘前的那个 */
+    get bot() {
+      return !!who().bot
+    },
     get x() {
-      return g.player().x
+      return who().x
     },
     get y() {
-      return g.player().y
+      return who().y
     },
     get z() {
-      return g.player().z
+      return who().z
     },
     get health() {
-      return g.player().health
+      return who().health
     },
     get maxHealth() {
-      return g.player().maxHealth
+      return who().maxHealth
     },
     get food() {
-      return g.player().food
+      return who().food
     },
     get mode() {
-      return g.player().mode
+      return who().mode
     },
     get sneaking() {
-      return g.player().sneaking
+      return who().sneaking
     },
     // v36：张着鞘翅在飞；速度（格 / tick）
     get gliding() {
-      return g.player().gliding
+      return who().gliding
     },
     get velocity(): { x: number; y: number; z: number } {
-      return { ...g.player().velocity }
+      return { ...who().velocity }
     },
     setVelocity(x: number, y: number, z: number) {
-      g.player().setVelocity(num(x, 'x'), num(y, 'y'), num(z, 'z'))
+      who().setVelocity(num(x, 'x'), num(y, 'y'), num(z, 'z'))
     },
     get level() {
-      return g.player().level
+      return who().level
     },
     get totalXp() {
-      return g.player().totalXp
+      return who().totalXp
     },
     giveXp(points: number) {
-      g.player().giveXp(Math.floor(num(points, '经验')))
+      who().giveXp(Math.floor(num(points, '经验')))
     },
     giveLevels(levels: number) {
-      g.player().giveLevels(Math.floor(num(levels, '等级')))
+      who().giveLevels(Math.floor(num(levels, '等级')))
     },
     enchantHeld(id: string, level = 1): string {
-      return enchantHeld(g.player(), id, Math.floor(num(level, '等级')))
+      return enchantHeld(who(), id, Math.floor(num(level, '等级')))
     },
     get heldItem(): ItemInfo | null {
-      return itemInfo(g.player().held)
+      return itemInfo(who().held)
     },
     /** v38：副手拿着的 */
     get offhandItem() {
-      return itemInfo(g.player().offhand ?? null)
+      return itemInfo(who().offhand ?? null)
     },
     give(item: string, count = 1) {
-      giveMany(g, parseItem(item), Math.floor(num(count, '数量')))
+      const p = who()
+      giveMany(p.give ? { give: p.give } : g, parseItem(item), Math.floor(num(count, '数量')))
     },
     // v26：药水效果
     get effects(): EffectHandle[] {
-      return g.player().effects()
+      return who().effects()
     },
     addEffect(id: string, ticks = 600, amplifier = 0): boolean {
       const t = Math.floor(num(ticks, '时长'))
       const a = Math.floor(num(amplifier, '等级'))
       if (t !== -1 && t < 1) throw new Error(`时长要大于 0（tick），-1 是永远：${t}`)
       if (a < 0 || a > 255) throw new Error(`等级要在 0 到 255 之间：${a}`)
-      return g.player().addEffect(effectId(id), a, t)
+      return who().addEffect(effectId(id), a, t)
     },
     removeEffect(id: string): boolean {
-      return g.player().removeEffect(effectId(id))
+      return who().removeEffect(effectId(id))
     },
     clearEffects() {
-      g.player().removeEffect(null)
+      who().removeEffect(null)
     },
     heal(n: number) {
-      const p = g.player()
+      const p = who()
       if (p.health > 0) p.setHealth(p.health + num(n, '回血量'))
     },
     setHealth(h: number) {
-      g.player().setHealth(num(h, '生命值'))
+      who().setHealth(num(h, '生命值'))
     },
     consumeHeld(n = 1) {
-      g.player().consumeHeld(Math.floor(num(n, '数量')))
+      who().consumeHeld(Math.floor(num(n, '数量')))
     },
     // v28
     changeDimension(to: string, at?: { x: number; y: number; z: number }): boolean {
       const d = parseDimension(String(to))
       if (!d) throw new Error(`没有这个维度：${to}（overworld、nether、end）`)
+      if (who().bot) return false // v42：只有坐在键盘前的人能换维度
       return g.changeDimension(d, at && { x: num(at.x, 'x'), y: num(at.y, 'y'), z: num(at.z, 'z') })
     },
     teleport(x: number, y: number, z: number) {
-      g.player().teleport(num(x, 'x'), num(y, 'y'), num(z, 'z'))
+      who().teleport(num(x, 'x'), num(y, 'y'), num(z, 'z'))
     },
     message(text: unknown) {
-      g.message(String(text), 'chat')
+      const p = who()
+      if (p.bot) p.message?.(String(text), 'chat')
+      else g.message(String(text), 'chat')
     },
     actionBar(text: unknown) {
-      g.message(String(text), 'actionbar')
+      const p = who()
+      if (p.bot) p.message?.(String(text), 'actionbar')
+      else g.message(String(text), 'actionbar')
+    },
+    // v42：替叫来的人按键
+    /** 一直按着哪些键；没写的不变，{} 什么都不改 */
+    press(k: Partial<Pressed>) {
+      const to = keys().keys
+      for (const name of ['forward', 'left'] as const) if (k[name] !== undefined) to[name] = Math.max(-1, Math.min(1, num(k[name], name)))
+      for (const name of ['jump', 'sneak', 'sprint', 'dig', 'use'] as const) if (k[name] !== undefined) to[name] = !!k[name]
+    },
+    /** 点一下鼠标 */
+    click(button: 'left' | 'right' = 'left') {
+      if (button !== 'left' && button !== 'right') throw new Error(`鼠标只有 left、right：${String(button)}`)
+      keys().click(button)
+    },
+    jump() {
+      keys().jump()
+    },
+    lookAt(x: number, y: number, z: number) {
+      keys().look({ x: num(x, 'x'), y: num(y, 'y'), z: num(z, 'z') })
+    },
+    /** 换到第几格（0..8） */
+    select(slot: number) {
+      const i = num(slot, '第几格')
+      if (!Number.isInteger(i) || i < 0 || i > 8) throw new Error(`快捷栏是 0 到 8：${slot}`)
+      keys().select(i)
+    },
+    /** 跟着谁走；null 是不跟了 */
+    follow(name: string | null) {
+      keys().trail(name === null ? null : String(name))
+    },
+    /** 松开所有的键，不跟着谁了 */
+    stop() {
+      keys().stop()
+    },
+    say(text: unknown) {
+      who().say?.(String(text))
+    },
+    /** 离开游戏；坐在键盘前的人走不了，返回 false */
+    leave(): boolean {
+      return who().leave?.() ?? false
     }
   })
 }
@@ -1247,7 +1386,7 @@ function coords(args: string[], p: { x: number; y: number; z: number }): [number
 }
 
 /** 给很多个：按最大堆叠数分成几组 */
-function giveMany(g: GameBridge, st: ItemStack, count: number): void {
+function giveMany(g: { give(st: ItemStack): void }, st: ItemStack, count: number): void {
   while (count > 0) {
     const n = Math.min(count, maxStack(st.item))
     g.give({ ...st, count: n })

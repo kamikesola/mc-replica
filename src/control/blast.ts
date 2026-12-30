@@ -49,20 +49,26 @@ export interface BlastOptions {
   cap?(x: number, y: number, z: number): number
 }
 
+/** 会被炸到的一个人 */
+export interface Blasted {
+  player: Player
+  readonly eye: number
+  mode: 'creative' | 'survival'
+  enchantMods: Parameters<typeof attributeValue>[0]
+  hurtByMob(by: { name: string }, type: string, amount: number, from: Vec3 | null, mob?: Mob | null, blow?: Blow): boolean
+}
+
 export interface BlastHost {
   terrain: Terrain
   world: { block(x: number, y: number, z: number): number; shape: ShapeFn }
   entities: EntityManager
-  player: Player
+  /** 每一个人（v42） */
+  people(): Blasted[]
   /** 地上的掉落物 */
   drops: ItemEntity[]
-  eye(): number
-  creative(): boolean
-  enchantMods(): Parameters<typeof attributeValue>[0]
   dragons(): Dragons
   frames(): Frames
   vehicles(): Vehicles
-  hurtPlayer(by: { name: string }, type: string, amount: number, from: Vec3 | null, mob: Mob | null, blow: Blow): boolean
   set(x: number, y: number, z: number, s: number): void
   /** 这些方块的战利品表（要读一下）；没有表可用是 null */
   loot(blocks: string[]): Promise<((state: number, radius?: number) => ItemStack[] | null) | null>
@@ -84,17 +90,17 @@ export class Blast {
     const blocks = opts.keepBlocks ? [] : explodedBlocks({ block: h.world.block, minY: info?.minY ?? -64, maxY: (info?.minY ?? -64) + (info?.height ?? 384), spared: opts.spared, cap: opts.cap }, x, y, z, r, Math.random)
     const shape = h.world.shape
     // 玩家：创造模式不受伤；在飞的创造模式玩家也不会被推
-    const p = h.player
-    const hp = explosionHit(shape, center, r, p.pos, p.pos.y + h.eye(), p.body.width, p.body.height)
-    if (hp) {
-      h.hurtPlayer(source ?? { name: by }, damage, hp.damage, null, source ?? opts.mob ?? null, { at: center })
-      if (!(h.creative() && p.flying)) {
-        // v19：爆炸保护：推得轻一些
-        const k = 1 - Math.min(Math.max(attributeValue(h.enchantMods(), 'explosion_knockback_resistance', 0), 0), 1)
-        p.velocity.x += hp.push.x * k
-        p.velocity.y += hp.push.y * k
-        p.velocity.z += hp.push.z * k
-      }
+    for (const who of h.people()) {
+      const p = who.player
+      const hp = explosionHit(shape, center, r, p.pos, p.pos.y + who.eye, p.body.width, p.body.height)
+      if (!hp) continue
+      who.hurtByMob(source ?? { name: by }, damage, hp.damage, null, source ?? opts.mob ?? null, { at: center })
+      if (who.mode === 'creative' && p.flying) continue
+      // v19：爆炸保护：推得轻一些
+      const k = 1 - Math.min(Math.max(attributeValue(who.enchantMods, 'explosion_knockback_resistance', 0), 0), 1)
+      p.velocity.x += hp.push.x * k
+      p.velocity.y += hp.push.y * k
+      p.velocity.z += hp.push.z * k
     }
     for (const m of h.entities.mobs) {
       if (m === source || m.dead) continue

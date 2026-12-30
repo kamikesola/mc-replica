@@ -16,10 +16,12 @@ import { ItemEntity } from '../items/entities'
 import type { ItemStack } from '../items/items'
 import type { MobHandle } from '../mod/script'
 import { sound } from '../sound/bus'
-import type { Me } from './me'
+import { PLAYER_ID, type Me } from './me'
 import type { Vec3 } from './physics'
 
 export interface AnimalsHost {
+  /** 这个人叫什么（认主的动物记着）；不写就是坐在键盘前的那个 */
+  id?: string
   world(): MobWorld
   sneaking(): boolean
   /** 手上的打火石、火焰弹用掉一次 */
@@ -33,8 +35,7 @@ export interface AnimalsHost {
   folk?(m: Mob): boolean
 }
 
-/** 这个人叫什么（认主的动物记着）。以后联机，每个玩家一个 */
-export const PLAYER_ID = 'player'
+export { PLAYER_ID }
 
 /**
  * 右键生物（v39 从 Control 里搬出来）：喂、剪毛、挤奶、给猪灵金锭、点苦力怕，马狼猫的一切。
@@ -46,6 +47,10 @@ export class Animals {
     private readonly h: AnimalsHost
   ) {}
 
+  private get id(): string {
+    return this.h.id ?? PLAYER_ID
+  }
+
   /** 谁打了我（100 tick 内）：我的狼会去咬它 */
   private foe: { who: Mob; at: number } | null = null
   attackedBy(m: Mob): void {
@@ -56,10 +61,12 @@ export class Animals {
     if (f && (f.who.dead || f.who.removed || this.me.terrain.gameTick - f.at > 100)) this.foe = null
     return this.foe
   }
+  /** 这一只是不是我打的（v42：好几个人的时候要分清；不设就都算我的） */
+  mine: ((m: Mob) => boolean) | null = null
   /** 我最近打了谁 */
   get struck(): { who: Mob; at: number } | null {
     let best: Mob | null = null
-    for (const m of this.me.entities.mobs) if (m.hurtByPlayer >= 0 && !m.dead && (!best || m.hurtByPlayer < best.hurtByPlayer)) best = m
+    for (const m of this.me.entities.mobs) if (m.hurtByPlayer >= 0 && !m.dead && (this.mine?.(m) ?? true) && (!best || m.hurtByPlayer < best.hurtByPlayer)) best = m
     return best && { who: best, at: this.me.terrain.gameTick - best.hurtByPlayer }
   }
 
@@ -98,7 +105,7 @@ export class Animals {
 
   private critter(m: Critter): boolean {
     const { me } = this
-    const hand: Hand = { item: me.held?.item ?? null, sneaking: this.h.sneaking(), by: PLAYER_ID, last: me.mode === 'survival' && me.held?.count === 1 }
+    const hand: Hand = { item: me.held?.item ?? null, sneaking: this.h.sneaking(), by: this.id, last: me.mode === 'survival' && me.held?.count === 1 }
     const got = m.use(this.h.world(), hand)
     if (!got) return false
     if (got.wear) me.spend(got.wear)
@@ -202,12 +209,12 @@ export class Animals {
         return m instanceof Villager ? m.offers().map(tradeInfo) : null
       },
       setProfession: (job: string) => alive() && m instanceof Villager && PROFESSIONS.has(job) && (m.hire(job, world()), true),
-      reputation: () => (m instanceof Villager ? m.gossip.reputation(PLAYER_ID) : null),
+      reputation: () => (m instanceof Villager ? m.gossip.reputation(this.id) : null),
       setTame: () => {
         if (!alive() || !(m instanceof Horse || m instanceof Tamable)) return false
         if (m instanceof Horse ? m.tamed : m.tame) return true
         m.world = world()
-        m.tameTo(PLAYER_ID)
+        m.tameTo(this.id)
         return true
       },
       sit: (on = true) => {

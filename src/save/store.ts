@@ -18,6 +18,7 @@ import type { FramesSave } from '../control/frames'
  * 只存“和生成结果不一样的地方”，所以一个刚建好的世界几乎不占空间；原版存档要把区域文件整个存进来。
  */
 import type { BlockEntity } from '../items/containers'
+import type { Inventory } from '../items/inventory'
 import type { ItemStack } from '../items/items'
 
 export interface PlayerSave {
@@ -47,6 +48,15 @@ export interface PlayerSave {
   enderChest?: (ItemStack | null)[]
 }
 
+/** 不坐在键盘前的一个人（v42，见 control/puppet.ts）：名字就是他的 id */
+export interface SavedPerson {
+  name: string
+  dimension: Dimension
+  mode: 'creative' | 'survival'
+  inventory: ReturnType<Inventory['toJSON']>
+  at: PlayerSave
+}
+
 /** 重生点（v13，原版 respawnPosition + respawnAngle）：床头那一格，设的时候人脸朝哪（原版角度） */
 export interface RespawnPoint {
   x: number
@@ -69,6 +79,8 @@ export interface WorldMeta {
   dragons?: DragonsSave
   /** 展示框（v36，见 control/frames.ts） */
   frames?: FramesSave
+  /** 别的人（v42）；没有就是只有自己 */
+  people?: SavedPerson[]
   created: number
   lastPlayed: number
   /** generated：我们自己生成的；vanilla：导入的原版存档（没存的区块按它的种子生成） */
@@ -83,7 +95,7 @@ export interface WorldMeta {
   difficulty?: 'peaceful' | 'easy' | 'normal' | 'hard'
   /** 天气（v20；旧存档没有，按晴天、下一 tick 抽时间）和几个游戏规则 */
   weather?: WeatherSave
-  rules?: { weatherCycle: boolean; fireTick: boolean; snowLayers: number; mobGriefing?: boolean; mobSpawning?: boolean; portalDelay?: { survival: number; creative: number } }
+  rules?: { weatherCycle: boolean; fireTick: boolean; snowLayers: number; mobGriefing?: boolean; mobSpawning?: boolean; sleepers?: number; portalDelay?: { survival: number; creative: number } }
   /** 导入的原版存档：level.dat 里的出生点、数据版本、导入时换掉的方块 */
   vanilla?: { spawn: { x: number; y: number; z: number }; dataVersion: number; substituted: Record<string, number>; unknown: Record<string, number> }
 }

@@ -336,7 +336,7 @@ function wallVariant(name: string): number | undefined {
 
 /**
  * 原版 getStateForPlacement（+ BlockItem 的几种特殊情况：台阶叠成双层、雪层加厚、门 / 床 / 两格高的花放两格）。
- * 放下以后还要调用 neighborUpdates 通知邻居（见 Control.placeBlock）
+ * 放下以后还要调用 neighborUpdates 通知邻居（见 control/work.ts 的 placeBlock）
  */
 export function placement(w: PlaceWorld, ctx: PlaceContext): Placement | null {
   const [cx, cy, cz] = ctx.clicked

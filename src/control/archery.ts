@@ -48,7 +48,7 @@ export class Archery {
       if (used > 0) me.inventory.take(i, used)
     }
     const p = me.player
-    const a = new Arrow(p.pos.x, p.pos.y + me.eye - 0.1, p.pos.z, me.playerArrowTarget(), 2, '玩家')
+    const a = new Arrow(p.pos.x, p.pos.y + me.eye - 0.1, p.pos.z, me.playerArrowTarget(), 2, me.name)
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(me.head.quaternion)
     a.shoot(dir.x, dir.y, dir.z, power * 3, 1, Math.random)
     a.velocity.x += p.velocity.x
@@ -88,7 +88,7 @@ export class Archery {
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(me.head.quaternion)
     const weapon = withCount(held, 1)
     shotAngles(held).forEach((deg, i) => {
-      const a = new Arrow(p.pos.x, p.pos.y + me.eye - 0.1, p.pos.z, me.playerArrowTarget(), 2, '玩家')
+      const a = new Arrow(p.pos.x, p.pos.y + me.eye - 0.1, p.pos.z, me.playerArrowTarget(), 2, me.name)
       const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(me.head.quaternion).applyAxisAngle(up, (deg * Math.PI) / 180)
       a.shoot(dir.x, dir.y, dir.z, CROSSBOW_SPEED, 1, Math.random)
       a.velocity.x += p.velocity.x

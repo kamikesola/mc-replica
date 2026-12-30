@@ -76,7 +76,7 @@ export class Inventory {
   readonly slots: (ItemStack | null)[] = new Array(MAIN + 1).fill(null)
   /** 身上穿的（v12，原版 Inventory.armor）：0 脚、1 腿、2 胸、3 头 */
   readonly armor: (ItemStack | null)[] = new Array(4).fill(null)
-  /** v19：脱不下来的（绑定诅咒；创造模式能脱），Control 设 */
+  /** v19：脱不下来的（绑定诅咒；创造模式能脱），control/person.ts 设 */
   stuckOn: (st: ItemStack) => boolean = () => false
 
   get offhand(): ItemStack | null {

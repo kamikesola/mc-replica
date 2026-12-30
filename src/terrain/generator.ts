@@ -139,12 +139,12 @@ export class ChunkGenerator {
   }
 
   /**
-   * 丢掉离玩家太远的中间结果（切比雪夫距离 > keep 个区块）。正在算的不丢。
-   * keep 要比加载半径大几圈：装饰要用到 2 个区块外的前序装饰和它们周围的原型
+   * 丢掉离每一处都太远的中间结果（切比雪夫距离 > r 个区块；镜头、别的人、末地主岛）。正在算的不丢。
+   * r 要比加载半径大几圈：装饰要用到 2 个区块外的前序装饰和它们周围的原型
    */
-  evict(pcx: number, pcz: number, keep: number): void {
+  evict(near: readonly { x: number; z: number; r: number }[]): void {
     for (const map of [this.protos, this.decorations] as Map<string, Entry<unknown>>[])
-      for (const [k, e] of map) if (e.value !== undefined && Math.max(Math.abs(e.cx - pcx), Math.abs(e.cz - pcz)) > keep) map.delete(k)
+      for (const [k, e] of map) if (e.value !== undefined && near.every((p) => Math.max(Math.abs(e.cx - p.x), Math.abs(e.cz - p.z)) > p.r)) map.delete(k)
   }
 }
 

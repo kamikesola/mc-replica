@@ -658,7 +658,7 @@ test('豹猫：丛林的怪物表里抽到，只在海平面以上的草地、�
     const w: NaturalWorld = {
       hostile: { skyDarken: 0, light: () => ({ sky: 15, block: 15 }) } as unknown as NaturalWorld['hostile'],
       difficulty: 'normal', minY: y - 1, state: (_x, h) => (h < y ? F : BlockType.air), surface: () => y - 1, seaLevel: 63,
-      monsters: () => [{ type: 'minecraft:ocelot', weight: 2, minCount: 3, maxCount: 3 }], chunks: () => Array.from({ length: 25 }, (_, i): [number, number] => [(i % 5) + 2, Math.floor(i / 5) - 2]), player: { x: 0, y, z: 0 }, spawn: { x: 1000, z: 1000 }, mobs: [], random: Math.random
+      monsters: () => [{ type: 'minecraft:ocelot', weight: 2, minCount: 3, maxCount: 3 }], chunks: () => Array.from({ length: 25 }, (_, i): [number, number] => [(i % 5) + 2, Math.floor(i / 5) - 2]), players: [{ x: 0, y, z: 0 }], spawn: { x: 1000, z: 1000 }, mobs: [], random: Math.random
     }
     for (let i = 0; i < 400; i++) spawnMonsters(w)
     return w.mobs

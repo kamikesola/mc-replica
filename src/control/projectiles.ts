@@ -10,7 +10,7 @@ import { EffectCloud, splash, splashWater, type Drenched } from '../entity/splas
 import { bottleXp, chicksFromEgg, type ThrownHit, type ThrownItem, type ThrownTarget, type ThrownWorld } from '../entity/thrown'
 import { itemInfo, type ScriptHost } from '../mod/script'
 import { potionColor, potionEffects, potionOf, WATER } from '../items/potions'
-import type { Vitals } from '../player/vitals'
+import type { Difficulty, Vitals } from '../player/vitals'
 import type Terrain from '../terrain'
 import { BlockType, NAME_BY_STATE, propOf, withState } from '../terrain/blocks'
 import { fireState, isFire } from '../terrain/fire'
@@ -25,10 +25,24 @@ import { AABB, type ShapeFn, type Vec3 } from './physics'
 /**
  * 飞着的东西砸到了会怎样（v36 从 control/index.ts 搬出来）：
  *   火焰弹、恶魂的大火球（能打回去）、药水瓶、鸡蛋、附魔之瓶、末影珍珠、龙的火球，v36 加上潜影贝的导弹（打一下就碎）。
- * 怎么飞在 entity/thrown.ts、entity/shulker.ts；扔出去的那一下还在 control/index.ts。
+ * 怎么飞在 entity/thrown.ts、entity/shulker.ts；扔出去的那一下在 control/person.ts、work.ts。
  */
 
 type BlockHit = Exclude<ThrownHit, { target: ThrownTarget }>
+
+/** 会扔东西、也会被砸到的一个人 */
+export interface Shooter {
+  mode: 'creative' | 'survival'
+  vitals: Vitals
+  player: object
+  readonly lookDirection: Vec3
+  readonly scripts: ScriptHost | null
+  /** 当靶子的时候（一直是同一个对象，用来认“谁扔的”） */
+  playerArrowTarget(): ArrowTarget & ThrownTarget
+  hurtByMob(by: { name: string }, type: string, amount: number, from: { x: number; z: number } | null, mob?: Mob | null, blow?: Blow): boolean
+  /** 他扔的末影珍珠落地了 */
+  pearlHit(t: ThrownItem): void
+}
 
 export interface ProjectilesHost {
   terrain: Terrain
@@ -38,25 +52,23 @@ export interface ProjectilesHost {
   shape: ShapeFn
   block(x: number, y: number, z: number): number
   inWater(x: number, y: number, z: number): boolean
-  /** 玩家当靶子（一直是同一个对象，用来认“谁扔的”） */
-  player: ArrowTarget & ThrownTarget
-  playerBody: object
-  dead(): boolean
-  survival(): boolean
-  vitals: Vitals
+  /** 活着的人（v42：可能好几个） */
+  living(): Shooter[]
+  /** 这个靶子、这个扔东西的是哪个人；不是人是 null */
+  personOf(o: unknown): Shooter | null
+  difficulty(): Difficulty
   griefing(): boolean
-  look(): Vec3
   /** 矿车、展示框这些 */
   others(): (ArrowTarget & ThrownTarget)[]
   /** 会沾上药水的 */
   drenched(owner: ThrownItem['owner'], cloud?: boolean): Drenched[]
-  hurtPlayer(name: string, type: string, amount: number, from: { x: number; z: number } | null, by: Mob | null, blow?: Blow): boolean
+  /** v42：t 要挨 owner 扔的东西了（好几个人的时候，它得知道是谁） */
+  blame?(owner: unknown, t: object): void
   explode(x: number, y: number, z: number, r: number, o: BlastOptions): void
   set(x: number, y: number, z: number, s: number): void
   prime(x: number, y: number, z: number): void
   /** 标靶亮起来 */
   bullseye(h: BlockHit, at: Vec3, ticks: number): void
-  pearl(t: ThrownItem): void
   swirl(x: number, y: number, z: number, color: number, burst: boolean): void
 }
 
@@ -90,7 +102,7 @@ export class Projectiles {
   constructor(private readonly h: ProjectilesHost) {}
 
   private byPlayer(t: ThrownItem): boolean {
-    return !!t.owner && t.owner === this.h.player
+    return !!this.h.personOf(t.owner)
   }
 
   world(): ThrownWorld {
@@ -99,7 +111,8 @@ export class Projectiles {
       shape: h.shape,
       block: h.block,
       inWater: h.inWater,
-      targets: (t) => [...(h.dead() ? [] : [h.player]), ...h.entities.mobs.filter((m) => !m.dead).map(mobTarget), ...h.others(), ...(t?.isFire || t?.kind === 'shulker_bullet' ? [] : this.targets()), ...h.dragons().targets(t)],
+      onHitTarget: (t, target) => h.blame?.(t.owner, target),
+      targets: (t) => [...h.living().map((p) => p.playerArrowTarget()), ...h.entities.mobs.filter((m) => !m.dead).map(mobTarget), ...h.others(), ...(t?.isFire || t?.kind === 'shulker_bullet' ? [] : this.targets()), ...h.dragons().targets(t)],
       onHit: (t, hit) => {
         const { x, y, z } = t.pos
         if (/potion$|^experience_bottle$/.test(t.kind)) event('splash', x, y, z) // v37
@@ -110,7 +123,7 @@ export class Projectiles {
         if (t.kind === 'wither_skull') this.skull(hit, t)
         if (t.kind === 'dragon_fireball') h.dragons().fireball(t.pos, h.drenched(null, true))
         if (t.stack) this.shatter(t, hit)
-        if (t.kind === 'ender_pearl') h.pearl(t)
+        if (t.kind === 'ender_pearl') h.personOf(t.owner)?.pearlHit(t)
         if (!('target' in hit)) h.bullseye(hit, t.pos, 8)
         if (t.kind === 'experience_bottle') h.entities.dropXp(x, y, z, bottleXp())
         if (t.kind === 'egg') for (let n = chicksFromEgg(); n > 0; n--) h.entities.summonBaby('chicken', x, y, z, 0)
@@ -126,13 +139,13 @@ export class Projectiles {
   }
 
   /** 左键 */
-  hit(t: ThrownItem): void {
+  hit(t: ThrownItem, by: Shooter): void {
     if (t.kind === 'shulker_bullet') pop(t)
-    else this.deflect(t, this.h.look(), this.h.player, 'minecraft:player')
+    else this.deflect(t, by.lookDirection, by.playerArrowTarget(), 'minecraft:player')
   }
 
   private deflect(t: ThrownItem, look: Vec3 | null, owner: ThrownItem['owner'], by: string | null): void {
-    const sc = this.h.scripts()
+    const sc = this.h.personOf(owner)?.scripts ?? this.h.scripts()
     if (sc?.listens('deflect') && sc.emit('deflect', { ...t.pos, by }).cancelled) return
     t.deflect(look, owner)
   }
@@ -142,9 +155,9 @@ export class Projectiles {
     const hit = (t: ThrownItem, owner: ThrownItem['owner']) => {
       if (t.kind === 'shulker_bullet') return pop(t)
       const mob = mobOf(owner)
-      const player = !!owner && owner === this.h.player
+      const player = this.h.personOf(owner)
       const a = mob && [(mob.headYaw * Math.PI) / 180, (mob.pitch * Math.PI) / 180]
-      const look = player ? this.h.look() : a ? { x: -Math.sin(a[0]) * Math.cos(a[1]), y: -Math.sin(a[1]), z: Math.cos(a[0]) * Math.cos(a[1]) } : null
+      const look = player ? player.lookDirection : a ? { x: -Math.sin(a[0]) * Math.cos(a[1]), y: -Math.sin(a[1]), z: Math.cos(a[0]) * Math.cos(a[1]) } : null
       this.deflect(t, look, owner, player ? 'minecraft:player' : mob ? `minecraft:${mob.kind}` : null)
     }
     return this.h.entities.thrown
@@ -174,11 +187,12 @@ export class Projectiles {
       if (rides(at.target)) return
       if (this.onDragon(at, 5, t)) return
       const m = mobOf(at.target)
-      const v = m?.vitals ?? h.vitals
+      const who = m ? null : h.personOf(at.target)
+      const v = m?.vitals ?? who?.vitals
+      if (!v || (who && who.mode !== 'survival')) return
       const before = v.fireTicks
-      if (!m && !h.survival()) return
       v.ignite(100)
-      if (!(m ? m.hurtBy('fireball', 5, { by: name || undefined }) : h.hurtPlayer(name, 'fireball', 5, null, by, { at: t.pos, by, projectile: true }))) v.fireTicks = before
+      if (!(m ? m.hurtBy('fireball', 5, { by: name || undefined }) : who!.hurtByMob({ name }, 'fireball', 5, null, by, { at: t.pos, by, projectile: true }))) v.fireTicks = before
       return
     }
     // 生物射的，关了 mobGriefing 就不点火
@@ -201,7 +215,7 @@ export class Projectiles {
     if ('target' in at && !this.onDragon(at, 6, t) && !rides(at.target)) {
       const m = mobOf(at.target)
       if (m) m.hurtBy('fireball', 6, { byPlayer, by: name || undefined })
-      else h.hurtPlayer(name, 'fireball', 6, null, by, { at: t.pos, by, projectile: true })
+      else h.personOf(at.target)?.hurtByMob({ name }, 'fireball', 6, null, by, { at: t.pos, by, projectile: true })
     }
     h.explode(t.pos.x, t.pos.y, t.pos.z, t.power, { fire: h.griefing(), keepBlocks: !h.griefing(), by: name, byPlayer })
   }
@@ -217,12 +231,13 @@ export class Projectiles {
     const name = by instanceof Monster ? by.name : ''
     if ('target' in at && !this.onDragon(at, 8, t) && !rides(at.target)) {
       const m = mobOf(at.target)
-      const v = m?.vitals ?? h.vitals
+      const who = m ? null : h.personOf(at.target)
+      const v = m?.vitals ?? who?.vitals
       const [type, n] = by ? (['wither_skull', 8] as const) : (['magic', 5] as const)
-      if (m ? m.hurtBy(type, n, { by: name || undefined, byMob: by ?? undefined }) : h.hurtPlayer(name, type, n, null, by, { at: t.pos, by, projectile: true })) {
-        if (v.dead) by?.vitals.heal(5)
-        const seconds = { peaceful: 0, easy: 0, normal: 10, hard: 40 }[h.vitals.difficulty]
-        if (seconds) v.addEffect('wither', 1, seconds * 20)
+      if (m ? m.hurtBy(type, n, { by: name || undefined, byMob: by ?? undefined }) : who?.hurtByMob({ name }, type, n, null, by, { at: t.pos, by, projectile: true })) {
+        if (v!.dead) by?.vitals.heal(5)
+        const seconds = { peaceful: 0, easy: 0, normal: 10, hard: 40 }[h.difficulty()]
+        if (seconds) v!.addEffect('wither', 1, seconds * 20)
       }
     }
     const cap = t.blue ? (x: number, y: number, z: number) => (breakable(NAME_BY_STATE[h.terrain.getBlock(x, y, z) ?? 0]) ? 0.8 : Infinity) : undefined
@@ -244,7 +259,7 @@ export class Projectiles {
     const at = { ...t.pos }
     const effects = potionEffects(t.stack)
     const color = potionColor(t.stack)
-    const sc = h.scripts()
+    const sc = h.personOf(t.owner)?.scripts ?? h.scripts()
     if (sc?.listens('splash') && sc.emit('splash', { ...at, item: itemInfo(t.stack)!, player: this.byPlayer(t) }).cancelled) return
     for (let i = 0; i < 40; i++) h.swirl(at.x, at.y, at.z, color, true)
     const living = h.drenched(t.owner)
@@ -255,7 +270,7 @@ export class Projectiles {
     }
     if (!effects.length) return
     if (t.kind === 'lingering_potion') h.entities.clouds.push(new EffectCloud(at, effects, color))
-    else splash(at, effects, living, 'target' in hit ? (mobOf(hit.target) ?? (hit.target === h.player ? h.playerBody : null)) : null)
+    else splash(at, effects, living, 'target' in hit ? (mobOf(hit.target) ?? h.personOf(hit.target)?.player ?? null) : null)
   }
 
   /** 水瓶砸在方块上：浇灭那一面外面的火、砸中的这一格，和四周（原版 ThrownPotion.onHitBlock → dowseFire） */

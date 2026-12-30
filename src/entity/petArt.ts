@@ -56,7 +56,8 @@ export function eachPixel(def: ModelDef, c: C, f: (face: 'top' | 'bottom' | 'lef
   for (const [face, x0, y0, fw, fh] of faces) for (let j = 0; j < fh; j++) for (let i = 0; i < fw; i++) if (x0 + i < tw && y0 + j < th) f(face, i, j, fw, fh, x0 + i, y0 + j)
 }
 
-export const isPetTexture = (t: string): boolean => /^entity\/(horse|wolf|cat|equipment)\//.test(t)
+/** 马铠、鞍、狼铠也归这里；人穿的盔甲（humanoid）和鞘翅（wings）不归（v42 才分开，v39 到 v41 的公开版上它们是透明的） */
+export const isPetTexture = (t: string): boolean => /^entity\/(horse|wolf|cat|equipment\/(?!humanoid|wings))/.test(t)
 
 export function paintPet(def: ModelDef, put: Put, noise: (x: number, y: number) => number): void {
   const [, dir, name, last] = def.texture.split('/')

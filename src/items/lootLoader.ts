@@ -7,24 +7,14 @@ import CHESTS from './chestLoot.json'
  * 读方块的战利品表（v10，主线程，按需）。放在数据包里，和世界生成数据一样（见 datapacks/README.md）：
  *   datapacks/vanilla/loot_table/blocks/*.json              （从 jar 的 data/minecraft/ 里拷出来）
  *   datapacks/vanilla/data/minecraft/loot_table/blocks/*.json（标准数据包结构）
- * 没有这些文件时，挖掉的方块掉它自己（Control 里处理）。
+ * 没有这些文件时，挖掉的方块掉它自己（Realm 里处理）。
  */
-const files: Record<string, () => Promise<unknown>> =
-  import.meta.env.MODE === 'public'
-    ? {}
-    : {
-        ...import.meta.glob('/datapacks/*/loot_table/blocks/*.json', { import: 'default' }),
-        ...import.meta.glob('/datapacks/*/data/minecraft/loot_table/blocks/*.json', { import: 'default' }),
-        // v11：生物死了掉什么、剪羊毛掉什么（羊按颜色有子表：entities/sheep/white……）
-        ...import.meta.glob('/datapacks/*/loot_table/{entities,shearing}/**/*.json', { import: 'default' }),
-        ...import.meta.glob('/datapacks/*/data/minecraft/loot_table/{entities,shearing}/**/*.json', { import: 'default' })
-      }
 
 /** "minecraft:blocks/stone"、"minecraft:entities/sheep/white" → 加载函数 */
 const byName = new Map<string, () => Promise<unknown>>()
-for (const [path, load] of Object.entries(files)) byName.set(`minecraft:${path.split('/loot_table/')[1].replace('.json', '')}`, load)
 // v14：mod 的战利品表（data/<命名空间>/loot_table/…，已经读进来了），名字是 <命名空间>:blocks/…；也能覆盖原版的表
-for (const [id, json] of modData('loot_table')) byName.set(id, () => Promise.resolve(json))
+const fromMods = new Set<string>()
+for (const [id, json] of modData('loot_table')) fromMods.add(id) && byName.set(id, () => Promise.resolve(json))
 
 /** v31：和猪灵换东西的表；自己带了一份 */
 export const BARTER = 'minecraft:gameplay/piglin_bartering'
@@ -34,7 +24,21 @@ export const lootTables = new LootTables(tables)
 
 // v29：箱子一打开就要摇，来不及等：自己带的先放好，数据包、mod 的开始读
 for (const [name, t] of Object.entries(CHESTS)) if (!byName.has(name)) tables.set(name, t as Record<string, unknown>)
-for (const name of byName.keys()) if (name.includes(':chests/') || name === BARTER) void loadLootTable(name)
+const early = () => {
+  for (const name of byName.keys()) if (name.includes(':chests/') || name === BARTER) void loadLootTable(name)
+}
+early()
+
+/** 有哪些文件（v42：浏览器里是 lootFiles.ts 给的；node 里跑测试没有这一步，就只有自己带的那几张）。mod 的盖过数据包的 */
+export function offerLoot(files: Record<string, () => Promise<unknown>>): void {
+  for (const [path, load] of Object.entries(files)) {
+    const name = `minecraft:${path.split('/loot_table/')[1].replace('.json', '')}`
+    if (fromMods.has(name)) continue
+    byName.set(name, load)
+    tables.delete(name) // 自己带的那一份让开
+  }
+  early()
+}
 
 /** 有没有战利品表可用 */
 export const hasLootTables = () => byName.size > 0

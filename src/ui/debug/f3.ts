@@ -33,7 +33,7 @@ export default class F3 {
   /** v10.1：手上的工具对准星指着的方块有多快、还剩多少耐久 */
   private toolLine(): string {
     const h = this.control.held
-    const t = this.control.target
+    const t = this.control.me.aim.target
     if (!h) return ''
     const max = maxDamage(h.item)
     const s = t ? this.terrain.getBlock(t.x, t.y, t.z) : null
@@ -115,7 +115,7 @@ export default class F3 {
     }
 
     const info = this.terrain.info
-    const t = this.control.target
+    const t = this.control.me.aim.target
     // v7：准星指着的方块连属性一起显示（原版 F3 右边的 Targeted Block）
     const ts = t ? (this.terrain.getBlock(t.x, t.y, t.z) ?? 0) : 0
     const targetName = t ? `${BLOCKS[BLOCK_OF[ts]].name} ${fullStateName(ts).replace('minecraft:', '')}` : '—'
@@ -132,7 +132,7 @@ export default class F3 {
       `资源包: ${this.terrain.resourcePack ?? '没有（程序画的纹理，见 resourcepacks/README.md）'}`,
       this.saveLine(),
       // v10
-      `模式: ${this.control.mode === 'survival' ? '生存' : '创造'}, 地上的物品 ${this.control.drops.length} 个${this.control.mining ? `, 挖掘 ${Math.floor(this.control.mining.progress * 100)}%` : ''}${this.toolLine()}`,
+      `模式: ${this.control.mode === 'survival' ? '生存' : '创造'}, 地上的物品 ${this.control.drops.length} 个${this.control.me.work.mining ? `, 挖掘 ${Math.floor(this.control.me.work.mining.progress * 100)}%` : ''}${this.toolLine()}`,
       `网格: ${this.terrain.greedy ? '贪婪' : '逐面'} [G]${this.terrain.materials.wireframe ? ' 线框' : ''} [K]  ${st.sectionMeshes} 个 section 网格, ${st.quads.toLocaleString()} 个四边形, ${mb(st.meshBytes)}`,
       `本帧: ${r.calls} 次绘制, ${r.triangles.toLocaleString()} 个三角形`,
       `流体: ${st.fluidQueue} 个待更新, 上个 tick 处理 ${this.terrain.fluids.lastProcessed} 个`,
@@ -147,7 +147,7 @@ export default class F3 {
       this.weatherLine(bx, by, bz),
       `状态: ${this.control.player.state}${this.control.player.onGround ? '  落地' : ''}    速度: ${this.speed()}`,
       this.vitalsLine(),
-      `生物: ${this.control.entities.mobs.length}（怪物 ${this.control.entities.monsterCount}）  矿车: ${this.control.entities.carts.length}  船: ${this.control.entities.boats.length}  箭: ${this.control.entities.arrows.length}  天黑程度: ${this.control.skyDarken}${this.control.mobTarget ? `  准星: ${MOB_NAMES[this.control.mobTarget.kind]} ${Math.round(this.control.mobTarget.vitals.health * 10) / 10}♥` : ''}`,
+      `生物: ${this.control.entities.mobs.length}（怪物 ${this.control.entities.monsterCount}）  矿车: ${this.control.entities.carts.length}  船: ${this.control.entities.boats.length}  箭: ${this.control.entities.arrows.length}  天黑程度: ${this.control.skyDarken}${this.control.me.aim.mobTarget ? `  准星: ${MOB_NAMES[this.control.me.aim.mobTarget.kind]} ${Math.round(this.control.me.aim.mobTarget.vitals.health * 10) / 10}♥` : ''}`,
       '',
       this.routerLine,
       '',

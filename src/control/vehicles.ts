@@ -10,7 +10,7 @@ import type { ThrownItem } from '../entity/thrown'
 import { sitting, type Vehicle } from '../entity/vehicle'
 import { dropContents, ItemEntity } from '../items/entities'
 import type { CartHandle } from '../mod/script'
-import { POSES } from '../player'
+import Player, { POSES } from '../player'
 import type { LivingWorld } from '../player/living'
 import { BlockType, FLUIDS, FluidKind, NAME_BY_STATE } from '../terrain/blocks'
 import { isRail } from '../terrain/rails'
@@ -59,15 +59,20 @@ export class Vehicles {
   /** 正在划船：两只手都占着，打不了也用不了东西（原版 LocalPlayer.isHandsBusy） */
   get rowing(): boolean {
     const b = this.riding
-    const o = b instanceof Boat ? b.oars : null
+    const o = b instanceof Boat && b.riders[0] === this.me.player ? b.oars : null
     return !!o && (o.left || o.right || o.forward || o.back)
   }
 
   // ---------------------------------------------------------------- 给 fleet.ts 的世界
 
+  /** 会挤到车船的自己；死了、睡着了没有 */
+  get body(): CartBody | null {
+    const p = this.me.player
+    return this.me.vitals.dead || this.h.sleeping ? null : { key: p, box: AABB.body(p.pos, p.body.width, p.body.height), pos: p.pos, velocity: p.velocity, rides: false, riding: !!this.riding }
+  }
+
   readonly world = (): RideWorld => {
     const t = this.me.terrain
-    const p = this.me.player
     return {
       ...this.h.world,
       minY: this.h.world.minY,
@@ -90,8 +95,7 @@ export class Vehicles {
         const s = this.me.scripts
         return !s?.listens('board') || !s.emit('board', { vehicle: { type: `minecraft:${b.kind}`, ...b.pos }, entity: `minecraft:${m.kind}` }).cancelled
       },
-      player: (): CartBody | null =>
-        this.me.vitals.dead || this.h.sleeping ? null : { key: p, box: AABB.body(p.pos, p.body.width, p.body.height), pos: p.pos, velocity: p.velocity, rides: false, riding: !!this.riding },
+      people: (): CartBody[] => (this.body ? [this.body] : []),
       ejectPlayer: () => this.leave()
     }
   }
@@ -203,7 +207,8 @@ export class Vehicles {
   ride(v: Minecart | Boat | Horse): void {
     this.leave()
     const p = this.me.player
-    if (v instanceof Boat) v.riders.unshift(p) // 玩家总是坐前面，由他来划
+    // 玩家坐在动物前面，由他来划；v42：两个人坐一条船，先上来的划
+    if (v instanceof Boat) v.riders.splice(v.riders.filter((r) => r instanceof Player).length, 0, p)
     else if (v instanceof Horse) {
       v.riders.push(p)
       // 摔疼了马，人也疼
@@ -284,8 +289,9 @@ export class Vehicles {
     if (!v) return
     if (v instanceof Horse) return this.rein(v)
     const { forward: f, left: l, yaw } = this.h.input()
-    if (v instanceof Boat) v.oars = v.riders[0] === this.me.player ? { left: l > 0, right: l < 0, forward: f > 0, back: f < 0 } : null
-    else if (v instanceof Minecart) {
+    if (v instanceof Boat) {
+      if (v.riders[0] === this.me.player) v.oars = { left: l > 0, right: l < 0, forward: f > 0, back: f < 0 }
+    } else if (v instanceof Minecart) {
       const n = Math.max(1, Math.hypot(f, l))
       v.steer = f || l ? { x: (-Math.sin(yaw) * f - Math.cos(yaw) * l) / n, z: (-Math.cos(yaw) * f + Math.sin(yaw) * l) / n } : null
     }
@@ -341,7 +347,7 @@ export class Vehicles {
   targets(): ArrowTarget[] {
     const e = this.me.entities
     return e.fleet.all
-      .filter((v) => !v.removed && v !== this.riding)
+      .filter((v) => !v.removed && !v.riders.some((r) => r instanceof Player)) // 有人坐着的射不中
       .map((v) => {
         const b = v.box
         return {

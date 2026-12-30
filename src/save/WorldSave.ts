@@ -157,7 +157,7 @@ export class WorldSave {
    */
   async save(
     edits: Map<string, Map<number, number>>,
-    state: { player: PlayerSave | null; dayTime: number; daylightCycle: boolean } & Partial<Pick<WorldMeta, 'mode' | 'inventory' | 'difficulty' | 'weather' | 'rules' | 'travelers' | 'dragons' | 'frames'>>,
+    state: { player: PlayerSave | null; dayTime: number; daylightCycle: boolean } & Partial<Pick<WorldMeta, 'mode' | 'inventory' | 'difficulty' | 'weather' | 'rules' | 'travelers' | 'dragons' | 'frames' | 'people'>>,
     blockEntities?: { save(key: string): [number, BlockEntity][] | undefined },
     entities?: { save(key: string): MobSave[] | undefined; strays?(key: string): MobSave[] | undefined; saveCarts?(key: string): RideSave[] | undefined; dirtyKeys(): string[] }
   ): Promise<void> {

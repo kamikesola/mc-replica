@@ -219,7 +219,7 @@ export class FirstPersonShield {
   update(c: Control, camera: THREE.PerspectiveCamera, dt: number, lightmap: Uint8Array): void {
     const main = c.held?.item === 'minecraft:shield'
     const off = !main && c.inventory.offhand?.item === 'minecraft:shield'
-    this.root.visible = c.spawned && c.perspective === 0 && !c.sleeping && !c.vitals.dead && (main || off)
+    this.root.visible = c.spawned && c.perspective === 0 && !c.me.bed.sleeping && !c.vitals.dead && (main || off)
     if (!this.root.visible) return
     const raised = c.using?.kind === 'block'
     this.up += Math.sign(+raised - this.up) * Math.min(Math.abs(+raised - this.up), dt * 10)

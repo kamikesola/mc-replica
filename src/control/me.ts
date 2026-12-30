@@ -1,6 +1,7 @@
 import type * as THREE from 'three'
 import type { EntityManager } from '../entity'
 import type { ArrowTarget } from '../entity/arrow'
+import type { Mob } from '../entity/mob'
 import type { ItemEntity } from '../items/entities'
 import type { Equipment } from '../items/enchant'
 import type { Inventory } from '../items/inventory'
@@ -10,12 +11,18 @@ import type Player from '../player'
 import type { Vitals } from '../player/vitals'
 import type Terrain from '../terrain'
 
+/** 坐在键盘前的人叫这个（认主的动物、存档记着）；v42 起别的人用自己的名字 */
+export const PLAYER_ID = 'player'
+
 /**
- * 正在操作的这个人（v37）：打、射箭、钓鱼这些规则只认它，不认 Control。
- * 现在只有 Control 一个；以后联机，服务器那边每个玩家一个
+ * 一个人（v37）：打、射箭、钓鱼这些规则只认它，不认是谁。
+ * v42 起真的有好几个：每个 Person（person.ts）都是一个 Me
  */
 export interface Me {
   readonly player: Player
+  /** 存档、认主的动物记的；头上显示的（v42） */
+  readonly id: string
+  readonly name: string
   /** 往哪看：rotation.y 0 朝北、往左转是正的，rotation.x 抬头是正的 */
   readonly head: THREE.Object3D
   readonly yaw: number
@@ -40,4 +47,6 @@ export interface Me {
   /** 手上的工具掉 n 点耐久，坏了就没了；创造模式不掉 */
   spend(n?: number): void
   playerArrowTarget(): ArrowTarget
+  /** 马上要打 m 了（v42）：好几个人的时候，它得知道是谁打的 */
+  provoke?(m: Mob): void
 }

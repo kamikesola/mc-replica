@@ -5,14 +5,16 @@
  *   Core     场景、相机、渲染器
  *   Player   玩家状态（位置、速度、姿势）和原版物理常数
  *   Terrain  区块的生成 / 加载 / 卸载 / 读写方块（生成在 Worker 里，用的是 v0 的原版密度函数）
- *   Control  键鼠输入 → 移动、碰撞、挖放方块
+ *   Control  键盘、鼠标、相机；里面的 realm 是世界，me 是现在操作的人（v42）
  *   UI       菜单、准星、物品栏、F3、噪声图
  *   Sky      天空、太阳月亮星星、光照贴图、雾的颜色（v6）
  *   ScriptHost  mod 脚本、随机刻、聊天栏的命令（v16）
  *
- * 每一帧：Control 移动玩家 → Terrain 按玩家位置加载区块 → UI 刷新 → 按时间更新天空和光照贴图 → 先画天空、再画地形
+ * 每一帧：Control 让世界往前走 → Terrain 按玩家位置加载区块 → UI 刷新 → 按时间更新天空和光照贴图 → 先画天空、再画地形
  */
 import * as THREE from 'three'
+import './items/lootFiles'
+import { recallPeople, savePeople } from './control/puppet'
 import Control from './control'
 import Core from './core'
 import Player from './player'
@@ -25,12 +27,12 @@ import { LightningRenderer, RainRenderer } from './weather/render'
 import { IdbStore, MemoryStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
 import { BoatRenderer, FirstPersonShield, TridentRenderer } from './entity/gearRender'
-import { ArrowRenderer, CartRenderer, ExplosionFx, FallingRenderer, HookRenderer, MobRenderer, OrbRenderer, PistonRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
+import { ArrowRenderer, CartRenderer, ExplosionFx, FallingRenderer, HookRenderers, MobRenderer, OrbRenderer, PistonRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
 import { CityRenderer } from './entity/cityRender'
 import { DragonRenderer } from './entity/dragon/render'
 import { SkullRenderer } from './wither/render'
 import { BeamRenderer } from './beacon/render'
-import { PlayerRenderer } from './entity/playerRender'
+import { PeopleRenderer } from './entity/playerRender'
 import { WorldSave } from './save/WorldSave'
 import { type Dimension, dimensionOf } from './save/dimension'
 import { fullStateName, parseState } from './terrain/blocks'
@@ -55,7 +57,7 @@ const store = new IdbStore()
 const ui = new UI(core, terrain, control, sky, store)
 
 // v16：mod 脚本。游戏的表都建好了、界面也有了（脚本出错要在聊天栏里显示），在打开世界之前运行
-const scripts = new ScriptHost(control.scriptBridge())
+const scripts = new ScriptHost(control.realm.bridge.scriptBridge())
 scripts.onError = (mod, where, message) => {
   const c = modCatalog().find((x) => x.id === mod)
   if (c && !c.scriptError) {
@@ -100,24 +102,19 @@ async function start() {
   const meta = opened?.world.meta
   if (opened) {
     terrain.world = opened.world
-    control.resume = meta!.player
-    control.respawnPoint = meta!.player?.spawn ?? null // v13：床
+    const { realm, me } = control
+    me.restore(meta!.player)
     if (meta!.vanilla) control.spawnCenter = { x: meta!.vanilla.spawn.x, z: meta!.vanilla.spawn.z }
     // v28：原版存档的出生点总在主世界
-    control.spawnDimension = meta!.vanilla ? 'overworld' : dimensionOf(meta!.settings)
-    control.travelers = meta!.travelers ?? []
+    realm.crossing.spawnDimension = meta!.vanilla ? 'overworld' : dimensionOf(meta!.settings)
+    realm.crossing.travelers = meta!.travelers ?? []
     control.dragons.load(meta!.dragons) // v35
     control.frames.load(meta!.frames) // v36
-    meta!.player?.enderChest?.forEach((st, i) => (control.enderChest.items[i] = st))
     terrain.dayTime = meta!.dayTime
     terrain.daylightCycle = meta!.daylightCycle
     // v10：游戏模式、背包
     if (meta!.mode) control.setMode(meta!.mode)
     if (meta!.inventory) control.inventory.load(meta!.inventory)
-    // v10.4：生命值、饥饿、难度
-    if (meta!.player?.vitals) control.vitals.load(meta!.player.vitals)
-    control.xp.load(meta!.player?.xp) // v18
-    if (meta!.player?.enchantSeed !== undefined) control.enchantSeed = meta!.player.enchantSeed // v19
     control.difficulty = meta!.difficulty ?? 'normal'
     // v20：天气、游戏规则
     terrain.weather.state.load(meta!.weather)
@@ -127,8 +124,10 @@ async function start() {
       terrain.fire.enabled = meta!.rules.fireTick
       control.mobGriefing = meta!.rules.mobGriefing ?? true // v27
       control.doMobSpawning = meta!.rules.mobSpawning ?? true // v30
-      if (meta!.rules.portalDelay) control.portalDelay = { ...meta!.rules.portalDelay } // v28
+      realm.sleepingPercentage = meta!.rules.sleepers ?? 100 // v42
+      if (meta!.rules.portalDelay) realm.crossing.portalDelay = { ...meta!.rules.portalDelay } // v28
     }
+    recallPeople(realm, meta!.people) // v42
     // v11：动物
     control.entities.load(opened.entities, opened.strays, opened.carts)
   }
@@ -152,14 +151,14 @@ function write(): Promise<void> {
   const w = terrain.world!
   // v22：还在半空的沙子先落地（它既不在世界里也不存）
   control.entities.settle()
-  return w.save(terrain.edits, { player: control.saveState, dayTime: terrain.dayTime, daylightCycle: terrain.daylightCycle, mode: control.mode, inventory: control.inventory.toJSON(), difficulty: control.difficulty, travelers: control.travelers, dragons: control.dragons.toJSON(), frames: control.frames.toJSON(), ...control.weatherSave }, terrain.blockEntities, control.entities)
+  return w.save(terrain.edits, { player: control.realm.home.saveState, dayTime: terrain.dayTime, daylightCycle: terrain.daylightCycle, mode: control.realm.home.mode, inventory: control.realm.home.inventory.toJSON(), people: savePeople(control.realm), difficulty: control.difficulty, travelers: control.crossing.travelers, dragons: control.dragons.toJSON(), frames: control.frames.toJSON(), ...control.weatherSave }, terrain.blockEntities, control.entities)
 }
 
 /**
- * 去另一个维度（v28，control.leave 调的）：同时只开着一个维度，所以先把这边存好、关掉，再打开那边。
+ * 去另一个维度（v28，crossing.leave 调的）：同时只开着一个维度，所以先把这边存好、关掉，再打开那边。
  * 这期间 control.spawned 是 false，什么都不动，也不会自动保存
  */
-control.onTravel = async (to: Dimension) => {
+control.crossing.onTravel = async (to: Dimension) => {
   const w = terrain.world!
   const from = terrain.dimension
   let opened: Awaited<ReturnType<WorldSave['enter']>>
@@ -169,14 +168,14 @@ control.onTravel = async (to: Dimension) => {
     opened = await w.enter(to)
   } catch (e) {
     console.error('换维度失败', e)
-    return control.stay()
+    return control.crossing.stay()
   }
-  control.swapWorld(from, to)
+  control.crossing.swapWorld(from, to)
   control.entities.load(opened.entities, opened.strays, opened.carts)
   const info = await terrain.init(w.meta.seed, w.settings, opened.edits, opened.blockEntities)
   sky.setDimension(info.settings)
   ui.onDimension(info)
-  control.arrive(await terrain.portals(...control.searchAround))
+  control.crossing.arrive(await terrain.portals(...control.crossing.searchAround))
 }
 // 有方块正往下掉就等它们掉完，最多等 5 秒
 let waited = 0
@@ -209,7 +208,7 @@ const crack = new CrackOverlay(core.scene, terrain)
 const mobs = new MobRenderer(core.scene, terrain)
 const arrows = new ArrowRenderer(core.scene, terrain)
 // v33：第三人称的自己；背包里的人像也用 mobs 的贴图
-const self = new PlayerRenderer(core.scene, terrain, mobs)
+const people = new PeopleRenderer(core.scene, terrain, mobs)
 ui.mobs = mobs
 // v35：末影龙、末影水晶
 const dragons = new DragonRenderer(core.scene, terrain, mobs)
@@ -218,18 +217,18 @@ control.dragons.onBreath = (x, y, z, vx, vy, vz) => swirls.drift(x, y, z, 0xc44f
 const city = new CityRenderer(core.scene, terrain, mobs)
 control.flight.onTrail = (x, y, z, vx, vy, vz) => swirls.drift(x, y, z, Math.random() < 0.5 ? 0xffd27a : 0xffffff, vx * 8, vy * 8, vz * 8)
 const explosions = new ExplosionFx(core.scene)
-control.onExplode = (x, y, z, r) => explosions.add(x, y, z, r)
+control.fx.onExplode = (x, y, z, r) => explosions.add(x, y, z, r)
 // v18：经验球、扔出去的东西、小心心
 const orbs = new OrbRenderer(core.scene, terrain)
 const thrown = new ThrownRenderer(core.scene, terrain)
 const sparkles = new SparkleFx(core.scene)
-control.animals.onSparkle = (x, y, z, kind) => (kind === 'smoke' ? puffs.add(x, y, z, 'smoke') : sparkles.add(x, y, z, kind))
+control.fx.onSparkle = (x, y, z, kind) => (kind === 'smoke' ? puffs.add(x, y, z, 'smoke') : sparkles.add(x, y, z, kind))
 // v41：凋灵的头颅、信标的光柱
 const skulls = new SkullRenderer(core.scene, mobs)
 const beams = new BeamRenderer(core.scene, terrain)
 // v19：横扫的刀光
 const sweeps = new SweepFx(core.scene)
-control.melee.onSweep = (x, y, z) => sweeps.add(x, y, z)
+control.fx.onSweep = (x, y, z) => sweeps.add(x, y, z)
 // v21：点着的 TNT、浮标和鱼线、烟和水花
 const tnts = new TntRenderer(core.scene, terrain)
 // v22：往下掉的沙子
@@ -242,16 +241,16 @@ const tridents = new TridentRenderer(core.scene, terrain, mobs)
 const shield = new FirstPersonShield(core.scene, terrain, mobs)
 // v24：活塞推着走的方块
 const pistons = new PistonRenderer(core.scene, terrain)
-const hook = new HookRenderer(core.scene, terrain)
+const hooks = new HookRenderers(core.scene, terrain)
 const puffs = new PuffFx(core.scene)
-control.onPuff = (x, y, z, kind) => puffs.add(x, y, z, kind)
+control.fx.onPuff = (x, y, z, kind) => puffs.add(x, y, z, kind)
 
 // v26：药水的颜色
 const swirls = new SwirlFx(core.scene)
-control.onSwirl = (x, y, z, color, burst) => swirls.add(x, y, z, color, burst)
+control.fx.onSwirl = (x, y, z, color, burst) => swirls.add(x, y, z, color, burst)
 // v28：传送门的紫色小点
 const motes = new SwirlFx(core.scene, true)
-control.onMote = (x, y, z, dx, dy, dz) => motes.drift(x, y, z, 0xb35cff, dx, dy, dz)
+control.fx.onMote = (x, y, z, dx, dy, dz) => motes.drift(x, y, z, 0xb35cff, dx, dy, dz)
 
 // v20：雨雪、闪电、云
 const rain = new RainRenderer(core.scene, terrain)
@@ -281,7 +280,7 @@ const clock = new THREE.Clock()
   items.update(control.drops, control.partialTick, f.lightmap)
   mobs.update(control.entities.mobs, control.partialTick, f.lightmap)
   mobs.updateCages(terrain.cages, control.feet, terrain.gameTick, control.partialTick, f.lightmap)
-  self.update(control, control.partialTick, f.lightmap)
+  people.update(control.realm, control.perspective > 0, camera, control.partialTick, f.lightmap)
   dragons.update(control.dragons.list, control.dragons.crystals, control.partialTick, f.lightmap, () => control.dragons.podium)
   city.update(control.frames.list, control.entities.thrown, control.flight.rockets, control.partialTick, terrain.gameTick, f.lightmap)
   arrows.update(control.entities.arrows, control.partialTick, f.lightmap)
@@ -299,11 +298,11 @@ const clock = new THREE.Clock()
   tridents.update(control.entities.tridents, control.partialTick, f.lightmap)
   shield.update(control, camera, dt, f.lightmap)
   pistons.update(control.partialTick)
-  hook.update(control.angler.hook, control.partialTick, camera, f.lightmap, self.hand())
+  hooks.update(control.realm.people, control.partialTick, camera, f.lightmap, (p) => people.hand(p))
   puffs.update(dt * 20)
   swirls.update(dt * 20)
   motes.update(dt * 20)
-  crack.update(control.mining)
+  crack.update(control.me.work.mining)
   core.setAirFog(f.color, f.start, f.end)
   // v20：天气。眼睛在水里也看得到水面外的雨；雾用现在这一刻的（水里是蓝的）
   const fog = core.scene.fog as THREE.Fog

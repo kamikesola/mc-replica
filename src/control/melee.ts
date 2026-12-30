@@ -8,7 +8,17 @@ import { wear } from '../items/tools'
 import { sound } from '../sound/bus'
 import { OFFHAND } from '../items/inventory'
 import type { Me } from './me'
+import type Player from '../player'
+import type { Vitals } from '../player/vitals'
 import { AABB } from './physics'
+
+/** 能打的另一个人（v42） */
+export interface Rival {
+  readonly player: Player
+  readonly vitals: Vitals
+  readonly melee: Melee
+  struckBy(by: Me, damage: number, knock: number, yaw: number): boolean
+}
 
 /**
  * 拿手上的东西打（v11 起，v37 从 Control 里搬出来）：打生物、横扫、打矿车，附魔在打中以后做的事。
@@ -16,7 +26,6 @@ import { AABB } from './physics'
  */
 export class Melee {
   constructor(private readonly me: Me) {}
-
 
   /** 攻击冷却的进度 0..1（原版 getAttackStrengthScale(0.5)；HUD 准星下面的小条用） */
   get strength(): number {
@@ -75,6 +84,7 @@ export class Melee {
     const yaw = Math.PI - me.head.rotation.y // 原版 yRot（弧度）
     const knock = enchantKnockback(me.held, ctx(m.kind)) + (a.sprintKnockback ? 1 : 0)
     m.hitWith = { weapon: me.held && { ...me.held }, melee: true }
+    me.provoke?.(m)
     if (a.sprintKnockback) this.say('knockback')
     if (!m.hurtByPlayerAttack(a.damage, p.pos, knock, yaw)) return this.say('nodamage')
     // v37：打中的声音（原版 Player.attack）：横扫、暴击各有一声，都不是的看冷却好了没有
@@ -92,6 +102,50 @@ export class Melee {
     me.spend()
   }
 
+  /** 打另一个人（v42，原版也是 Player.attack）：伤害、暴击、附魔照算；横扫不扫到别的人 */
+  duel(o: Rival): void {
+    const me = this.me
+    const p = me.player
+    const w = this.weapon
+    const h = attackStrength(me.attackTicker, w.speed)
+    const ctx: EnchantContext = { damage: 'player_attack', direct: true, victim: 'player', attacker: 'player', directAttacker: 'player' }
+    const a = attackDamage(w.damage, h, { falling: me.vitals.fallDistance > 0, onGround: p.onGround, inWater: p.inWater, sprinting: p.sprinting, blind: me.vitals.effects.has('blindness') })
+    a.damage += (enchantDamage(me.held, w.damage, ctx) - w.damage) * h
+    if (me.scripts?.listens('attack')) {
+      const e = me.scripts.emit('attack', { target: { type: 'minecraft:player', ...o.player.pos, health: o.vitals.health }, item: me.heldInfo(), damage: a.damage })
+      if (e.cancelled) return
+      a.damage = Number(e.damage) || 0
+    }
+    me.attackTicker = 0
+    if (a.damage <= 0) return
+    const knock = enchantKnockback(me.held, ctx) + (a.sprintKnockback ? 1 : 0)
+    if (a.sprintKnockback) this.say('knockback')
+    if (!o.struckBy(me, a.damage, knock, Math.PI - me.head.rotation.y)) return this.say('nodamage')
+    this.say(a.crit ? 'crit' : h > 0.9 ? 'strong' : 'weak')
+    for (const e of postAttack(me.equipment, 'attacker', ctx)) this.settle(e, o.vitals)
+    if (knock > 0) {
+      p.velocity.x *= 0.6
+      p.velocity.z *= 0.6
+      p.sprinting = false
+    }
+    me.vitals.causeExhaustion(0.1)
+    me.spend()
+  }
+  /** 打的人身上有荆棘，疼的是我（v42） */
+  thorned(list: PostAttack[], by: Rival): void {
+    for (const e of list) {
+      if (e.on === 'item') by.melee.settle(e, by.vitals)
+      else if (e.do === 'damage') this.me.vitals.hurt(e.type, e.amount)
+      else this.settle(e, this.me.vitals)
+    }
+  }
+  /** 附魔做的事：点着、加效果是对 v 做的，掉耐久是自己身上那一件 */
+  private settle(e: PostAttack, v: Vitals): void {
+    if (e.on === 'item') this.wearOut(e.slot, e.amount)
+    else if (e.do === 'ignite') v.ignite(e.seconds * 20)
+    else if (e.do === 'effect') v.addEffect(e.id, e.amplifier, e.ticks)
+  }
+
   /**
    * 横扫（v19）：打中的那只旁边 1 格、离玩家 3 格以内的也挨一下：1 点 + 横扫之刃的比例 × 这一下的伤害，击退 0.4
    */
@@ -106,6 +160,7 @@ export class Melee {
       if (m === first || m.dead || !near.intersects(AABB.body(m.pos, m.body.body.width, m.body.body.height))) continue
       if ((m.pos.x - p.x) ** 2 + (m.pos.y - p.y) ** 2 + (m.pos.z - p.z) ** 2 >= 9) continue
       m.hitWith = { weapon: me.held && { ...me.held }, melee: true }
+      me.provoke?.(m)
       if (m.hurtByPlayerAttack(enchantDamage(me.held, base, ctx(m.kind)) * h, p, 0.8, yaw)) this.afterAttack(postAttack(me.equipment, 'attacker', ctx(m.kind)), m)
     }
     this.onSweep?.(p.x - Math.sin(me.head.rotation.y), p.y + 0.9, p.z - Math.cos(me.head.rotation.y))
@@ -113,20 +168,20 @@ export class Melee {
 
   /** 打中以后附魔做的事（v19）：m 是打中的 / 打人的那只 */
   afterAttack(list: PostAttack[], m: Mob): void {
-    const me = this.me
     for (const e of list) {
-      if (e.on === 'item') {
-        // 荆棘：那件盔甲掉耐久
-        const i = (['feet', 'legs', 'chest', 'head'] as Slot[]).indexOf(e.slot)
-        const st = i >= 0 ? me.inventory.armor[i] : e.slot === 'offhand' ? me.inventory.offhand : me.held
-        if (!st || me.mode !== 'survival' || wear(st, e.amount)) continue
-        snapped(me.player.pos)
-        if (i >= 0) me.inventory.armor[i] = null
-        else me.inventory.slots[e.slot === 'offhand' ? OFFHAND : me.slot] = null
-      } else if (e.do === 'ignite') m.vitals.ignite(e.seconds * 20)
-      else if (e.do === 'effect') m.vitals.addEffect(e.id, e.amplifier, e.ticks)
-      else m.hurtBy(e.type, e.amount, { from: me.player.pos, byPlayer: true })
+      if (e.do === 'damage') m.hurtBy(e.type, e.amount, { from: this.me.player.pos, byPlayer: true })
+      else this.settle(e, m.vitals)
     }
+  }
+  /** 荆棘：那件盔甲掉耐久 */
+  private wearOut(slot: Slot, amount: number): void {
+    const me = this.me
+    const i = (['feet', 'legs', 'chest', 'head'] as Slot[]).indexOf(slot)
+    const st = i >= 0 ? me.inventory.armor[i] : slot === 'offhand' ? me.inventory.offhand : me.held
+    if (!st || me.mode !== 'survival' || wear(st, amount)) return
+    snapped(me.player.pos)
+    if (i >= 0) me.inventory.armor[i] = null
+    else me.inventory.slots[slot === 'offhand' ? OFFHAND : me.slot] = null
   }
 
   /** 打矿车、船（原版 Player.attack → VehicleEntity.hurtServer）：空手几下就碎，冷却好了打得重一些 */

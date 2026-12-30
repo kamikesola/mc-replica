@@ -10,6 +10,9 @@ export interface Thrower {
   eye(): Vec3
   /** 还在不在（死了就不飞回来，掉在原地） */
   here(): boolean
+  /** v42：是哪个人（存档记着）、死亡信息里怎么叫；坐在键盘前的不写 id */
+  id?: string
+  name?: string
 }
 
 export interface TridentSave {
@@ -27,6 +30,8 @@ export interface TridentSave {
   pickup: Arrow['pickup']
   /** 是玩家扔的 */
   mine?: boolean
+  /** v42：是哪个人的；坐在键盘前的不写 */
+  by?: string
 }
 
 /**
@@ -57,7 +62,7 @@ export class Trident extends Arrow {
     owner: ArrowTarget | null,
     public thrower: Thrower | null = null
   ) {
-    super(x, y, z, owner, 8, owner ? '玩家' : null)
+    super(x, y, z, owner, 8, owner ? (thrower?.name ?? '玩家') : null)
     this.weapon = item
   }
 
@@ -149,7 +154,8 @@ export class Trident extends Arrow {
       pitch: this.pitch,
       pickup: this.pickup,
       ...(this.dealt ? { dealt: true } : {}),
-      ...(this.fromPlayer ? { mine: true } : {})
+      ...(this.fromPlayer ? { mine: true } : {}),
+      ...(this.fromPlayer && this.thrower?.id ? { by: this.thrower.id } : {})
     }
   }
   static load(s: TridentSave, owner: ArrowTarget | null, thrower: Thrower | null): Trident {

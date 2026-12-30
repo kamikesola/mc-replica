@@ -47,6 +47,9 @@ const SPAWNER = BLOCK_BY_NAME['minecraft:spawner']
 const BEACON = BLOCK_BY_NAME['minecraft:beacon']
 const isHopper = (s: number) => NAME_BY_STATE[s] === 'minecraft:hopper'
 
+/** 别的人脚下往外留几个区块（v42）；原版每个人都按视距来，浏览器里少留一点 */
+const ANCHOR = 3
+
 /**
  * Terrain：管理整个世界的区块（对应原项目的 Terrain 类）。
  *
@@ -75,6 +78,8 @@ export default class Terrain {
   gen = new ChunkGenerator(this.pool)
   /** v35：(0, 0) 往外这么多个区块一直留着，不管人在哪（末影龙在主岛上飞）；0 是不留 */
   keep = 0
+  /** v42：别的人在哪（control/realm.ts），他们脚下的区块也要留着 */
+  anchors: () => readonly { x: number; z: number }[] = () => []
   materials = new Materials()
   highlight: Highlight
 
@@ -300,11 +305,11 @@ export default class Terrain {
   /** 给放方块、方块更新看的世界（v17 起带光照：作物、蘑菇要看亮度） */
   readonly placeWorld: PlaceWorld = { get: (x, y, z) => this.getBlock(x, y, z), light: (x, y, z) => this.lightAt(x, y, z) }
 
-  /** v17：方块自己掉了（植物没了支撑、树叶腐烂），按战利品表掉东西（Control 设） */
+  /** v17：方块自己掉了（植物没了支撑、树叶腐烂），按战利品表掉东西（Realm 设） */
   onDrop: ((x: number, y: number, z: number, s: number) => void) | null = null
-  /** v17：耕地变回泥土时把站在上面的往上抬（Control 设） */
+  /** v17：耕地变回泥土时把站在上面的往上抬（Realm 设） */
   onPushUp: ((x: number, y: number, z: number) => void) | null = null
-  /** v17：天黑的程度 0..11（Control 设） */
+  /** v17：天黑的程度 0..11（Realm 设） */
   skyDarken: () => number = () => 0
 
   /** 作物、树苗、草、树叶……自己变化（v17）；哪些格子被挑中见 randomTick.ts */
@@ -340,7 +345,7 @@ export default class Terrain {
     }))(this)
   )
 
-  /** v20：天气要从游戏那边（Control）知道的 */
+  /** v20：天气要从游戏那边（Realm）知道的 */
   hooks = {
     /** 原版 Difficulty.getId */
     difficulty: () => 2,
@@ -369,7 +374,7 @@ export default class Terrain {
     /** v41：信标每 tick 看一次 */
     beacon: null as ((x: number, y: number, z: number, be: BeaconEntity) => void) | null,
     brewed: null as ((x: number, y: number, z: number, left: ItemStack | null) => void) | null,
-    /** v29：刷怪笼的一个 tick（生物在 Control 那边）；第一次打开战利品箱 */
+    /** v29：刷怪笼的一个 tick（生物在 Realm 那边）；第一次打开战利品箱 */
     cage: null as ((x: number, y: number, z: number, be: SpawnerEntity) => void) | null,
     unpack: null as ((be: ChestEntity) => void) | null,
     /** v30：随机刻挑中了传送门的一格（主世界里会走出僵尸猪灵） */
@@ -554,7 +559,10 @@ export default class Terrain {
     const pcx = Math.floor(this.camera.position.x / CHUNK_SIZE)
     const pcz = Math.floor(this.camera.position.z / CHUNK_SIZE)
     const inView = (cx: number, cz: number, extra: number) => (cx - pcx) ** 2 + (cz - pcz) ** 2 <= (this.distance + extra + 0.5) ** 2 || kept(cx, cz, extra)
-    const kept = (cx: number, cz: number, extra: number) => this.keep > 0 && Math.max(Math.abs(cx), Math.abs(cz)) <= this.keep + extra
+    // 镜头再远也留着的几块：末地主岛（v35）、别的人脚下（v42）
+    const islands = this.anchors().map((a) => ({ x: Math.floor(a.x / CHUNK_SIZE), z: Math.floor(a.z / CHUNK_SIZE), r: Math.min(ANCHOR, this.distance) }))
+    if (this.keep) islands.push({ x: 0, z: 0, r: this.keep })
+    const kept = (cx: number, cz: number, extra: number) => islands.some((a) => Math.max(Math.abs(cx - a.x), Math.abs(cz - a.z)) <= a.r + extra)
 
     // 卸载：比生成范围（视距 + 1）再多一圈才卸，避免在边界来回走时反复加载
     for (const [key, c] of this.chunks) {
@@ -566,7 +574,7 @@ export default class Terrain {
     }
 
     // 区块生成的中间结果（原型、装饰）只留玩家附近的：最外圈区块的装饰还要用到再往外 2~3 个区块的前序装饰和它们的原型
-    this.gen.evict(pcx, pcz, Math.max(this.distance + 5, this.keep && Math.max(Math.abs(pcx), Math.abs(pcz)) + this.keep + 5))
+    this.gen.evict([{ x: pcx, z: pcz, r: this.distance }, ...islands].map((a) => ({ ...a, r: a.r + 5 })))
 
     // 每个 Worker 最多排 2 个任务。先算光照（便宜，算完就能显示），再发生成区块的任务，都从离玩家最近的开始
     const maxInFlight = this.pool.size * 2
@@ -593,12 +601,17 @@ export default class Terrain {
         if (!this.chunks.has(key) && !this.loading.has(key)) wanted.push([dx * dx + dz * dz, pcx + dx, pcz + dz])
       }
     }
-    if (this.keep)
-      for (let cx = -this.keep - 1; cx <= this.keep + 1; cx++)
-        for (let cz = -this.keep - 1; cz <= this.keep + 1; cz++) {
+    const asked = new Set<string>()
+    for (const { x, z, r: near } of islands)
+      for (let cx = x - near - 1; cx <= x + near + 1; cx++)
+        for (let cz = z - near - 1; cz <= z + near + 1; cz++) {
           const [dx, dz] = [cx - pcx, cz - pcz]
           const key = `${cx},${cz}`
-          if ((dx * dx + dz * dz > (r + 0.5) ** 2 || Math.max(Math.abs(dx), Math.abs(dz)) > r) && !this.chunks.has(key) && !this.loading.has(key)) wanted.push([dx * dx + dz * dz, cx, cz])
+          if ((dx * dx + dz * dz > (r + 0.5) ** 2 || Math.max(Math.abs(dx), Math.abs(dz)) > r) && !this.chunks.has(key) && !this.loading.has(key) && !asked.has(key)) {
+            asked.add(key)
+            // 人脚下的先来，不排在镜头周围那一大圈后面；主岛（keep）照旧按离镜头多远
+            wanted.push([x || z ? (cx - x) ** 2 + (cz - z) ** 2 : dx * dx + dz * dz, cx, cz])
+          }
         }
     wanted.sort((a, b) => a[0] - b[0])
     for (const [d2, cx, cz] of wanted.slice(0, room)) this.load(cx, cz, d2)
@@ -724,7 +737,7 @@ export default class Terrain {
     return this.pool.call('locate', { x: Math.floor(x), z: Math.floor(z), id })
   }
 
-  /** 一个游戏 tick（由 Control 的 20 TPS 循环调用）：推进流体、红石、熔炉、漏斗 */
+  /** 一个游戏 tick（由 Realm.tick 调用，一秒 20 次）：推进流体、红石、熔炉、漏斗 */
   tick(): void {
     this.gameTick++
     this.weather.tick()

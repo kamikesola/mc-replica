@@ -22,7 +22,7 @@ import { boxContains, clipBlocks, type ClipHit, segmentBox } from './clip'
  * v41：凋灵的头颅：飞法和火球一样，蓝的那种慢得多；砸到了怎样在 control/projectiles.ts 的 skull。
  *
  * v26：喷溅药水、滞留药水：砸碎以后的事在 entity/splash.ts。
- * v27：末影珍珠：和雪球一样飞，砸到哪人就到哪（control/index.ts 的 pearlHit）。
+ * v27：末影珍珠：和雪球一样飞，砸到哪人就到哪（control/person.ts 的 pearlHit）。
  */
 
 export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball' | 'fireball' | 'splash_potion' | 'lingering_potion' | 'ender_pearl' | 'dragon_fireball' | 'shulker_bullet' | 'wither_skull'
@@ -65,6 +65,8 @@ export interface ThrownWorld {
   block?(x: number, y: number, z: number): number
   /** t：哪一个在问（v30：火球不撞火球） */
   targets(t?: ThrownItem): ThrownTarget[]
+  /** v42：砸中了，马上要扣血 */
+  onHitTarget?(t: ThrownItem, target: ThrownTarget): void
   /** 砸到东西了（在 t.pos） */
   onHit(t: ThrownItem, hit: ThrownHit): void
 }
@@ -162,6 +164,7 @@ export class ThrownItem {
       if (!grown.intersects(AABB.body(o.pos, o.width, o.height))) this.leftOwner = true
     }
     if (hit || block) {
+      if (hit) w.onHitTarget?.(this, hit.target)
       if (!this.stack) hit?.target.hurtByThrown?.(this) // v26：药水瓶砸不疼人，看里面是什么
       w.onHit(this, hit ? { target: hit.target } : { x: block!.bx, y: block!.by, z: block!.bz, ...hitFace(w.shape, block!, v) })
       this.removed = true

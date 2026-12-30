@@ -168,7 +168,7 @@ export class Vitals {
   lastClimbable: string | null = null
   /** 最后一次是谁打的（v11.1：死亡信息“被僵尸杀死了”；生物的中文名） */
   lastAttacker: string | null = null
-  /** 护甲值（v11.1，原版 armor 属性：僵尸 2；v12：玩家穿的盔甲加起来，Control 每 tick 更新） */
+  /** 护甲值（v11.1，原版 armor 属性：僵尸 2；v12：玩家穿的盔甲加起来，control/person.ts 每 tick 更新） */
   armor = 0
   /** 盔甲韧性（v12：钻石每件 2、下界合金每件 3） */
   toughness = 0
@@ -204,7 +204,7 @@ export class Vitals {
   naturalRegeneration = true
   /** 生命值变化时 HUD 用（原版 Gui 里的 lastHealth / healthBlinkTime） */
   onHurt: ((type: string, amount: number) => void) | null = null
-  /** v13：受伤之前（过了免疫、和平模式 0 伤害、抗火这几关以后，原版在这里 stopSleeping）。Control 用它把玩家叫醒 */
+  /** v13：受伤之前（过了免疫、和平模式 0 伤害、抗火这几关以后，原版在这里 stopSleeping）。control/person.ts 用它把玩家叫醒 */
   beforeHurt: (() => void) | null = null
   /** v38：举着盾：挡住这一下返回 true（在难度算完以后、护甲之前）；blocked：挡住了，不在无敌时间里 */
   shield: ((type: string, amount: number, blow?: Blow) => boolean) | null = null

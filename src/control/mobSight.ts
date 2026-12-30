@@ -10,7 +10,7 @@ import type { LivingWorld } from '../player/living'
 import type { Difficulty } from '../player/vitals'
 import { timeOfDay } from '../sky/formulas'
 import { BlockType } from '../terrain/blocks'
-import { PLAYER_ID, type Animals } from './animals'
+import type { Animals } from './animals'
 import type { Me } from './me'
 import { AABB, type Vec3 } from './physics'
 import type { Bosses } from './bosses'
@@ -68,7 +68,7 @@ export class MobSight {
         hasEffect: (id) => vitals.effects.has(id),
         gold: inventory.armor.some((s) => !!s && SAFE_ARMOR.has(s.item)),
         knockbackResistance: n.knockbackResistance,
-        id: PLAYER_ID,
+        id: me.id,
         sleeping: n.sleeping ? n.sleepCounter : undefined,
         slept: n.sleepCounter,
         attacker: h.animals.attacker,

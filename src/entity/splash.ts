@@ -11,7 +11,7 @@ import { potionEffects } from '../items/potions'
  *       有时长的效果按这个缩短，短到 1 秒以内就不加了；瞬间治疗、伤害按这个打折
  * 滞留：地上留一团药水云，半径 3 格、高半格，30 秒里慢慢缩没。每 5 tick 看一次谁站在里面，沾上一次就缩 0.5 格；
  *       同一个 1 秒内不会沾两次。时长是瓶子上写的 1/4，瞬间的打对折
- * 水瓶砸碎：给沾到的灭火，也浇灭砸到的火（见 control/index.ts 的 dowse）
+ * 水瓶砸碎：给沾到的灭火，也浇灭砸到的火（见 control/projectiles.ts 的 dowse）
  *
  * 都和原版对照过（tests/fixtures/brewing26.json 的 splash、cloud）。
  */

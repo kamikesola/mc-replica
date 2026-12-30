@@ -5,7 +5,7 @@ import { maxStack, type ItemStack } from './items'
 
 /**
  * 掉在地上的物品（v10，原版 ItemEntity）：一个 0.25 × 0.25 的小盒子，有重力、会被方块挡住、落地会弹一下、在地上滑一段停下来。
- * 玩家碰到就捡起来（见 Control）。这里只管物理，画在 items/render.ts。
+ * 玩家碰到就捡起来（见 control/person.ts 的 pickUp）。这里只管物理，画在 items/render.ts。
  */
 export class ItemEntity {
   static readonly SIZE = 0.25

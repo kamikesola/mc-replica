@@ -119,7 +119,7 @@ function manager(w: ReturnType<typeof flat>, loaded = () => true) {
       touched: () => {},
       explode: (_c, power) => void log.booms.push(power),
       broken: (c, item) => void log.broken.push([c.kind, item]),
-      player: () => null,
+      people: () => [],
       ejectPlayer: () => {}
     })
   })

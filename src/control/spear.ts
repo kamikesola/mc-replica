@@ -7,7 +7,7 @@ import type { ItemStack } from '../items/items'
 import { maxDamage } from '../items/tools'
 import { sound } from '../sound/bus'
 import { cos, sin } from '../terrain/worldgen/math/Mth'
-import type { Me } from './me'
+import { PLAYER_ID, type Me } from './me'
 import { AABB, collide, type ShapeFn, type Vec3 } from './physics'
 
 export const TRIDENT = 'minecraft:trident'
@@ -99,10 +99,15 @@ export class Spear {
   }
 
   /** 忠诚的飞回到自己这里 */
-  private readonly thrower: Thrower = {
-    eye: () => ({ x: this.me.player.pos.x, y: this.me.player.pos.y + this.me.eye, z: this.me.player.pos.z }),
-    here: () => !this.me.vitals.dead
+  private get thrower(): Thrower {
+    const { me } = this
+    return (this.throwerCache ??= {
+      eye: () => ({ x: me.player.pos.x, y: me.player.pos.y + me.eye, z: me.player.pos.z }),
+      here: () => !me.vitals.dead,
+      ...(me.id && me.id !== PLAYER_ID ? { id: me.id, name: me.name } : {})
+    })
   }
+  private throwerCache: Thrower | null = null
   /** 存着的回来了 */
   load(s: TridentSave): Trident {
     return this.adopt(Trident.load(s, this.me.playerArrowTarget(), this.thrower))

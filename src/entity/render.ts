@@ -1606,6 +1606,22 @@ export class PistonRenderer {
 }
 
 /** 浮标和鱼线（原版 FishingHookRenderer）：浮标是朝着镜头的小图；线分 16 段，中间往下垂一点 */
+/** 每个人的鱼钩和鱼线（v42） */
+export class HookRenderers {
+  private readonly each: HookRenderer[] = []
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly terrain: Terrain
+  ) {}
+
+  /** held：这个人的手在哪；第一人称的自己是 null */
+  update<P extends { angler: { hook: FishingHook | null } }>(people: readonly P[], t: number, camera: THREE.Camera, lightmap: Uint8Array, held: (p: P) => THREE.Vector3 | null): void {
+    const out = people.filter((p) => p.angler.hook)
+    while (this.each.length < Math.max(1, out.length)) this.each.push(new HookRenderer(this.scene, this.terrain))
+    this.each.forEach((r, i) => r.update(out[i]?.angler.hook ?? null, t, camera, lightmap, out[i] ? held(out[i]) : null))
+  }
+}
+
 export class HookRenderer {
   private readonly sprite: THREE.Sprite
   private readonly line: THREE.Line

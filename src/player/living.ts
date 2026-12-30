@@ -8,7 +8,7 @@ import { EXHAUSTION, type Vitals } from './vitals'
 
 /**
  * 一个活物的完整 tick（v10.4）：移动 + 受伤，顺序按原版 LivingEntity.tick。
- * 游戏里的玩家（control/index.ts）和测试里模拟的原版猪（tests/vitals.test.ts）走的都是这一个函数。
+ * 游戏里的玩家（control/person.ts）和测试里模拟的原版猪（tests/vitals.test.ts）走的都是这一个函数。
  *
  *   1. 水、岩浆（movement.beginTick）
  *        进了水：摔落距离清零、灭火                      Entity.updateInWaterStateAndDoFluidPushing

@@ -10,7 +10,7 @@ import { DYE, Mob, randomSheepColor, type MobSave, type MobWorld } from './mob'
 import { Piglin } from './piglins'
 import { Monster } from './monster'
 import { Arrow, type ArrowWorld } from './arrow'
-import { awardXp, ExperienceOrb, type OrbWorld } from './orb'
+import { awardXp, ExperienceOrb, type OrbPlayer, type OrbWorld } from './orb'
 import { mixWool } from './breed'
 import type { ThrownItem, ThrownWorld } from './thrown'
 import type { EnderEye } from './enderEye'
@@ -76,8 +76,12 @@ export class EntityManager {
       ready(cx: number, cz: number): boolean
       /** 区块还在（没卸载）：不在了才把动物存起来。默认和 ready 一样 */
       loaded?(cx: number, cz: number): boolean
-      /** 动物用的世界（Control 提供：方块、玩家在哪……） */
+      /** 动物用的世界（Realm 提供：方块、玩家在哪……） */
       world(): MobWorld
+      /** v42：这一只眼里的世界（它盯着哪个玩家，见 control/regard.ts）；没有就都用 world() */
+      viewOf?(m: Mob, world: MobWorld): MobWorld
+      /** v42：离这里最近的人在哪（离得太远的怪物会消失）；没有就看它盯着的那个 */
+      nearest?(at: Vec3): Vec3 | null
       /** 掉一个物品到地上 */
       addDrop(e: ItemEntity): void
       /** 战利品表（浏览器里是 items/lootLoader；没有就用最简单的表） */
@@ -85,7 +89,7 @@ export class EntityManager {
       /** v11.1：箭飞的时候看到的世界（方块、能射中的东西） */
       arrowWorld?(): ArrowWorld
       /** v18：经验球、投掷物看到的世界 */
-      orbWorld?(): Omit<OrbWorld, 'orbs'>
+      orbWorld?(): Omit<OrbWorld, 'orbs' | 'player'> & { players: OrbPlayer[] }
       thrownWorld?(): ThrownWorld
       /** v36：结构里带的展示框 */
       frame?(m: MadeMob): void
@@ -286,7 +290,7 @@ export class EntityManager {
   }
 
   tick(): void {
-    const world = this.env.world()
+    const common = this.env.world()
     this.fleet.restore()
     // 区块回来了：放回去
     for (const [key, list] of this.stored) {
@@ -316,6 +320,7 @@ export class EntityManager {
         alive.push(m)
         continue
       }
+      const world = this.env.viewOf?.(m, common) ?? common
       m.tick(world)
       // 死了就掉东西（原版在 die 的那一刻掉；被打死发生在 tick 外面，所以在这里统一看）。苦力怕炸了不算死，不掉
       if (m.dead && !m.looted) {
@@ -326,7 +331,7 @@ export class EntityManager {
         if (m.killedByPlayer) this.dropXp(m.pos.x, m.pos.y, m.pos.z, m.xpReward(world.random))
       }
       // 怪物离远了、和平模式：消失（v11.1）
-      if ((m instanceof Monster || (m instanceof Critter && m.fades)) && !m.dead && !m.removed && world.hostile && shouldDespawn(m, world.player, m instanceof Monster ? world.hostile.difficulty : 'easy', world.random)) m.removed = true
+      if ((m instanceof Monster || (m instanceof Critter && m.fades)) && !m.dead && !m.removed && world.hostile && shouldDespawn(m, this.env.nearest?.(m.pos) ?? world.player, m instanceof Monster ? world.hostile.difficulty : 'easy', world.random)) m.removed = true
       if (m.removed) {
         if (m.dead) {
           alive.push(...m.offspring(world.random)) // v27：史莱姆分裂
@@ -352,7 +357,7 @@ export class EntityManager {
       const o = this.convert(m, to, m.kept)
       if (/piglin|hoglin/.test(m.kind)) o.vitals.addEffect('nausea', 0, 200)
     }
-    crowd(this.mobs, this.env.cartWorld?.()?.player() ?? null) // v38
+    crowd(this.mobs, this.env.cartWorld?.()?.people() ?? []) // v38
     this.fleet.tick()
 
     // v11.1：箭
@@ -404,8 +409,14 @@ export class EntityManager {
       this.falling = this.falling.filter((f) => !f.removed)
     }
     if (this.orbs.length && this.env.orbWorld) {
-      const ow = { ...this.env.orbWorld(), orbs: this.orbs }
-      for (const o of this.orbs) if (!o.removed && this.env.ready(Math.floor(o.pos.x / 16), Math.floor(o.pos.z / 16))) o.tick(ow)
+      const { players, ...rest } = this.env.orbWorld()
+      const ow = { ...rest, orbs: this.orbs }
+      // v42：往最近的那个人飞
+      const near = (p: Vec3) => {
+        const far = (o: OrbPlayer) => (o.pos.x - p.x) ** 2 + (o.pos.y - p.y) ** 2 + (o.pos.z - p.z) ** 2
+        return players.reduce<OrbPlayer | null>((a, b) => (a && far(a) <= far(b) ? a : b), null)
+      }
+      for (const o of this.orbs) if (!o.removed && this.env.ready(Math.floor(o.pos.x / 16), Math.floor(o.pos.z / 16))) o.tick({ ...ow, player: near(o.pos) })
       this.orbs = this.orbs.filter((o) => !o.removed)
     }
     // v11.1：刷怪

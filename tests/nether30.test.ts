@@ -390,7 +390,7 @@ function swarm(type: string, more: Partial<NaturalWorld> = {}, n = 300, floor = 
     surface: () => 60,
     monsters: () => [{ type: `minecraft:${type}`, weight: 1, minCount: 4, maxCount: 4 }],
     chunks: () => Array.from({ length: 289 }, (_, i) => [(i % 17) - 8, Math.floor(i / 17) - 8] as [number, number]),
-    player: { x: 0, y: 60, z: 0 },
+    players: [{ x: 0, y: 60, z: 0 }],
     spawn: { x: 9999, z: 0 },
     mobs,
     random: Math.random,

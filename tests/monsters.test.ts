@@ -204,7 +204,7 @@ test('刷怪：晚上空地上会刷僵尸、骷髅、苦力怕、蜘蛛，都�
       surface: () => -1,
       monsters: () => DEFAULT_MONSTERS,
       chunks: () => chunks,
-      player: { x: 0.5, y: 0, z: 0.5 },
+      players: [{ x: 0.5, y: 0, z: 0.5 }],
       spawn: { x: 1000, z: 1000 },
       mobs: [...mobs],
       random: w.random

@@ -30,18 +30,26 @@ import { AABB, type ShapeFn, type Vec3 } from './physics'
  * 水晶和不归战斗管的龙（/summon 放的）不多，不跟着区块存，按维度放在世界信息里；人不在那个维度时它们不动。
  */
 
-/** Control 提供的 */
+/** 龙眼里的一个人 */
+export interface Someone {
+  mode: 'creative' | 'survival'
+  vitals: { dead: boolean }
+  player: { pos: Vec3; velocity: Vec3; body: { width: number; height: number } }
+  readonly box: AABB
+  mobWorld(): { player: MobPlayer | null }
+  hurtByMob(by: { name: string }, type: string, amount: number, from: Vec3 | null): boolean
+}
+
+/** Realm 提供的 */
 export interface DragonsHost {
   terrain: Terrain
   entities: EntityManager
   shape: ShapeFn
   scripts(): ScriptHost | null
-  /** 生物眼里的玩家 */
-  player(): MobPlayer | null
-  /** 玩家会不会挨打（生存模式、活着） */
-  mortal(): boolean
-  body(): { pos: Vec3; velocity: Vec3; width: number; height: number }
-  hurtPlayer(name: string, type: string, amount: number, from: Vec3 | null): void
+  /** 活着的人（v42：可能好几个） */
+  people(): Someone[]
+  /** 离这里最近的那个；都死了就是坐在键盘前的 */
+  near(at: Vec3): Someone
   griefing(): boolean
   explode(x: number, y: number, z: number, r: number, o: { blocks: boolean; source?: object; byPlayer?: boolean }): void
   boom(x: number, y: number, z: number, r: number): void
@@ -58,6 +66,7 @@ export interface DragonsSave {
 }
 
 const NAME = '末影龙'
+const HEART: Vec3 = { x: 0, y: 128, z: 0 }
 /** 龙息的颜色 */
 const BREATH = 0xc44fd6
 /** 主岛一直留着的区块：中间往外几个 */
@@ -135,7 +144,7 @@ export class Dragons {
     for (const d of this.list) {
       if (d === this.fight?.dragon && !(this.fight.near && this.ready())) continue
       this.noiseOf(d).tick() // v37
-      d.tick({ ...w, fighting: () => d === this.fight?.dragon, crystals: () => (d === this.fight?.dragon ? this.fight.alive : 0) })
+      d.tick({ ...w, player: this.prey(d.pos), fighting: () => d === this.fight?.dragon, crystals: () => (d === this.fight?.dragon ? this.fight.alive : 0) })
       if (d.dead && Math.random() < 0.6) this.h.boom(d.pos.x + (Math.random() - 0.5) * 8, d.pos.y + 2 + (Math.random() - 0.5) * 4, d.pos.z + (Math.random() - 0.5) * 8, d.deathTime >= 180 ? 4 : 1)
       if (d.phase.name === 'landing' || (d.phase.name === 'flaming' && (d.phase as { time?: number }).time! < 10)) this.breathFx(d)
       if (!d.removed) continue
@@ -167,8 +176,8 @@ export class Dragons {
   onBreath: ((x: number, y: number, z: number, vx: number, vy: number, vz: number) => void) | null = null
 
   private watching(): boolean {
-    const p = this.h.body().pos
-    return p.x ** 2 + (p.y - 128) ** 2 + p.z ** 2 <= 192 ** 2
+    const all = this.h.people()
+    return (all.length ? all : [this.h.near(HEART)]).some(({ player: { pos: p } }) => p.x ** 2 + (p.y - 128) ** 2 + p.z ** 2 <= 192 ** 2)
   }
   /** 主岛中间的区块都好了（龙要看 24 个路口的地面、柱子上的水晶） */
   private ready(): boolean {
@@ -194,11 +203,17 @@ export class Dragons {
     return { x: 0, y: this.top(0, 0), z: 0 }
   }
 
+  /** at 旁边那条龙盯着谁：最近的那个活人（原版也是每次都找最近的） */
+  private prey(at: Vec3): MobPlayer | null {
+    const p = this.h.near(at)
+    return p.vitals.dead ? null : p.mobWorld().player
+  }
+
   private dragonWorld(): DragonWorld {
     const { h } = this
     const t = h.terrain
     return {
-      player: h.player(),
+      player: null,
       fighting: () => false,
       crystals: () => 0,
       top: (x, z) => this.top(x, z),
@@ -248,8 +263,7 @@ export class Dragons {
     const out: Touched[] = h.entities.mobs
       .filter((m) => !m.dead && AABB.body(m.pos, m.body.body.width, m.body.body.height).intersects(box))
       .map((m) => ({ pos: m.pos, push: (v) => add(m.body.velocity, v), hurt: (n, from) => void m.hurtBy('mob_attack', n, { from, by: NAME }) }))
-    const p = h.body()
-    if (h.mortal() && AABB.body(p.pos, p.width, p.height).intersects(box)) out.push({ pos: p.pos, push: (v) => add(p.velocity, v), hurt: (n, from) => h.hurtPlayer(NAME, 'mob_attack', n, from) })
+    for (const p of h.people()) if (p.mode === 'survival' && p.box.intersects(box)) out.push({ pos: p.player.pos, push: (v) => add(p.player.velocity, v), hurt: (n, from) => void p.hurtByMob({ name: NAME }, 'mob_attack', n, from) })
     return out
   }
 
@@ -358,8 +372,8 @@ export class Dragons {
     if (sc?.listens('crystal') && sc.emit('crystal', { x, y, z, byPlayer: !!o.byPlayer, blast: !!o.blast }).cancelled) return false
     c.removed = true
     if (!o.blast) this.h.explode(x, y, z, 6, { blocks: true, source: c, byPlayer: o.byPlayer })
-    if (this.dim === 'end') this.fight?.crystalGone(this.fightWorld, c, this.h.player())
-    for (const d of this.looseIn.get(this.dim) ?? []) d.crystalGone(c, this.h.player())
+    if (this.dim === 'end') this.fight?.crystalGone(this.fightWorld, c, this.prey(c.pos))
+    for (const d of this.looseIn.get(this.dim) ?? []) d.crystalGone(c, this.prey(c.pos))
     return true
   }
 
@@ -393,9 +407,7 @@ export class Dragons {
   }
 
   /** 玻璃瓶装龙息：旁边 2 格以内有就缩掉半格 */
-  bottle(): boolean {
-    const p = this.h.body()
-    const b = AABB.body(p.pos, p.width, p.height)
+  bottle(b: AABB): boolean {
     const box = new AABB(b.minX - 2, b.minY - 2, b.minZ - 2, b.maxX + 2, b.maxY + 2, b.maxZ + 2)
     const c = this.h.entities.clouds.find((c) => c.breath && !c.removed && box.intersects(new AABB(c.pos.x - c.radius, c.pos.y, c.pos.z - c.radius, c.pos.x + c.radius, c.pos.y + 0.5, c.pos.z + c.radius)))
     if (!c) return false

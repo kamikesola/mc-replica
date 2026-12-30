@@ -706,17 +706,17 @@ test('生物、人挤在一起会散开：举着盾的时候怪物走不进身�
   const m = s.entities.summon('cow', 0.7, 0, 0.5, 0)
   s.vehicles.spawn('minecart', 0.5, 0, 0.5)
   s.vehicles.ride(s.entities.carts[0])
-  crowd([m], s.vehicles.world().player())
+  crowd([m], s.vehicles.world().people())
   assert.equal(m.body.velocity.x, 0, '坐着的人不挤')
-  crowd([m, s.entities.summon('shulker', 0.5, 0, 0.5, 0)], null)
+  crowd([m, s.entities.summon('shulker', 0.5, 0, 0.5, 0)], [])
   assert.equal(m.body.velocity.x, 0)
   // 两只生物一 tick 互相推两次；坐一条船的不推
   const [p, q] = [s.entities.summon('cow', 5, 0, 5, 0), s.entities.summon('cow', 5.25, 0, 5, 0)]
-  crowd([p, q], null)
+  crowd([p, q], [])
   assert.ok(Math.abs(q.body.velocity.x - 0.05) < 1e-6 && Math.abs(p.body.velocity.x + 0.05) < 1e-6, String(q.body.velocity.x))
   p.riding = q.riding = new Boat('oak_boat', 5, 0, 5)
   p.body.velocity.x = 0
-  crowd([p, q], null)
+  crowd([p, q], [])
   assert.equal(p.body.velocity.x, 0)
 })
 

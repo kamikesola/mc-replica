@@ -77,8 +77,9 @@ export class Village implements VillageWorld {
     const hero = this.me.vitals.effects.get('hero_of_the_village')
     const s = this.me.scripts
     if (s?.listens('tradeOpen') && s.emit('tradeOpen', { entity: 'minecraft:villager', profession: v.job, level: v.level, ...v.pos }).cancelled) return true
+    if (!this.onOpen) return true // v42：没有人坐在键盘前，不占着村民
     if (!v.serve(this.h.id, hero ? hero.amplifier : null)) return !v.dead && !v.asleep
-    this.onOpen?.(new TradeMenu(v, this.me.inventory.slots, (o) => this.sold(v, o)))
+    this.onOpen(new TradeMenu(v, this.me.inventory.slots, (o) => this.sold(v, o)))
     return true
   }
   /** 做成一笔 */

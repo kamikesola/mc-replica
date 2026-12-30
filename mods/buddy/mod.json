@@ -1,0 +1,7 @@
+{
+  "id": "buddy",
+  "name": "保镖",
+  "version": "1.0.0",
+  "description": "v42 的示例脚本 mod：/buddy 叫来一个保镖，他跟着你走，替你打身边的怪物，血少了自己吃面包",
+  "script": "main.js"
+}

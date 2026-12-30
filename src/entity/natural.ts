@@ -26,7 +26,7 @@ import { ENTITY_TYPES, isMonsterKind, type MobKind, type MonsterKind } from './t
  *   史莱姆（v27，原版 Slime.checkSlimeSpawnRules）不看亮度这一套，两个地方会刷：
  *     沼泽、红树林沼泽：y 51..69，一半的概率，再过“月亮有多圆”这一关（新月一只都没有），亮度 ≤ 随机(0..7)
  *     史莱姆区块（种子算出来的，十个里有一个）：y < 40，十分之一的概率，多亮都行
- *   v29：下界要塞里刷的是另一张表（Control.spawnersAt）；下界看亮度的规矩也不一样（monster.ts 的 darkEnoughToSpawn）。
+ *   v29：下界要塞里刷的是另一张表（control/spawning.ts 的 spawnersAt）；下界看亮度的规矩也不一样（monster.ts 的 darkEnoughToSpawn）。
  *   v30：下界的四种，除了凋灵骷髅都不等天黑（见 freeRule）；恶魂一次只刷一只。
  *     灵魂沙峡谷、诡异森林里刷得少：每只怪算一个“电荷”，离得近了互相排斥，超过预算就不刷（见 SpawnField）。
  *   僵尸：一群里要么全是小僵尸（5%）要么全是大的（原版 ZombieGroupData）。
@@ -62,7 +62,8 @@ export interface NaturalWorld {
   seaLevel?: number
   /** 能刷怪的区块（加载并点亮了） */
   chunks(): [number, number][]
-  player: { x: number; y: number; z: number } | null
+  /** 活着的人都在哪（v42 起可能好几个）；一个都没有就不刷 */
+  players: { x: number; y: number; z: number }[]
   /** 世界出生点（离它 24 格以内不刷） */
   spawn: { x: number; z: number }
   /** 所有生物（算数量、看挡不挡）：新刷的怪物直接加进这个数组 */
@@ -106,9 +107,9 @@ function conductor(s: number): boolean {
 /** 这一 tick 刷怪：新刷的加进 w.mobs，也返回出来 */
 export function spawnMonsters(w: NaturalWorld): Monster[] {
   const out: Monster[] = []
-  const p = w.player
-  if (!p || w.difficulty === 'peaceful') return out
-  const chunks = w.chunks().filter(([cx, cz]) => (cx * 16 + 8 - p.x) ** 2 + (cz * 16 + 8 - p.z) ** 2 < 16384)
+  if (!w.players.length || w.difficulty === 'peaceful') return out
+  // 离哪个人够近都算；人多了地方大了，上限跟着高（原版 getNaturalSpawnChunkCount）
+  const chunks = w.chunks().filter(([cx, cz]) => w.players.some((p) => (cx * 16 + 8 - p.x) ** 2 + (cz * 16 + 8 - p.z) ** 2 < 16384))
   const cap = Math.floor((MAX_PER_CHUNK * chunks.length) / MAGIC)
   let count = 0
   for (const m of w.mobs) if (!m.dead && isMonsterKind(m.kind) && !m.persistent) count++
@@ -139,7 +140,6 @@ function spawnInChunk(w: NaturalWorld, cx: number, cz: number, out: Monster[], f
   if (top === null) return
   const y = ni(top + 1 - w.minY + 1) + w.minY
   if (conductor(w.state(x0, y, z0))) return
-  const p = w.player!
   let spawned = 0
   for (let k = 0; k < 3; k++) {
     let x = x0
@@ -152,7 +152,9 @@ function spawnInChunk(w: NaturalWorld, cx: number, cz: number, out: Monster[], f
     for (let i = 0; i < n; i++) {
       x += ni(6) - ni(6)
       z += ni(6) - ni(6)
-      const d2 = (x + 0.5 - p.x) ** 2 + (y - p.y) ** 2 + (z + 0.5 - p.z) ** 2
+      // 看最近的那个人
+      let d2 = Infinity
+      for (const p of w.players) d2 = Math.min(d2, (x + 0.5 - p.x) ** 2 + (y - p.y) ** 2 + (z + 0.5 - p.z) ** 2)
       if (d2 <= 576) continue
       if ((x + 0.5 - w.spawn.x) ** 2 + (z + 0.5 - w.spawn.z) ** 2 < 576) continue
       if (!picked) {

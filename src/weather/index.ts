@@ -7,7 +7,7 @@ import { precipitationAt, rainingAt, tickPrecipitation, type Precipitation, type
 
 /**
  * 天气系统（v20）：把 cycle（什么时候下）、precipitation（落在哪、积雪结冰）、lightning（打雷）连起来，每个游戏 tick 跑一次。
- * 世界通过 WeatherWorld 接口给（Terrain 和 Control 实现），所以测试里能用一个假的。
+ * 世界通过 WeatherWorld 接口给（Terrain 和 Realm 实现），所以测试里能用一个假的。
  *
  * 只有主世界有天气（原版 has_skylight 的维度）：下界、末地 active = false，下面的查询都当成晴天。
  */

@@ -16,7 +16,7 @@ export interface Blow {
   /** 直接打到的那个东西在哪（人、箭、炸的地方）；不知道就挡不住 */
   at: { x: number; z: number } | null
   /** 谁动的手（拿着斧头的能把盾打掉） */
-  by?: Mob | null
+  by?: Pick<Mob, 'kind' | 'mainHand'> | { kind: 'player'; mainHand: string | null } | null
   /** 是箭这种飞过来的 */
   projectile?: boolean
 }

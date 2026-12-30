@@ -405,7 +405,7 @@ function natural(list: string[], o: Partial<NaturalWorld> = {}): Monster[] {
     surface: () => -61,
     monsters: () => list.map((type) => ({ type: `minecraft:${type}`, weight: 1, minCount: 4, maxCount: 4 })),
     chunks: () => [[2, 2], [3, 2], [2, 3], [-3, -3], [-4, 2], [3, -4]],
-    player: { x: 0, y: -60, z: 0 },
+    players: [{ x: 0, y: -60, z: 0 }],
     spawn: { x: 1000, z: 1000 },
     seed: 42n,
     moonPhase: 0,

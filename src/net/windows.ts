@@ -58,7 +58,8 @@ export function listen(room: string, admit: (link: Link) => void): () => void {
 /** 客人这边 */
 export function dial(room: string): Link {
   const channel = channelOf(room)
-  const me = crypto.randomUUID()
+  // crypto.randomUUID 只有 https 的网页能用
+  const me = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)
   const link = new WindowLink(channel, me, HOST, () => channel.close())
   channel.onmessage = ({ data: m }: MessageEvent<Said>) => m.to === me && link.hear(m)
   channel.postMessage({ to: HOST, from: me, kind: 'knock' } satisfies Said)

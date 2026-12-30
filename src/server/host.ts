@@ -5,6 +5,7 @@ import { openInto, travel, writeOut } from '../control/session'
 import { mods } from '../mod/content'
 import { ScriptHost } from '../mod/script'
 import { PLAYER_ID } from '../control/me'
+import { Door } from '../net/door'
 import { WorldSave } from '../save/WorldSave'
 import type { SaveStore } from '../save/store'
 import Ground, { type Crew } from '../terrain/ground'
@@ -28,8 +29,12 @@ export class Host {
   /** 最近一个 tick 花了多少毫秒 */
   lastMs = 0
 
+  /** 门（v44）：开着服务器的时候才有 */
+  readonly door: Door | null
+
   private constructor(
     crew: Crew,
+    guests: { key?: string; most?: number } | null,
     /** 有人说话、有人来去 */
     say: (text: string) => void
   ) {
@@ -37,24 +42,31 @@ export class Host {
     this.realm = new Realm(this.terrain)
     const me = this.realm.join(new Person(this.realm, PLAYER_ID, '玩家'))
     me.brain = new Puppet(me)
+    // 开着服务器：主人不进去，谁先来谁带头
+    this.realm.vacant = guests !== null
+    this.door = guests ? new Door(this.realm, guests) : null
     me.onMessage = (text, where) => where === 'chat' && say(text)
     const scripts = new ScriptHost(this.realm.bridge.scriptBridge())
     scripts.onError = (mod, where, message) => say(`mod ${mod} 出错了（${where}）：${message}`)
     scripts.load(mods())
     this.realm.scripts = scripts
-    this.realm.crossing.onTravel = (to) => void travel(this.realm, to)
+    this.realm.crossing.onTravel = (to) => {
+      this.door?.moving()
+      void travel(this.realm, to)
+    }
   }
 
-  static async open(o: { crew: Crew; store: SaveStore; id: string; seed: string; settings?: string; say?: (text: string) => void }): Promise<Host> {
-    const host = new Host(o.crew, o.say ?? (() => {}))
+  static async open(o: { crew: Crew; store: SaveStore; id: string; seed: string; settings?: string; say?: (text: string) => void; /** v44：让人进来 */ guests?: { key?: string; most?: number; mode?: 'creative' | 'survival' } }): Promise<Host> {
+    const host = new Host(o.crew, o.guests ?? null, o.say ?? (() => {}))
     await WorldSave.ensure(o.store, { id: o.id, name: o.id, seed: o.seed, settings: o.settings ?? '' })
     await openInto(host.realm, (await WorldSave.open(o.store, o.id))!)
+    if (o.guests?.mode) host.realm.home.setMode(o.guests.mode)
     return host
   }
 
   /** 站好了没有：脚下的区块加载完、找到地方站了，世界才动 */
   get ready(): boolean {
-    return this.realm.leader.spawned
+    return this.realm.empty ? !!this.terrain.info : this.realm.leader.spawned
   }
 
   /** 走一下 */
@@ -62,13 +74,22 @@ export class Host {
     const t0 = performance.now()
     const { realm, terrain } = this
     const me = realm.leader
-    if (!me.spawned) me.spawned = me.trySpawn()
+    if (realm.empty) this.rest()
+    else if (!me.spawned) me.spawned = me.trySpawn()
     else {
       realm.tick()
       realm.crossing.depart()
     }
     terrain.update()
     this.lastMs = performance.now() - t0
+  }
+
+  /** 一个人都没有：世界停着。带头的把世界带去了别的维度才走的，先回来，下一个人好站在出生点 */
+  private rest(): void {
+    const { crossing } = this.realm
+    if (crossing.travelling || !this.terrain.info || this.terrain.dimension === crossing.spawnDimension) return
+    crossing.travelling = true
+    void travel(this.realm, crossing.spawnDimension)
   }
 
   /** 开始走，一秒 20 下 */
@@ -93,6 +114,7 @@ export class Host {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     await this.save()
+    this.door?.close('服务器关了')
   }
 
   /** 当作主人说的：斜杠开头是命令。返回要显示的几行 */

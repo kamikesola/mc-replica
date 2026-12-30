@@ -56,7 +56,8 @@ export function writeOut(realm: Realm): Promise<void> {
   return terrain.world!.save(
     terrain.edits,
     {
-      player: home.saveState,
+      // v44：主人一直没进来过（服务器）：上次在哪还在哪；从来没来过就不写
+      player: home.spawned ? home.saveState : home.resume ? { ...home.saveState, ...home.resume } : realm.vacant ? null : home.saveState,
       dayTime: terrain.dayTime,
       daylightCycle: terrain.daylightCycle,
       mode: home.mode,

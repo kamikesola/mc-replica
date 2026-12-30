@@ -39,6 +39,9 @@ const CLASSES: Partial<Record<Thing, { prototype: object }>> = {
   cloud: EffectCloud, eye: EnderEye, cart: Minecart, boat: Boat, rocket: Rocket, frame: ItemFrame, crystal: Crystal, hook: FishingHook
 }
 
+/** 多久没有一点声音就当断了（毫秒）；主人没话说的时候每 3 秒也会说一声还在 */
+const QUIET = 20000
+
 /** 自己的这几样听自己的，不等主人说：手上是第几格马上就换，等一圈回来就慢了 */
 const MINE = new Set(['slot', 'held', 'sneaking', 'name'])
 
@@ -62,10 +65,13 @@ export class Mirror {
   /** 一共收到多少字节（F3 用） */
   received = 0
   paused = false
+  private heard = 0
+  private spoke = 0
 
   /** 主人让进了：按这个种子、这个维度开世界 */
   onOpen: ((seed: string, settings: string) => Promise<WorldInfo>) | null = null
-  onPaused: ((paused: boolean) => void) | null = null
+  /** you：是自己在换维度 */
+  onPaused: ((paused: boolean, you: boolean) => void) | null = null
   /** 不让进、断了 */
   onEnd: ((why: string) => void) | null = null
 
@@ -76,6 +82,7 @@ export class Mirror {
   ) {
     link.onMessage = (bytes) => {
       this.received += bytes.length
+      this.heard = Date.now()
       this.hear(decode(bytes) as FromHost)
     }
     link.onClose = () => this.end('和主人断开了')
@@ -110,8 +117,9 @@ export class Mirror {
     this.link.send(encode(m))
   }
   /** 敲门。packs：地形那边有哪些数据包，两边得一样 */
-  knock(packs: WorldInfo['packs']): void {
-    this.say({ t: 'hello', same: sameness(packs), name: this.name })
+  knock(packs: WorldInfo['packs'], key?: string): void {
+    this.heard = Date.now()
+    this.say({ t: 'hello', same: sameness(packs), name: this.name, ...(key ? { key } : {}) })
   }
   chat(text: string): void {
     this.say({ t: 'say', text })
@@ -144,7 +152,7 @@ export class Mirror {
       this.asking.delete(key)
     } else if (m.t === 'say') this.realm.leader.onMessage?.(m.text, m.where)
     else if (m.t === 'died') this.realm.leader.onDeath?.(m.message)
-    else if (m.t === 'paused') this.onPaused?.((this.paused = true))
+    else if (m.t === 'paused') this.onPaused?.((this.paused = true), m.you)
     else if (m.t === 'no') this.end(m.why)
   }
 
@@ -155,7 +163,7 @@ export class Mirror {
     this.asking.clear()
     this.asked = []
     this.dropped = []
-    if (this.paused) this.onPaused?.((this.paused = false))
+    if (this.paused) this.onPaused?.((this.paused = false), false)
     // 上次来的时候看见的都不要了
     this.shadow = this.own = null
     const e = realm.entities
@@ -277,8 +285,10 @@ export class Mirror {
 
   /** 走一刻。还没等到返回 false：画面停在这一刻的末尾，不往回跳 */
   tick(): boolean {
-    this.speak()
-    if (this.opening || !this.shadow || !this.queue.length) return false
+    const next = !this.opening && !!this.shadow && this.queue.length > 0
+    // 等着的时候每一帧都会来问，不用每一帧都说
+    if (next || Date.now() - this.spoke >= 50) this.speak()
+    if (!next) return false
     do this.play(this.queue.shift()!)
     while (this.queue.length > BEHIND)
     return true
@@ -303,7 +313,9 @@ export class Mirror {
 
   /** 说给主人听：按着什么、看着哪、点了什么；要哪些区块 */
   private speak(): void {
+    if (!this.ended && this.heard && Date.now() - this.heard > QUIET) this.end('很久没有主人的声音了，大概是断线了')
     if (this.ended || !this.shadow) return
+    this.spoke = Date.now()
     const me = this.realm.leader
     const i = me.input
     this.say({

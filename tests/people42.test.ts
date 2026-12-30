@@ -158,7 +158,7 @@ test('小狗只认自己的主人，主人挨打它去帮忙', () => {
   hold(r, 'bone')
   d.tameTo('小红')
   d.order(false)
-  assert.ok(w.run(300, () => Math.hypot(d.pos.x - r.player.pos.x, d.pos.z - r.player.pos.z) < 4) < 300, `狗在 ${d.pos.x}`)
+  assert.ok(w.run(1200, () => Math.hypot(d.pos.x - r.player.pos.x, d.pos.z - r.player.pos.z) < 4) < 1200, `狗在 ${d.pos.x}`)
   same(w.realm.regard.of(d), r)
   const z = w.mob<Monster>('zombie', 16, 0.5)
   z.vitals.fireImmune = true

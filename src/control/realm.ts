@@ -72,6 +72,12 @@ export class Realm {
   /** 加入了的每一个人，在别的维度的也算；第一个是存档的主人（home） */
   readonly everyone: Person[] = []
   leader!: Person
+  /** v44：没有主人的世界（开着的服务器）：存档的主人不在里面，谁先来谁带头（开着哪个维度跟着他走）；一个人都没有就停着 */
+  vacant = false
+  /** v44：一个人都没有 */
+  get empty(): boolean {
+    return this.vacant && this.leader === this.home
+  }
   /** v43：来做过客、现在不在的人：名字 → 东西替他留着（net/door.ts） */
   readonly absent = new Map<string, SavedPerson>()
   /** 每只生物眼里的“玩家”是哪一个（control/regard.ts） */
@@ -304,11 +310,12 @@ export class Realm {
   /** 走了（坐在键盘前的、存档的主人不能走） */
   part(p: Person): boolean {
     const i = this.everyone.indexOf(p)
-    if (i <= 0 || p === this.leader) return false
+    if (i <= 0 || (p === this.leader && !this.vacant)) return false
     if (p.bed.sleeping) p.bed.stopSleeping()
     p.vehicles.leave()
     p.angler.hook = null
     this.everyone.splice(i, 1)
+    if (p === this.leader) this.leader = this.everyone.find((o) => o !== this.home && o.spawned && o.dimension === this.terrain.dimension) ?? this.everyone[1] ?? this.home
     return true
   }
   /** 存档里的“玩家”：第一个加入的，不管现在操作的是谁 */
@@ -330,6 +337,7 @@ export class Realm {
   }
   /** 在这个世界里、已经站好了的人。只有一个人的时候就是他，不看站没站好（那时候世界不动） */
   get people(): Person[] {
+    if (this.empty) return []
     return this.everyone.length === 1 ? this.everyone : this.everyone.filter((p) => p === this.leader || (p.spawned && p.dimension === this.terrain.dimension))
   }
   /** 还活着的 */
@@ -409,7 +417,7 @@ export class Realm {
     this.onTick?.() // v37
     for (const p of this.people) p.settle()
     // v42：刚加入的、死了又回来的：等脚下的区块好了站出来
-    if (this.everyone.length > 1) for (const p of this.everyone) if (p !== this.leader && !p.spawned && p.dimension === this.terrain.dimension) p.spawned = p.trySpawn()
+    if (this.everyone.length > 1) for (const p of this.everyone) if (p !== this.leader && !(this.vacant && p === this.home) && !p.spawned && p.dimension === this.terrain.dimension) p.spawned = p.trySpawn()
     this.onBeat?.()
     return true
   }

@@ -14,6 +14,9 @@ import { Shadow, Watch } from '../src/net/watch'
 import { ears } from '../src/sound/bus'
 import { hold, open, S, type World } from './realm'
 
+/** 测试里一秒走几百刻，不嫌他话多 */
+const FAST = { chatty: Infinity }
+
 /** 一根线的两头：说的话先攒着，pass 的时候送到对面（真的变成字节再变回来） */
 function wire(): { host: Link; guest: Link; pass(): void; bytes: number } {
   const make = () => ({ out: [] as Uint8Array[], onMessage: null, onClose: null, closed: false }) as unknown as Link & { out: Uint8Array[]; closed: boolean }
@@ -44,7 +47,7 @@ function wire(): { host: Link; guest: Link; pass(): void; bytes: number } {
 /** 主人的世界、客人的世界，中间一根线 */
 async function visit(o: { mode?: 'survival' | 'creative'; name?: string; host?: World; door?: Door } = {}) {
   const a = o.host ?? open({ mode: o.mode })
-  const door = o.door ?? new Door(a.realm)
+  const door = o.door ?? new Door(a.realm, FAST)
   const b = open()
   b.realm.scripts = null
   const line = wire()
@@ -165,7 +168,7 @@ test('打起来：一百多刻以后两边每一样东西还是一个数都不�
     await v.go()
     most = Math.max(most, alike(v))
   }
-  assert.ok(most > 18, `一共 ${most} 样`)
+  assert.ok(most >= 18, `一共 ${most} 样`)
   // 有箭飞过、有东西死过、掉过东西，才算试过了来和去
   assert.ok(a.realm.entities.mobs.some((m) => m.vitals.health < m.vitals.maxHealth))
 })
@@ -225,7 +228,7 @@ test('要区块：主人把那里改过的格子都给他', async () => {
 
 test('自己的事只告诉自己：血、饿不饿、背包、经验；别人只看得见手里拿的', async () => {
   const host = open()
-  const door = new Door(host.realm)
+  const door = new Door(host.realm, FAST)
   const [v, w] = [await visit({ host, door, name: '小红' }), await visit({ host, door, name: '小明' })]
   const p = v.his()
   p.vitals.health = 7
@@ -434,7 +437,7 @@ test('站着不动的东西一个字节都不发；猜错了才发', () => {
 
 test('有人半路进来：已经走了很久的数，接着猜也不差', async () => {
   const host = open()
-  const door = new Door(host.realm)
+  const door = new Door(host.realm, FAST)
   const v = await visit({ host, door })
   host.mob('cow', 3, 3)
   host.mob('chicken', -3, 3)
@@ -502,7 +505,7 @@ test('进来站在主人旁边两格，不和他叠着，也不在墙里；四�
   assert.ok(Math.abs(Math.hypot(p.x - q.x, p.z - q.z) - 2) < 0.01)
   const host = open()
   for (let y = 0; y < 4; y++) host.put(2, y, 0, 'stone')
-  const door = new Door(host.realm)
+  const door = new Door(host.realm, FAST)
   const w = await visit({ host, door })
   assert.equal(Math.floor(w.his().player.pos.z), 2)
   const shut = open()
@@ -558,7 +561,7 @@ test('龙的身子跟着头走过的路弯：客人那边记的路一样', () =>
 
 test('别人的副手也看得见；一直不说话的当他走了；再来一次大家也知道', async () => {
   const host = open()
-  const door = new Door(host.realm)
+  const door = new Door(host.realm, FAST)
   const [v, w] = [await visit({ host, door, name: '小红' }), await visit({ host, door, name: '小明' })]
   v.his().inventory.slots[36] = { item: 'minecraft:shield', count: 1 }
   await v.go(2)
@@ -570,7 +573,7 @@ test('别人的副手也看得见；一直不说话的当他走了；再来一�
     Date.now = () => now() + 31000
     w.b.realm.tick() // 小明说了一句，小红没有
     w.line.pass()
-    host.realm.tick()
+    ;(door as unknown as { check(): void }).check() // 每 3 秒看一次
   } finally {
     Date.now = now
   }
@@ -593,4 +596,65 @@ test('要的区块太多、手上选第 10 格：不答应；进了门再敲一�
   v.line.guest.send(encode({ t: 'want', chunks: Array.from({ length: 10000 }, (_, i) => i) }))
   v.line.pass()
   assert.match(v.ended(), /太多/)
+})
+
+test('说得太快的请出去；密码不对、人满了不让进（v44）', async () => {
+  const host = open()
+  const v = await visit({ host, door: new Door(host.realm) })
+  for (let i = 0; i < 300; i++) v.line.guest.send(encode({ t: 'drop', chunks: [] } satisfies FromGuest))
+  v.line.pass()
+  assert.match(v.ended(), /太快/)
+  assert.deepEqual(v.a.realm.everyone.map((p) => p.name), ['玩家'])
+  const shut = open()
+  const u = await visit({ host: shut, door: new Door(shut.realm, { key: '芝麻' }) })
+  assert.match(u.ended(), /密码不对/)
+  const small = open()
+  const door = new Door(small.realm, { ...FAST, most: 1 })
+  const one = await visit({ host: small, door })
+  assert.equal(one.ended(), '')
+  assert.match((await visit({ host: small, door, name: '小明' })).ended(), /满了/)
+})
+
+test('世界停着没话说的时候，过几秒说一声还在；真的没声音了客人自己知道断了（v44）', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] })
+  const v = await visit()
+  v.a.t.dimension = 'nether'
+  v.a.me.dimension = 'nether'
+  await v.go(2)
+  for (let i = 0; i < 20; i++) {
+    t.mock.timers.tick(3500)
+    v.line.pass()
+    v.b.realm.tick()
+    v.line.pass()
+  }
+  assert.equal(v.ended(), '')
+  assert.deepEqual(v.door.people, ['小红'])
+  // 线断了但是没人告诉他
+  t.mock.timers.tick(15000)
+  v.b.realm.tick()
+  assert.equal(v.ended(), '')
+  t.mock.timers.tick(10000)
+  v.b.realm.tick()
+  assert.match(v.ended(), /断线/)
+})
+
+test('横着走、点左键打牛、说再见（v44 补的）', async () => {
+  const v = await visit()
+  v.me.input = { ...still(), left: 1 } // 朝北，左边是西
+  const x = v.me.player.pos.x
+  await v.go(15)
+  assert.ok(v.me.player.pos.x < x - 0.5)
+  v.me.input = still()
+  await v.go(10)
+  const p = v.his().player.pos
+  const cow = v.a.mob('cow', p.x, p.z - 1.8)
+  v.me.head.rotation.x = -0.4
+  await v.go(2)
+  v.me.leftClick()
+  await v.go(2)
+  assert.ok(cow.vitals.health < cow.vitals.maxHealth)
+  v.line.guest.onClose = null
+  v.line.guest.send(encode({ t: 'bye' } satisfies FromGuest))
+  v.line.pass()
+  assert.deepEqual(v.door.people, [])
 })

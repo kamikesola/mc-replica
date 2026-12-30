@@ -203,7 +203,7 @@ function personHandle(p: Person): PlayerHandle {
   return {
     name: p.name,
     get bot() {
-      return !p.leads
+      return p.brain instanceof Puppet // v44：来做客的是真的人
     },
     give: (st) => {
       const left = p.inventory.addStack({ ...st })

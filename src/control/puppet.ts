@@ -123,6 +123,16 @@ export function invite(realm: Realm, name: string, at: Vec3, mode: Person['mode'
   return p
 }
 
+/** v44：来一个人，站在世界的出生点（没有主人的世界） */
+export function arriveFresh(realm: Realm, name: string, mode: Person['mode']): Person {
+  if (!NAME.test(name)) throw new Error(`名字只能用字母、数字、下划线和汉字，最多 16 个：${name}`)
+  if (name === PLAYER_ID) throw new Error(`不能叫 ${PLAYER_ID}`)
+  const p = seat(realm, name)
+  p.setMode(mode)
+  arrive(p)
+  return p
+}
+
 /** 走了：手上、身上的东西跟着他走（没有存起来），原版是存在 playerdata 里 */
 export function farewell(p: Person): boolean {
   const { realm } = p

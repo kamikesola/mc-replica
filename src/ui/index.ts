@@ -968,27 +968,103 @@ export default class UI {
     $('loadingStatus').textContent = '正在敲门…'
   }
   /** 不让进，或者断了 */
-  visitEnded(why: string): void {
+  visitEnded(why: string, again = false): void {
     if (this.inventoryOpen) this.closeInventory(true)
     this.control.control.unlock()
+    $('visitAsk').classList.add('hidden')
     const box = $('visitEnd')
     box.classList.remove('hidden')
     box.querySelector('p')!.textContent = why
-    box.querySelector('button')!.onclick = () => {
+    $('visitAgain').classList.toggle('hidden', !again)
+    $('visitAgain').onclick = () => location.reload()
+    $('visitHome').onclick = () => {
       const q = new URLSearchParams(location.search)
-      for (const k of ['join', 'name']) q.delete(k)
-      location.search = q.toString()
+      for (const k of ['join', 'name', 'server']) q.delete(k)
+      location.assign(`${location.pathname}?${q}`)
     }
   }
-  /** 菜单里“再开一个窗口” */
-  initDoor(open: (name: string) => void): void {
+  /** v44：去朋友的世界：问好名字，做 go；抛出来的错写在下面，可以改了再试 */
+  askVisit(o: { key: boolean }, go: (name: string, key: string) => Promise<void>): void {
+    const name = $<HTMLInputElement>('visitName')
+    const btn = $<HTMLButtonElement>('visitGo')
+    this.menu.classList.add('hidden')
+    $('visitAsk').classList.remove('hidden')
+    $('visitKeyRow').classList.toggle('hidden', !o.key)
+    try {
+      name.value = localStorage.getItem('mc-replica:name') ?? ''
+    } catch {
+      // 不让存就每次自己打
+    }
+    const start = async () => {
+      if (!name.value.trim()) return void ($('visitHint').textContent = '先起个名字')
+      btn.disabled = true
+      $('visitHint').textContent = '稍等…'
+      try {
+        try {
+          localStorage.setItem('mc-replica:name', name.value.trim())
+        } catch {
+          // 同上
+        }
+        await go(name.value.trim(), $<HTMLInputElement>('visitKey').value)
+      } catch (e) {
+        $('visitHint').textContent = (e as Error).message
+        btn.disabled = false
+      }
+    }
+    btn.onclick = start
+    for (const id of ['visitName', 'visitKey']) $(id).addEventListener('keydown', (e) => e.key === 'Enter' && !btn.disabled && start())
+  }
+  /** 回信写好了，等朋友填 */
+  showReply(code: string, outside: boolean): void {
+    $('visitGo').classList.add('hidden')
+    $('visitReply').classList.remove('hidden')
+    $<HTMLTextAreaElement>('visitReplyText').value = code
+    $('visitHint').textContent = `等朋友填上回信……${outside ? '' : NO_OUTSIDE}`
+    copier('copyReply', 'visitReplyText')
+  }
+  /** 连上了：回到平常的菜单 */
+  visitReady(): void {
+    $('visitAsk').classList.add('hidden')
+    this.menu.classList.remove('hidden')
+  }
+  /** 菜单里“和朋友一起玩” */
+  initDoor(open: (name: string) => void, invite: () => Promise<{ link: string; outside: boolean; accept(reply: string): Promise<void> }>): void {
     $('openDoor').addEventListener('click', () => {
       const name = $<HTMLInputElement>('guestName').value.trim()
       if (name) open(name)
     })
+    const hint = (t: string) => void ($('inviteHint').textContent = t)
+    const make = $<HTMLButtonElement>('makeInvite')
+    let now: Awaited<ReturnType<typeof invite>> | null = null
+    make.addEventListener('click', async () => {
+      make.disabled = true
+      $('inviteBox').classList.remove('hidden')
+      hint('正在写…')
+      try {
+        now = await invite()
+        $<HTMLTextAreaElement>('inviteLink').value = now.link
+        $<HTMLTextAreaElement>('replyBox').value = ''
+        make.textContent = '再写一个（请下一个人）'
+        hint(`链接写好了。连上之前这个页面别关。${now.outside ? '' : NO_OUTSIDE}`)
+      } catch (e) {
+        hint(`写不了：${(e as Error).message}`)
+      }
+      make.disabled = false
+    })
+    copier('copyInvite', 'inviteLink')
+    $('takeReply').addEventListener('click', async () => {
+      try {
+        if (!now) return
+        await now.accept($<HTMLTextAreaElement>('replyBox').value)
+        hint('正在连…')
+      } catch (e) {
+        hint((e as Error).message)
+      }
+    })
   }
   doorStatus(names: readonly string[]): void {
     $('doorStatus').textContent = names.length ? `在里面的：${names.join('、')}` : '现在没有别人。'
+    if (names.length) $('inviteHint').textContent = ''
   }
 
   // ---------------------------------------------------------------- 聊天栏和命令（v16）
@@ -1166,4 +1242,26 @@ function brewHint(b: BrewingEntity): string {
 /** 装带脚本的 mod 前的提示（v16） */
 export function scriptWarning(name: string, file: string): string {
   return `「${name}」（${file}）带脚本。\n\n脚本和游戏本身一样运行：能改世界、背包、存档，也能联网。只装你信任的人做的 mod。\n\n要装吗？`
+}
+
+/** v44：没问到自己在外面的地址 */
+const NO_OUTSIDE = '（没问到你在外面的网络地址，多半只能连同一个 Wi-Fi 里的人。）'
+
+/** 按一下就把那个框里的字复制走；浏览器不让（不是 https 的网页）就选中，自己按 Ctrl+C */
+function copier(button: string, from: string): void {
+  const b = $<HTMLButtonElement>(button)
+  const label = b.textContent
+  b.onclick = async () => {
+    const box = $<HTMLTextAreaElement>(from)
+    box.select()
+    let ok = false
+    try {
+      await navigator.clipboard.writeText(box.value)
+      ok = true
+    } catch {
+      ok = document.execCommand('copy')
+    }
+    b.textContent = ok ? '复制好了' : '已经选中，按 Ctrl+C'
+    setTimeout(() => (b.textContent = label), 1500)
+  }
 }

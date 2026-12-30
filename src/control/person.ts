@@ -277,6 +277,10 @@ export class Person implements Me {
   get leads(): boolean {
     return this.realm.leader === this
   }
+  /** 真的有人坐在这台电脑的键盘前操作他（v44：服务器上带头的客人不算） */
+  get seated(): boolean {
+    return this.leads && !this.brain
+  }
   get terrain(): Ground {
     return this.realm.terrain
   }
@@ -539,7 +543,7 @@ export class Person implements Me {
     // 先让 UI 关掉背包（手上、合成格子里的东西放回背包），再一起撒出去
     const said = deathMessage(this.vitals.lastDamage, this.vitals.lastAttacker, this.vitals.lastClimbable, this.name)
     this.onDeath?.(said)
-    if (!this.leads) this.realm.say(said, 'chat')
+    if (!this.seated) this.realm.say(said, 'chat')
     if (this.scripts?.listens('death')) this.scripts.emit('death', { name: this.name, message: said, ...this.player.pos })
     this.animals.attacker?.who.killed(this.player.pos) // v41：死在凋灵手里，开一朵凋灵玫瑰
     const eye = this.eyePosition
@@ -579,7 +583,7 @@ export class Person implements Me {
     this.resume = null
     // v28：死在别的维度：先回重生点所在的维度
     const home = this.bed.respawnPoint ? 'overworld' : this.realm.crossing.spawnDimension
-    if (home !== this.terrain.dimension && this.leads && this.realm.home === this) return this.realm.crossing.leave(home, { kind: 'spawn' })
+    if (home !== this.terrain.dimension && this.leads && (this.realm.home === this || this.realm.vacant)) return this.realm.crossing.leave(home, { kind: 'spawn' })
     if (home !== this.dimension && !this.leads) this.dimension = home // v42：别的人先回去，等那边的世界开着再出来
     this.goToSpawn()
   }
@@ -673,7 +677,7 @@ export class Person implements Me {
     }
     this.teleport(sx + 0.5, info.seaLevel + 10, sz + 0.5)
     if (this.leads) crossing.landNear = null
-    this.player.flying = this.mode === 'creative' || this.leads
+    this.player.flying = this.mode === 'creative' || this.seated
     return true
   }
 

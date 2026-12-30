@@ -186,7 +186,7 @@ export class Work {
       const s = this.me.terrain.getBlock(t.x, t.y, t.z)
       // v9.1：拉杆、按钮、中继器
       if (this.me.village.useBell(t.x, t.y, t.z, t, this.me.eyePosition.y + this.me.lookDirection.y * t.distance)) return true // v40
-      if (this.me.realm.beacons.use(t.x, t.y, t.z, this.me.inventory, this.me.leads)) return true // v41
+      if (this.me.realm.beacons.use(t.x, t.y, t.z, this.me.inventory, this.me.seated)) return true // v41
       // v13：床 → 睡觉（或者在下界、末地爆炸）
       if (s !== null && isBed(s)) {
         this.me.bed.useBed(t.x, t.y, t.z)

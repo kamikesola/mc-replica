@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>mc-replica v43</title>
+    <title>mc-replica v44</title>
   </head>
   <body>
     <!-- 游戏画面（canvas）由 Core 插入到 body 里；下面是 UI，由 src/ui 控制 -->
@@ -11,7 +11,7 @@
     <!-- 菜单：没锁定鼠标时显示 -->
     <div id="menu">
       <div class="panel">
-        <h1>mc-replica <span class="ver">v43</span></h1>
+        <h1>mc-replica <span class="ver">v44</span></h1>
         <p class="sub">用 TypeScript 复刻 Minecraft Java 版 1.21.4 · 地形来自原版密度函数</p>
         <p id="worldInfo" class="info"></p>
 
@@ -42,12 +42,24 @@
           <label class="file">导入原版存档：选择存档文件夹（里面有 level.dat 和 region）<input type="file" id="importWorld" webkitdirectory multiple /></label>
         </details>
 
-        <!-- v43：再开一个窗口，两个人一起玩 -->
+        <!-- v43：再开一个窗口；v44：另一台电脑 -->
         <details id="doorBox">
-          <summary>两个人玩（同一台电脑，两个窗口）</summary>
+          <summary>和朋友一起玩</summary>
+          <h3>另一台电脑</h3>
+          <button id="makeInvite" class="wide">写一个邀请链接</button>
+          <div id="inviteBox" class="hidden">
+            <label class="tall">1. 把这个链接发给朋友，让他用浏览器打开
+              <textarea id="inviteLink" readonly rows="3" spellcheck="false"></textarea></label>
+            <button id="copyInvite">复制链接</button>
+            <label class="tall">2. 他会给你一段回信，粘贴到这里
+              <textarea id="replyBox" rows="3" spellcheck="false" placeholder="mc44a.……"></textarea></label>
+            <button id="takeReply" class="wide">连上</button>
+            <p id="inviteHint" class="hint"></p>
+          </div>
+          <h3>同一台电脑，再开一个窗口</h3>
           <label>他叫什么 <input id="guestName" value="小红" maxlength="16" spellcheck="false" /></label>
           <button id="openDoor" class="wide">再开一个窗口，让他进来</button>
-          <p id="doorStatus" class="hint">还不能联网。两个窗口并排放着，点哪个就操作哪个里的人。</p>
+          <p id="doorStatus" class="hint">一个邀请链接只能请一个人，请第二个人再写一个。链接里有你的网络地址，只发给认识的人。</p>
         </details>
 
         <!-- v14：加载了哪些 mod；创造模式下点物品拿一组 -->
@@ -129,7 +141,20 @@
     <div id="portalOverlay"></div>
     <div id="travelScreen" class="hidden"><p id="travelText"></p></div>
     <div id="sleepScreen" class="hidden"><button id="leaveBed">离开床</button></div>
-    <div id="visitEnd" class="hidden"><p></p><button class="primary">回自己的世界</button></div>
+    <!-- v44：去朋友的世界：先问名字 -->
+    <div id="visitAsk" class="hidden"><div class="panel">
+      <h1>去朋友的世界</h1>
+      <label>你叫什么 <input id="visitName" maxlength="16" spellcheck="false" /></label>
+      <label id="visitKeyRow">密码（没有就空着） <input id="visitKey" spellcheck="false" /></label>
+      <button id="visitGo" class="primary">进去</button>
+      <div id="visitReply" class="hidden">
+        <label class="tall">把这段回信发给朋友，他填好就连上了。这个页面别关
+          <textarea id="visitReplyText" readonly rows="4" spellcheck="false"></textarea></label>
+        <button id="copyReply" class="wide">复制回信</button>
+      </div>
+      <p id="visitHint" class="hint"></p>
+    </div></div>
+    <div id="visitEnd" class="hidden"><p></p><button id="visitAgain" class="primary">再试一次</button><button id="visitHome">回自己的世界</button></div>
     <div id="deathScreen" class="hidden">
       <h1>你死了！</h1>
       <p id="deathMessage"></p>

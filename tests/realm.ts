@@ -9,6 +9,7 @@ import { ScriptHost, type EventName } from '../src/mod/script'
 import type Ground from '../src/terrain/ground'
 import { BLOCK_OF, NAME_BY_BLOCK, parseState } from '../src/terrain/blocks'
 import { Poi } from '../src/village/poi'
+import { steady } from './steady'
 
 /**
  * 真的世界（control/realm.ts）加上真的人（person.ts），在 node 里跑：没有浏览器、没有画面、没有键盘。
@@ -21,6 +22,7 @@ export const S = (n: string): number => {
 }
 
 export function open(o: { mode?: 'survival' | 'creative'; dayTime?: number } = {}) {
+  steady()
   const at = new Map<string, number>()
   const get = (x: number, y: number, z: number) => at.get(`${x},${y},${z}`) ?? (y < 0 ? S('stone') : 0)
   const put = (x: number, y: number, z: number, s: number) => {

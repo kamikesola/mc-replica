@@ -8,10 +8,14 @@ import type { ResponseMessage } from '../terrain/worker/protocol'
 export class ThreadCrew extends HandCrew {
   private readonly workers: Worker[] = []
 
-  constructor(count = Math.max(1, Math.min(4, availableParallelism() - 1))) {
+  constructor(
+    count = Math.max(1, Math.min(4, availableParallelism() - 1)),
+    /** 不用 datapacks/ 里的（和 npm run build:public 打包的网页一样） */
+    plain = false
+  ) {
     super()
     for (let i = 0; i < count; i++) {
-      const w = new Worker(new URL('./thread.ts', import.meta.url), { workerData: { mods: mods() }, execArgv: ['--import', 'tsx'] })
+      const w = new Worker(new URL('./thread.ts', import.meta.url), { workerData: { mods: mods(), plain }, execArgv: ['--import', 'tsx'] })
       w.on('message', (msg: ResponseMessage) => this.done(msg))
       w.on('error', (e: Error) => {
         console.error('地形线程出错了', e)

@@ -7,10 +7,10 @@ import { setMods, type ModPackage } from '../mod/content'
 import { packsOnDisk } from './files'
 import type { RequestMessage } from '../terrain/worker/protocol'
 
-const { mods } = workerData as { mods: ModPackage[] }
+const { mods, plain } = workerData as { mods: ModPackage[]; plain: boolean }
 setMods(mods)
 const [{ Worldgen }, { answer }] = await Promise.all([import('../terrain/worldgen'), import('../terrain/worker/handlers')])
-const ready = Promise.resolve(new Worldgen(packsOnDisk(mods)))
+const ready = Promise.resolve(new Worldgen(packsOnDisk(mods, plain)))
 
 parentPort!.on('message', async (msg: RequestMessage) => {
   const [reply, transfer] = await answer(ready, msg)

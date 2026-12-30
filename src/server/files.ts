@@ -39,14 +39,14 @@ export function modsOnDisk(only?: readonly string[], dir = join(root, 'mods')): 
 }
 
 /** 地形用的数据包：自带的、datapacks/ 下你自己放的、mod 的，后面的盖前面的（和 worker/datapacks.ts 一个顺序） */
-export function packsOnDisk(mods: readonly ModPackage[]): PackInput[] {
+export function packsOnDisk(mods: readonly ModPackage[], plain = false): PackInput[] {
   const pack = (dir: string, name: string): PackInput => ({
     name,
     files: Object.fromEntries(['worldgen', 'structure', 'data'].flatMap((d) => Object.entries(jsons(join(dir, d), join(dir, '..')))).map(([p, json]) => ['/' + p, json]))
   })
   return [
     { name: 'builtin', files: Object.fromEntries(Object.entries(jsons(join(root, 'data'), root)).map(([p, json]) => ['/' + p, json])) },
-    ...folders(join(root, 'datapacks')).map((n) => pack(join(root, 'datapacks', n), n)),
+    ...(plain ? [] : folders(join(root, 'datapacks'))).map((n) => pack(join(root, 'datapacks', n), n)),
     ...mods.map((m) => ({ name: `mod:${m.manifest.id}`, files: m.files }))
   ]
 }

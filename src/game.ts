@@ -43,6 +43,10 @@ import { liveSound } from './sound/live'
 import { Door } from './net/door'
 import { Mirror } from './net/mirror'
 import { dial, listen } from './net/windows'
+import { invite, reply } from './net/rtc'
+import { call } from './net/socket'
+import type { Link } from './net/messages'
+import type { WorldInfo } from './terrain/worker/protocol'
 
 import './style.css'
 
@@ -68,9 +72,14 @@ scripts.onError = (mod, where, message) => {
     ui.renderMods()
   }
 }
-/** v43：?join=…：到另一个窗口开着的世界里做客（net/mirror.ts） */
-const room = new URLSearchParams(location.search).get('join')
-if (!room) {
+/** 到别人的世界里做客（net/mirror.ts）：?join= 同一台电脑的另一个窗口（v43），#invite= 朋友的邀请链接，?server= 自己开的服务器（v44） */
+const guestOf = ((q: URLSearchParams) => {
+  const code = /^#invite=(.+)$/.exec(location.hash)?.[1]
+  return code ? { invite: code } : q.get('join') ? { room: q.get('join')! } : q.has('server') ? { server: q.get('server')! } : null
+})(new URLSearchParams(location.search))
+// 游戏开着的时候在地址栏里贴邀请链接：只换了 # 后面的，浏览器不会重新打开
+window.addEventListener('hashchange', () => location.hash.startsWith('#invite=') && location.reload())
+if (!guestOf) {
   scripts.load(mods())
   control.scripts = scripts
   ui.scripts = scripts
@@ -88,7 +97,7 @@ async function memoryWorld(seed: string, settings: string) {
 }
 
 async function start() {
-  if (room) return visit(room)
+  if (guestOf) return visit()
   const q = new URLSearchParams(location.search)
   let opened: Awaited<ReturnType<typeof WorldSave.open>> = null
   try {
@@ -110,37 +119,80 @@ async function start() {
   const info = await openInto(control.realm, opened!)
   sky.setDimension(info.settings)
   ui.onWorldReady(info)
-  ui.initDoor(openWindow)
+  ui.initDoor(openWindow, writeInvite)
 }
 start()
 
-// ---------------------------------------------------------------- 两个窗口（v43）
+// ---------------------------------------------------------------- 一起玩（v43 两个窗口，v44 两台电脑）
 
-/** 开着的门：第一次点“再开一个窗口”的时候才有 */
+/** 开着的门：第一次请人的时候才有 */
 let door: Door | null = null
-const myRoom = Math.random().toString(36).slice(2, 10)
-function openWindow(name: string): void {
-  if (!door) {
-    door = new Door(control.realm)
-    door.onChange = () => ui.doorStatus(door!.people)
-    listen(myRoom, (link) => door!.admit(link))
-    ui.f3.traffic = { what: '说给客人听', total: () => door!.sent }
-    window.addEventListener('pagehide', () => door!.close())
-    // 主人说的话客人也听得见
-    ui.scripts = { input: (text) => door!.hostSays(text, scripts.input(text)) }
-    keepBeating()
-  }
-  const q = new URLSearchParams({ join: myRoom, name, distance: String(terrain.distance) })
+function openDoor(): Door {
+  if (door) return door
+  door = new Door(control.realm)
+  const d = door
+  d.onChange = () => ui.doorStatus(d.people)
+  ui.f3.traffic = { what: '说给客人听', total: () => d.sent }
+  window.addEventListener('pagehide', () => d.close())
+  // 主人说的话客人也听得见
+  ui.scripts = { input: (text) => d.hostSays(text, scripts.input(text)) }
+  keepBeating()
+  return d
+}
+/** 客人那边要带上的：装的 mod 得一样 */
+function guestQuery(more: Record<string, string> = {}): URLSearchParams {
+  const q = new URLSearchParams(more)
   const only = new URLSearchParams(location.search).get('mods')
   if (only !== null) q.set('mods', only)
+  return q
+}
+
+let myRoom = ''
+function openWindow(name: string): void {
+  const d = openDoor()
+  if (!myRoom) {
+    myRoom = Math.random().toString(36).slice(2, 10)
+    listen(myRoom, (link) => d.admit(link))
+  }
+  const q = guestQuery({ join: myRoom, name, distance: String(terrain.distance) })
   if (!window.open(`${location.pathname}?${q}`, '_blank', 'width=960,height=600')) ui.doorStatus(['（浏览器拦住了弹出的窗口，请允许以后再点一次）'])
 }
 
+/** ?stun=主机:端口：换一个问地址的地方；空着就是不问，只连局域网 */
+const stun = new URLSearchParams(location.search).get('stun')
+
+async function writeInvite() {
+  const d = openDoor()
+  const i = await invite((link) => d.admit(link), stun)
+  const q = guestQuery().toString()
+  return { link: `${location.origin}${location.pathname}${q ? '?' + q : ''}#invite=${i.code}`, outside: i.outside, accept: i.accept }
+}
+
 /** 做客：世界不是自己的，主人说什么样就什么样 */
-async function visit(room: string): Promise<void> {
-  const name = new URLSearchParams(location.search).get('name') ?? '小红'
+async function visit(): Promise<void> {
+  const g = guestOf!
+  const q = new URLSearchParams(location.search)
+  await terrain.loadModels()
+  const { packs } = await terrain.pool.broadcast('init', { seed: '0', settings: '' })
+  if ('room' in g) return enter(dial(g.room!), q.get('name') ?? '小红', packs)
+  ui.askVisit({ key: 'server' in g }, async (name, key) => {
+    if ('server' in g) {
+      // ?server 空着就是打开这个网页的那台
+      const link = await call(g.server || location.origin.replace(/^http/, 'ws') + '/')
+      ui.visitReady()
+      return enter(link, name, packs, key, true)
+    }
+    const r = await reply(g.invite!, stun)
+    ui.showReply(r.reply, r.outside)
+    const link = await r.link
+    ui.visitReady()
+    enter(link, name, packs)
+  })
+}
+
+function enter(link: Link, name: string, packs: WorldInfo['packs'], key?: string, again = false): void {
   ui.visit(name)
-  const mirror = new Mirror(control.realm, dial(room), name)
+  const mirror = new Mirror(control.realm, link, name)
   ui.scripts = { input: (text) => (mirror.chat(text), []) }
   ui.f3.traffic = { what: '听主人说', total: () => mirror.received }
   let first = true
@@ -151,12 +203,10 @@ async function visit(room: string): Promise<void> {
     first = false
     return info
   }
-  mirror.onPaused = (paused) => paused && ui.chat('主人去了别的维度，等他回来')
-  mirror.onEnd = (why) => ui.visitEnded(why)
+  mirror.onPaused = (paused, you) => paused && ui.chat(you ? '正在去别的维度……' : '主人去了别的维度，等他回来')
+  mirror.onEnd = (why) => ui.visitEnded(why, again)
   window.addEventListener('pagehide', () => mirror.leave())
-  await terrain.loadModels()
-  const { packs } = await terrain.pool.broadcast('init', { seed: '0', settings: '' })
-  mirror.knock(packs)
+  mirror.knock(packs, key)
   keepBeating()
 }
 
@@ -187,6 +237,7 @@ function save() {
 /** 去另一个维度（crossing.leave 调的） */
 control.crossing.onTravel = (to: Dimension) => {
   ui.leaveWorld()
+  door?.moving()
   return travel(control.realm, to, (info) => {
     sky.setDimension(info.settings)
     ui.onDimension(info)

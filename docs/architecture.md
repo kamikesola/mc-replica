@@ -296,7 +296,11 @@ Realm 的零件                               Person 的零件
                                                   画面、声音照旧看 Realm
 ```
 
-- `net/messages.ts`：有哪几种消息；`Link` 是一根线，只要能按顺序送字节。v43 只有 `windows.ts`（BroadcastChannel）这一种
+- `net/messages.ts`：有哪几种消息；`Link` 是一根线，只要能按顺序送字节。一共三种，各自的那一半写在一起（`BaseLink`：断了只说一次，断了以后不再送）：
+  - `windows.ts`（v43）：同一个浏览器的两个窗口，BroadcastChannel
+  - `rtc.ts`（v44）：两个浏览器直接连。`invite` 写邀请码，`reply` 读它、写回信，`accept` 收回信。消息用 `pieces.ts` 切成 16 KB 一块
+  - `socket.ts`（v44）：连到服务器；那一头是 `server/socket.ts`，自己写的 WebSocket
+- 不能信的都在 `Door.take`：话太多、太长、听不懂的请出去。`Door.check` 每 3 秒看一次：30 秒没声音的当他走了；3 秒没跟他说话的说一声 `alive`
 - `net/codec.ts`：普通数据 ↔ 字节。收的那边不相信写着的长度，套得太深、不完整、多出来都报错，`Door` 就把人请出去
 - `net/looks.ts`：每一类东西发哪些字段。`prevYaw<yaw` 是“上一刻的 yaw”，`age+` 是“每刻差不多多一样多”，`&riding` 是“指着另一样东西”。不是照抄的写在 `SPECIAL` 里
 - `net/watch.ts`：`Watch`（主人）和 `Shadow`（客人）记着同样的上一刻，用同一个 `guess` 猜，只发猜错的。改 `guess` 两边一起变；改了字段或者消息，`messages.ts` 的 `VERSION` 加 1
@@ -309,6 +313,9 @@ Realm 的零件                               Person 的零件
 加一类新东西（不是生物）：`looks.ts` 的 `THINGS`、`door.ts` 的 `visible`、`mirror.ts` 的 `CLASSES` 和 `listOf` 各加一行。
 
 不开浏览器（`server/`）：`host.ts` 的 `Host` 建 `Ground` 和 `Realm`，看着钟一秒 `tick` 20 下。`Ground.eye()` 返回 null，就只留每个人脚下 7×7 个区块。
+没有主人的世界（v44，`realm.vacant`）：存档的主人还是 `realm.home`，但是不在 `people` 里，也不站出来。第一个进来的客人当 `leader`，他走了 `Realm.part` 换下一个；`realm.empty` 的时候 `Host` 不走 tick。`p.leads` 是“世界跟着他”，`p.seated` 是“真的有人坐在这台电脑前”，写新规则的时候分清要哪一个。
+`server/site.ts` 开端口：发 `dist/` 里的网页，把 WebSocket 交给 `Door.admit`。
+
 造地形的活都在 `terrain/worker/handlers.ts`；谁来跑是一个 `Crew`：浏览器的 `WorkerPool`，node 的 `ThreadCrew`。
 
 ### 凋灵、信标（v41）
@@ -911,6 +918,8 @@ Person.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.finis
 | `tests/net43.test.ts` | 主人和客人都在 node 里，中间的线真的变成字节：进门、按键、混战 160 刻每刻逐个字段比、背包只告诉本人、乱说话的请出去、走了再来、换维度 |
 | `tests/looks43.test.ts` | 让画面的代码在假画布（`tests/screen.ts`）上跑一遍，读过的字段都得在 `net/looks.ts` 里 |
 | `tests/ground43.test.ts` | 没有浏览器的世界：造地形、存在文件夹里再打开；主人和客人各造各的地，方块和光照逐格相同 |
+| `tests/online44.test.ts` | 切块、邀请码、网址跑不到外面去、WebSocket 的长短和坏帧；真的开服务器、真的连进来：密码、人满、换人带头、去下界、再来东西还在 |
+| `tests/steady.ts` | 让随机数每次都一样；`MC_SEED=3 npm test` 换一组。写新测试先叫它（`tests/realm.ts` 的 `open()` 已经叫了） |
 | `tests/village40.test.ts` | 100 个格子里有没有村庄、每一块在哪，30 个盖好的区块的每一格、箱子、生物，78 个村民从新手到大师挂出来的买卖，60 串价钱，40 串名声，40 间铺子几天的买卖，65 个群系的人穿什么，一天的安排，全部方块状态六个面挡不挡光，和原版服务端对照；公开版的村庄（v40）。前两项要有原版数据才跑 |
 | `tests/villagePlay40.test.ts` | 接到游戏里的那一层：找工作、上班、睡觉、开门、种地、生孩子、敲钟、逃跑、叫铁傀儡、交易界面、升级、补货、名声、搭铁傀儡、变僵尸村民和治好、存档、mod（v40） |
 | `tests/pets39.test.ts` | 19 段骑马，40 次下马，404 次右键，40 窝宝宝，36 匹刚生成的马，65 个群系的狼，40 次挨打，30 次摔，36 次骑野马，26 次传送，17 段蹄声，和原版服务端逐个对照（v39） |

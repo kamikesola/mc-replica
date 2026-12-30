@@ -65,7 +65,7 @@ export class Crossing {
   changeDimension(to: Dimension, how?: Arrival): boolean {
     const from = this.realm.terrain.dimension
     if (to === from || this.travelling || this.arrival || this.leaving || !this.leader.spawned || !this.realm.terrain.world || this.leader.vitals.dead) return false
-    if (this.leader !== this.realm.home) return this.leader.onMessage?.('先回到自己身上再换维度', 'actionbar'), false // 存档跟着自己走
+    if (this.leader !== this.realm.home && !this.realm.vacant) return this.leader.onMessage?.('先回到自己身上再换维度', 'actionbar'), false // 存档跟着自己走
     if (this.realm.scripts?.listens('dimension') && this.realm.scripts.emit('dimension', { entity: 'minecraft:player', from, to }).cancelled) return false
     if (!how && to === 'end') how = END_ARRIVAL // v34
     if (!how) {

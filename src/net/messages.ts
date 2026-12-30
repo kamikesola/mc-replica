@@ -22,7 +22,7 @@ export type Tap = (typeof TAPS)[number]
 
 export type FromGuest =
   /** 进门：两边的游戏得是一样的（SAME），名字没人用着 */
-  | { t: 'hello'; same: string; name: string }
+  | { t: 'hello'; same: string; name: string; /** 服务器设了密码的话（v44） */ key?: string }
   /** 这几个区块改过哪些格子；以后变了也告诉我 */
   | { t: 'want'; chunks: number[] }
   /** 这几个区块不用再告诉我了 */
@@ -60,13 +60,15 @@ export type FromHost =
   | { t: 'chunk'; cx: number; cz: number; edits: Int32Array }
   | { t: 'say'; text: string; where: 'actionbar' | 'chat' }
   | { t: 'died'; message: string }
-  /** 主人去了别的维度，这边先停着 */
-  | { t: 'paused' }
+  /** 主人去了别的维度，这边先停着；you：是你自己在换维度（v44，没有主人的世界里带头的那个） */
+  | { t: 'paused'; you: boolean }
+  /** 没什么说的，还在（v44） */
+  | { t: 'alive' }
   /** 不让进、请出去：为什么 */
   | { t: 'no'; why: string }
 
 /** 改了消息的样子就加 1 */
-const VERSION = 1
+const VERSION = 2
 
 /**
  * 两边一样不一样：方块的编号、mod、地形用的数据包，差一样，同一个种子生成的地就对不上。

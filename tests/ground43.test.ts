@@ -19,6 +19,9 @@ import { answer } from '../src/terrain/worker/handlers'
 import { HandCrew } from '../src/terrain/worker/crew'
 import type { ResponseMessage } from '../src/terrain/worker/protocol'
 import { Worldgen } from '../src/terrain/worldgen'
+import { steady } from './steady'
+
+steady()
 
 /** 不开线程，就在这里算；只用仓库自带的简化地形，有没有原版数据结果都一样 */
 class Here extends HandCrew {
@@ -67,7 +70,8 @@ test('没有浏览器：区块自己造，人站得住，水会流，牛会走�
     assert.ok(said.some((t) => t.includes('小红加入了游戏')))
     for (let i = 0; i < 60; i++) host.tick()
     assert.match(fullStateName(terrain.getBlock(bx + 2, by + 2, bz)!), /water/)
-    assert.ok(Math.abs(cow.pos.y - y) < 4)
+    // 旁边倒了水，可能被冲下坡：不管走到哪，得站在地面上
+    assert.ok(cow.pos.y >= terrain.topSolidY(Math.floor(cow.pos.x), Math.floor(cow.pos.z))!, `牛在 ${cow.pos.x} ${cow.pos.y} ${cow.pos.z}`)
     await host.stop()
 
     const again = await start(store)

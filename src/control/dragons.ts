@@ -11,7 +11,7 @@ import { visibility, type MobPlayer } from '../entity/mob'
 import type { Arrow, ArrowTarget } from '../entity/arrow'
 import { EffectCloud, type Drenched } from '../entity/splash'
 import { ThrownItem, type ThrownTarget } from '../entity/thrown'
-import type Terrain from '../terrain'
+import type Ground from '../terrain/ground'
 import { BLOCK_OF, BlockType, FLUID_KIND, FluidKind, NAME_BY_STATE, parseState } from '../terrain/blocks'
 import { MOTION_BLOCKING } from '../weather/precipitation'
 import { fireState } from '../terrain/fire'
@@ -42,7 +42,7 @@ export interface Someone {
 
 /** Realm 提供的 */
 export interface DragonsHost {
-  terrain: Terrain
+  terrain: Ground
   entities: EntityManager
   shape: ShapeFn
   scripts(): ScriptHost | null
@@ -97,16 +97,21 @@ export class Dragons {
     return l
   }
   get crystals(): Crystal[] {
+    if (this.shown) return this.shown.crystals
     return this.listOf(this.crystalsIn)
   }
   /** 这个维度里所有的龙 */
   get list(): Dragon[] {
+    if (this.shown) return this.shown.list
     const d = this.dim === 'end' ? this.fight?.dragon : null
     const loose = this.looseIn.get(this.dim) ?? []
     return d ? [d, ...loose] : loose
   }
   /** 血条：0..1；不显示是 null */
+  /** v43：在别人家做客：主人那边说有哪些就是哪些，这边不打架（net/mirror.ts） */
+  shown: { list: Dragon[]; crystals: Crystal[]; bar: number | null } | null = null
   get bar(): number | null {
+    if (this.shown) return this.shown.bar
     return this.dim === 'end' ? (this.fight?.bar ?? null) : null
   }
 

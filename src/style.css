@@ -1212,3 +1212,32 @@ canvas {
   margin: 8px 0 0;
   font-size: 13px;
 }
+
+/* v43：在别人家做客：存档、mod、模式、难度、世界设置都是主人的 */
+.visiting #savesBox,
+.visiting #modsBox,
+.visiting #doorBox,
+.visiting label.mode,
+.visiting label:has(#seedInput),
+.visiting label:has(#settingsSelect),
+.visiting #regenerate {
+  display: none !important;
+}
+#visitEnd {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: 18px;
+  white-space: pre-line;
+  text-align: center;
+}
+#visitEnd.hidden {
+  display: none;
+}

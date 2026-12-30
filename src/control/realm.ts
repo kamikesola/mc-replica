@@ -8,7 +8,7 @@ import { Projectiles } from './projectiles'
 import { EnderEye } from '../entity/enderEye'
 import { Shulker } from '../entity/shulker'
 import { infested } from '../entity/silverfish'
-import type Terrain from '../terrain'
+import type Ground from '../terrain/ground'
 import { BLOCK_OF, BlockType, FLUIDS, FluidKind, NAME_BY_BLOCK, NAME_BY_STATE, propOf } from '../terrain/blocks'
 import { dropContents, ItemEntity, popResource } from '../items/entities'
 import { itemOfBlock, type ItemStack } from '../items/items'
@@ -56,6 +56,7 @@ import { Crossing } from './crossing'
 import { Bridge } from './bridge'
 import { still, type Person } from './person'
 import { Puppet } from './puppet'
+import type { SavedPerson } from '../save/store'
 
 const ENDER_EYE = 'minecraft:ender_eye'
 
@@ -71,6 +72,8 @@ export class Realm {
   /** 加入了的每一个人，在别的维度的也算；第一个是存档的主人（home） */
   readonly everyone: Person[] = []
   leader!: Person
+  /** v43：来做过客、现在不在的人：名字 → 东西替他留着（net/door.ts） */
+  readonly absent = new Map<string, SavedPerson>()
   /** 每只生物眼里的“玩家”是哪一个（control/regard.ts） */
   readonly regard = new Regard(this)
 
@@ -98,7 +101,7 @@ export class Realm {
   readonly beacons = new Beacons(this)
   readonly world: LivingWorld
 
-  constructor(readonly terrain: Terrain) {
+  constructor(readonly terrain: Ground) {
     const world: LivingWorld = (this.world = {
       // 没加载的区块当作实心，防止掉进还没生成的地方
       // v8.1：每个状态用原版的碰撞箱（台阶、栅栏、雪层、灵魂沙……），见 collisionBoxes
@@ -219,7 +222,8 @@ export class Realm {
       blame: (owner, t) => this.blame(owner, t),
       swirl: (x, y, z, color, burst) => this.fx.onSwirl?.(x, y, z, color, burst)
     })
-    terrain.anchors = () => (this.everyone.length > 1 ? this.everyone.filter((p) => p !== this.leader && p.dimension === terrain.dimension).map((p) => p.player.pos) : [])
+    // 坐在键盘前的那个人不用算：镜头就在他那里。没有镜头（node 里）就每个人都算
+    terrain.anchors = () => (this.everyone.length > 1 || !terrain.eye() ? this.everyone.filter((p) => (p !== this.leader || !terrain.eye()) && p.dimension === terrain.dimension).map((p) => p.player.pos) : [])
     // v17：自己掉的方块（没了支撑的植物、腐烂的树叶）、耕地变泥土、天黑的程度
     terrain.onDrop = (x, y, z, s) => void this.dropLoot(x, y, z, s)
     terrain.onPushUp = (x, y, z) => this.bodies.pushUp(x, y, z)
@@ -365,8 +369,21 @@ export class Realm {
 
   // ---------------------------------------------------------------- 每 tick
 
+  /** v43：正在做只和坐在键盘前的人有关的事（他身边的小声音、小颜色）：来做客的人那边自己会做，不用告诉他们 */
+  aside = false
+  private asideOf(f: () => void): void {
+    this.aside = true
+    f()
+    this.aside = false
+  }
+  /** v43：在别人家做客（net/mirror.ts）：这边的世界不自己动，等那边说。返回 false 是还没等到下一刻 */
+  visit: { tick(): boolean } | null = null
+  /** v43：一个 tick 全做完了（net/door.ts 告诉来做客的人） */
+  onBeat: (() => void) | null = null
+
   /** 一个 tick。顺序和原来只有一个人的时候一模一样：人先动，世界再动，人再动手 */
-  tick(): void {
+  tick(): boolean {
+    if (this.visit) return this.visit.tick()
     for (const p of this.people) p.brain?.think(p)
     this.wakeAll()
     for (const p of this.people) p.bed.tick()
@@ -380,19 +397,21 @@ export class Realm {
     this.crossing.pearlsThroughGates()
     for (const p of this.people) p.vehicles.sit()
     this.bodies.touchBlocks()
-    lookAround(this.leader.player.pos, (x, y, z) => this.terrain.getBlock(x, y, z), this.fx.onMote)
+    this.asideOf(() => lookAround(this.leader.player.pos, (x, y, z) => this.terrain.getBlock(x, y, z), this.fx.onMote))
     this.terrain.tick()
     // v16：mod 脚本的 tick 事件、随机刻
     this.scripts?.tick()
     for (const p of this.people) p.act()
     for (const t of this.entities.tnts) this.fx.onPuff?.(t.pos.x, t.pos.y + 1, t.pos.z, 'smoke')
-    this.fx.tick()
+    this.asideOf(() => this.fx.tick())
     for (const p of this.people) p.gather()
     this.tickDrops()
     this.onTick?.() // v37
     for (const p of this.people) p.settle()
     // v42：刚加入的、死了又回来的：等脚下的区块好了站出来
     if (this.everyone.length > 1) for (const p of this.everyone) if (p !== this.leader && !p.spawned && p.dimension === this.terrain.dimension) p.spawned = p.trySpawn()
+    this.onBeat?.()
+    return true
   }
 
   /** 该睡的都睡熟了（≥ 100 tick）→ 开着昼夜循环的话跳到第二天早上；不管开没开都叫醒（原版 ServerLevel.tick、SleepStatus） */
@@ -517,7 +536,7 @@ export class Realm {
   get placeWorld(): PlaceWorld {
     return this.terrain.placeWorld
   }
-  /** 写一格并通知邻居（v9）：门的另一半、栅栏的连接、楼梯拐弯……；v9.1 起红石也跟着算（Terrain.updateBlock） */
+  /** 写一格并通知邻居（v9）：门的另一半、栅栏的连接、楼梯拐弯……；v9.1 起红石也跟着算（Ground.updateBlock） */
   setAndUpdate = (x: number, y: number, z: number, s: number) => this.terrain.updateBlock(x, y, z, s)
 
   /** 熔炉里攒的经验（v18）：拿走产物时掉在玩家脚下，挖掉熔炉时掉在方块中间 */

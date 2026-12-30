@@ -87,7 +87,10 @@ export class Bosses {
     const p = this.me.leader.player.pos
     return this.me.entities.mobs.filter((m): m is Wither => m instanceof Wither && !m.removed && Math.hypot(m.pos.x - p.x, m.pos.z - p.z) <= SEEN)
   }
+  /** v43：在别人家做客：主人那边说有哪几条就是哪几条（net/mirror.ts） */
+  shown: BossBar[] | null = null
   get bars(): BossBar[] {
+    if (this.shown) return this.shown
     const k = this.h.dragon()
     return [...(k === null ? [] : [{ id: 'dragon', text: '末影龙', progress: k, color: 'pink' as const }]), ...this.withers.map((w) => ({ id: idOf(w), text: '凋灵', progress: w.progress, color: 'purple' as const })), ...this.extra.values()]
   }

@@ -207,8 +207,8 @@ export class Work {
       if (s !== null && (isContainer(NAME_BY_BLOCK[BLOCK_OF[s]]) || NAME_BY_STATE[s] === 'minecraft:ender_chest')) {
         // v42：没有人坐在键盘前的，打开了也没人看，只算用过了
         if (this.me.onOpenScreen && !this.chestBlocked(t.x, t.y, t.z, s) && !this.boxBlocked(t.x, t.y, t.z, s)) {
-          this.me.onOpenScreen({ kind: 'container', x: t.x, y: t.y, z: t.z })
-          if (/chest$|barrel$|shulker_box$/.test(NAME_BY_STATE[s])) this.me.annoyPiglins(true) // v31
+          const seen = this.me.onOpenScreen({ kind: 'container', x: t.x, y: t.y, z: t.z }) !== false
+          if (seen && /chest$|barrel$|shulker_box$/.test(NAME_BY_STATE[s])) this.me.annoyPiglins(true) // v31
         }
         return true
       }

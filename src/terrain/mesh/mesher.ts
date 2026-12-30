@@ -172,6 +172,8 @@ class Builder {
 }
 
 export interface MeshOptions {
+  /** 不要网格，只要光照（v43） */
+  none?: boolean
   /** false：不合并，每个面单独一个四边形（v0 的做法，F3 里按 G 可以切换对比） */
   greedy?: boolean
   /**

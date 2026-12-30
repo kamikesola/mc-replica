@@ -14,7 +14,7 @@ import { Crystal } from '../entity/dragon/crystal'
 import type { DragonPart } from '../entity/dragon/dragon'
 import { Figure } from '../player/figure'
 import Player, { PHYSICS } from '../player'
-import type Terrain from '../terrain'
+import type Ground from '../terrain/ground'
 import { BlockType, propOf } from '../terrain/blocks'
 import { ItemEntity, scatterItem, throwItem } from '../items/entities'
 import { forOffhand, Inventory, OFFHAND, withCount } from '../items/inventory'
@@ -110,8 +110,8 @@ export class Person implements Me {
   /**
    * 打开界面（v10.1）：右键工作台时调用，UI 那边打开 3×3 的合成界面
    */
-  /** 右键打开界面（v10.1 工作台；v10.3 箱子、木桶、熔炉：带方块的位置） */
-  onOpenScreen: ((screen: { kind: 'crafting_table' } | { kind: 'container' | 'enchanting_table' | 'anvil' | 'grindstone' | 'smithing_table'; x: number; y: number; z: number }) => void) | null = null
+  /** 右键打开界面，没打开返回 false（v10.1 工作台；v10.3 箱子、木桶、熔炉：带方块的位置） */
+  onOpenScreen: ((screen: { kind: 'crafting_table' } | { kind: 'container' | 'enchanting_table' | 'anvil' | 'grindstone' | 'smithing_table'; x: number; y: number; z: number }) => void | false) | null = null
   /** 生命值、饥饿、氧气、着火、药水效果（v10.4） */
   vitals = new Vitals()
   /** 经验（v18） */
@@ -277,7 +277,7 @@ export class Person implements Me {
   get leads(): boolean {
     return this.realm.leader === this
   }
-  get terrain(): Terrain {
+  get terrain(): Ground {
     return this.realm.terrain
   }
   get entities(): EntityManager {

@@ -6,7 +6,7 @@ import type { Mob } from '../src/entity/mob'
 import type { MobKind } from '../src/entity/types'
 import { BlockEntities } from '../src/terrain/blockEntities'
 import { ScriptHost, type EventName } from '../src/mod/script'
-import type Terrain from '../src/terrain'
+import type Ground from '../src/terrain/ground'
 import { BLOCK_OF, NAME_BY_BLOCK, parseState } from '../src/terrain/blocks'
 import { Poi } from '../src/village/poi'
 
@@ -23,11 +23,14 @@ export const S = (n: string): number => {
 export function open(o: { mode?: 'survival' | 'creative'; dayTime?: number } = {}) {
   const at = new Map<string, number>()
   const get = (x: number, y: number, z: number) => at.get(`${x},${y},${z}`) ?? (y < 0 ? S('stone') : 0)
-  const put = (x: number, y: number, z: number, s: number) => void at.set(`${x},${y},${z}`, s)
+  const put = (x: number, y: number, z: number, s: number) => {
+    at.set(`${x},${y},${z}`, s)
+    t.onWrite?.(x, y, z, s)
+  }
   const chunk = { light: true, cx: 0, cz: 0, sections: [] }
   const none = () => {}
   const t = {
-    info: { minY: -64, height: 384, seaLevel: -10, settings: 'minecraft:overworld', seed: '42' },
+    info: { packs: [], minY: -64, height: 384, seaLevel: -10, settings: 'minecraft:overworld', seed: '42' },
     dimension: 'overworld' as string,
     gameTick: 0,
     dayTime: o.dayTime ?? 6000,
@@ -62,13 +65,21 @@ export function open(o: { mode?: 'survival' | 'creative'; dayTime?: number } = {
     world: null as unknown,
     keep: 0,
     anchors: () => [] as Vec3[],
-    weather: { rainingAt: () => false, levels: () => ({ rain: 0, thunder: 0 }), isThundering: false, random: { nextInt: () => 0 }, state: { kind: 'clear' }, onWakeUp: none, strike: none, cycle: true, snowLayers: 1, onChange: none },
+    eye: () => ({ x: 0, z: 0 }),
+    // v43：两边连起来的时候
+    onWrite: null as ((x: number, y: number, z: number, s: number) => void) | null,
+    receive: put,
+    edits: new Map<string, Map<number, number>>(),
+    movings: [],
+    cages: [],
+    beacons: [],
+    weather: { rainingAt: () => false, levels: () => ({ rain: 0, thunder: 0 }), isThundering: false, random: { nextInt: () => 0 }, state: { kind: 'clear', raining: false, thundering: false, rainLevel: 0, prevRainLevel: 0, thunderLevel: 0, prevThunderLevel: 0 }, bolts: [], flash: 0, onWakeUp: none, strike: none, cycle: true, snowLayers: 1, onChange: none },
     tick() {
       this.gameTick++
       if (this.daylightCycle) this.dayTime++
     }
   }
-  const realm = new Realm(t as unknown as Terrain)
+  const realm = new Realm(t as unknown as Ground)
   realm.doMobSpawning = false
   const me = realm.join(new Person(realm))
   me.setMode(o.mode ?? 'survival')

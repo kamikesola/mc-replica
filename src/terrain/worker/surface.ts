@@ -341,6 +341,7 @@ export function generateChunk(wg: Worldgen, settingsId: string, s: NoiseSettings
 export function meshChunk(chunks: Uint16Array[], H: number, sky: boolean, opts: MeshOptions = {}, origin: [number, number, number] = [0, 0, 0]): { light: Uint8Array; meshes: SectionMeshes[] } {
   const light = lightChunk(chunks, H, sky)
   const meshes: SectionMeshes[] = []
+  if (opts.none) return { light, meshes }
   const hood = new Uint16Array(N * N * N)
   const hoodLight = new Uint8Array(N * N * N)
   const center = chunks[4]

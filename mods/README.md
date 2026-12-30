@@ -432,6 +432,8 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.message(文字)`、`mc.log(…)` | 聊天栏、浏览器控制台（F12） |
 | `mc.mod` | `{ id, name, version }` |
 
+两个窗口一起玩的时候（v43），脚本只在主人的窗口里跑。客人也是 `mc.players` 里的一个，他做的事一样会发事件，`e.player` 就是他。两边装的 mod 要一样，不然不让进。
+
 `mc.players` 里的、`mc.addPlayer` 返回的、事件里的 `e.player`，都能用上面 `mc.player` 的那些，再加上（v42）：
 
 | | |

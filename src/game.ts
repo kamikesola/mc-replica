@@ -14,7 +14,7 @@
  */
 import * as THREE from 'three'
 import './items/lootFiles'
-import { recallPeople, savePeople } from './control/puppet'
+import { openInto, travel, writeOut } from './control/session'
 import Control from './control'
 import Core from './core'
 import Player from './player'
@@ -34,12 +34,15 @@ import { SkullRenderer } from './wither/render'
 import { BeamRenderer } from './beacon/render'
 import { PeopleRenderer } from './entity/playerRender'
 import { WorldSave } from './save/WorldSave'
-import { type Dimension, dimensionOf } from './save/dimension'
+import type { Dimension } from './save/dimension'
 import { fullStateName, parseState } from './terrain/blocks'
 import { SwirlFx } from './entity/swirls'
 import { modCatalog, mods } from './mod/content'
 import { ScriptHost } from './mod/script'
 import { liveSound } from './sound/live'
+import { Door } from './net/door'
+import { Mirror } from './net/mirror'
+import { dial, listen } from './net/windows'
 
 import './style.css'
 
@@ -65,9 +68,13 @@ scripts.onError = (mod, where, message) => {
     ui.renderMods()
   }
 }
-scripts.load(mods())
-control.scripts = scripts
-ui.scripts = scripts
+/** v43：?join=…：到另一个窗口开着的世界里做客（net/mirror.ts） */
+const room = new URLSearchParams(location.search).get('join')
+if (!room) {
+  scripts.load(mods())
+  control.scripts = scripts
+  ui.scripts = scripts
+}
 
 // v8：存档。地址栏 ?world=<id> 打开一个存档；没有的话按 ?seed=&settings= 打开（或新建）这个种子的默认世界
 
@@ -81,6 +88,7 @@ async function memoryWorld(seed: string, settings: string) {
 }
 
 async function start() {
+  if (room) return visit(room)
   const q = new URLSearchParams(location.search)
   let opened: Awaited<ReturnType<typeof WorldSave.open>> = null
   try {
@@ -99,83 +107,90 @@ async function start() {
     ui.saves.warn('浏览器不让用 IndexedDB，这次不会保存')
   }
   opened ??= await memoryWorld(q.get('seed') ?? '42', q.get('settings') ?? '')
-  const meta = opened?.world.meta
-  if (opened) {
-    terrain.world = opened.world
-    const { realm, me } = control
-    me.restore(meta!.player)
-    if (meta!.vanilla) control.spawnCenter = { x: meta!.vanilla.spawn.x, z: meta!.vanilla.spawn.z }
-    // v28：原版存档的出生点总在主世界
-    realm.crossing.spawnDimension = meta!.vanilla ? 'overworld' : dimensionOf(meta!.settings)
-    realm.crossing.travelers = meta!.travelers ?? []
-    control.dragons.load(meta!.dragons) // v35
-    control.frames.load(meta!.frames) // v36
-    terrain.dayTime = meta!.dayTime
-    terrain.daylightCycle = meta!.daylightCycle
-    // v10：游戏模式、背包
-    if (meta!.mode) control.setMode(meta!.mode)
-    if (meta!.inventory) control.inventory.load(meta!.inventory)
-    control.difficulty = meta!.difficulty ?? 'normal'
-    // v20：天气、游戏规则
-    terrain.weather.state.load(meta!.weather)
-    if (meta!.rules) {
-      terrain.weather.cycle = meta!.rules.weatherCycle
-      terrain.weather.snowLayers = meta!.rules.snowLayers
-      terrain.fire.enabled = meta!.rules.fireTick
-      control.mobGriefing = meta!.rules.mobGriefing ?? true // v27
-      control.doMobSpawning = meta!.rules.mobSpawning ?? true // v30
-      realm.sleepingPercentage = meta!.rules.sleepers ?? 100 // v42
-      if (meta!.rules.portalDelay) realm.crossing.portalDelay = { ...meta!.rules.portalDelay } // v28
-    }
-    recallPeople(realm, meta!.people) // v42
-    // v11：动物
-    control.entities.load(opened.entities, opened.strays, opened.carts)
-  }
-  // v11：区块第一次生成时按原版放动物（Worker 算光照时顺便算）
-  terrain.wantsSpawn = control.entities.wantsSpawn
-  terrain.onSpawns = control.entities.onSpawns
-  const info = await terrain.init(meta?.seed ?? q.get('seed') ?? '42', opened?.world.settings ?? '', opened?.edits, opened?.blockEntities)
+  const info = await openInto(control.realm, opened!)
   sky.setDimension(info.settings)
   ui.onWorldReady(info)
+  ui.initDoor(openWindow)
 }
 start()
+
+// ---------------------------------------------------------------- 两个窗口（v43）
+
+/** 开着的门：第一次点“再开一个窗口”的时候才有 */
+let door: Door | null = null
+const myRoom = Math.random().toString(36).slice(2, 10)
+function openWindow(name: string): void {
+  if (!door) {
+    door = new Door(control.realm)
+    door.onChange = () => ui.doorStatus(door!.people)
+    listen(myRoom, (link) => door!.admit(link))
+    ui.f3.traffic = { what: '说给客人听', total: () => door!.sent }
+    window.addEventListener('pagehide', () => door!.close())
+    // 主人说的话客人也听得见
+    ui.scripts = { input: (text) => door!.hostSays(text, scripts.input(text)) }
+    keepBeating()
+  }
+  const q = new URLSearchParams({ join: myRoom, name, distance: String(terrain.distance) })
+  const only = new URLSearchParams(location.search).get('mods')
+  if (only !== null) q.set('mods', only)
+  if (!window.open(`${location.pathname}?${q}`, '_blank', 'width=960,height=600')) ui.doorStatus(['（浏览器拦住了弹出的窗口，请允许以后再点一次）'])
+}
+
+/** 做客：世界不是自己的，主人说什么样就什么样 */
+async function visit(room: string): Promise<void> {
+  const name = new URLSearchParams(location.search).get('name') ?? '小红'
+  ui.visit(name)
+  const mirror = new Mirror(control.realm, dial(room), name)
+  ui.scripts = { input: (text) => (mirror.chat(text), []) }
+  ui.f3.traffic = { what: '听主人说', total: () => mirror.received }
+  let first = true
+  mirror.onOpen = async (seed, settings) => {
+    const info = await terrain.init(seed, settings)
+    sky.setDimension(info.settings)
+    first ? ui.onWorldReady(info) : ui.onDimension(info)
+    first = false
+    return info
+  }
+  mirror.onPaused = (paused) => paused && ui.chat('主人去了别的维度，等他回来')
+  mirror.onEnd = (why) => ui.visitEnded(why)
+  window.addEventListener('pagehide', () => mirror.leave())
+  await terrain.loadModels()
+  const { packs } = await terrain.pool.broadcast('init', { seed: '0', settings: '' })
+  mirror.knock(packs)
+  keepBeating()
+}
+
+/**
+ * 两个窗口的时候，看不见的那个也得接着走：浏览器不给藏起来的页面画画，它的定时器也慢成一秒一次，
+ * 只有 Worker 的定时器照常。所以藏起来以后让一个小 Worker 数拍子
+ */
+function keepBeating(): void {
+  const metronome = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50)'], { type: 'text/javascript' })))
+  let last = performance.now()
+  metronome.onmessage = () => {
+    const now = performance.now()
+    if (document.hidden) {
+      control.update((now - last) / 1000)
+      terrain.update()
+    }
+    last = now
+  }
+}
 
 /** 自动保存（v8）：每 10 秒一次，切到别的标签页、关掉页面时也存一次 */
 function save() {
   if (!terrain.world || !control.spawned) return
-  write()
+  writeOut(control.realm)
     .then(() => !volatile && ui.saves.saved())
     .catch((e) => console.error('保存失败', e))
 }
-function write(): Promise<void> {
-  const w = terrain.world!
-  // v22：还在半空的沙子先落地（它既不在世界里也不存）
-  control.entities.settle()
-  return w.save(terrain.edits, { player: control.realm.home.saveState, dayTime: terrain.dayTime, daylightCycle: terrain.daylightCycle, mode: control.realm.home.mode, inventory: control.realm.home.inventory.toJSON(), people: savePeople(control.realm), difficulty: control.difficulty, travelers: control.crossing.travelers, dragons: control.dragons.toJSON(), frames: control.frames.toJSON(), ...control.weatherSave }, terrain.blockEntities, control.entities)
-}
-
-/**
- * 去另一个维度（v28，crossing.leave 调的）：同时只开着一个维度，所以先把这边存好、关掉，再打开那边。
- * 这期间 control.spawned 是 false，什么都不动，也不会自动保存
- */
-control.crossing.onTravel = async (to: Dimension) => {
-  const w = terrain.world!
-  const from = terrain.dimension
-  let opened: Awaited<ReturnType<WorldSave['enter']>>
-  try {
-    ui.leaveWorld()
-    await write()
-    opened = await w.enter(to)
-  } catch (e) {
-    console.error('换维度失败', e)
-    return control.crossing.stay()
-  }
-  control.crossing.swapWorld(from, to)
-  control.entities.load(opened.entities, opened.strays, opened.carts)
-  const info = await terrain.init(w.meta.seed, w.settings, opened.edits, opened.blockEntities)
-  sky.setDimension(info.settings)
-  ui.onDimension(info)
-  control.crossing.arrive(await terrain.portals(...control.crossing.searchAround))
+/** 去另一个维度（crossing.leave 调的） */
+control.crossing.onTravel = (to: Dimension) => {
+  ui.leaveWorld()
+  return travel(control.realm, to, (info) => {
+    sky.setDimension(info.settings)
+    ui.onDimension(info)
+  })
 }
 // 有方块正往下掉就等它们掉完，最多等 5 秒
 let waited = 0

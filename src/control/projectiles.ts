@@ -11,7 +11,7 @@ import { bottleXp, chicksFromEgg, type ThrownHit, type ThrownItem, type ThrownTa
 import { itemInfo, type ScriptHost } from '../mod/script'
 import { potionColor, potionEffects, potionOf, WATER } from '../items/potions'
 import type { Difficulty, Vitals } from '../player/vitals'
-import type Terrain from '../terrain'
+import type Ground from '../terrain/ground'
 import { BlockType, NAME_BY_STATE, propOf, withState } from '../terrain/blocks'
 import { fireState, isFire } from '../terrain/fire'
 import { breakable } from '../wither/wither'
@@ -45,7 +45,7 @@ export interface Shooter {
 }
 
 export interface ProjectilesHost {
-  terrain: Terrain
+  terrain: Ground
   entities: EntityManager
   dragons(): Dragons
   scripts(): ScriptHost | null

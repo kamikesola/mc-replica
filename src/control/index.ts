@@ -65,6 +65,8 @@ class Control {
 
   /** 世界；没有键盘也能跑（control/realm.ts） */
   readonly realm: Realm
+  /** 看得见的地：准星的框画在上面 */
+  private readonly view: Terrain
   /** 现在操作的这个人（control/person.ts）；/player <名字> be 可以换成别人 */
   get me(): Person {
     return this.realm.leader
@@ -73,6 +75,7 @@ class Control {
   constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera, player: Player, terrain: Terrain) {
     this.scene = scene
     this.camera = camera
+    this.view = terrain
     this.realm = new Realm(terrain)
     const me = this.realm.join(new Person(this.realm, PLAYER_ID, '玩家', player))
     me.input = this.pressed
@@ -196,7 +199,11 @@ class Control {
     this.acc = Math.min(this.acc + dt, PHYSICS.TICK * 5)
     while (this.acc >= PHYSICS.TICK) {
       this.acc -= PHYSICS.TICK
-      realm.tick()
+      if (!realm.tick()) {
+        // v43：做客，那边的下一刻还没到：停在这一刻的末尾等着，不往回跳
+        this.acc = PHYSICS.TICK * (1 - 1e-9)
+        break
+      }
       this.tick()
       realm.crossing.depart()
       if (!this.me.spawned) return this.render(1) // 走了、或者重生去了
@@ -205,8 +212,8 @@ class Control {
     this.render(this.partialTick)
     me.aim.update(this.partialTick)
     const { target } = me.aim
-    if (target) me.terrain.highlight.show(target.x, target.y, target.z, outline(me.terrain.getBlock(target.x, target.y, target.z) ?? 0))
-    else me.terrain.highlight.hide()
+    if (target) this.view.highlight.show(target.x, target.y, target.z, outline(me.terrain.getBlock(target.x, target.y, target.z) ?? 0))
+    else this.view.highlight.hide()
   }
 
   /** 世界动完一个 tick 以后，只和画面有关的：视野、反胃 */

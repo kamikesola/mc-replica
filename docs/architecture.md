@@ -21,7 +21,7 @@ terrain.init(seed, settings)                          // 让 Worker 换种子
 })()
 ```
 
-模块之间的依赖是单向的：`UI → Control → Terrain`，`Control → Player`。Terrain 不知道玩家和界面的存在。v42 起 Control 中间又分了三层，见“好几个人（v42）”。
+模块之间的依赖是单向的：`UI → Control → Terrain`，`Control → Player`。Terrain 不知道玩家和界面的存在。v42 起 Control 中间又分了三层，见“好几个人（v42）”。v43 起 Terrain 分成两半：`terrain/ground.ts` 的 `Ground` 是地本身，不碰 three，`Terrain` 在它上面加了网格和镜头；`control/` 下的规则只认 `Ground`。
 
 ## 一个区块是怎么来的
 
@@ -281,6 +281,35 @@ Realm 的零件                               Person 的零件
 - 界面和画面照旧写 `control.vitals`、`control.entities`：`FROM_ME`、`FROM_REALM` 两张名单里的名字会转到 `me`、`realm` 身上
 - `scripts.as(谁)`：从这里发出去的事件，`e.player` 就是他。`Person.scripts` 已经是这样的了
 - `items/lootFiles.ts` 是唯一要打包工具才知道有哪些文件的地方，从 `lootLoader.ts` 分了出来，不然 `Realm` 在 node 里加载不了
+
+### 两个窗口（v43）
+
+```text
+主人的窗口                                   客人的窗口
+键盘 → Person.input → Realm.tick              键盘 → Person.input ─┐
+                         │ onBeat                                │ Mirror.speak：act
+                   Door.beat                                     ↓
+          Watch.look：和上一刻差在哪  ── Link（字节）──→  Mirror.tick
+   Remote.think ← act、say、want                        Shadow.apply：改成一样
+                                                       Ground.receive：写格子
+                                                            ↓
+                                                  画面、声音照旧看 Realm
+```
+
+- `net/messages.ts`：有哪几种消息；`Link` 是一根线，只要能按顺序送字节。v43 只有 `windows.ts`（BroadcastChannel）这一种
+- `net/codec.ts`：普通数据 ↔ 字节。收的那边不相信写着的长度，套得太深、不完整、多出来都报错，`Door` 就把人请出去
+- `net/looks.ts`：每一类东西发哪些字段。`prevYaw<yaw` 是“上一刻的 yaw”，`age+` 是“每刻差不多多一样多”，`&riding` 是“指着另一样东西”。不是照抄的写在 `SPECIAL` 里
+- `net/watch.ts`：`Watch`（主人）和 `Shadow`（客人）记着同样的上一刻，用同一个 `guess` 猜，只发猜错的。改 `guess` 两边一起变；改了字段或者消息，`messages.ts` 的 `VERSION` 加 1
+- `net/door.ts`：客人是 realm 里的一个 `Person`，`brain` 是 `Remote`。走了以后收在 `realm.absent`，存档里是 `meta.absent`
+- `net/mirror.ts`：装上 `realm.visit` 以后 `Realm.tick` 就不自己动了。自己的 `leftClick`、`respawn` 这些换成“告诉主人”
+- 地：客人按种子自己造（`Ground.guestOf`），造一块问一次改过哪些；`receive` 只写格子、算光，不通知邻居、水、红石
+- 只和坐在键盘前的人有关的（他身边的小声音、小颜色）包在 `realm.asideOf` 里，不发，客人那边自己做
+
+加一种新生物：在 `looks.ts` 的 `SOME` 里写上它特有的、画出来要看的字段。`tests/looks43.test.ts` 会把画面读了但没发的列出来。
+加一类新东西（不是生物）：`looks.ts` 的 `THINGS`、`door.ts` 的 `visible`、`mirror.ts` 的 `CLASSES` 和 `listOf` 各加一行。
+
+不开浏览器（`server/`）：`host.ts` 的 `Host` 建 `Ground` 和 `Realm`，看着钟一秒 `tick` 20 下。`Ground.eye()` 返回 null，就只留每个人脚下 7×7 个区块。
+造地形的活都在 `terrain/worker/handlers.ts`；谁来跑是一个 `Crew`：浏览器的 `WorkerPool`，node 的 `ThreadCrew`。
 
 ### 凋灵、信标（v41）
 
@@ -879,6 +908,9 @@ Person.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.finis
 | `tests/witherPlay41.test.ts` | 接到游戏里的那一层：叫出来、11 秒以后炸、打谁、头颅砸中（和原版对照）、蓝头颅、凋灵玫瑰、下界之星、存档；信标亮和灭、付钱、升到 II、mod 事件；爆炸点火、掉东西 |
 | `tests/people42.test.ts` | 真的世界、真的人，在 node 里跑（`tests/realm.ts` 搭的，只有地形是假的）：来和走、按键、跟着走、怪物盯谁、狗认主、箭和剑打人、谁捡到归谁、睡觉、挖和放、爆炸、刷怪、坐船、死了回来、换人操作、存档、换维度、mod 接口、`/player`、保镖 mod |
 | `tests/realm42.test.ts` | 从主控类里搬出来的老规则，以前只能在浏览器里试：生物看哪个人、矿车、雷、床、末影珍珠、捡经验、横扫和击退、准星、吃喝、换维度之前收手、读档站哪儿；还有公开版的盔甲贴图归谁画 |
+| `tests/net43.test.ts` | 主人和客人都在 node 里，中间的线真的变成字节：进门、按键、混战 160 刻每刻逐个字段比、背包只告诉本人、乱说话的请出去、走了再来、换维度 |
+| `tests/looks43.test.ts` | 让画面的代码在假画布（`tests/screen.ts`）上跑一遍，读过的字段都得在 `net/looks.ts` 里 |
+| `tests/ground43.test.ts` | 没有浏览器的世界：造地形、存在文件夹里再打开；主人和客人各造各的地，方块和光照逐格相同 |
 | `tests/village40.test.ts` | 100 个格子里有没有村庄、每一块在哪，30 个盖好的区块的每一格、箱子、生物，78 个村民从新手到大师挂出来的买卖，60 串价钱，40 串名声，40 间铺子几天的买卖，65 个群系的人穿什么，一天的安排，全部方块状态六个面挡不挡光，和原版服务端对照；公开版的村庄（v40）。前两项要有原版数据才跑 |
 | `tests/villagePlay40.test.ts` | 接到游戏里的那一层：找工作、上班、睡觉、开门、种地、生孩子、敲钟、逃跑、叫铁傀儡、交易界面、升级、补货、名声、搭铁傀儡、变僵尸村民和治好、存档、mod（v40） |
 | `tests/pets39.test.ts` | 19 段骑马，40 次下马，404 次右键，40 窝宝宝，36 匹刚生成的马，65 个群系的狼，40 次挨打，30 次摔，36 次骑野马，26 次传送，17 段蹄声，和原版服务端逐个对照（v39） |

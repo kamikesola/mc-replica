@@ -14,7 +14,7 @@ import { sameItem, withCount } from '../items/inventory'
 import { itemOfBlock, maxStack, type ItemStack } from '../items/items'
 import { isBox, packBox } from '../items/shulkerBox'
 import type Player from '../player'
-import type Terrain from '../terrain'
+import type Ground from '../terrain/ground'
 import { BLOCK_OF, BLOCKS, BlockType, NAME_BY_BLOCK, NAME_BY_STATE, parseState, SOLID } from '../terrain/blocks'
 import { Wither } from '../wither/wither'
 import type { Dragons } from './dragons'
@@ -59,7 +59,7 @@ export interface Blasted {
 }
 
 export interface BlastHost {
-  terrain: Terrain
+  terrain: Ground
   world: { block(x: number, y: number, z: number): number; shape: ShapeFn }
   entities: EntityManager
   /** 每一个人（v42） */

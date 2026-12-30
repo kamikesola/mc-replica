@@ -131,6 +131,7 @@ export default class F3 {
       // v7.1：方块的样子来自哪里
       `资源包: ${this.terrain.resourcePack ?? '没有（程序画的纹理，见 resourcepacks/README.md）'}`,
       this.saveLine(),
+      ...this.trafficLine(),
       // v10
       `模式: ${this.control.mode === 'survival' ? '生存' : '创造'}, 地上的物品 ${this.control.drops.length} 个${this.control.me.work.mining ? `, 挖掘 ${Math.floor(this.control.me.work.mining.progress * 100)}%` : ''}${this.toolLine()}`,
       `网格: ${this.terrain.greedy ? '贪婪' : '逐面'} [G]${this.terrain.materials.wireframe ? ' 线框' : ''} [K]  ${st.sectionMeshes} 个 section 网格, ${st.quads.toLocaleString()} 个四边形, ${mb(st.meshBytes)}`,
@@ -167,6 +168,20 @@ export default class F3 {
   }
 
   /** v8：存档；原版存档还显示读了几个区块、换掉 / 不认识的方块 */
+  /** v43：两个窗口之间一共说了多少字节；没开门、没做客是 null */
+  traffic: { what: string; total(): number } | null = null
+  private counted = { at: 0, total: 0, rate: 0 }
+  private trafficLine(): string[] {
+    if (!this.traffic) return []
+    const now = performance.now()
+    const past = now - this.counted.at
+    if (past >= 1000) {
+      const total = this.traffic.total()
+      this.counted = { at: now, total, rate: ((total - this.counted.total) / past) * 1000 }
+    }
+    return [`${this.traffic.what}: 每秒 ${(this.counted.rate / 1024).toFixed(1)} KB, 一共 ${(this.counted.total / 1048576).toFixed(1)} MB`]
+  }
+
   private saveLine(): string {
     const w = this.terrain.world
     if (!w) return '存档: 不保存'

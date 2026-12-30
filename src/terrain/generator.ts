@@ -1,6 +1,6 @@
 import type { Decoration, Proto } from './worker/pipeline'
 import { decorationDeps } from './worker/pipeline'
-import type WorkerPool from './worker/pool'
+import type { Crew } from './ground'
 import type { ChunkData } from './worker/protocol'
 import { AROUND } from './worker/tasks'
 
@@ -31,7 +31,7 @@ export class ChunkGenerator {
   /** features：这个维度有没有地物（WorldInfo.features），没有就不需要装饰 */
   features = true
 
-  constructor(private readonly pool: WorkerPool) {}
+  constructor(private readonly pool: Crew) {}
 
   /** 换种子、换维度、重新加载：清空所有中间结果，排着的任务作废 */
   reset(features: boolean): void {

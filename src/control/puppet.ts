@@ -13,6 +13,8 @@ const LIE = 40
 /** 谁替一个人拿主意：每 tick 动之前问一次，把想干什么写进 p.input、往哪看写进 p.head */
 export interface Brain {
   think(p: Person): void
+  /** v43：拿主意的在线的另一头（net/door.ts）：来做客的，存档的时候和主人家的人分开记 */
+  readonly remote?: boolean
 }
 
 /**
@@ -144,19 +146,38 @@ function arrive(p: Person): void {
 // ---------------------------------------------------------------- 存档
 
 export function savePeople(realm: Realm): SavedPerson[] {
-  return realm.everyone
-    .filter((p) => p !== realm.home)
-    .map((p) => ({ name: p.name, dimension: p.dimension, mode: p.mode, inventory: p.inventory.toJSON(), at: p.spawned || !p.resume ? p.saveState : { ...p.saveState, ...p.resume } }))
+  return realm.everyone.filter((p) => p !== realm.home && !p.brain?.remote).map(packPerson)
+}
+/** 一个人收起来（v43：做客的走了也这样留着） */
+export function packPerson(p: Person): SavedPerson {
+  return {
+    name: p.name,
+    dimension: p.dimension,
+    mode: p.mode,
+    inventory: p.inventory.toJSON(),
+    at: p.spawned || !p.resume ? p.saveState : { ...p.saveState, ...p.resume }
+  }
 }
 
-/** 读档：上次在的人都回来；认不得的名字、和别人重名的跳过 */
+/** 收起来的人回来；认不得的名字、和别人重名的返回 null */
+export function unpackPerson(realm: Realm, s: SavedPerson, greet = false): Person | null {
+  if (!NAME.test(s.name) || s.name === PLAYER_ID || realm.everyone.some((p) => p.id === s.name)) return null
+  const p = seat(realm, s.name)
+  p.setMode(s.mode)
+  p.dimension = s.dimension
+  p.inventory.load(s.inventory)
+  p.restore(s.at)
+  if (greet) arrive(p)
+  return p
+}
+
+/** 读档：上次在的人都回来 */
 export function recallPeople(realm: Realm, list: readonly SavedPerson[] = []): void {
-  for (const s of list) {
-    if (!NAME.test(s.name) || s.name === PLAYER_ID || realm.everyone.some((p) => p.id === s.name)) continue
-    const p = seat(realm, s.name)
-    p.setMode(s.mode)
-    p.dimension = s.dimension
-    p.inventory.load(s.inventory)
-    p.restore(s.at)
-  }
+  for (const s of list) unpackPerson(realm, s)
+}
+
+/** 来做过客、现在不在的人（v43）：这会儿正在做客的也算，存档的时候他们还没走 */
+export function saveAbsent(realm: Realm): SavedPerson[] {
+  const here = realm.everyone.filter((p) => p.brain?.remote).map(packPerson)
+  return [...[...realm.absent.values()].filter((s) => !here.some((h) => h.name === s.name)), ...here]
 }

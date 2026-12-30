@@ -19,3 +19,6 @@ resourcepacks/*
 *.jar
 server.zip
 server-extract/
+
+# v43：npm run world 的存档
+worlds/

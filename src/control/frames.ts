@@ -7,7 +7,7 @@ import { withCount } from '../items/inventory'
 import type { ItemStack } from '../items/items'
 import { itemInfo, type ScriptHost } from '../mod/script'
 import type { Dimension } from '../sky/formulas'
-import type Terrain from '../terrain'
+import type Ground from '../terrain/ground'
 import { BLOCK_OF, NAME_BY_BLOCK } from '../terrain/blocks'
 import { DIR_NAMES, dirOf, type Dir } from '../terrain/placement'
 import { AABB, noCollision, type ShapeFn, type Vec3 } from './physics'
@@ -18,7 +18,7 @@ import { AABB, noCollision, type ShapeFn, type Vec3 } from './physics'
  */
 
 export interface FramesHost {
-  terrain: Terrain
+  terrain: Ground
   shape: ShapeFn
   scripts(): ScriptHost | null
   drop(at: Vec3, st: ItemStack): void

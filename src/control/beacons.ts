@@ -3,14 +3,14 @@ import { BeaconMenu } from '../items/beaconMenu'
 import { soundAt } from '../sound/bus'
 import { BLOCK_OF, NAME_BY_BLOCK } from '../terrain/blocks'
 import type { Inventory } from '../items/inventory'
-import type Terrain from '../terrain'
+import type Ground from '../terrain/ground'
 import type { Me } from './me'
 
 /**
  * 信标和世界打交道的那一头（v41）：每 tick 看光柱、每 4 秒给效果，右键打开界面。规则在 beacon/beacon.ts。
  */
 export interface BeaconsHost {
-  readonly terrain: Terrain
+  readonly terrain: Ground
   /** 活着的人：信标给每一个走得够近的加效果 */
   readonly living: Pick<Me, 'player' | 'vitals' | 'scripts'>[]
 }

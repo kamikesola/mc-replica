@@ -9,7 +9,7 @@ import type { ItemStack } from '../items/items'
 import type { ItemInfo, ScriptHost } from '../mod/script'
 import type Player from '../player'
 import type { Vitals } from '../player/vitals'
-import type Terrain from '../terrain'
+import type Ground from '../terrain/ground'
 
 /** 坐在键盘前的人叫这个（认主的动物、存档记着）；v42 起别的人用自己的名字 */
 export const PLAYER_ID = 'player'
@@ -37,7 +37,7 @@ export interface Me {
   readonly enchantMods: [string, number, string][]
   readonly entities: EntityManager
   readonly drops: ItemEntity[]
-  readonly terrain: Terrain
+  readonly terrain: Ground
   readonly scripts: ScriptHost | null
   /** 还要多少 tick 才能再用一次东西 */
   useDelay: number

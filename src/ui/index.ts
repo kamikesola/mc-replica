@@ -4,7 +4,6 @@ import type { SoundEngine } from '../sound/engine'
 import type { Clouds } from '../sky/clouds'
 import type { WeatherKind } from '../weather/cycle'
 import type Control from '../control'
-import type { ScriptHost } from '../mod/script'
 import type Core from '../core'
 import type Terrain from '../terrain'
 import type Sky from '../sky'
@@ -732,6 +731,7 @@ export default class UI {
 
   /** 打开背包（2×2 合成）或工作台（3×3 合成） */
   openInventory(width: 2 | 3 = 2, containerTitle?: string) {
+    if (this.visiting) return this.actionBar('做客的时候还打不开背包') // v43
     this.inventoryOpen = true
     this.craft = width === 3 ? this.craft3 : this.craft2
     $('invTitle').textContent = containerTitle ?? (width === 3 ? '工作台' : '背包')
@@ -957,10 +957,44 @@ export default class UI {
     $('modReloadBtn').addEventListener('click', () => location.reload())
   }
 
+  // ---------------------------------------------------------------- 两个窗口（v43）
+
+  /** 在别人家做客：存档、mod、难度这些都是主人的，菜单里不显示 */
+  visiting = false
+  visit(name: string): void {
+    this.visiting = true
+    document.body.classList.add('visiting')
+    document.title = `${name} · mc-replica`
+    $('loadingStatus').textContent = '正在敲门…'
+  }
+  /** 不让进，或者断了 */
+  visitEnded(why: string): void {
+    if (this.inventoryOpen) this.closeInventory(true)
+    this.control.control.unlock()
+    const box = $('visitEnd')
+    box.classList.remove('hidden')
+    box.querySelector('p')!.textContent = why
+    box.querySelector('button')!.onclick = () => {
+      const q = new URLSearchParams(location.search)
+      for (const k of ['join', 'name']) q.delete(k)
+      location.search = q.toString()
+    }
+  }
+  /** 菜单里“再开一个窗口” */
+  initDoor(open: (name: string) => void): void {
+    $('openDoor').addEventListener('click', () => {
+      const name = $<HTMLInputElement>('guestName').value.trim()
+      if (name) open(name)
+    })
+  }
+  doorStatus(names: readonly string[]): void {
+    $('doorStatus').textContent = names.length ? `在里面的：${names.join('、')}` : '现在没有别人。'
+  }
+
   // ---------------------------------------------------------------- 聊天栏和命令（v16）
 
   /** mod 脚本和命令（game.ts 设） */
-  scripts: ScriptHost | null = null
+  scripts: { input(text: string): string[] } | null = null
   chatOpen = false
   private chatHistory: string[] = []
   private historyAt = 0

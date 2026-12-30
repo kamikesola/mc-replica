@@ -82,7 +82,7 @@ export interface Requests {
    * v11：spawn=true 时顺便按原版放区块生成时的动物（第一次生成的区块才要，见 entity/spawn.ts）
    */
   light: [
-    { chunks: Uint16Array[]; greedy: boolean; cx: number; cz: number; spawn?: boolean },
+    { chunks: Uint16Array[]; greedy: boolean; cx: number; cz: number; spawn?: boolean; /** false：没有画面，只要光照（v43） */ mesh?: boolean },
     { light: Uint8Array; meshes: SectionMeshes[]; changes: Int32Array; ms: number; spawns?: SpawnedMob[] }
   ]
   /** 天空和雾的颜色（v6）：玩家所在位置周围的生物群系 sky_color / fog_color 按原版 CubicSampler 平均 */

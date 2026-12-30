@@ -81,6 +81,8 @@ export interface WorldMeta {
   frames?: FramesSave
   /** 别的人（v42）；没有就是只有自己 */
   people?: SavedPerson[]
+  /** 来做过客的人（v43）：不在的时候东西替他们留着 */
+  absent?: SavedPerson[]
   created: number
   lastPlayed: number
   /** generated：我们自己生成的；vanilla：导入的原版存档（没存的区块按它的种子生成） */

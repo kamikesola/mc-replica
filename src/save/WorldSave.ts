@@ -19,7 +19,7 @@ export interface Opened {
 }
 
 /** 存的时候跟着区块一起写的世界信息 */
-export type SavedState = { player: PlayerSave | null; dayTime: number; daylightCycle: boolean } & Partial<Pick<WorldMeta, 'dimension' | 'mode' | 'inventory' | 'difficulty' | 'weather' | 'rules' | 'travelers' | 'dragons' | 'frames' | 'people' | 'absent'>>
+export type SavedState = { player: PlayerSave | null; dayTime: number; daylightCycle: boolean } & Partial<Pick<WorldMeta, 'dimension' | 'mode' | 'inventory' | 'difficulty' | 'weather' | 'rules' | 'travelers' | 'dragons' | 'frames' | 'caravan' | 'people' | 'absent'>>
 
 /** 一个开着的维度里要存的东西 */
 export interface Part {

@@ -39,6 +39,10 @@ export class MobNoise extends BodyNoise {
   at(name: string | null, volume: number, pitch = 1): void {
     if (name) sound(`entity.${name}`, this.m.pos, volume, pitch, this.s.source)
   }
+  /** 刚叫过：先别再叫 */
+  quietly(): void {
+    this.quiet = -this.s.every
+  }
   /** 身上东西的声音（狼铠裂了） */
   item(id: string, volume = 1): void {
     sound(id, this.m.pos, volume, 1, this.s.source)

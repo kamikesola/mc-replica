@@ -115,7 +115,7 @@ const SPAN = 40
 export const OWN_SOUND = /^block\..+\.(step|hit|break|place|fall)$|^entity\.(player|generic)\.(swim|splash|small_fall|big_fall|eat|drink|burp)|^entity\.(horse|donkey|mule)\.(step|step_wood|gallop|jump|land)$|^entity\.boat\.paddle_|^entity\.(pig|strider)\.step|^entity\.camel\.(step|step_sand|dash|dash_ready|stand)$/
 
 /** 改了消息的样子就加 1 */
-const VERSION = 7
+const VERSION = 8
 
 /**
  * 两边一样不一样：方块的编号、mod、地形用的数据包，差一样，同一个种子生成的地就对不上。

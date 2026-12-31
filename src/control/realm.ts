@@ -1,7 +1,9 @@
 import { sound } from '../sound/bus'
 import { Dragons } from './dragons'
 import { Flight } from './flight'
+import { Arrivals } from './arrivals'
 import { Frames } from './frames'
+import { Leads } from './leads'
 import { lookAround } from './nearby'
 import { Blast } from './blast'
 import { helm } from './helm'
@@ -122,6 +124,9 @@ export class Realm {
   readonly blast: Blast
   readonly flight: Flight
   readonly frames: Frames
+  /** v51：拴绳、绳结；流浪商人来不来 */
+  readonly leads = new Leads(this)
+  readonly arrivals = new Arrivals(this)
   readonly bosses: Bosses
   readonly beacons = new Beacons(this)
   readonly world: LivingWorld
@@ -458,6 +463,8 @@ export class Realm {
     this.entities.tick()
     this.flight.tick() // v36：烟花推人是在人动完以后
     this.frames.tick()
+    this.leads.tick()
+    this.arrivals.tick()
     this.crossing.pearlsThroughGates()
     for (const p of this.people) p.vehicles.sit()
     this.bodies.touchBlocks()
@@ -539,6 +546,8 @@ export class Realm {
   mobGriefing = true
   /** v30：游戏规则 doMobSpawning：关了以后不自己刷怪（刷怪笼照刷） */
   doMobSpawning = true
+  /** v51：游戏规则 doTraderSpawning：流浪商人来不来 */
+  doTraderSpawning = true
 
   /** 游戏规则（v20，原版 /gamerule 的几条；randomTickSpeed 在 ScriptHost 里） */
   readonly rules: Record<string, { type: 'boolean' | 'number'; get(): boolean | number; set(v: boolean | number): void }> = {
@@ -551,6 +560,7 @@ export class Realm {
     mobGriefing: { type: 'boolean', get: () => this.mobGriefing, set: (v) => (this.mobGriefing = !!v) },
     // v30
     doMobSpawning: { type: 'boolean', get: () => this.doMobSpawning, set: (v) => (this.doMobSpawning = !!v) },
+    doTraderSpawning: { type: 'boolean', get: () => this.doTraderSpawning, set: (v) => (this.doTraderSpawning = !!v) }, // v51
     // v42：好几个人的时候，百分之几的人睡了就天亮
     playersSleepingPercentage: { type: 'number', get: () => this.sleepingPercentage, set: (v) => (this.sleepingPercentage = Math.max(0, Math.floor(Number(v)))) },
     // v28：站在传送门里多少 tick 才走
@@ -569,7 +579,7 @@ export class Realm {
   /** 存档用 */
   get weatherSave() {
     const w = this.terrain.weather
-    return { weather: w.state.toJSON(), rules: { weatherCycle: w.cycle, fireTick: this.terrain.fire.enabled, snowLayers: w.snowLayers, mobGriefing: this.mobGriefing, mobSpawning: this.doMobSpawning, ...(this.sleepingPercentage === 100 ? {} : { sleepers: this.sleepingPercentage }), portalDelay: { ...this.crossing.portalDelay } } }
+    return { weather: w.state.toJSON(), rules: { weatherCycle: w.cycle, fireTick: this.terrain.fire.enabled, snowLayers: w.snowLayers, mobGriefing: this.mobGriefing, mobSpawning: this.doMobSpawning, ...(this.sleepingPercentage === 100 ? {} : { sleepers: this.sleepingPercentage }), ...(this.doTraderSpawning ? {} : { traders: false }), portalDelay: { ...this.crossing.portalDelay } } }
   }
 
   /**

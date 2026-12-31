@@ -1,3 +1,4 @@
+import { MOB_NAMES } from '../entity/types'
 import { sound, tossPitch } from '../sound/bus'
 import { broke, event } from '../sound/blocks'
 import { BodyNoise, PLAYER_VOICE } from '../sound/body'
@@ -228,6 +229,8 @@ export class Person implements Me {
       swap: (to) => this.swapHeld(to),
       mount: (h) => this.vehicles.mount(h),
       open: (h) => this.vehicles.openHorse(h),
+      lead: (m) => this.realm.leads.use(this, m),
+      rope: (m, to) => this.realm.leads.rope(this, m, to),
       folk: (m) => this.village.use(m)
     })
     this.animals.mine = (m) => (this.realm.regard.blames(m) ?? this.realm.leader) === this
@@ -242,6 +245,9 @@ export class Person implements Me {
       village: this.village,
       get bosses() {
         return me.realm.bosses
+      },
+      get leads() {
+        return me.realm.leads
       },
       hostile: () => this.realm.hostileWorld(this),
       now: () => ({ difficulty: this.realm.difficulty, look: this.lookDirection, knockbackResistance: this.knockbackResistance, sleeping: !!this.bed.sleeping, sleepCounter: this.bed.sleepCounter, griefing: this.realm.mobGriefing })
@@ -373,6 +379,13 @@ export class Person implements Me {
     return this.input.sneak
   }
 
+  /** 准星对着的绳结（v51）；别的东西挡着就不算 */
+  private knotAt(): string | null {
+    const { aim } = this
+    if (!this.realm.leads.knots.size || aim.mobTarget || aim.personTarget || this.vehicles.target || aim.ballTarget || aim.dragonTarget || aim.frameTarget) return null
+    return this.realm.leads.pick(this.eyePosition, this.lookDirection, Math.min(this.mode === 'creative' ? 5 : 3, (aim.target?.distance ?? Infinity) + 0.2))
+  }
+
   /** 右键，用这只手：对着的生物（剪毛、挤奶）、车船、展示框、方块，都没反应就用手上的东西（吃、拉弓） */
   rightClick(): boolean {
     const swung = (ok: boolean) => {
@@ -381,6 +394,13 @@ export class Person implements Me {
     }
     if (this.aim.mobTarget && swung(this.animals.use(this.aim.mobTarget))) return true
     if (this.vehicles.target && this.vehicles.interact(this.vehicles.target)) return true
+    // v51：栅栏上的绳结，比栅栏先点到
+    const knot = this.knotAt()
+    if (knot) {
+      this.figure.swing()
+      this.realm.leads.useKnot(this, knot)
+      return true
+    }
     if (this.aim.frameTarget && swung(this.work.useFrame(this.aim.frameTarget))) return true
     // v10.4：先“用”准星对着的方块（开门、开箱子、放方块）；什么都没发生就开始吃
     if (this.aim.target && swung(this.work.placeBlock())) return true
@@ -855,6 +875,8 @@ export class Person implements Me {
     }
     if (aim.frameTarget) return this.realm.frames.hit(aim.frameTarget, { player: true, keep: this.mode === 'creative' }) // v36
     if (aim.dragonTarget) return this.attackDragon(aim.dragonTarget)
+    const knot = this.knotAt() // v51
+    if (knot) return this.realm.leads.cut(knot)
     // 创造模式点一下就挖掉；生存模式按住左键慢慢挖（在 tick 里）
     // v10.1：创造模式拿着剑挖不动（原版 SwordItem.canAttackBlock）
     if (aim.target && this.mode === 'creative' && canBreakInCreative(this.held?.item)) this.work.breakBlock()
@@ -997,9 +1019,10 @@ export class Person implements Me {
       },
       // v36：潜影贝的导弹：4 点，再飘 10 秒
       hurtByThrown: (t: ThrownItem) => {
-        if (t.kind !== 'shulker_bullet' || this.vitals.dead) return
+        if (!/^(shulker_bullet|llama_spit)$/.test(t.kind) || this.vitals.dead) return
         const by = (t.owner as { mob?: Mob } | null)?.mob ?? null
         const l = Math.hypot(t.velocity.x, t.velocity.z) || 1
+        if (t.kind === 'llama_spit') return void this.hurtByMob({ name: by ? MOB_NAMES[by.kind] : '' }, 'spit', 1, { x: this.player.pos.x - t.velocity.x / l, z: this.player.pos.z - t.velocity.z / l }, by, { at: t.pos, projectile: true })
         if (this.hurtByMob({ name: by instanceof Monster ? by.name : '' }, 'mob_projectile', 4, { x: this.player.pos.x - t.velocity.x / l, z: this.player.pos.z - t.velocity.z / l }, by, { at: t.pos, projectile: true })) this.vitals.addEffect('levitation', 0, 200)
       }
     } as ArrowTarget)

@@ -17,7 +17,8 @@ import { Arrow } from '../src/entity/arrow'
 import { createMob, loadMob } from '../src/entity/bestiary'
 import { Cat, catOn, Ocelot } from '../src/entity/cat'
 import { Goal, Goals, LOOK, MOVE } from '../src/entity/goals'
-import { Horse, inherit } from '../src/entity/horse'
+import { inherit } from '../src/entity/bronco'
+import { Horse } from '../src/entity/horse'
 import type { Ridden } from '../src/entity/ridden'
 import type { Mob, MobPlayer, MobWorld } from '../src/entity/mob'
 import { mobTarget, type Monster } from '../src/entity/monster'
@@ -386,7 +387,7 @@ test('马背上的格子：鞍、马铠放得对地方，马没有箱子，驴�
   d.tameTo(PLAYER_ID)
   d.use({ ...({} as MobWorld), sparkle: () => {} }, { item: 'minecraft:chest', sneaking: false, by: PLAYER_ID })
   const k = new HorseMenu(d, inv)
-  assert.deepEqual([k.size, k.wears], [17, false])
+  assert.deepEqual([k.size, k.wears], [17, null])
   inv[3] = st('apple', { count: 40 })
   k.quickMove(k.menuIndexOfInventory(3))
   assert.deepEqual([d.items[0]?.count, inv[3]], [40, null])

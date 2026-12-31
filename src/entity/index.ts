@@ -26,6 +26,7 @@ import { Critter } from './critter'
 import { COATS, Horse } from './horse'
 import { isMount, type Steed } from './mount'
 import { Wolf, wolfOf } from './wolf'
+import { Llama, LLAMA_COATS } from './llama'
 import { Fleet, type RideSave, type RideWorld } from './fleet'
 import { Trident, type TridentSave } from './trident'
 import { rayBox } from './clip'
@@ -176,6 +177,7 @@ export class EntityManager {
       if (s.type === 'sheep') m.color = randomSheepColor()
       // v39：一群马一个毛色；马驴两成是小的；狼看群系，没有小的
       if (m instanceof Horse) m.outfit(undefined, (coat ??= Math.floor(Math.random() * COATS.length)))
+      if (m instanceof Llama) m.outfit(undefined, (coat ??= Math.floor(Math.random() * LLAMA_COATS.length))) // v51
       if (m instanceof Wolf) m.variant = wolfOf(s.biome)
       if (m instanceof Strider) {
         // v49：有的背着僵尸猪灵，有的背着小的
@@ -288,6 +290,8 @@ export class EntityManager {
       }
     }
     for (const st of m.belongings) this.spawnAt(m.pos, st)
+    // v51：牵着的还牵着，变成怪物了也是
+    ;[o.tie, o.tag, o.tieFor] = [m.tie, m.tag, m.tieFor]
     if (this.ticking) {
       // v40：正在一只一只过（咬死的村民、治好的僵尸村民）：名单不能换，新的接在后面，旧的过完这一 tick 就没了
       this.mobs.push(o)
@@ -713,6 +717,9 @@ function fallbackDrops(m: Mob): ItemStack[] {
   if (m.kind === 'hoglin') out.push({ item: meat('minecraft:porkchop', 'minecraft:cooked_porkchop'), count: n(2, 4) }, { item: 'minecraft:leather', count: n(0, 1) })
   if (m.kind === 'zoglin') out.push({ item: 'minecraft:rotten_flesh', count: n(1, 3) })
   if (m.kind === 'iron_golem') out.push({ item: 'minecraft:poppy', count: Math.floor(Math.random() * 3) }, { item: 'minecraft:iron_ingot', count: 3 + Math.floor(Math.random() * 3) }) // v40
+  // v51
+  if (/llama$/.test(m.kind)) out.push({ item: 'minecraft:leather', count: n(0, 2) })
+  if (m.kind === 'snow_golem') out.push({ item: 'minecraft:snowball', count: n(0, 15) })
   // v36：一半的机会一个壳，抢夺每级多 6.25%
   if (m.kind === 'shulker' && Math.random() < 0.5 + looting * 0.0625) out.push({ item: 'minecraft:shulker_shell', count: 1 })
   return out.filter((s) => s.count > 0)

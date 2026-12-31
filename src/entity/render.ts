@@ -1162,7 +1162,7 @@ export class ThrownRenderer {
       const tex = pixelTexture(canvas)
       t = tex
       this.textures.set(item, tex)
-      this.terrain.pack?.image(item === 'dragon_fireball' ? 'entity/enderdragon/dragon_fireball' : `item/${item.replace('minecraft:', '')}`).then((img) => {
+      if (item !== 'llama_spit') this.terrain.pack?.image(item === 'dragon_fireball' ? 'entity/enderdragon/dragon_fireball' : `item/${item.replace('minecraft:', '')}`).then((img) => {
         if (!img) return
         const g = canvas.getContext('2d')!
         g.clearRect(0, 0, 16, 16)
@@ -1187,7 +1187,7 @@ export class ThrownRenderer {
       if (!sp) {
         sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.texture(o), transparent: true, alphaTest: 0.1 }))
         // 原版 ThrownItemRenderer：小火球 0.75 倍、大火球 3 倍，再乘上物品放在地上的 0.5 倍（v30：小火球以前漏乘了）
-        sp.scale.setScalar(o.kind === 'dragon_fireball' ? 2 : o.kind === 'fireball' ? 1.5 : o.kind === 'small_fireball' ? 0.375 : 0.5)
+        sp.scale.setScalar(o.kind === 'dragon_fireball' ? 2 : o.kind === 'fireball' ? 1.5 : o.kind === 'small_fireball' ? 0.375 : o.kind === 'llama_spit' ? 0.6 : 0.5)
         this.sprites.set(o, sp)
         this.group.add(sp)
       }
@@ -1203,7 +1203,7 @@ export class ThrownRenderer {
 function paintThrown(item: string): HTMLCanvasElement {
   const c = Object.assign(document.createElement('canvas'), { width: 16, height: 16 })
   const g = c.getContext('2d')!
-  const [fill, edge, rx, ry] = item === 'minecraft:egg' ? ['#e6d5a0', '#b59a63', 4.5, 6] : item === 'minecraft:snowball' ? ['#ffffff', '#b9cfe0', 5.5, 5.5] : item === 'minecraft:fire_charge' ? ['#f7a13a', '#8c2f12', 5, 5] : item === 'dragon_fireball' ? ['#b13fd0', '#4a1266', 6, 6] : item === 'minecraft:ender_pearl' ? ['#2f8a7c', '#0c3a35', 5.5, 5.5] : ['#c8e05a', '#8fa8a8', 5, 5]
+  const [fill, edge, rx, ry] = item === 'minecraft:egg' ? ['#e6d5a0', '#b59a63', 4.5, 6] : item === 'minecraft:snowball' ? ['#ffffff', '#b9cfe0', 5.5, 5.5] : item === 'minecraft:fire_charge' ? ['#f7a13a', '#8c2f12', 5, 5] : item === 'dragon_fireball' ? ['#b13fd0', '#4a1266', 6, 6] : item === 'llama_spit' ? ['#f4f8f2', '#bccdc4', 4, 3.5] : item === 'minecraft:ender_pearl' ? ['#2f8a7c', '#0c3a35', 5.5, 5.5] : ['#c8e05a', '#8fa8a8', 5, 5]
   const cy = item === 'minecraft:experience_bottle' ? 9.5 : 7.5
   for (let y = 0; y < 16; y++)
     for (let x = 0; x < 16; x++) {

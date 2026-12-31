@@ -1,7 +1,9 @@
 import { BrainMob } from '../entity/brainMob'
 import { Critter, type Hand } from '../entity/critter'
 import { Camel } from '../entity/camel'
-import { Horse } from '../entity/horse'
+import { Bronco } from '../entity/bronco'
+import { knotOf } from '../entity/leash'
+import { Llama, LLAMA_COATS } from '../entity/llama'
 import { Ridden } from '../entity/ridden'
 import { isMount, SADDLE, type Steed } from '../entity/mount'
 import type { Mob, MobWorld } from '../entity/mob'
@@ -12,6 +14,8 @@ import { Slime } from '../entity/slime'
 import { Tamable } from '../entity/tamable'
 import { Wolf } from '../entity/wolf'
 import { PROFESSIONS } from '../village/professions'
+import { isSeller } from '../village/shop'
+import { SnowGolem } from '../village/snowman'
 import { Villager } from '../village/villager'
 import { ZombieVillager } from '../village/zombieVillager'
 import { tradeInfo } from './village'
@@ -34,6 +38,9 @@ export interface AnimalsHost {
   /** 坐上去、打开它背的东西 */
   mount(h: Steed): void
   open(h: Ridden): void
+  /** v51：拴绳（control/leads.ts） */
+  lead?(m: Mob): boolean
+  rope?(m: Mob, to: true | [number, number, number] | null): boolean
   /** v40：村民、铁傀儡、僵尸村民（control/village.ts） */
   folk?(m: Mob): boolean
 }
@@ -76,6 +83,7 @@ export class Animals {
   /** 用现在这只手右键它。做了什么返回 true */
   use(m: Mob): boolean {
     if (m.dead) return false
+    if (this.h.lead?.(m)) return true // v51
     if (m instanceof Critter || isMount(m)) return this.critter(m)
     if (this.h.folk?.(m)) return true
     const { me } = this
@@ -108,6 +116,13 @@ export class Animals {
 
   private critter(m: Critter | Steed): boolean {
     const { me } = this
+    // v51：流浪商人做买卖；剪刀剪掉雪傀儡的南瓜
+    if (this.h.folk?.(m)) return true
+    if (m instanceof SnowGolem && me.held?.item === 'minecraft:shears') {
+      if (!m.shear(this.h.world())) return false
+      me.spend(1)
+      return true
+    }
     const hand: Hand = { item: me.held?.item ?? null, sneaking: this.h.sneaking(), by: this.id, last: me.mode === 'survival' && me.held?.count === 1 }
     const got = m.use(this.h.world(), hand)
     if (!got) return false
@@ -194,17 +209,17 @@ export class Animals {
         return m instanceof Camel ? m.sits : m instanceof Tamable && m.ordered
       },
       get variant() {
-        return m instanceof Tamable ? m.variant : null
+        return m instanceof Tamable ? m.variant : m instanceof Llama ? LLAMA_COATS[m.coat] : null
       },
       get stats() {
-        return m instanceof Horse ? { ...m.stats } : null
+        return m instanceof Bronco ? { ...m.stats } : null
       },
       // v49
       get saddled() {
         return isMount(m) && !!m.saddle
       },
       setSaddled: (on = true) => {
-        if (!alive() || !isMount(m) || m.isBaby || (m instanceof Ridden && !m.tamed)) return false
+        if (!alive() || !isMount(m) || (m instanceof Ridden ? !m.canSaddle : m.isBaby)) return false
         m.saddle = on ? (m.saddle ?? { item: SADDLE, count: 1 }) : null
         return true
       },
@@ -216,13 +231,18 @@ export class Animals {
         return m instanceof Villager || m instanceof ZombieVillager ? m.level : null
       },
       get trades() {
-        return m instanceof Villager ? m.offers().map(tradeInfo) : null
+        return isSeller(m) ? m.offers().map(tradeInfo) : null
       },
       setProfession: (job: string) => alive() && m instanceof Villager && PROFESSIONS.has(job) && (m.hire(job, world()), true),
       reputation: () => (m instanceof Villager ? m.gossip.reputation(this.id) : null),
+      // v51
+      get leashedTo() {
+        return m.tie ? (knotOf(m.tie) ?? (m.tie[0] === 'p' ? m.tie.slice(2) : 'mob')) : null
+      },
+      setLeash: (to: true | [number, number, number] | null) => alive() && (this.h.rope?.(m, to) ?? false),
       setTame: () => {
-        if (!alive() || !(m instanceof Horse || m instanceof Tamable)) return false
-        if (m instanceof Horse ? m.tamed : m.tame) return true
+        if (!alive() || !(m instanceof Bronco || m instanceof Tamable)) return false
+        if (m instanceof Bronco ? m.tamed : m.tame) return true
         m.world = world()
         m.tameTo(this.id)
         return true
@@ -234,7 +254,7 @@ export class Animals {
         m.order(!!on)
         return true
       },
-      setStats: (s: { speed?: number; jump?: number; health?: number }) => alive() && m instanceof Horse && m.retrain(s),
+      setStats: (s: { speed?: number; jump?: number; health?: number }) => alive() && m instanceof Bronco && m.retrain(s),
       provoke: () => {
         if (!alive() || !survival()) return false
         if (m instanceof Wolf) {

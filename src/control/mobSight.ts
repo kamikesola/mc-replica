@@ -9,11 +9,13 @@ import { itemInfo, stacksFromScript } from '../mod/script'
 import type { LivingWorld } from '../player/living'
 import type { Difficulty } from '../player/vitals'
 import { timeOfDay } from '../sky/formulas'
-import { BlockType } from '../terrain/blocks'
+import { BlockType, parseState } from '../terrain/blocks'
+import { survives } from '../terrain/plants'
 import type { Animals } from './animals'
 import type { Me } from './me'
 import { AABB, type Vec3 } from './physics'
 import type { Bosses } from './bosses'
+import type { Leads } from './leads'
 import type { Village } from './village'
 
 export interface SightHost {
@@ -21,11 +23,13 @@ export interface SightHost {
   animals: Animals
   village: Village
   bosses: Bosses
+  leads: Leads
   hostile(): HostileWorld
   /** 这一刻的玩家 */
   now(): { difficulty: Difficulty; look: Vec3; knockbackResistance: number; sleeping: boolean; sleepCounter: number; griefing: boolean }
 }
 /** 羊吃草：草方块变成泥土 */
+const SNOW = parseState('minecraft:snow')!
 const GRASS = { tall: BlockType.short_grass, dirt: BlockType.dirt }
 
 /**
@@ -100,6 +104,11 @@ export class MobSight {
       village: h.village, // v40
       boom: h.bosses.boom, // v41
       grave: h.bosses.grave,
+      // v51：拴绳的另一头；雪傀儡走过铺一层雪
+      holder: h.leads.holder,
+      settle: (x, y, z) => {
+        if (terrain.getBlock(x, y, z) === BlockType.air && survives(terrain.placeWorld, x, y, z, SNOW)) terrain.updateBlock(x, y, z, SNOW)
+      },
       setBlock: (x, y, z, s) => terrain.updateBlock(x, y, z, s),
       grass: GRASS,
       drop: (item, x, y, z) => drops.push(new ItemEntity({ item, count: 1 }, { x, y, z }, { x: (Math.random() - Math.random()) * 0.1, y: 0.2, z: (Math.random() - Math.random()) * 0.1 }, 10)),

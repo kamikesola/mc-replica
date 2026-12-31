@@ -2,6 +2,26 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v51 · 牵着走
+
+文章：[docs/articles/v51-牵着走.md](docs/articles/v51-牵着走.md) · 日志：[docs/notes/v51-notes.md](docs/notes/v51-notes.md)
+
+**新增**
+
+- 拴绳：牵着动物走，拴在栅栏上；拉远了绷紧，太远了断
+- 羊驼：背箱子（力气几点就是几列）、铺地毯、吐口水；牵起一只，边上的自己排队跟上
+- 流浪商人：隔一阵来一趟，牵着两只羊驼，卖 6 样东西，待 40 分钟；游戏规则 `doTraderSpawning` 能关掉
+- 雪傀儡：两块雪加一个雕过的南瓜；朝怪物扔雪球，走到哪雪铺到哪，热的地方和水里会化，剪刀能把南瓜剪下来
+- 发射器能给动物装鞍、箱子、地毯、马铠、狼甲，能剪雪傀儡
+- 剪刀、十六种颜色的地毯、装着鱼的桶有图标了；没有资源包的时候雕过的南瓜、南瓜灯不再是灰石头的样子
+- mod：`leash` 事件；生物的 `leashedTo`、`setLeash()`；`mc.world.callTrader()`；`trades`、`tradeOpen`、`trade`、`variant` 认得新来的
+
+**改动**
+
+- 马和羊驼一样的地方搬到 `entity/bronco.ts`；做买卖的界面村民、流浪商人共用
+- 狼见了羊驼会躲，羊驼力气越大越怕
+- 消息的样子变了，两边都要用 v51
+
 ## v50 · 两个人的骆驼
 
 文章：[docs/articles/v50-两个人的骆驼.md](docs/articles/v50-两个人的骆驼.md) · 日志：[docs/notes/v50-notes.md](docs/notes/v50-notes.md)

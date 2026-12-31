@@ -1,3 +1,4 @@
+import { LEAD } from '../entity/leash'
 import { sound, soundAt, within, wobble } from '../sound/bus'
 import { broke, chipped, event, placed } from '../sound/blocks'
 import { ladled } from '../sound/things'
@@ -185,6 +186,7 @@ export class Work {
     if (!this.me.sneaking) {
       const s = this.me.terrain.getBlock(t.x, t.y, t.z)
       // v9.1：拉杆、按钮、中继器
+      if (this.me.realm.leads.useFence(this.me, t.x, t.y, t.z)) return true // v51
       if (this.me.village.useBell(t.x, t.y, t.z, t, this.me.eyePosition.y + this.me.lookDirection.y * t.distance)) return true // v40
       if (this.me.realm.beacons.use(t.x, t.y, t.z, this.me.inventory, this.me.desk.watched ? this.me.desk.openBeacon : null)) return true // v41
       // v13：床 → 睡觉（或者在下界、末地爆炸）
@@ -236,6 +238,8 @@ export class Work {
       if (this.me.mode === 'survival') this.me.inventory.take(this.me.slot, 1)
       return true
     }
+    // v51：蹲着也能拿拴绳点栅栏（原版 LeadItem.useOn）
+    if (this.me.held?.item === LEAD && this.me.realm.leads.useFence(this.me, t.x, t.y, t.z)) return true
     // v26：水瓶浇在泥土上（底面不行，原版 PotionItem.useOn）
     if (this.wetMud(t)) return true
     // v22：刷怪蛋：放在点到的那一面外面

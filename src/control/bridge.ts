@@ -153,6 +153,7 @@ export class Bridge {
         if (opts?.carrying !== undefined && m instanceof Enderman) m.carried = opts.carrying
         return true
       },
+      callTrader: () => this.realm.arrivals.now(), // v51
       rules: this.realm.rules
     }
   }

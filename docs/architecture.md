@@ -471,6 +471,31 @@ entity/camelModel.ts   v50 骆驼的模型和贴图
 - v50：起跳、冲刺的力气放在 `MoveInput.kick` 里，由 `movement.ts` 在“很小的速度抹成零”之后加上，和原版的先后一样
 - v50：两个人一起骑，客人牵着的时候自己先走一步，背上别的人要跟着先走的那只画（`net/drive.ts`）；`net/looks.ts` 的 `hump` 是只告诉骑着它的人的
 
+### 拴绳、羊驼、流浪商人、雪傀儡（v51）
+
+```text
+entity/leash.ts        牵着：一只生物的 tie 是一个名字（p:谁 / k:哪根栅栏 / m:哪只生物），tug 每一刻算绳子拽不拽、断不断
+control/leads.ts       Leads：右键牵、松、拴到栅栏上，绳结，名字指的那一头在哪（holder）
+entity/bronco.ts       Bronco：马和羊驼一样的地方：驯服、脾气、本事、背箱子、吃东西、宝宝像谁
+entity/llama.ts        Llama、TraderLlama：排队、吐口水、力气几点背几格；llamaModel.ts 画它
+entity/ropeRender.ts   绳子和绳结
+entity/harness.ts      发射器给动物装鞍、箱子、地毯、马铠、狼甲
+village/trader.ts      Trader：喝药水、躲僵尸、往人那边走、到时候走人
+village/caravan.ts     Caravans：什么时候来，只抽签、算时间，不碰世界；control/arrivals.ts 替它看地、放生物
+village/snowman.ts     SnowGolem：扔雪球、铺雪、怕热怕水
+village/outsiders.ts   流浪商人和雪傀儡的样子
+```
+
+- 生物不存“牵着我的那个对象”，只存名字，每一刻去问 `MobWorld.holder`。存档、发给客人的都是同一个字符串，对方不在就等，等 100 刻还不在就断
+- 绳结不存档。拴着的生物读回来，发现那一格还是栅栏，绳结就自己长回来
+- 跟着走是改 `path`，闲逛也改 `path`。`Mob.heel` 记着自己找的是哪一条，被换掉了就重新找
+- 有人骑着、听他的，绳子不拽，只管断不断
+- `Seller`（`village/shop.ts`）：能做买卖的。村民和流浪商人都是，`level` 是 `null` 就是不分级。`tradeMenu.ts`、`desk.ts` 只认它
+- 一层一层：`Ridden`（能骑的那一半马）→ `Bronco`（会驯服的）→ `Horse`、`Llama`。骆驼直接接在 `Ridden` 上
+- 隔着一段扔东西的目标是 `llama.ts` 里的 `Spit`，羊驼和雪傀儡都用，扔什么是传进去的
+- `ThrownItem` 里口水先走再变慢，别的先变慢再走，和原版一样
+- 羊驼的背包一点力气一列、一列三格，界面按 `Page.wears === 'carpet'` 换排法
+
 ### 马、狼、猫（v39）
 
 ```text

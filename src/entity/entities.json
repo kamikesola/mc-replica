@@ -165,7 +165,24 @@
    "rule": {
     "kind": "tag",
     "tag": "animals_spawnable_on"
-   }
+   },
+   "attributes": {
+    "max_health": 53.0,
+    "movement_speed": 0.17499999701976776,
+    "step_height": 1.0,
+    "safe_fall_distance": 6.0,
+    "jump_strength": 0.5,
+    "gravity": 0.08,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 53.0,
+   "food": [
+    "minecraft:wheat",
+    "minecraft:hay_block"
+   ]
   },
   "mooshroom": {
    "width": 0.9,
@@ -458,6 +475,34 @@
    "health": 32.0,
    "food": [
     "minecraft:cactus"
+   ]
+  },
+  "trader_llama": {
+   "width": 0.9,
+   "height": 1.87,
+   "eyeHeight": 1.7765,
+   "placement": "no_restrictions",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "tag",
+    "tag": "animals_spawnable_on"
+   },
+   "attributes": {
+    "max_health": 53.0,
+    "movement_speed": 0.17499999701976776,
+    "step_height": 1.0,
+    "safe_fall_distance": 6.0,
+    "jump_strength": 0.5,
+    "gravity": 0.08,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 53.0,
+   "food": [
+    "minecraft:wheat",
+    "minecraft:hay_block"
    ]
   },
   "zombie": {
@@ -992,6 +1037,52 @@
     "knockback_resistance": 1.0
    },
    "health": 100.0
+  },
+  "wandering_trader": {
+   "width": 0.6,
+   "height": 1.95,
+   "eyeHeight": 1.62,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "any"
+   },
+   "attributes": {
+    "max_health": 20.0,
+    "movement_speed": 0.7,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 20.0
+  },
+  "snow_golem": {
+   "width": 0.7,
+   "height": 1.9,
+   "eyeHeight": 1.7,
+   "placement": "on_ground",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "any"
+   },
+   "attributes": {
+    "max_health": 4.0,
+    "movement_speed": 0.20000000298023224,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08,
+    "armor": 0.0,
+    "follow_range": 16.0,
+    "attack_knockback": 0.0,
+    "knockback_resistance": 0.0
+   },
+   "health": 4.0
   }
  },
  "arrow": {

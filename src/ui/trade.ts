@@ -26,7 +26,10 @@ export function renderTrades(m: NonNullable<Page['trade']>, fill: Fill): void {
   })
   const out = !!active && soldOut(active)
   $('tradeArrow').classList.toggle('no', out)
-  $('tradeHint').textContent = out ? '这一条卖完了，等他在工作的地方补货' : level >= 5 ? '已经是大师了' : ''
+  $('tradeHint').textContent = out ? (level === null ? '这一条卖完了，他不补货' : '这一条卖完了，等他在工作的地方补货') : level !== null && level >= 5 ? '已经是大师了' : ''
+  // v51：流浪商人不分级，没有经验条
+  $('tradeXp').parentElement!.classList.toggle('hidden', level === null)
+  if (level === null) return
   const [lo, hi] = [levelFloor(level), levelCeil(level)]
   const at = (x: number) => (hi > lo ? Math.min(Math.max((x - lo) / (hi - lo), 0), 1) * 100 : 100)
   $('tradeXp').style.width = `${at(xp)}%`

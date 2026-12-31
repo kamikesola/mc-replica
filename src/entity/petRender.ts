@@ -13,6 +13,10 @@ import { CAT_COLLAR, catTexture, crackLayer, horseLayer, horseModel, WOLF_ARMOR_
 import { Tamable } from './tamable'
 import { cracks, Wolf } from './wolf'
 import { folkKey, folkLayers } from '../village/render'
+import { outsiderKey, outsiderLayers, poseOutsider } from '../village/outsiders'
+import { SnowGolem } from '../village/snowman'
+import { Trader } from '../village/trader'
+import { isLlama, llamaKey, llamaLayers, llamaSkin, poseLlama } from './llamaModel'
 
 /**
  * 马、狼、猫怎么画（v39）：花色、身上套的几层（花纹、马铠、项圈、狼铠），走路、坐下、抬腿、吃草的姿势（原版各 Model.setupAnim）。
@@ -32,18 +36,21 @@ export const petKey = (m: Mob): string =>
         ? `${m.variant},${m.tame},${m.collar}`
         : isLured(m)
           ? `${!!m.saddle},${m instanceof Strider && m.cold}`
-          : folkKey(m)
+          : isLlama(m)
+            ? llamaKey(m)
+            : outsiderKey(m) || folkKey(m)
 
 /** 身子用哪张贴图；null 是这种生物没有花色 */
 export function petSkin(m: Mob): ModelDef | null {
   if (m instanceof Horse) return m.kind === 'horse' ? horseModel(`entity/horse/horse_${COATS[m.coat]}`) : null
   if (m instanceof Strider) return m.cold ? STRIDER_COLD : STRIDER
+  if (isLlama(m)) return llamaSkin(m)
   if (m instanceof Wolf) return wolfTexture(m.variant, m.tame ? '_tame' : m.angry ? '_angry' : '')
   return m instanceof Cat ? catTexture(m.variant) : null
 }
 /** 套在外面的几层；color：乘上什么颜色（项圈） */
 export function petLayers(m: Mob): { def: ModelDef; color?: readonly number[] }[] {
-  const out: { def: ModelDef; color?: readonly number[] }[] = folkLayers(m)
+  const out: { def: ModelDef; color?: readonly number[] }[] = isLlama(m) ? llamaLayers(m) : [...folkLayers(m), ...outsiderLayers(m)]
   if (isLured(m)) {
     if (m.saddle) out.push({ def: m instanceof Strider ? STRIDER_SADDLE : pigSaddle(MODELS.pig) })
   } else if (m instanceof Horse) {
@@ -78,6 +85,8 @@ export function posePet(m: Critter, parts: Parts, root: THREE.Object3D | null, s
   if (m instanceof Horse) poseHorse(m, parts, s)
   else if (m instanceof Strider) poseStrider(m, parts, s)
   else if (m instanceof Camel) poseCamel(m, parts, s)
+  else if (isLlama(m)) poseLlama(m, parts, s)
+  else if (m instanceof Trader || m instanceof SnowGolem) poseOutsider(m, parts, s)
   else if (m instanceof Wolf) poseWolf(m, parts, s)
   else if (m instanceof Cat || m instanceof Ocelot) poseCat(m, parts, root, s)
 }

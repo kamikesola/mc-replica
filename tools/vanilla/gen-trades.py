@@ -26,8 +26,6 @@ mc = lambda s: 'minecraft:' + s
 stack = lambda s: (mc(s.split()[1]), int(s.split()[0]))
 for line in text.split('\n'):
     who, level, kind, *rest = line.split('|')
-    if who == 'wandering_trader':
-        continue
     f = dict(p.split('=', 1) for p in rest)
     n = lambda k: num(f[k])
     if kind == 'b':

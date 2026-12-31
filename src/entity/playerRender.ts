@@ -258,7 +258,7 @@ const HANDHELD = /_(sword|pickaxe|axe|shovel|hoe)$|:(stick|blaze_rod|bone|bamboo
 const FLAT = /(lantern|torch|chain|_bars|pane|hopper|brewing_stand|cauldron|lever|redstone_wire|repeater|comparator|cake|_door|sign|petals|lily_pad|candle|campfire|bell|_egg|frogspawn)$/
 function heldBlock(item: string): number {
   const b = blockOfItem(item)
-  if (!b || FLAT.test(item) || !['cube', 'slab', 'boxes'].includes(BLOCKS[b]?.shape) || itemArt(item.replace('minecraft:', ''))) return 0
+  if (!b || FLAT.test(item) || !['cube', 'slab', 'boxes'].includes(BLOCKS[b]?.shape) || (!item.endsWith('_carpet') && itemArt(item.replace('minecraft:', '')))) return 0
   return b // 方块编号就是它默认状态的编号
 }
 

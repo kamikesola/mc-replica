@@ -53,6 +53,8 @@ export interface DispenseWorld {
   shear(x: number, y: number, z: number): boolean
   /** 给站在那一格的人穿上（那个位置空着才行） */
   equip(x: number, y: number, z: number, st: ItemStack): boolean
+  /** v51：这一格里的动物能装上它就装上：鞍、箱子、马铠、狼铠、地毯 */
+  harness?(x: number, y: number, z: number, st: ItemStack): boolean
   /** 刷怪蛋；不认识的返回 false */
   spawnEgg(item: string, x: number, y: number, z: number): boolean
   /** 放一辆矿车（v25）、一条船（v38，yaw 是朝向） */
@@ -245,6 +247,11 @@ export function dispense(w: DispenseWorld, be: BlockEntity, x: number, y: number
     return one
   }
   if (name === 'shears') return w.shear(fx, fy, fz) ? wear() : null
+  // v51：给前面的动物装鞍、背箱子、铺地毯、穿马铠和狼铠
+  if (w.harness?.(fx, fy, fz, one)) {
+    use()
+    return one
+  }
   if (armorSlotOf(st.item) >= 0 || forOffhand(st.item)) {
     if (!w.equip(fx, fy, fz, one)) return spitOut()
     use()

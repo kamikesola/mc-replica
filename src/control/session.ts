@@ -26,6 +26,7 @@ export async function openInto(realm: Realm, opened: { world: WorldSave } & Open
   crossing.travelers = meta.travelers ?? []
   realm.dragons.load(meta.dragons) // v35
   realm.frames.load(meta.frames) // v36
+  realm.worlds.caravans.load(meta.caravan) // v51
   terrain.dayTime = meta.dayTime
   terrain.daylightCycle = meta.daylightCycle
   // v10：游戏模式、背包
@@ -41,6 +42,7 @@ export async function openInto(realm: Realm, opened: { world: WorldSave } & Open
     realm.mobGriefing = meta.rules.mobGriefing ?? true // v27
     realm.doMobSpawning = meta.rules.mobSpawning ?? true // v30
     realm.sleepingPercentage = meta.rules.sleepers ?? 100 // v42
+    realm.doTraderSpawning = meta.rules.traders ?? true // v51
     if (meta.rules.portalDelay) crossing.portalDelay = { ...meta.rules.portalDelay } // v28
   }
   recallPeople(realm, meta.people) // v42

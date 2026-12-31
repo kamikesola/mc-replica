@@ -28,6 +28,18 @@ const WORDS: [RegExp, string][] = [
   [/zombie_villager\.converted/, '村民治好了'],
   [/zombie\.infect/, '僵尸咬了村民'],
   [/villager\.work_/, '村民在干活'],
+  // v51
+  [/leash_knot\.place/, '拴绳系上了'],
+  [/leash_knot\.break/, '拴绳松开了'],
+  [/llama\.spit/, '羊驼吐口水'],
+  [/llama\.swag/, '羊驼披上地毯'],
+  [/llama\.chest/, '背上箱子'],
+  [/snow_golem\.shoot/, '雪傀儡扔雪球'],
+  [/snow_golem\.shear/, '剪下南瓜'],
+  [/wandering_trader\.drink_milk/, '流浪商人喝奶'],
+  [/wandering_trader\.drink_potion/, '流浪商人喝药水'],
+  [/wandering_trader\.disappeared/, '流浪商人不见了'],
+  [/wandering_trader\.reappeared/, '流浪商人现身了'],
   // v39
   [/horse\.gallop/, '马蹄声'],
   [/\.saddle/, '装上鞍'],

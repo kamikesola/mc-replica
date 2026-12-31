@@ -106,6 +106,12 @@ export const VOICES: Record<string, Voice> = {
   },
   // v50：骆驼：又低又长，喉咙里咕噜咕噜的，尾巴往下掉
   camel: call({ f: 96, dur: 1.45, mouth: [[[[0, 330], [0.35, 620], [1, 380]], 120, 1], [[[0, 820], [0.4, 1180], [1, 760]], 200, 0.7], [2300, 380, 0.25]], shake: [17, 0.09, 0.35], breath: 0.24, rough: 0.6, rise: 1.12 }),
+  // v51：羊驼：闭着嘴、鼻子里拖长的一声哼，中间抖一下；流浪商人：比村民低，慢一点；雪傀儡：不出声，只有雪挤在一起
+  llama: call({ f: 215, dur: 1.1, mouth: [[[[0, 380], [0.4, 560], [1, 400]], 110, 1], [[[0, 1250], [0.5, 1500], [1, 1150]], 190, 0.6], [2600, 360, 0.2]], shake: [5.5, 0.07, 0.4], breath: 0.16, rough: 0.2, rise: 1.16 }),
+  wandering_trader: (t, h) => VOICES.villager(t, { ...h, up: h.up * 0.86, long: h.long * 1.15 }),
+  snow_golem: (t, h) => {
+    for (let i = 0; i < (h.long > 0.7 ? 3 : 1); i++) t.hiss({ t: i * 0.09, dur: 0.12, lo: 500 * h.up, hi: 3600 * h.up, shape: [[0, 0], [0.3, 1], [1, 0]], gain: 0.8 })
+  },
   // v49：炽足兽：细细的、发颤的哼
   strider: call({ f: 410, dur: 0.95, mouth: [[[[0, 520], [0.4, 860], [1, 560]], 140, 1], [[[0, 1500], [1, 1180]], 240, 0.6], [2900, 380, 0.25]], shake: [7, 0.06, 0.45], breath: 0.2, rough: 0.25, rise: 1.22 }),
   donkey: (t, h) => bray(t, h, 420, 170),
@@ -154,7 +160,7 @@ export const LIKE: [RegExp, string][] = [
   [/wither|warden|ravager/, 'ender_dragon'],
   [/husk|drowned|zombie_villager|illager|vindicator|evoker|pillager/, 'zombie'],
   [/stray|bogged|skeleton/, 'skeleton'],
-  [/llama|goat|mooshroom/, 'cow'],
+  [/goat|mooshroom/, 'cow'],
   [/horse/, 'horse'],
   [/parrot|allay|bat|bee|vex/, 'chicken'],
   [/fox/, 'wolf'],

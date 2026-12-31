@@ -139,7 +139,7 @@ for name in sorted(creatures):
         OUT[name]['immune'] = ['minecraft:' + BLOCK_FIELD[f] for f in t['immune']]
 
 # v39：不在区块生成里放的几种动物
-ANIMALS = ('pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'wolf', 'cat', 'ocelot', 'strider', 'camel')
+ANIMALS = ('pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'wolf', 'cat', 'ocelot', 'strider', 'camel', 'llama', 'trader_llama')
 # v49：炽足兽在岩浆里放，规矩是它自己的
 OUT['strider'].update({'placement': 'in_lava', 'rule': {'kind': 'strider'}, 'fireImmune': True})
 PLACEMENT.setdefault('camel', [None, 'a', PLACEMENT['pig'][2], None])  # v50：只跟着沙漠村庄放
@@ -153,7 +153,7 @@ for name in ANIMALS:
 # v11.1：怪物。生成规则都是 Monster.checkMonsterSpawnRules（够暗、不是和平、脚下能站），不看方块标签；只有史莱姆自己一套（v27）
 MONSTERS = ('zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish', 'shulker', 'zombie_villager', 'wither')
 # v40：村里的（铁傀儡能打，要读攻击力）。村民没登记过，原版对没登记的一律说行
-FOLK = ('villager', 'iron_golem')
+FOLK = ('villager', 'iron_golem', 'wandering_trader', 'snow_golem')
 for n in FOLK: PLACEMENT.setdefault(n, [None, 'a', PLACEMENT['zombie'][2], None])
 # 蛮兵没登记过（只跟着堡垒遗迹放）：原版对没登记的一律说行
 PLACEMENT.setdefault('shulker', [None, 'a', PLACEMENT['zombie'][2], None])  # v36：只跟着末地城放
@@ -211,7 +211,7 @@ for name in ANIMALS + MONSTERS + FOLK:
     cmd(f'summon {name} 0 -60 0 {{Tags:["a"],NoAI:1b{",Size:0" if name in ("slime", "magma_cube") else ""}}}', 'Summoned')
     # 召唤出来没走过 tick 的生物，NBT 里的 attributes 是空的，所以一个个问
     OUT[name]['attributes'] = {}
-    extra = ('attack_damage', 'armor', 'follow_range', 'attack_knockback', 'knockback_resistance') if name in MONSTERS or name in FOLK or name in ('wolf', 'cat', 'ocelot') else ()
+    extra = ('attack_damage', 'armor', 'follow_range', 'attack_knockback', 'knockback_resistance') if name in MONSTERS or name in FOLK or name in ('wolf', 'cat', 'ocelot', 'llama', 'trader_llama') else ()
     for a in ('max_health', 'movement_speed', 'step_height', 'safe_fall_distance', 'jump_strength', 'gravity') + extra:
         v = cmd(f'attribute @e[tag=a,limit=1] minecraft:{a} base get', r'(?:is|为) (-?[\d.E-]+)|has no attribute')
         if v.group(1): OUT[name]['attributes'][a] = float(v.group(1)) # 恶魂没有攻击力
@@ -233,7 +233,7 @@ def item_tag(t):
 
 
 for name in ANIMALS:
-    OUT[name]['food'] = item_tag({'donkey': 'horse', 'mule': 'horse'}.get(name, name) + '_food')
+    OUT[name]['food'] = item_tag({'donkey': 'horse', 'mule': 'horse', 'trader_llama': 'llama'}.get(name, name) + '_food')
 weapons = {}
 for item, it in json.load(open(items_report)).items():
     mods = it['components'].get('minecraft:attribute_modifiers', {}).get('modifiers', [])

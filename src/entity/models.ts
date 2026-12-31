@@ -2,6 +2,8 @@ import { PET_MODELS, PET_SCALE } from './petModels'
 import { FOLK_MODELS } from '../village/models'
 import { WITHER_MODEL } from '../wither/models'
 import { CAMEL } from './camelModel'
+import { LLAMA } from './llamaModel'
+import { OUTSIDERS } from '../village/outsiders'
 import { STRIDER } from './mountModels'
 import type { MobKind } from './types'
 
@@ -127,6 +129,9 @@ export const MODELS: Record<MobKind, ModelDef> = {
   ...PET_MODELS, // v39
   strider: STRIDER, // v49
   camel: CAMEL, // v50
+  llama: LLAMA, // v51
+  trader_llama: LLAMA,
+  ...OUTSIDERS,
   ...FOLK_MODELS, // v40
   wither: WITHER_MODEL, // v41
   // 原版 PigModel：腿高 6，头上多一个鼻子
@@ -378,7 +383,7 @@ export const PLAYER_MODEL: ModelDef = {
 }
 
 /** 画的时候放大多少（v30，原版 WitherSkeletonRenderer 1.2、GhastModel 4.5）；碰撞箱在 entities.json 里，本来就是大的 */
-export const MODEL_SCALE: Partial<Record<MobKind, number>> = { wither_skeleton: 1.2, ghast: 4.5, villager: 0.9375, ...PET_SCALE }
+export const MODEL_SCALE: Partial<Record<MobKind, number>> = { wither_skeleton: 1.2, ghast: 4.5, villager: 0.9375, wandering_trader: 0.9375, ...PET_SCALE }
 
 /**
  * 烈焰人的 12 根烟杆在哪（v29，原版 BlazeModel.setupAnim），单位 1/16 格。

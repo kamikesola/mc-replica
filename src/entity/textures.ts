@@ -2,6 +2,8 @@ import { isGearTexture, paintGear } from './gearArt'
 import { isCamelTexture, paintCamel } from './camelModel'
 import { isMountTexture, paintMount } from './mountModels'
 import { isPetTexture, paintPet } from './petArt'
+import { isOutsiderTexture, paintOutsider } from '../village/outsiders'
+import { isLlamaTexture, paintLlama } from './llamaModel'
 import { isFolkTexture, paintFolk } from '../village/art'
 import { isWitherTexture, paintWither } from '../wither/art'
 import { cubeFaces, type Cube, type ModelDef } from './models'
@@ -73,8 +75,8 @@ export function paintTexture(def: ModelDef): HTMLCanvasElement | OffscreenCanvas
     return canvas as HTMLCanvasElement
   }
   // v39：马、狼、猫；v40：村民；v41：凋灵；v49：炽足兽、猪鞍
-  if (isCamelTexture(def.texture) || isMountTexture(def.texture) || isPetTexture(def.texture) || isFolkTexture(def.texture) || isWitherTexture(def.texture)) {
-    ;(isCamelTexture(def.texture) ? paintCamel : isMountTexture(def.texture) ? paintMount : isPetTexture(def.texture) ? paintPet : isFolkTexture(def.texture) ? paintFolk : paintWither)(def, (x, y, c, k = 1, a = 255) => x < w && y < h && img.data.set([Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k), a], (y * w + x) * 4), noise)
+  if (isLlamaTexture(def.texture) || isOutsiderTexture(def.texture) || isCamelTexture(def.texture) || isMountTexture(def.texture) || isPetTexture(def.texture) || isFolkTexture(def.texture) || isWitherTexture(def.texture)) {
+    ;(isLlamaTexture(def.texture) ? paintLlama : isOutsiderTexture(def.texture) ? paintOutsider : isCamelTexture(def.texture) ? paintCamel : isMountTexture(def.texture) ? paintMount : isPetTexture(def.texture) ? paintPet : isFolkTexture(def.texture) ? paintFolk : paintWither)(def, (x, y, c, k = 1, a = 255) => x < w && y < h && img.data.set([Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k), a], (y * w + x) * 4), noise)
     g.putImageData(img, 0, 0)
     return canvas as HTMLCanvasElement
   }

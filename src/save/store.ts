@@ -7,6 +7,7 @@ import type { Dimension } from '../sky/formulas'
 import type { Traveler } from '../control/travel'
 import type { DragonsSave } from '../control/dragons'
 import type { FramesSave } from '../control/frames'
+import type { CaravanSave } from '../village/caravan'
 /**
  * 存档的存储（v8）：浏览器里是 IndexedDB，测试里是内存。
  *
@@ -79,6 +80,8 @@ export interface WorldMeta {
   dragons?: DragonsSave
   /** 展示框（v36，见 control/frames.ts） */
   frames?: FramesSave
+  /** 流浪商人下次什么时候来（v51，见 village/caravan.ts） */
+  caravan?: CaravanSave
   /** 别的人（v42）；没有就是只有自己 */
   people?: SavedPerson[]
   /** 来做过客的人（v43）：不在的时候东西替他们留着 */
@@ -97,7 +100,7 @@ export interface WorldMeta {
   difficulty?: 'peaceful' | 'easy' | 'normal' | 'hard'
   /** 天气（v20；旧存档没有，按晴天、下一 tick 抽时间）和几个游戏规则 */
   weather?: WeatherSave
-  rules?: { weatherCycle: boolean; fireTick: boolean; snowLayers: number; mobGriefing?: boolean; mobSpawning?: boolean; sleepers?: number; portalDelay?: { survival: number; creative: number } }
+  rules?: { weatherCycle: boolean; fireTick: boolean; snowLayers: number; mobGriefing?: boolean; mobSpawning?: boolean; sleepers?: number; traders?: boolean; portalDelay?: { survival: number; creative: number } }
   /** 导入的原版存档：level.dat 里的出生点、数据版本、导入时换掉的方块 */
   vanilla?: { spawn: { x: number; y: number; z: number }; dataVersion: number; substituted: Record<string, number>; unknown: Record<string, number> }
 }

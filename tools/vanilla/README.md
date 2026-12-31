@@ -322,6 +322,19 @@ python3 tools/vanilla/make-entity-fixture.py <服务端本体 jar> <库目录> d
 
 - 每 tick 之前要替世界先记一次“上一刻在哪”，不然走路的动画是错的，炽足兽背上的人坐多高也跟着错
 
+## 拴绳、羊驼、雪傀儡、流浪商人（v51）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/{WeatherDump,FishDump,MachineDump,CircuitDump,BrewDump,MonsterDump,PortalDump,FortressDump,NetherDump,PiglinDump,BastionDump,SmithDump,EndDump,DragonDump,CityDump,SoundDump,BoatDump,PetDump,MountDump,CamelDump,LeadDump}.java
+python3 tools/vanilla/make-lead-fixture.py <服务端本体 jar> <库目录> <类目录>
+```
+
+半分钟以内，写出 `tests/fixtures/lead51.json`：绳子拽着羊驼走，右键，宝宝像谁，摔多疼、坐在哪，吐口水、扔雪球，排队，铺雪，流浪商人第几刻来。环境变量 `SEED` 换一批，`OUT` 写到别的文件，测试用 `F51=<文件>` 读它。
+
+- 口水从嘴边出去，看的是身子朝哪，不是头朝哪，两个都要设
+- 流浪商人来不来看 `doTraderSpawning`、`doMobSpawning`，量的那一会儿要打开
+- 没有人的时候原版也算“来过了”，所以不用真的放人，抽中的是哪一刻也量得出来
+
 ## 骆驼（v50）
 
 ```bash

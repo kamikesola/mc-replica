@@ -1,5 +1,24 @@
+import type { Mob, MobWorld } from '../entity/mob'
 import { canLevelUp, NITWIT, NONE } from './professions'
 import { discount, loadOffers, newOffers, price, saveOffers, soldOut, updateDemand, type Offer, type OfferSave, type TradeRandom, type Trader } from './trades'
+
+/** 开着铺子、能右键做买卖的（v51）：村民、流浪商人 */
+export interface Seller extends Mob {
+  readonly shop: Shop
+  /** 正在和谁做买卖 */
+  customer: string | null
+  readonly job: string
+  /** 几级；流浪商人不分级 */
+  readonly level: number | null
+  /** 挂着的买卖 */
+  offers(random?: () => number): Offer[]
+  /** 有人右键：开张了返回 true；没东西卖就不理他 */
+  serve(who: string, hero: number | null): boolean
+  stopTrading(): void
+  /** 做成一笔 */
+  sold(o: Offer, world: MobWorld): void
+}
+export const isSeller = (m: Mob): m is Seller => 'shop' in m && 'customer' in m
 
 export interface ShopSave {
   offers?: OfferSave[]

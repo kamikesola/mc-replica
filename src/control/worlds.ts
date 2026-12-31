@@ -1,3 +1,4 @@
+import { Caravans } from '../village/caravan'
 import type { ExperienceOrb } from '../entity/orb'
 import type { ItemEntity } from '../items/entities'
 import type { ScriptHost } from '../mod/script'
@@ -257,8 +258,13 @@ export class Worlds {
   split = false
   /** 每个维度的末影龙、水晶、展示框，最近一次收上来的样子 */
   private book: Pick<WorldMeta, 'dragons' | 'frames'> = {}
+  /** 流浪商人什么时候来（v51），整个存档一份 */
+  readonly caravans = new Caravans()
   /** 把每个开着的世界里的龙、展示框收到一起 */
-  gather(): Pick<WorldMeta, 'dragons' | 'frames'> {
+  gather(): Pick<WorldMeta, 'dragons' | 'frames' | 'caravan'> {
+    return { ...this.collect(), caravan: this.caravans.toJSON() }
+  }
+  private collect(): Pick<WorldMeta, 'dragons' | 'frames'> {
     if (!this.split) {
       const [r] = this.realms
       return (this.book = { dragons: r.dragons.toJSON(), frames: r.frames.toJSON() })
@@ -293,7 +299,7 @@ export class Worlds {
   /** 时间、天气、游戏规则：新开的和第一个指着同一份，改了哪边都一样。时间只有第一个在走 */
   private share(r: Realm): void {
     const [a, b] = [this.realms[0], r]
-    this.common ??= { time: { dayTime: 0, daylightCycle: true }, sky: { cycle: true, snowLayers: 1, state: a.terrain.weather.state }, fire: { enabled: true }, law: { mobGriefing: true, doMobSpawning: true, sleepingPercentage: 100, tntDecay: false } }
+    this.common ??= { time: { dayTime: 0, daylightCycle: true }, sky: { cycle: true, snowLayers: 1, state: a.terrain.weather.state }, fire: { enabled: true }, law: { mobGriefing: true, doMobSpawning: true, doTraderSpawning: true, sleepingPercentage: 100, tntDecay: false } }
     const { time, sky, fire, law } = this.common
     for (const w of [a, b]) {
       const parts = [[w.terrain, time], [w.terrain.weather, sky], [w.terrain.fire, fire], [w, law]] as const
@@ -302,7 +308,7 @@ export class Worlds {
     }
     b.terrain.follows = true
   }
-  private common: { time: Pick<Ground, 'dayTime' | 'daylightCycle'>; sky: Pick<Ground['weather'], 'cycle' | 'snowLayers' | 'state'>; fire: { enabled: boolean }; law: Pick<Realm, 'mobGriefing' | 'doMobSpawning' | 'sleepingPercentage' | 'tntDecay'> } | null = null
+  private common: { time: Pick<Ground, 'dayTime' | 'daylightCycle'>; sky: Pick<Ground['weather'], 'cycle' | 'snowLayers' | 'state'>; fire: { enabled: boolean }; law: Pick<Realm, 'mobGriefing' | 'doMobSpawning' | 'doTraderSpawning' | 'sleepingPercentage' | 'tntDecay'> } | null = null
 }
 
 function put<V>(o: Partial<Record<Dimension, V>>, d: Dimension, v: V | undefined): void {

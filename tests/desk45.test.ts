@@ -346,7 +346,7 @@ both('坐着带箱子的船按 E、骑着马按 E', async (h) => {
   p.inventory.slots[1] = it('saddle')
   p.vehicles.ride(horse as never)
   await h.press({ do: 'open' })
-  assert.deepEqual([desk.page?.kind, desk.page?.wears, desk.cells.length], ['horse', false, 17])
+  assert.deepEqual([desk.page?.kind, desk.page?.wears, desk.cells.length], ['horse', null, 17])
   await h.click('bag', 1, { shift: true })
   assert.ok(horse.saddle)
   assert.equal(desk.cells[0]?.item, 'minecraft:saddle')

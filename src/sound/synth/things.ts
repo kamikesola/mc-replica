@@ -183,6 +183,16 @@ export const THINGS: [RegExp, seconds: number, make: Make, variants?: number][] 
   // 生物身上发出来的
   // v39：马、狼、猫
   // v50：骆驼：冲出去喘一口粗气，歇好了轻轻哼一下；坐下、站起来是一身重东西挪动
+  // v51：拴绳打结、松开；羊驼吐口水、铺地毯；雪傀儡扔雪球、剪南瓜；商人喝东西、隐身
+  [/leash_knot\.place/, 0.35, (t) => { t.hiss({ dur: 0.2, lo: 300, hi: 2600, shape: [[0, 0], [0.3, 1], [0.6, 0.4], [1, 0]] }); click(t, 420, 0.6) }, 2],
+  [/leash_knot\.break/, 0.3, (t) => { t.hiss({ dur: 0.12, lo: 400, hi: 3400, fall: 2, gain: 0.9 }); t.hiss({ t: 0.1, dur: 0.14, lo: 200, hi: 1500, fall: 1.6, gain: 0.5 }) }, 2],
+  [/llama\.spit/, 0.4, (t) => { t.throat({ dur: 0.12, f0: [[0, 210], [1, 150]], mouth: [[420, 150, 1], [1300, 260, 0.6]], rough: 0.7, breath: 0.9, gain: 0.7 }); t.hiss({ t: 0.09, dur: 0.16, lo: 900, hi: 7200, fall: 2.4, gain: 1.3 }) }, 2],
+  [/llama\.swag/, 0.45, (t) => { t.hiss({ dur: 0.3, lo: 250, hi: 1900, shape: [[0, 0], [0.25, 1], [0.6, 0.4], [1, 0]] }); m('sand', 0.3, 0)(t) }],
+  [/llama\.step/, 0.18, (t) => t.hiss({ dur: 0.06, lo: 90, hi: 1300, fall: 2.4, gain: 1 }), 4],
+  [/snow_golem\.shoot/, 0.3, (t) => { swing(t, 350, 1900, 0.2, 0); m('snow', 0.5, 0)(t) }, 2],
+  [/snow_golem\.shear/, 0.4, (t) => { for (const at of [0, 0.14]) t.ring({ t: at, f: t.near(2300, 0.06), partials: [1, 1.7, 2.9], decay: 0.09, gain: 0.7 }); m('crisp', 0.5, 0.3)(t) }, 2],
+  [/wandering_trader\.drink_(milk|potion)/, 0.28, (t) => { bubble(t, 0, t.any(230, 300), 0.09, 1); bubble(t, 0.07, t.any(300, 380), 0.08, 0.8) }, 3],
+  [/wandering_trader\.(dis|re)appeared/, 1.1, (t) => { t.hiss({ dur: 0.9, lo: 700, hi: 5200, shape: [[0, 0], [0.4, 1], [1, 0]], gain: 0.5 }); [660, 990, 1320].forEach((f, i) => bell(t, i * 0.09, f, 0.5, 0.2)) }],
   [/camel\.dash_ready/, 0.4, (t) => t.hiss({ dur: 0.35, lo: 200, hi: 1500, shape: [[0, 0], [0.2, 0.8], [0.45, 0.3], [0.6, 0.7], [1, 0]] })],
   [/camel\.dash/, 0.8, (t) => { t.hiss({ dur: 0.1, lo: 50, hi: 900, fall: 2.2, gain: 1.4 }); t.throat({ t: 0.04, dur: 0.6, f0: [[0, 120], [0.3, 175], [1, 90]], mouth: [[520, 150, 1], [1150, 240, 0.6]], rough: 0.7, breath: 0.6 }); m('sand', 0.6, 0.2)(t) }],
   [/camel\.(sit|stand)/, 0.9, (t) => { for (const at of [0, 0.32]) t.hiss({ t: at, dur: 0.22, lo: 40, hi: 520, fall: 1.6, gain: 1.1 }); t.throat({ t: 0.1, dur: 0.6, f0: [[0, 88], [0.4, 104], [1, 76]], mouth: [[380, 120, 1], [900, 200, 0.5]], rough: 0.65, breath: 0.4 }) }],
@@ -199,8 +209,8 @@ export const THINGS: [RegExp, seconds: number, make: Make, variants?: number][] 
   [/horse\.breathe/, 0.5, (t) => t.hiss({ dur: 0.42, lo: 220, hi: 1900, shape: [[0, 0], [0.15, 1], [0.3, 0.4], [0.45, 0.8], [0.6, 0.3], [0.75, 0.5], [1, 0]] }), 3],
   [/(horse|pig|strider|camel)\.saddle/, 0.45, (t) => { t.hiss({ dur: 0.25, lo: 180, hi: 2200, shape: [[0, 0], [0.2, 1], [0.5, 0.35], [0.7, 0.7], [1, 0]] }); creak(t, 70, 110, 0.3, false) }],
   [/horse\.armor|wolf_armor\.repair/, 0.5, (t) => { for (const at of [0, 0.11]) t.ring({ t: at, f: t.near(760, 0.1), partials: [1, 1.5, 2.8, 4.1], decay: 0.26, gain: 0.7 }); t.hiss({ dur: 0.2, lo: 400, hi: 3200, attack: 0.02, gain: 0.5 }) }],
-  [/(donkey|mule)\.chest/, 0.3, (t) => m('wood', 1, 0.3)(t)],
-  [/(horse|donkey|mule|cat|strider|camel)\.eat/, 0.5, (t) => { for (const at of [0, 0.16, 0.32]) { t.hiss({ t: at, dur: 0.06, lo: 700, hi: 4200, gain: 0.8 }); t.grains({ t: at, dur: 0.08, n: 7, lo: 900, hi: 3600, gain: 0.6 }) } }, 2],
+  [/(donkey|mule|llama)\.chest/, 0.3, (t) => m('wood', 1, 0.3)(t)],
+  [/(horse|donkey|mule|cat|strider|camel|llama)\.eat/, 0.5, (t) => { for (const at of [0, 0.16, 0.32]) { t.hiss({ t: at, dur: 0.06, lo: 700, hi: 4200, gain: 0.8 }); t.grains({ t: at, dur: 0.08, n: 7, lo: 900, hi: 3600, gain: 0.6 }) } }, 2],
   [/wolf\.growl/, 1.2, (t) => void t.throat({ dur: 1.05, f0: [[0, 78], [0.5, 92], [1, 74]], mouth: [[420, 130, 1], [1050, 220, 0.6], [2300, 380, 0.25]], rough: 1, breath: 0.45, shake: [26, 0.03, 0.55] }), 2],
   [/wolf\.whine/, 0.9, (t) => void t.throat({ dur: 0.75, f0: [[0, 780], [0.3, 1120], [0.7, 980], [1, 700]], mouth: [[1100, 260, 1], [2500, 400, 0.4]], breath: 0.15, shake: [7, 0.02, 0.2] }), 2],
   [/wolf\.pant/, 1.3, (t) => { for (let i = 0; i < 6; i++) t.hiss({ t: i * 0.2, dur: 0.15, lo: i % 2 ? 500 : 800, hi: i % 2 ? 2200 : 3400, shape: [[0, 0], [0.35, 1], [1, 0]], gain: 0.8 }) }, 2],

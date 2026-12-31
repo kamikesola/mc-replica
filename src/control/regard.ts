@@ -4,7 +4,7 @@ import { isMount } from '../entity/mount'
 import type { Mob, MobWorld } from '../entity/mob'
 import { Monster } from '../entity/monster'
 import { Tamable } from '../entity/tamable'
-import { Villager } from '../village/villager'
+import { isSeller } from '../village/shop'
 import type { Person } from './person'
 import type { Vec3 } from './physics'
 
@@ -94,7 +94,7 @@ function boundTo(m: Mob, living: Person[]): Person | undefined {
     const rider = living.find((p) => m.riders.includes(p.player))
     if (rider) return rider
   }
-  const id = m instanceof Tamable ? m.owner : m instanceof Villager ? m.customer : null
+  const id = m instanceof Tamable ? m.owner : isSeller(m) ? m.customer : null
   return id ? living.find((p) => p.id === id) : undefined
 }
 

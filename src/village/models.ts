@@ -6,7 +6,7 @@ import type { Cube, ModelDef, PartDef } from '../entity/models'
  */
 const g = (grow: number, parts: PartDef[]): PartDef[] => parts.map((p) => ({ ...p, cubes: p.cubes.map((c): Cube => [c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], (c[8] ?? 0) + grow, c[9]]) }))
 
-const VILLAGER: PartDef[] = [
+export const VILLAGER: PartDef[] = [
   { name: 'head', pivot: [0, 0, 0], cubes: [[0, 0, -4, -10, -4, 8, 10, 8]] },
   { name: 'cap', parent: 'head', pivot: [0, 0, 0], cubes: [[32, 0, -4, -10, -4, 8, 10, 8, 0.51]] },
   { name: 'rim', parent: 'cap', pivot: [0, 0, 0], rot: [-Math.PI / 2, 0, 0], cubes: [[30, 47, -8, -8, -6, 16, 16, 1]] },

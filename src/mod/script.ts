@@ -27,6 +27,7 @@
  *   mc.on('board', ...)、mc.on('shield', ...)、mc.on('trident', ...)   船要捎上一只生物；盾牌要挡住一下；三叉戟要扔出去（e.riptide：是激流）；cancel 就不做（v38）
  *   mc.on('tame', ...)、mc.on('mount', ...)           马、狼、猫要认主了；要骑上马了，e.tame 是驯服了没有：cancel 就不认、不上去（v39）
  *   mc.on('dismount', ...)                           按了潜行要从船、车、马上下来了：e.vehicle，cancel 就下不来（v48）
+ *   mc.on('leash', ...)                              拴绳要牵起来、松开、拴到栅栏上了：e.entity、e.action，cancel 就不做（v51）
  *   mc.on('tradeOpen', ...)、mc.on('trade', ...)、mc.on('hire', ...)   要和村民做买卖了（cancel 就不开张）；做成一笔：e.paid、e.got；村民找到了工作：e.profession（v40）
  *   mc.on('witherSummon', ...)、mc.on('beacon', ...)   要叫出凋灵了；信标要给玩家效果了：e.levels、e.effects（能改）；cancel 就不做（v41）
  *   mc.on('openScreen', ...)、mc.on('closeScreen', ...)   要翻开一个界面了：e.screen，cancel 就不开；合上了（v45）
@@ -43,7 +44,7 @@
  *   mc.onRandomTick('mymod:sprout', (e) => ...)      这种方块的随机刻（terrain/randomTick.ts）
  *   mc.onSignal('mymod:lamp', (e) => ...)            这种方块收到的红石信号变了：e.power 是 0..15（v23）
  *   mc.command('grow', (args, ctx) => '回复', { usage, description })   v29 起也能返回 Promise（等 Worker 的结果）
- *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / playSound（v37）/ summon（v21 起能放 'tnt'；v27 能写史莱姆多大、末影人拿着什么）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ getBoats（v38）/ splashPotion（v26）/ dimension（v28）/ getSpawner / setSpawner / findStructure（v29）/ getMobs / shootFireball（v30）
+ *   mc.world.getBlock / setBlock / dropItem / dropXp / time / randomTickSpeed / weather / setWeather / isRainingAt / strikeLightning / playSound（v37）/ summon（v21 起能放 'tnt'；v27 能写史莱姆多大、末影人拿着什么）/ explode / fall / getItems / setItem / insertItem（v22）/ getSignal（v23）/ getCarts（v25）/ getBoats（v38）/ splashPotion（v26）/ dimension（v28）/ getSpawner / setSpawner / findStructure（v29）/ getMobs / shootFireball（v30） / callTrader（v51）
  *   mc.player.x / y / z / health / food / level / heldItem / offhandItem（v38）/ give / giveXp / giveLevels / enchantHeld / effects / addEffect / removeEffect / clearEffects（v26）/ heal / consumeHeld / teleport / changeDimension（v28）/ message ...
  *
  * 和 Java 版的 Forge、Fabric 一样，脚本和游戏本身一样运行，能做游戏能做的任何事（所以装的时候会提示）。
@@ -203,6 +204,10 @@ export interface MobHandle {
   setProfession(id: string): boolean
   /** v40：玩家在这个村民心里的名声；不是村民是 null */
   reputation(): number | null
+  /** v51：绳子牵在谁手里（名字）、拴在哪根栅栏上（[x, y, z]）、跟着另一只生物（'mob'）；没牵着是 null */
+  readonly leashedTo: string | [number, number, number] | null
+  /** v51：牵到触发事件的这个玩家手里（true）、拴到这根栅栏上、解开（null，不掉绳子）；牵不了的、那里不是栅栏返回 false */
+  setLeash(to: true | [number, number, number] | null): boolean
   /** 惹它：盯上玩家（僵尸猪灵还会喊同伴）。不会打人的动物、创造模式返回 false */
   provoke(): boolean
   /** 让它算了 */
@@ -223,7 +228,7 @@ export interface TradeInfo {
   maxUses: number
 }
 /** 不是宠物、不是村民的生物（v39、v40） */
-export const NOT_PET = { saddled: false, setSaddled: () => false, profession: null, level: null, trades: null, setProfession: () => false, reputation: () => null, tame: false, sitting: false, variant: null, stats: null, setTame: () => false, sit: () => false, setStats: () => false }
+export const NOT_PET = { leashedTo: null, setLeash: () => false, saddled: false, setSaddled: () => false, profession: null, level: null, trades: null, setProfession: () => false, reputation: () => null, tame: false, sitting: false, variant: null, stats: null, setTame: () => false, sit: () => false, setStats: () => false }
 
 /** 一辆矿车（v25）、一条船（v38）：读到的都是现在的；车没了以后 removed 是 true，再推也没用 */
 export interface CartHandle {
@@ -293,6 +298,8 @@ export interface GameBridge {
   strikeLightning(x: number, y: number, z: number, visualOnly: boolean): boolean
   /** 放一只生物；没有这种返回 false */
   summon(kind: string, x: number, y: number, z: number, opts?: { size?: number; carrying?: number }): boolean
+  /** v51：马上来一个流浪商人，牵着两只羊驼；没地方站、不在主世界、被 mod 拦住返回 false */
+  callTrader?(): boolean
   /** v37：响一声 */
   sound(id: string, x: number, y: number, z: number, volume: number, pitch: number, source: Source): void
   /** v26：在这里砸碎一瓶药水 */
@@ -393,6 +400,8 @@ interface EventFields {
   gateway: Cancellable & { x: number; y: number; z: number; to: { x: number; y: number; z: number } | null }
   /** v36：鞘翅要张开了；cancel 就张不开 */
   glide: Cancellable & { x: number; y: number; z: number }
+  /** v51：拴绳：牵起来、松开、拴到栅栏上；(x, y, z) 是它在哪；cancel 就不做 */
+  leash: Cancellable & { entity: string; action: 'tie' | 'untie' | 'knot'; x: number; y: number; z: number }
   /** v36：展示框：挂上去、放东西、转、打；item 是要放的、里面的；cancel 就不做 */
   itemFrame: Cancellable & { x: number; y: number; z: number; face: Face; action: 'place' | 'insert' | 'rotate' | 'hit'; item: ItemInfo | null }
   /** v27：自然刷出来的怪物（刷怪蛋、/summon 不算）；v29：刷怪笼刷的也算，spawner 是笼子的位置，不是笼子刷的就是 null */
@@ -415,9 +424,9 @@ interface EventFields {
   /** v48：按了潜行，要从船、车、马上下来了；cancel 就下不来 */
   dismount: Cancellable & { vehicle: { type: string; x: number; y: number; z: number } }
   /** v40：要和村民做买卖了；cancel 就不开张 */
-  tradeOpen: Cancellable & { entity: string; profession: string; level: number; x: number; y: number; z: number }
+  tradeOpen: Cancellable & { entity: string; profession: string; level: number | null; x: number; y: number; z: number }
   /** v40：做成了一笔：付了什么、得了什么 */
-  trade: { entity: string; profession: string; level: number; x: number; y: number; z: number; paid: ItemInfo[]; got: ItemInfo }
+  trade: { entity: string; profession: string; level: number | null; x: number; y: number; z: number; paid: ItemInfo[]; got: ItemInfo }
   /** v40：一个村民找到了工作 */
   /** v41：要叫出凋灵了；信标要给效果了（一次一个玩家），effects 能改、能清空 */
   witherSummon: Cancellable & { x: number; y: number; z: number }
@@ -446,7 +455,7 @@ export type ScriptEvents = { [K in EventName]: EventFields[K] & { player: Script
 type Payload<K extends EventName> = Omit<EventFields[K], 'cancelled' | 'cancel'> & { player?: boolean }
 
 /** 只有玩家会做的 */
-const BY_PLAYER = new Set<EventName>(['join', 'leave', 'death', 'openScreen', 'closeScreen', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident', 'tame', 'mount', 'dismount', 'tradeOpen', 'trade', 'witherSummon', 'beacon'])
+const BY_PLAYER = new Set<EventName>(['join', 'leave', 'death', 'openScreen', 'closeScreen', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident', 'tame', 'mount', 'dismount', 'leash', 'tradeOpen', 'trade', 'witherSummon', 'beacon'])
 /** 是不是玩家做的：游戏这边说了算；没说的看是哪种事件、写的是谁 */
 function byPlayer(name: EventName, p: { player?: boolean; entity?: string; by?: string | null; byPlayer?: boolean }): boolean {
   return p.player ?? (BY_PLAYER.has(name) || p.byPlayer === true || p.entity === 'minecraft:player' || p.by === 'minecraft:player')
@@ -464,7 +473,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['join', 'leave', 'death', 'openScreen', 'closeScreen', 'witherSummon', 'beacon', 'sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'tame', 'mount', 'dismount', 'tradeOpen', 'trade', 'hire', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
+const EVENTS: EventName[] = ['join', 'leave', 'death', 'openScreen', 'closeScreen', 'witherSummon', 'beacon', 'sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'tame', 'mount', 'dismount', 'leash', 'tradeOpen', 'trade', 'hire', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
 
 // ---------------------------------------------------------------- 工具
 
@@ -1100,6 +1109,10 @@ export class ScriptHost {
       summon(kind: string, x: number, y: number, z: number, opts: { size?: number; carrying?: string } = {}) {
         const more = { size: opts.size === undefined ? undefined : slimeSize(opts.size), carrying: opts.carrying === undefined ? undefined : stateFrom(opts.carrying) }
         if (!g.summon(String(kind).replace('minecraft:', ''), num(x, 'x'), num(y, 'y'), num(z, 'z'), more)) throw new Error(`没有这种生物：${kind}`)
+      },
+      // v51
+      callTrader(): boolean {
+        return g.callTrader?.() ?? false
       },
       // v41
       getBeacon(x: number, y: number, z: number): { levels: number; primary: string | null; secondary: string | null } | null {

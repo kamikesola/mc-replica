@@ -532,6 +532,7 @@ const PROC_TEXTURES: [RegExp, TextureName, TextureName?][] = [
   [/^honey_block$/, 'honey_block'],
   // v23
   [/^observer$/, 'observer_top', 'observer_side'],
+  [/^(carved_pumpkin|jack_o_lantern)$/, 'pumpkin_top', 'pumpkin'], // v51
   [/^target$/, 'target_top', 'target_side'],
   [/^daylight_detector$/, 'daylight_top', 'planks'],
   [/^redstone_lamp$/, 'redstone_lamp'],

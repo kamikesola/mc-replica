@@ -22,7 +22,7 @@ export abstract class Ridden extends Critter implements Mount {
     super(...a)
     this.vitals.fallScale = 0.5
     this.vitals.fell = (far, n, soft) => {
-      if (far > 1) this.noise.at('horse.land', 0.4)
+      if (far > 1 && this.landing) this.noise.at(this.landing, 0.4)
       thud(this, n, far, soft, true)
     }
   }
@@ -32,12 +32,17 @@ export abstract class Ridden extends Critter implements Mount {
   get canSaddle(): boolean {
     return !this.dead && !this.isBaby && this.tamed
   }
+  protected readonly landing: string | null = 'horse.land'
   protected readonly saddleNoise: string = 'horse.saddle'
   putSaddle(st: ItemStack | null): void {
     if (st && !this.saddle && this.ticks > 20) this.noise.at(this.saddleNoise, 0.5)
     this.saddle = st
   }
   putArmor(_st: ItemStack | null): void {}
+  /** 这样东西能不能穿在身上：马铠、羊驼背上的地毯 */
+  wears(_item: string): boolean {
+    return false
+  }
   override get belongings(): ItemStack[] {
     return this.saddle ? [this.saddle] : []
   }

@@ -206,7 +206,7 @@ test('蹲着右键：只有一格放鞍，拿得下来；坐着泡进水里马�
   assert.equal(got, m)
   assert.equal(w.me.vehicles.riding, null)
   const menu = new HorseMenu(m, w.me.inventory.slots)
-  assert.deepEqual([menu.wears, menu.size], [false, 2])
+  assert.deepEqual([menu.wears, menu.size], [null, 2])
   assert.equal(menu.click(1, { item: 'minecraft:iron_horse_armor', count: 1 }, false)?.item, 'minecraft:iron_horse_armor')
   assert.equal(menu.click(0, null, false)?.item, 'minecraft:saddle')
   assert.equal(m.saddle, null)

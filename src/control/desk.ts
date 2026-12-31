@@ -44,8 +44,8 @@ export interface Page {
   box?: true
   cooking?: CookingKind
   /** 马：能穿马铠 */
-  wears?: boolean
-  trade?: { offers: Offer[]; chosen: number; active: number; level: number; xp: number }
+  wears?: 'armor' | 'carpet' | null
+  trade?: { offers: Offer[]; chosen: number; active: number; level: number | null; xp: number }
   beacon?: { levels: number; primary: string | null; secondary: string | null; ready: boolean }
 }
 
@@ -141,7 +141,7 @@ export class Desk {
     } else if (menu instanceof HorseMenu) p.wears = menu.wears
     else if (menu instanceof TradeMenu) {
       const { job, level, shop } = menu.villager
-      p.title = `${professionOf(job).name} - ${LEVEL_NAMES[level - 1] ?? ''}` // 图书管理员 - 学徒
+      p.title = level === null ? MOB_NAMES[menu.villager.kind] : `${professionOf(job).name} - ${LEVEL_NAMES[level - 1] ?? ''}` // 图书管理员 - 学徒
       p.trade = { offers: menu.offers, chosen: menu.chosen, active: menu.active ? menu.offers.indexOf(menu.active) : -1, level, xp: shop.xp }
     } else if (menu instanceof BeaconMenu) p.beacon = { levels: menu.be.levels, primary: menu.primary, secondary: menu.secondary, ready: menu.ready }
     return p

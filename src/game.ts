@@ -29,6 +29,7 @@ import { LightningRenderer, RainRenderer } from './weather/render'
 import { IdbStore, MemoryStore } from './save/store'
 import { CrackOverlay, ItemRenderer } from './items/render'
 import { BoatRenderer, FirstPersonShield, TridentRenderer } from './entity/gearRender'
+import { RopeRenderer } from './entity/ropeRender'
 import { ArrowRenderer, CartRenderer, ExplosionFx, FallingRenderer, HookRenderers, MobRenderer, OrbRenderer, PistonRenderer, PuffFx, SparkleFx, SweepFx, ThrownRenderer, TntRenderer } from './entity/render'
 import { CityRenderer } from './entity/cityRender'
 import { DragonRenderer } from './entity/dragon/render'
@@ -321,6 +322,7 @@ const shield = new FirstPersonShield(core.scene, terrain, mobs)
 // v24：活塞推着走的方块
 const pistons = new PistonRenderer(core.scene, terrain)
 const hooks = new HookRenderers(core.scene, terrain)
+const ropes = new RopeRenderer(core.scene, terrain) // v51
 const puffs = new PuffFx(core.scene)
 
 // v26：药水的颜色
@@ -391,6 +393,7 @@ const clock = new THREE.Clock()
   shield.update(control, camera, dt, f.lightmap)
   pistons.update(control.partialTick)
   hooks.update(control.realm.people, control.partialTick, camera, f.lightmap, (p) => people.hand(p))
+  ropes.update(control.realm, control.partialTick, camera, f.lightmap, (p) => people.hand(p))
   puffs.update(dt * 20)
   swirls.update(dt * 20)
   motes.update(dt * 20)

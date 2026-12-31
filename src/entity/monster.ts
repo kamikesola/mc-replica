@@ -799,8 +799,12 @@ export function mobTarget(m: Mob): { pos: Vec3; box: AABB; width: number; height
           if (m.hurtBy('mob_projectile', 4, { from: { x: m.pos.x - v.x / l, z: m.pos.z - v.z / l }, by: by && MOB_NAMES[by.kind], byMob: by, bullet: true })) m.vitals.addEffect('levitation', 0, 200)
           return
         }
+        const by = (p.owner as { mob?: Mob } | null)?.mob
+        const from = { x: m.pos.x - v.x / l, z: m.pos.z - v.z / l }
+        // v51：羊驼的口水 1 点；雪傀儡扔的雪球算它的
+        if (p.kind === 'llama_spit') return void m.hurtBy('spit', 1, { from, by: by && MOB_NAMES[by.kind], byMob: by })
         // v29：雪球打烈焰人 3 点
-        m.hurtBy('thrown', p.kind === 'snowball' && m.kind === 'blaze' ? 3 : 0, { from: { x: m.pos.x - v.x / l, z: m.pos.z - v.z / l }, byPlayer: true })
+        m.hurtBy('thrown', p.kind === 'snowball' && m.kind === 'blaze' ? 3 : 0, by ? { from, by: MOB_NAMES[by.kind], byMob: by } : { from, byPlayer: true })
       }
     }
     targets.set(m, t)

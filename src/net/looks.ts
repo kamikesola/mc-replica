@@ -16,7 +16,7 @@ const bodyAt = at.replace(/(prevPos|pos)/g, 'body.$1')
 
 /** 每只生物都有的 */
 const MOB = `${bodyAt} yaw prevYaw<yaw headYaw prevHeadYaw<headYaw pitch prevPitch<pitch walkPos walkSpeed prevWalkSpeed<walkSpeed
-  vitals.health vitals.baseHealth vitals.dead vitals.hurtTime+ vitals.fireTicks+ vitals.tickCount+ vitals.effects deathTime+ age+ removed &riding gear powered id`
+  vitals.health vitals.baseHealth vitals.dead vitals.hurtTime+ vitals.fireTicks+ vitals.tickCount+ vitals.effects deathTime+ age+ removed &riding gear powered id tie tag`
 
 /** 某几种生物才有的 */
 const SOME: Record<string, string> = {
@@ -26,6 +26,9 @@ const SOME: Record<string, string> = {
   'pig strider': 'saddle',
   strider: 'cold',
   camel: 'saddle sits poseAge+ dashing sinceDash+',
+  'llama trader_llama': 'coat strength armor chested tamed eating stats',
+  wandering_trader: 'sipping customer',
+  snow_golem: 'bare',
   wolf: 'variant owner anger+ collar sitting tilt prevTilt<tilt shake prevShake<shake wet armor',
   cat: 'variant owner collar sitting path speedMod crouched lie prevLie<lie',
   ocelot: 'path speedMod crouched',
@@ -106,7 +109,7 @@ const THINGS = {
     terrain.weather.state.raining terrain.weather.state.thundering
     terrain.weather.state.rainLevel terrain.weather.state.prevRainLevel<terrain.weather.state.rainLevel
     terrain.weather.state.thunderLevel terrain.weather.state.prevThunderLevel<terrain.weather.state.thunderLevel
-    bosses.bars dragons.bar difficulty mobGriefing doMobSpawning sleepingPercentage`,
+    bosses.bars dragons.bar difficulty mobGriefing doMobSpawning sleepingPercentage leads.keys`,
   /** 方块里会动的：活塞推着走的、刷怪笼里转的、信标的光柱 */
   moving: 'x y z of.kind of.block of.state of.facing of.extending of.source of.progress of.last<of.progress',
   cage: 'x y z of',

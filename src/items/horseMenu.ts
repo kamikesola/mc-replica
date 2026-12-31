@@ -1,4 +1,3 @@
-import { HORSE_ARMOR } from '../entity/horse'
 import type { Ridden } from '../entity/ridden'
 import { SADDLE } from '../entity/mount'
 import { clickMenuSlot, moveItemStackTo, type MenuSlot } from './containers'
@@ -25,7 +24,7 @@ export class HorseMenu {
     })
     this.slots.push(
       own(() => horse.saddle, (s) => horse.putSaddle(s), (s) => s.item === SADDLE && !horse.saddle && horse.canSaddle),
-      own(() => horse.armor, (s) => horse.putArmor(s), (s) => this.wears && !!HORSE_ARMOR[s.item])
+      own(() => horse.armor, (s) => horse.putArmor(s), (s) => horse.wears(s.item) && !horse.isBaby)
     )
     const any = { mayPlace: () => true, maxStack: (s: ItemStack) => maxStack(s.item) }
     for (let i = 0; i < horse.items.length; i++) this.slots.push({ items: horse.items, index: i, ...any })
@@ -33,9 +32,9 @@ export class HorseMenu {
     for (let i = 9; i < 36; i++) this.slots.push({ items: this.inventory, index: i, ...any })
     for (let i = 0; i < 9; i++) this.slots.push({ items: this.inventory, index: i, ...any })
   }
-  /** 能穿马铠 */
-  get wears(): boolean {
-    return this.horse.kind === 'horse'
+  /** 有没有穿东西的那一格，放什么：马铠、羊驼的地毯 */
+  get wears(): 'armor' | 'carpet' | null {
+    return this.horse.wears('minecraft:iron_horse_armor') ? 'armor' : this.horse.wears('minecraft:white_carpet') ? 'carpet' : null
   }
 
   menuIndexOfInventory(i: number): number {

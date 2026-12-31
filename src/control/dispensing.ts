@@ -1,3 +1,5 @@
+import { SnowGolem } from '../village/snowman'
+import { harness } from '../entity/harness'
 import { soundAt } from '../sound/bus'
 import { event } from '../sound/blocks'
 import { BLOCK_OF, NAME_BY_BLOCK, NAME_BY_STATE } from '../terrain/blocks'
@@ -100,7 +102,14 @@ export class Dispensing {
       shear: (x, y, z) => {
         const m = this.realm.entities.mobs.find((m) => m.kind === 'sheep' && !m.dead && !m.isBaby && !m.sheared && inCell(x, y, z, m.pos, m.body.body.width, m.body.body.height))
         if (m) void this.realm.entities.shear(m)
-        return !!m
+        if (m) return true
+        // v51：雪傀儡的南瓜
+        const g = this.realm.entities.mobs.find((m): m is SnowGolem => m instanceof SnowGolem && inCell(x, y, z, m.pos, m.body.body.width, m.body.body.height))
+        return !!g?.shear(this.realm.leader.mobWorld())
+      },
+      harness: (x, y, z, st) => {
+        for (const m of this.realm.entities.mobs) if (!m.dead && inCell(x, y, z, m.pos, m.body.body.width, m.body.body.height) && harness(m, st)) return true
+        return false
       },
       equip: (x, y, z, st) => {
         const slot = armorSlotOf(st.item)

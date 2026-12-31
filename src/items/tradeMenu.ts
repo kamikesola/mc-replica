@@ -1,4 +1,4 @@
-import type { Villager } from '../village/villager'
+import type { Seller } from '../village/shop'
 import { satisfied, soldOut, take, type Offer } from '../village/trades'
 import { clickMenuSlot, moveItemStackTo, type MenuSlot } from './containers'
 import { sameItem, withCount } from './inventory'
@@ -19,7 +19,7 @@ export class TradeMenu {
   private readonly pay: (ItemStack | null)[] = [null, null, null]
 
   constructor(
-    readonly villager: Villager,
+    readonly villager: Seller,
     private readonly inventory: (ItemStack | null)[],
     private readonly onSold: (o: Offer) => void
   ) {

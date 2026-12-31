@@ -534,8 +534,10 @@ export default class UI {
       $('containerGrid').innerHTML = slots(0, cells.length, 'm')
     }
     if (is('horse')) {
-      $('horseGear').innerHTML = slot('data-m="0"', '鞍') + (p.wears ? slot('data-m="1"', '马铠') : '')
+      $('horseGear').innerHTML = (p.wears === 'carpet' ? '' : slot('data-m="0"', '鞍')) + (p.wears ? slot('data-m="1"', p.wears === 'carpet' ? '地毯' : '马铠') : '')
       $('horseBags').innerHTML = slots(2, cells.length, 'm')
+      // v51：羊驼一点力气一列，都是三行
+      $('horseBags').style.gridTemplateColumns = `repeat(${p.wears === 'carpet' ? (cells.length - 2) / 3 : 5}, 44px)`
     }
     $('craftGrid').style.gridTemplateColumns = `repeat(${craft}, 44px)`
     $('craftGrid').innerHTML = slots(0, craft * craft, 'c')

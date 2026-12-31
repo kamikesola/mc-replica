@@ -49,6 +49,9 @@ const SHAPES: Record<string, string[]> = {
   flint_and_steel: ['................', '................', '...kkkkk........', '..klmmmmk.......', '.klmkkkmmk......', '.kmk...kmdk.....', '.kmk....kk......', '.kmk............', '.kmmk....yyy....', '..kmdk..yffgy...', '...kk..yfffggy..', '.......yffgggy..', '........yfggy...', '.........yyy....', '................', '................'],
   arrow: ['................', '............kkk.', '...........kllk.', '..........kllk..', '.........sskk...', '........sst.....', '.......sst......', '......sst.......', '.....sst........', '....sst.........', '..wwst..........', '.wwwtw..........', '.ww.ww..........', '..www...........', '................', '................'],
   // v21
+  fish_bucket: ['................', '.....fff........', '....fffffg.gg...', '..kkfkgffffgkk..', '.kllcffffgcggmk.', '.kmkccccccccckk.', '.klmkkkkkkkkmmk.', '..klllmmmmmmdk..', '..klllmmmmmmdk..', '..klllmmmmmmdk..', '...kllmmmmmdk...', '...kllmmmmmdk...', '...kllmmmmmdk...', '....kkkkkkkk....', '................', '................'],
+  shears: ['................', '............kk..', '...........klmk.', '..........klmk..', '.........klmk...', '..kkkkkkklmk....', '.klllllllmk.....', '..kkkkkmmdk.....', '......kmkddk....', '.....kmk.kddk...', '....kaak..kbbk..', '...kak.k.kbkbk..', '...kakk..kb.bk..', '...kaak..kbbbk..', '....kk....kkk...', '................'],
+  carpet: ['................', '................', '................', '................', '................', '.......ll.......', '.....llllll.....', '...llllmlllll...', '.lllmlllllmllll.', '.mlllllmlllllld.', '.mmmlllllllmddd.', '...mmmllllddd...', '.....mmmddd.....', '.......md.......', '................', '................'],
   bucket: ['................', '................', '................', '..kkkkkkkkkkkk..', '.kllcccccccclmk.', '.kmkccccccccckk.', '.klmkkkkkkkkmmk.', '..klllmmmmmmdk..', '..klllmmmmmmdk..', '..klllmmmmmmdk..', '...kllmmmmmdk...', '...kllmmmmmdk...', '...kllmmmmmdk...', '....kkkkkkkk....', '................', '................'],
   rod: ['.............ss.', '............ssw.', '...........sst.w', '..........sst..w', '.........sst...w', '........sst....w', '.......sst.....w', '......sst......w', '.....sst......w.', '....sst......w..', '...sst......w...', '..gst......kk...', '.ggg.......kk...', '.gg.............', '................', '................'],
   fish: ['................', '................', '...........kkkk.', '.........kkmmmk.', '.kk....kkllmmdk.', '.kmk..kllllmkdk.', '.kmmkkllllmmmdk.', '..kmmlllllmmddk.', '..kmmmllmmmmdk..', '.kmmkkmmmmmdk...', '.kmk..kddddk....', '.kk....kkkk.....', '................', '................', '................', '................'],
@@ -65,6 +68,8 @@ const SHAPES: Record<string, string[]> = {
   foot: ['................', '..........kkk...', '.........klllk..', '........kllmmk..', '........klmmdk..', '.......kllmdk...', '.......klmmk....', '......kllmdk....', '.....kllmmk.....', '....kllmmdk.....', '..kkllmmdk......', '.kllllmmk.......', '.klmlmmdk.......', '.kwkwkddk.......', '..kkkkkk........', '................'],
   bottle: ['................', '......kkkk......', '......kssk......', '......kttk......', '.......kk.......', '......klmk......', '......klmk......', '.....kl..mk.....', '....klccccmk....', '...klccccccmk...', '...klccccccmk...', '...klccccccmk...', '...kmccccccdk...', '....kmccccdk....', '.....kkkkkk.....', '................'],
   bone: ['................', '...........kk...', '..........kllk..', '..........kllkk.', '..........kllllk', '.........kllllk.', '........kllmkk..', '.......kllmk....', '......kllmk.....', '.....kllmk......', '..kkkllmk.......', '.kllllmk........', 'kllllmk.........', '.kkllk..........', '..kllk..........', '...kk...........'],
+  // v51：一卷拴绳，头上留着一个圈
+  rope: ['................', '..........kkkk..', '.........klllmk.', '........klk..kmk', '........kmk..kmk', '....kkkkkmmkkmk.', '...kllllmkmmmk..', '..kllmmmmmkkkk..', '..klmkkkkmmk....', '.klmkllllkmmk...', '.klmklmmmkmmk...', '.kmmkkkkkmmdk...', '..kmmmmmmmdk....', '...kdddddkk.....', '....kkkkk.......', '................'],
   string: ['................', '................', '..........ll....', '........ll..l...', '.......l....l...', '......l....l....', '.....l...ll.....', '....l..ll.......', '...l.ll....l....', '...ll....ll.....', '.......ll..l....', '.....ll...l.....', '...ll...ll......', '..l..lll........', '...ll...........', '................'],
   hide: ['................', '...k......kk....', '..kmkkkkkkmmk...', '..kllllmmmmmdk..', '...klllmmmmdk...', '...kllmmmmmdk...', '...klmmmmmmdk...', '...klmmmmmmdk...', '...klmmmmmmmdk..', '..kllmmmmmmmdk..', '..kmmmmmmmmddk..', '..kmmkkkkkddk...', '...kk.....kk....', '................', '................', '................'],
   tag: ['................', '..........kk....', '.........kllk...', '........kl..lk..', '.......kll..mk..', '......kllllmmk..', '.....klllmmmdk..', '....klllmmmdk...', '...klllmmmdk....', '..klllmmmdk.....', '.klllmmmdk......', '.kmmmmmdk.......', '..kmmmdk........', '...kddk.........', '....kk..........', '................'],
@@ -139,10 +144,17 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   arrow: ['arrow', MATERIAL.stone],
   // v21
   bucket: ['bucket', MATERIAL.iron, { c: '#6b6b6b' }],
+  // v51：装着鱼的
+  cod_bucket: ['fish_bucket', MATERIAL.iron, { c: '#3f63e0', f: '#b89a6c', g: '#8a7048' }],
+  salmon_bucket: ['fish_bucket', MATERIAL.iron, { c: '#3f63e0', f: '#c4473a', g: '#5d6f52' }],
+  tropical_fish_bucket: ['fish_bucket', MATERIAL.iron, { c: '#3f63e0', f: '#f0852a', g: '#ffffff' }],
+  pufferfish_bucket: ['fish_bucket', MATERIAL.iron, { c: '#3f63e0', f: '#e8b02e', g: '#fff2b8' }],
+  axolotl_bucket: ['fish_bucket', MATERIAL.iron, { c: '#3f63e0', f: '#f7b6cf', g: '#c8508a' }],
   water_bucket: ['bucket', MATERIAL.iron, { c: '#3f63e0' }],
   lava_bucket: ['bucket', MATERIAL.iron, { c: '#f07a18' }],
   milk_bucket: ['bucket', MATERIAL.iron, { c: '#ffffff' }],
   powder_snow_bucket: ['bucket', MATERIAL.iron, { c: '#dceef8' }],
+  shears: ['shears', MATERIAL.iron, { a: '#a8743a', b: '#8a5c2c' }], // v51
   fishing_rod: ['rod', MATERIAL.wooden, { k: '#c03028' }],
   carrot_on_a_stick: ['rod', MATERIAL.wooden, { k: '#ee8a1c' }],
   warped_fungus_on_a_stick: ['rod', MATERIAL.wooden, { k: '#1fae9e' }],
@@ -216,6 +228,10 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   chipped_anvil: ['anvil', ['#7a7a80', '#4e4e53', '#38383c', '#222225']],
   damaged_anvil: ['anvil', ['#6a6a70', '#434347', '#2c2c30', '#1a1a1c']],
   camel_spawn_egg: egg('#fcc369', '#cb9337'),
+  llama_spawn_egg: egg('#c09e7d', '#995f40'),
+  trader_llama_spawn_egg: egg('#eaa430', '#456296'),
+  wandering_trader_spawn_egg: egg('#456296', '#eaa430'),
+  snow_golem_spawn_egg: egg('#d9f2f2', '#81a4a4'),
   strider_spawn_egg: egg('#9c3436', '#4d494d'),
   pig_spawn_egg: egg('#f0a5a2', '#db635f'),
   cow_spawn_egg: egg('#443626', '#a1a1a1'),
@@ -278,6 +294,7 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   trident: ['trident', ['#9fe6d2', '#4fa89a', '#2c6f6a', '#0d2b2c']],
   shield: ['shield', ['#b08a58', '#8a6538', '#5f4424', '#2a2018'], { i: '#d0d0d4', j: '#8a8a90' }],
   ...boats(),
+  ...carpets(),
   // v36
   elytra: ['elytra', ['#c4c0dc', '#9a96b6', '#6e6a8c', '#35324a']],
   firework_rocket: ['rocket', MATERIAL.iron, { k: '#4a1414', r: '#d0342c', w: '#f0ead8', s: '#b89a68' }],
@@ -292,6 +309,7 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   ender_pearl: ['pearl', ['#9ff0dc', '#2f8a7c', '#14504a', '#062522']],
   ender_eye: ['ender_eye', ['#b9e8a0', '#6fb07a', '#2f7a5c', '#0b2f28'], { p: '#0c1614', y: '#e4f58a' }],
   bone: ['bone', ['#f4f1e2', '#d2ccb4', '#a8a288', '#5e5a48']],
+  lead: ['rope', ['#b08a5c', '#8a6640', '#664828', '#3a2814']],
   string: ['string', ['#e8e8e8', '#c8c8c8', '#a0a0a0', '#606060']],
   leather: ['hide', MATERIAL.leather],
   name_tag: ['tag', ['#e8d9b0', '#c8b080', '#9a8458', '#52432a']],
@@ -315,6 +333,12 @@ function dyes(): typeof SINGLE {
 }
 
 /** 船和木筏（v38）：每种木头一个颜色，和船身的贴图一样（entity/gearArt.ts） */
+/** 十六种颜色的地毯（v51）：没有资源包的时候羊毛都是一个颜色，图标上得分得清 */
+function carpets(): typeof SINGLE {
+  const css = (rgb: number, k: number) => `rgb(${[16, 8, 0].map((n) => Math.round(((rgb >> n) & 255) * k)).join()})`
+  return Object.fromEntries(DYE.map((d, i) => [`${d}_carpet`, ['carpet', [css(DYE_RGB[i], 1), css(DYE_RGB[i], 0.85), css(DYE_RGB[i], 0.66), css(DYE_RGB[i], 0.4)]]]))
+}
+
 function boats(): typeof SINGLE {
   const out: typeof SINGLE = {}
   for (const kind of BOAT_KINDS) {

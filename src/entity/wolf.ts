@@ -4,8 +4,9 @@ import { inRain } from '../player/living'
 import type { ItemStack } from '../items/items'
 import type { Foe } from './brain'
 import { mixWool } from './breed'
-import { Critter, CritterGoal, dist2, Float, Breed, Leap, LookAround, Melee, Nearest, notice, Revenge, SCORCHED, Stroll, Watch, type Hand, type Used } from './critter'
+import { Avoid, Critter, CritterGoal, dist2, Float, Breed, Leap, LookAround, Melee, Nearest, notice, Revenge, SCORCHED, Stroll, Watch, type Hand, type Used } from './critter'
 import { LOOK } from './goals'
+import { Llama } from './llama'
 import { type HurtBy, Mob, type MobPlayer, type MobSave, type MobWorld } from './mob'
 import { Defend, Follow, PetPanic, Sit, Tamable } from './tamable'
 
@@ -69,6 +70,7 @@ export class Wolf extends Tamable {
       .add(1, new Float(this))
       .add(1, new PetPanic(this, 1.5))
       .add(2, new Sit(this))
+      .add(3, new Avoid(this, () => this.wary(), 1.5, 1.5)) // v51：羊驼
       .add(4, new Leap(this, 0.4))
       .add(5, new Melee(this, 1, true))
       .add(6, new Follow(this, 1, 10, 2))
@@ -98,6 +100,14 @@ export class Wolf extends Tamable {
 
   // ---------------------------------------------------------------- 生气
 
+  /** 羊驼：力气越大越怕（原版 WolfAvoidEntityGoal）；看上了就不打别的了 */
+  private wary(): MobPlayer | null {
+    if (this.tame) return null
+    const m = this.nearest(24, (o) => o instanceof Llama, 3) as Llama | null
+    if (!m || m.strength < this.dice.nextInt(5)) return null
+    this.foe = null
+    return this.being(m)
+  }
   get angry(): boolean {
     return this.anger > 0
   }

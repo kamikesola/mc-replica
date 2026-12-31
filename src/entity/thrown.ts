@@ -25,7 +25,7 @@ import { boxContains, clipBlocks, type ClipHit, segmentBox } from './clip'
  * v27：末影珍珠：和雪球一样飞，砸到哪人就到哪（control/person.ts 的 pearlHit）。
  */
 
-export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball' | 'fireball' | 'splash_potion' | 'lingering_potion' | 'ender_pearl' | 'dragon_fireball' | 'shulker_bullet' | 'wither_skull'
+export type ThrownKind = 'egg' | 'snowball' | 'experience_bottle' | 'small_fireball' | 'fireball' | 'splash_potion' | 'lingering_potion' | 'ender_pearl' | 'dragon_fireball' | 'shulker_bullet' | 'wither_skull' | 'llama_spit'
 
 /** 扔的力度、往上抬多少度、重力（原版 EggItem / SnowballItem / ExperienceBottleItem 和各自的 getDefaultGravity） */
 export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: number; size?: number }> = {
@@ -39,12 +39,14 @@ export const THROWN: Record<ThrownKind, { speed: number; lift: number; gravity: 
   lingering_potion: { speed: 0.5, lift: 20, gravity: 0.05 },
   ender_pearl: { speed: 1.5, lift: 0, gravity: 0.03 },
   shulker_bullet: { speed: 0, lift: 0, gravity: 0, size: 0.3125 },
-  wither_skull: { speed: 1, lift: 0, gravity: 0, size: 0.3125 }
+  wither_skull: { speed: 1, lift: 0, gravity: 0, size: 0.3125 },
+  /** v51 */
+  llama_spit: { speed: 1.5, lift: 0, gravity: 0.06 }
 }
 
 export const thrownKind = (item: string | undefined): ThrownKind | null => {
   const n = item?.replace('minecraft:', '')
-  return n && !/fireball$|bullet$|^wither_skull$/.test(n) && n in THROWN ? (n as ThrownKind) : null
+  return n && !/fireball$|bullet$|^wither_skull$|_spit$/.test(n) && n in THROWN ? (n as ThrownKind) : null
 }
 
 export interface ThrownTarget {
@@ -103,7 +105,7 @@ export class ThrownItem {
   }
 
   get item(): string {
-    return this.kind === 'dragon_fireball' || this.kind === 'shulker_bullet' || this.kind === 'wither_skull' ? this.kind : this.isFire ? 'minecraft:fire_charge' : `minecraft:${this.kind}`
+    return this.kind === 'llama_spit' || this.kind === 'dragon_fireball' || this.kind === 'shulker_bullet' || this.kind === 'wither_skull' ? this.kind : this.isFire ? 'minecraft:fire_charge' : `minecraft:${this.kind}`
   }
 
   /** 火球：没有重力，越飞越快 */
@@ -144,12 +146,16 @@ export class ThrownItem {
     this.prevPos = { ...this.pos }
     const v = this.velocity
     const ball = this.isFire
+    const spit = this.kind === 'llama_spit'
     const drag = f32(this.wet ? 0.8 : this.blue ? 0.73 : ball ? 0.95 : 0.99)
     // 火焰弹：沿着飞的方向加速
     const push = ball ? 0.1 / (Math.hypot(v.x, v.y, v.z) || 1) : 0
-    v.x = (v.x + v.x * push) * drag
-    v.y = (v.y + v.y * push - THROWN[this.kind].gravity) * drag
-    v.z = (v.z + v.z * push) * drag
+    const slow = () => {
+      v.x = (v.x + v.x * push) * drag
+      v.y = (v.y + v.y * push - (spit ? 0 : THROWN[this.kind].gravity)) * drag
+      v.z = (v.z + v.z * push) * drag
+    }
+    if (!spit) slow()
     const from = this.prevPos
     const to = { x: from.x + v.x, y: from.y + v.y, z: from.z + v.z }
     const block = clipBlocks(w.shape, from, to)
@@ -168,7 +174,20 @@ export class ThrownItem {
       if (!this.stack) hit?.target.hurtByThrown?.(this) // v26：药水瓶砸不疼人，看里面是什么
       w.onHit(this, hit ? { target: hit.target } : { x: block!.bx, y: block!.by, z: block!.bz, ...hitFace(w.shape, block!, v) })
       this.removed = true
+    } else if (spit) {
+      // v51：羊驼的口水先走再慢下来，进了水、陷在方块里就没了（原版 LlamaSpit.tick）
+      slow()
+      v.y -= THROWN.llama_spit.gravity
+      if (this.wet || this.smothered(w)) this.removed = true
     }
+  }
+  /** 占着的格子里一格空气都没有 */
+  private smothered(w: ThrownWorld): boolean {
+    if (!w.block) return false
+    const b = this.box()
+    for (let x = Math.floor(b.minX); x <= Math.floor(b.maxX); x++)
+      for (let y = Math.floor(b.minY); y <= Math.floor(b.maxY); y++) for (let z = Math.floor(b.minZ); z <= Math.floor(b.maxZ); z++) if (w.block(x, y, z) === 0) return false
+    return true
   }
 
   private findTarget(w: ThrownWorld, from: Vec3, to: Vec3): { target: ThrownTarget; at: Vec3 } | null {

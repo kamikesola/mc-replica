@@ -6,6 +6,7 @@ import { propOf } from '../terrain/blocks'
 import { IronGolem } from './golem'
 import { BADGES, clothes, golemCrack, HATTED } from './models'
 import { NITWIT, NONE } from './professions'
+import { Trader } from './trader'
 import { Villager } from './villager'
 import { ZombieVillager } from './zombieVillager'
 
@@ -69,4 +70,4 @@ export function placeFolk(m: Mob, root: THREE.Object3D, block: (x: number, y: nu
   root.position.set(m.bed.x + 0.5 - f[0] * d, m.bed.y + 0.6875, m.bed.z + 0.5 - f[1] * d)
 }
 /** 举着东西给你看：手上挂一张图 */
-export const shown = (m: Mob): string | null => (m instanceof Villager ? m.showing : null)
+export const shown = (m: Mob): string | null => (m instanceof Villager || m instanceof Trader ? m.showing : null)

@@ -209,6 +209,11 @@ export class Fleet {
     }
   }
 
+  /** 被人牵走了：从坐着的东西上下来（v51） */
+  unseat(m: Mob): void {
+    const env = this.host.world()
+    if (m.riding && env) this.leave(m, m.riding, env)
+  }
   private eject(v: Vehicle, who: object, env: RideWorld): void {
     if (who instanceof Mob) this.leave(who, v, env)
     else env.ejectPlayer(v, who)

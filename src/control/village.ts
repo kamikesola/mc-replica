@@ -6,7 +6,9 @@ import { itemInfo, type TradeInfo } from '../mod/script'
 import { soundAt } from '../sound/bus'
 import { BLOCK_OF, NAME_BY_BLOCK, parseState, propOf } from '../terrain/blocks'
 import { golemAt, IronGolem } from '../village/golem'
+import { snowmanAt } from '../village/snowman'
 import type { Place, Poi } from '../village/poi'
+import { isSeller, type Seller } from '../village/shop'
 import { price, type Offer } from '../village/trades'
 import { Villager } from '../village/villager'
 import type { VillageWorld } from '../village/village'
@@ -58,7 +60,7 @@ export class Village implements VillageWorld {
   /** 右键这一只；做了什么返回 true */
   use(m: Mob): boolean {
     const { held } = this.me
-    if (m instanceof Villager) return held?.item !== 'minecraft:villager_spawn_egg' && this.visit(m)
+    if (isSeller(m)) return held?.item !== `minecraft:${m.kind}_spawn_egg` && this.visit(m)
     if (m instanceof IronGolem && held?.item === 'minecraft:iron_ingot') {
       if (!m.repair()) return false
       this.take1()
@@ -73,20 +75,20 @@ export class Village implements VillageWorld {
   private take1(): void {
     if (this.me.mode === 'survival') this.me.inventory.take(this.me.slot, 1)
   }
-  private visit(v: Villager): boolean {
+  private visit(v: Seller): boolean {
     const hero = this.me.vitals.effects.get('hero_of_the_village')
     const s = this.me.scripts
-    if (s?.listens('tradeOpen') && s.emit('tradeOpen', { entity: 'minecraft:villager', profession: v.job, level: v.level, ...v.pos }).cancelled) return true
+    if (s?.listens('tradeOpen') && s.emit('tradeOpen', { entity: `minecraft:${v.kind}`, profession: v.job, level: v.level, ...v.pos }).cancelled) return true
     if (!this.onOpen) return true // v42：没有人坐在键盘前，不占着村民
-    if (!v.serve(this.h.id, hero ? hero.amplifier : null)) return !v.dead && !v.asleep
+    if (!v.serve(this.h.id, hero ? hero.amplifier : null)) return !v.dead && !(v instanceof Villager && v.asleep)
     this.onOpen(new TradeMenu(v, this.me.inventory.slots, (o) => this.sold(v, o)))
     return true
   }
   /** 做成一笔 */
-  private sold(v: Villager, o: Offer): void {
+  private sold(v: Seller, o: Offer): void {
     v.sold(o, this.h.world())
     const s = this.me.scripts
-    if (s?.listens('trade')) s.emit('trade', { entity: 'minecraft:villager', profession: v.job, level: v.level, ...v.pos, paid: [{ ...o.a, count: price(o) }, o.b].filter((x) => !!x).map((x) => itemInfo(x)!), got: itemInfo(o.sell)! })
+    if (s?.listens('trade')) s.emit('trade', { entity: `minecraft:${v.kind}`, profession: v.job, level: v.level, ...v.pos, paid: [{ ...o.a, count: price(o) }, o.b].filter((x) => !!x).map((x) => itemInfo(x)!), got: itemInfo(o.sell)! })
   }
   /** 找到工作了 */
   hired(m: Mob, job: string): void {
@@ -191,10 +193,11 @@ export class Village implements VillageWorld {
     const { terrain, entities } = this.me
     const name = (a: number, b: number, c: number) => NAME_BY_BLOCK[BLOCK_OF[terrain.getBlock(a, b, c) ?? 0]]
     if (!/^minecraft:(carved_pumpkin|jack_o_lantern)$/.test(name(x, y, z))) return false
-    const g = golemAt(name, x, y, z)
+    const snow = snowmanAt(name, x, y, z) // v51：两块雪是雪傀儡，先看它
+    const g = snow ?? golemAt(name, x, y, z)
     if (!g) return false
     for (const [a, b, c] of g.cells) terrain.updateBlock(a, b, c, 0)
-    const m = createMob('iron_golem', ...g.at)
+    const m = createMob(snow ? 'snow_golem' : 'iron_golem', ...g.at)
     if (m instanceof IronGolem) m.made = true
     entities.adopt(m)
     return true

@@ -330,9 +330,10 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `board` | 一只生物碰到船，要坐上来了（v38） | `vehicle`（`type` `x` `y` `z`） `entity`（`'minecraft:cow'`……） | 能：不让上 |
 | `shield` | 举着的盾牌要挡住一下（v38） | `damage` `type`（哪种伤害，`'mob_attack'`……） `attacker`（谁打的，没有是 `null`） | 能：没挡住，照样掉血 |
 | `tame` | 马、狼、猫要认主了（喂了骨头和鱼，或者骑到它服）（v39） | `entity`（`'minecraft:wolf'`……） `x` `y` `z` | 能：不认，喂的东西照样没了 |
-| `mount` | 要骑上马、驴、骡了（v39）；猪、炽足兽（v49）、骆驼（v50）也算 | `entity` `x` `y` `z` `tame`（驯服了没有；猪、炽足兽、骆驼总是 `true`） | 能：不上去 |
+| `mount` | 要骑上马、驴、骡了（v39）；猪、炽足兽（v49）、骆驼（v50）、羊驼（v51）也算 | `entity` `x` `y` `z` `tame`（驯服了没有；猪、炽足兽、骆驼总是 `true`） | 能：不上去 |
+| `leash` | 拿拴绳牵起一只、松开、拴到栅栏上（v51） | `entity` `action`（`'tie'` 牵起来、`'untie'` 松开、`'knot'` 拴到栅栏上） `x` `y` `z` | 能：什么都不做，绳子也不用掉 |
 | `dismount` | 按了 Shift，要从船、车、马上下来了（v48） | `vehicle`（`type` `x` `y` `z`） | 能：下不来 |
-| `tradeOpen` | 右键村民，要做买卖了（v40） | `entity` `profession`（`'minecraft:farmer'`……） `level` `x` `y` `z` | 能：不开张 |
+| `tradeOpen` | 右键村民、流浪商人（v51），要做买卖了（v40） | `entity` `profession`（`'minecraft:farmer'`……，流浪商人是 `'minecraft:wandering_trader'`） `level`（流浪商人不分级，是 `null`） `x` `y` `z` | 能：不开张 |
 | `trade` | 做成了一笔（v40） | 同上，还有 `paid`（付了什么，一个或两个物品） `got`（得了什么） | 不能 |
 | `hire` | 一个村民找到了工作（v40） | `entity` `profession` `x` `y` `z` | 不能 |
 | `witherSummon` | 灵魂沙和头搭好了，凋灵要出来了（v41；`/summon` 不算） | `x` `y` `z` | 能：不出来，搭的东西还在 |
@@ -409,6 +410,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.world.getCarts(x, y, z, 半径?)` | 附近的矿车，近的在前，半径默认 1（v25）。每辆有 `type`、`x y z`、`vx vy vz`（格 / tick）、`rider`（谁坐着，空的是 `null`）、`removed`，能 `setVelocity(x, y, z)`、`eject()` 把人请下来 |
 | `mc.world.getBoats(x, y, z, 半径?)` | 附近的船（v38），和 `getCarts` 一样用。矿车和船都多了 `riders`：坐着的所有人，第一个说了算 |
 | `mc.world.getMobs(x, y, z, 半径?)` | 附近的生物，近的在前，半径默认 16（v30），见下面 |
+| `mc.world.callTrader()` | 马上来一个流浪商人，牵着两只羊驼，站在 48 格以内；没地方站、不在主世界、被 `spawn` 事件拦住返回 `false`（v51） |
 | `mc.world.shootFireball(x, y, z, 方向, { power, small }?)` | 吐一颗恶魂的大火球；方向是 `{ x, y, z }`，长短不管；`power` 是炸多大，默认 1，0 到 32；`small: true` 是烈焰人那种小的（v30） |
 | `mc.world.splashPotion(x, y, z, 药水, { lingering }?)` | 在这里砸碎一瓶喷溅药水；`lingering: true` 留下药水云（v26） |
 | `mc.player.x / y / z` | 脚的位置 |
@@ -489,14 +491,16 @@ const menu = mc.openMenu(e.player, {
 | `type`、`x y z`、`health`、`maxHealth` | 是什么、在哪、血量；读到的都是现在的 |
 | `baby`、`size` | 是不是小的；史莱姆、岩浆怪多大（别的是 `null`） |
 | `holding` | 右手拿着什么，空手是 `null`（v31） |
-| `tame`、`sitting`、`variant` | 认主了没有（骆驼总是 `true`）；主人有没有叫它坐着，骆驼是它自己坐着没有（v50）；狼猫是哪种花色，`'snowy'`、`'calico'`……，别的是 `null`（v39） |
+| `tame`、`sitting`、`variant` | 认主了没有（骆驼总是 `true`）；主人有没有叫它坐着，骆驼是它自己坐着没有（v50）；狼猫是哪种花色，`'snowy'`、`'calico'`……，羊驼是 `'creamy'`、`'white'`、`'brown'`、`'gray'`（v51），别的是 `null`（v39） |
 | `stats` | 马、驴、骡的本事：`{ speed, jump, health }`，别的是 `null`（v39） |
 | `profession`、`level` | 村民、僵尸村民是干什么的、几级（1 到 5），别的是 `null`（v40） |
-| `trades` | 村民挂着的买卖，每条是 `{ want, and, give, uses, maxUses }`，`want.count` 是现在的价钱；别的是 `null`（v40） |
+| `trades` | 村民、流浪商人（v51）挂着的买卖，每条是 `{ want, and, give, uses, maxUses }`，`want.count` 是现在的价钱；别的是 `null`（v40） |
 | `hunting`、`removed` | 在不在追玩家；死了、不在了是 `true` |
 | `provoke()`、`calm()` | 惹它、让它算了。动物惹不起来，创造模式也惹不起来，返回 `false` |
-| `setTame()`、`sit(on?)` | 让马狼猫认玩家当主人（不发 `tame`）；让认了主的狼猫坐下、`sit(false)` 站起来（v39）；骆驼也行，正在坐下或者站起来的、泡在水里的、小的叫不动（v50）。做不到返回 `false` |
-| `setStats({ speed, jump, health })` | 改马的本事，写哪个改哪个。原版的马速度 0.11 到 0.34，跳 0.4 到 1，血 15 到 30（v39） |
+| `setTame()`、`sit(on?)` | 让马狼猫、羊驼认玩家当主人（不发 `tame`）；让认了主的狼猫坐下、`sit(false)` 站起来（v39）；骆驼也行，正在坐下或者站起来的、泡在水里的、小的叫不动（v50）。做不到返回 `false` |
+| `leashedTo` | 牵在谁手里：人的名字，拴在栅栏上是 `[x, y, z]`，跟着别的生物是 `'mob'`，没牵着是 `null`（v51） |
+| `setLeash(to)` | `true` 牵到这个玩家手里，`[x, y, z]` 拴到那根栅栏上，`null` 解开（不掉绳子）。不发 `leash`。不能牵的、那里不是栅栏返回 `false`（v51） |
+| `setStats({ speed, jump, health })` | 改马、羊驼的本事，写哪个改哪个。原版的马速度 0.11 到 0.34，跳 0.4 到 1，血 15 到 30（v39） |
 | `setProfession(id)` | 给村民换个职业，原来挂着的都没了。不是村民、没有这种职业返回 `false`（v40） |
 | `reputation()` | 玩家在这个村民心里的名声，越高越便宜；不是村民是 `null`（v40） |
 | `saddled`、`setSaddled(on?)` | 装着鞍没有（马驴骡、猪、炽足兽、骆驼，别的是 `false`）；给它装上，`setSaddled(false)` 卸下来。小的、没驯服的马装不上，返回 `false`（v49） |

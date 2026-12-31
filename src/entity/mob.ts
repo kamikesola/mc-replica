@@ -12,6 +12,7 @@ import type { MoveInput } from '../control/movement'
 import { AABB, type Vec3 } from '../control/physics'
 import { BLOCK_OF, FLUID_KIND, FluidKind, NAME_BY_BLOCK } from '../terrain/blocks'
 import { type Feet, findPath, standable, type PathNode } from './path'
+import { tug } from './leash'
 import { BABY_EYE, ENTITY_TYPES, HOLDING, isAnimalKind, type AnimalKind, type MobKind } from './types'
 
 /**
@@ -97,6 +98,13 @@ export interface MobSave {
   curing?: { left: number; by: string | null }
   /** v41：刚叫出来的凋灵还有多少 tick 伤不到 */
   invul?: number
+  /** v51：拴绳牵在哪、别的生物怎么指着它（leash.ts） */
+  tie?: string
+  tag?: string
+  llama?: import('./llama').LlamaSave
+  /** v51：流浪商人：挂着什么、还待多久、想去哪；雪傀儡没戴南瓜 */
+  trader?: import('../village/trader').TraderSave
+  bare?: boolean
 }
 
 /** 手里、身上的东西（v31）。armor 的顺序和玩家的一样：脚、腿、胸、头。sure：捡来的，死了一定掉、不磨损 */
@@ -230,6 +238,10 @@ export interface MobWorld extends LivingWorld {
   gift?(at: Vec3): void
   /** v41：到处都听得见的一声（凋灵出来了） */
   boom?(sound: string): void
+  /** v51：这一格是空的、铺得住就铺一层雪 */
+  settle?(x: number, y: number, z: number): void
+  /** v51：拴绳的另一头在哪；没有了是 null。fresh：这根绳子刚从存档里回来 */
+  holder?(tie: string, fresh: boolean): import('./leash').Holder | null
   /** v41：凋灵在这里弄死了一个：种一朵凋灵玫瑰，种不下就掉一朵 */
   grave?(at: Vec3): void
 }
@@ -402,6 +414,37 @@ export class Mob {
   /** 刚下车：还要多少 tick 才会再被捎上（原版 boardingCooldown） */
   boardingCooldown = 0
 
+  // ---------------------------------------------------------------- 拴绳（v51，leash.ts）
+
+  /** 牵在哪；别的东西指着它用的记号 */
+  tie: string | null = null
+  tag: string | null = null
+  /** 找到过牵着它的那一头没有：> 0 找到过；<= 0 是读档以后等了多久 */
+  tieFor = 0
+  private heelTo = ''
+  /** 跟着走的那条路；闲逛的念头换过了就不是它了 */
+  private heelPath: unknown = null
+  private heelAt = 0
+  /** 绳子牵着它，离那头 d 格（原版 handleLeashAtDistance） */
+  pulled(_d: number): void {}
+  /** 跟着走多快 */
+  protected readonly heelPace: number = 1
+  /** 离得不远：自己跟上来，离 2 格站住（原版 closeRangeLeashBehaviour） */
+  heel(world: MobWorld, to: Vec3, d: number): void {
+    if (this.panicking) return
+    const k = Math.max(d - 2, 0) / (d || 1)
+    const p = this.pos
+    const t = { x: Math.floor(p.x + (to.x - p.x) * k), y: Math.floor(p.y + (to.y - p.y) * k + 0.01), z: Math.floor(p.z + (to.z - p.z) * k) }
+    if (k === 0) return void (this.path = null)
+    // 还是去那一格就接着走；走不到的隔一阵再找路
+    const key = `${t.x},${t.y},${t.z}`
+    if (key === this.heelTo && this.path === this.heelPath && (this.path?.length || ++this.heelAt < 10)) return
+    this.heelTo = key
+    this.heelAt = 0
+    this.navigate(world, t, this.heelPace)
+    this.heelPath = this.path
+  }
+
   /** v48：这一刻不动：停在这儿，画面不往前猜 */
   hold(): void {
     this.body.prevPos = { ...this.body.pos }
@@ -440,6 +483,7 @@ export class Mob {
     if (this.hurtByPlayer >= 0 && ++this.hurtByPlayer > 100) this.hurtByPlayer = -1
     if (this.hurtByMob >= 0 && ++this.hurtByMob > 100) this.hurtByMob = -1
 
+    if (this.tie) tug(this, world)
     this.noise.tick()
     const input: MoveInput = { forward: 0, left: 0, jump: false, sneak: false, sprint: false, yaw: 0 }
     b.mobSpeed = 0
@@ -930,6 +974,8 @@ export class Mob {
     if (this.gear) out.gear = this.gear
     if (this.vitals.effects.size) out.effects = saveEffects(this.vitals.effects)
     if (this.vitals.absorption > 0) out.absorption = this.vitals.absorption
+    if (this.tie) out.tie = this.tie
+    if (this.tag) out.tag = this.tag
     return out
   }
 
@@ -954,6 +1000,8 @@ export class Mob {
     if (s.eggTime) m.eggTime = s.eggTime
     m.powered = s.powered ?? false
     m.kept = s.kept ?? false
+    m.tie = s.tie ?? null
+    m.tag = s.tag ?? null
     m.syncBody()
     return m
   }

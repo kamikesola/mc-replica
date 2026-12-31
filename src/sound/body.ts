@@ -100,7 +100,7 @@ export class BodyNoise {
     let hit = tread(w.block(...main), true)
     if (!same) hit = tread(on, false) || hit
     if (!hit && !this.wet) return
-    this.next = this.tread() ? f32(this.dist + f32(0.6)) : Math.trunc(this.dist) + 1
+    this.next = this.tread(on)?.brisk ? f32(this.dist + f32(0.6)) : Math.trunc(this.dist) + 1
     if (!hit) this.swim(p, s)
   }
 
@@ -109,8 +109,8 @@ export class BodyNoise {
       const t = soundOf(b)
       this.say(p, t.step, f32(t.volume * f32(k)), f32(t.pitch * f32(pitch)))
     }
-    const own0 = this.tread()
-    if (own0) return this.say(p, ...own0)
+    const own0 = this.tread(state)
+    if (own0) return this.say(p, own0.id, own0.volume)
     if (this.voice.step) return this.say(p, this.voice.step, this.voice.stepAt ?? 0.15)
     // v39：马蹄声：踩着什么有关系，声音是自己的
     const above0 = w.block(at[0], at[1] + 1, at[2])
@@ -129,8 +129,8 @@ export class BodyNoise {
     } else loud(INSIDE.has(name(above)) ? above : state, 0.15)
   }
 
-  /** v49：踩什么都是自己的声音，还要看踩在哪（炽足兽）；这种步子迈得碎一点 */
-  protected tread(): [id: string, volume: number] | null {
+  /** v49：踩什么都是自己的声音，还要看踩在哪（炽足兽、骆驼）；brisk：步子迈得碎一点 */
+  protected tread(_under: number): { id: string; volume: number; brisk?: boolean } | null {
     return null
   }
   /** 蹄子：响哪几声、多大声；不是有蹄子的返回 undefined */

@@ -4,6 +4,7 @@ import { lookAround } from '../control/nearby'
 import type { Realm } from '../control/realm'
 import { Arrow } from '../entity/arrow'
 import { createMob } from '../entity/bestiary'
+import { Camel } from '../entity/camel'
 import { Boat } from '../entity/boat'
 import { Minecart } from '../entity/cart'
 import { Crystal } from '../entity/dragon/crystal'
@@ -262,7 +263,7 @@ export class Mirror {
     if (thing.startsWith('mob:')) {
       const m = o as Mob
       if (m instanceof Slime && was('size')) m.setSize(m.size, false)
-      else if (was('age')) m.syncBody()
+      else if (was('age') || (m instanceof Camel && was('sits'))) m.syncBody()
     } else if (thing === 'person') {
       const p = o as Person
       p.dimension = this.realm.terrain.dimension

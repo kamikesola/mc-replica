@@ -215,6 +215,7 @@ const SINGLE: Record<string, [string, [string, string, string, string], Record<s
   anvil: ['anvil', ['#7a7a80', '#55555a', '#404045', '#222225']],
   chipped_anvil: ['anvil', ['#7a7a80', '#4e4e53', '#38383c', '#222225']],
   damaged_anvil: ['anvil', ['#6a6a70', '#434347', '#2c2c30', '#1a1a1c']],
+  camel_spawn_egg: egg('#fcc369', '#cb9337'),
   strider_spawn_egg: egg('#9c3436', '#4d494d'),
   pig_spawn_egg: egg('#f0a5a2', '#db635f'),
   cow_spawn_egg: egg('#443626', '#a1a1a1'),

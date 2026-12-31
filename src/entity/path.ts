@@ -108,6 +108,20 @@ export const onLava: Feet = {
   }
 }
 
+/** 一步迈得过一格半的（v50，骆驼，原版 canWalkOverFences）：栅栏、墙上面也站得住 */
+const overTall = (w: PathWorld, x: number, y: number, z: number): boolean => {
+  const s = w.block(x, y, z)
+  return !harmful(s) && FLUID_KIND[s] !== FluidKind.lava && top(s) <= 0.2
+}
+export const overFences: Feet = {
+  passable: overTall,
+  standable(w, x, y, z, height) {
+    for (let i = 0; i < Math.ceil(height); i++) if (!overTall(w, x, y + i, z)) return false
+    const below = w.block(x, y - 1, z)
+    return !harmful(below) && (top(below) >= 0.5 || inWater(w, x, y, z) || inWater(w, x, y - 1, z))
+  }
+}
+
 /** 从 from 走到 to（都是脚所在的格子）。maxNodes 限制搜索的格数；doors：会开门；close：离 to 几格就算到（v40） */
 export function findPath(w: PathWorld, from: PathNode, to: PathNode, height: number, maxNodes = 600, { doors = false, close = 0, feet }: { doors?: boolean; close?: number; feet?: Feet } = {}): PathNode[] | null {
   const can = feet?.standable ?? ((w: PathWorld, x: number, y: number, z: number, h: number) => standable(w, x, y, z, h, doors))

@@ -86,6 +86,7 @@ export interface MobSave {
   pet?: import('./tamable').PetSave
   wolf?: import('./wolf').WolfSave
   horse?: import('./horse').HorseSave
+  camel?: import('./camel').CamelSave
   /** v49：猪、炽足兽：装了鞍；骑在上面的生物跟着它存 */
   saddled?: boolean
   riders?: MobSave[]
@@ -607,8 +608,10 @@ export class Mob {
     this.headYaw = approachDeg(this.headYaw, yaw, maxYaw)
     this.pitch = Math.min(Math.max(approach(this.pitch, pitch, maxPitch), -40), 40)
     const rel = wrapDeg(this.headYaw - this.yaw)
-    if (Math.abs(rel) > 75) this.headYaw = this.yaw + Math.sign(rel) * 75
+    if (Math.abs(rel) > this.neck) this.headYaw = this.yaw + Math.sign(rel) * this.neck
   }
+  /** 头和身体最多差多少度（原版 getMaxHeadYRot） */
+  protected readonly neck: number = 75
 
   private grassUnder(world: MobWorld): boolean {
     const p = this.body.pos
@@ -783,7 +786,8 @@ export class Mob {
     const speed = this.speedMod * this.movementSpeed
     b.mobSpeed = Math.fround(speed)
     input.forward = speed
-    if ((dy > 0.6 && dx * dx + dz * dz < Math.max(1, w)) || (b.horizontalCollision && b.onGround)) input.jump = true
+    // v50：迈得上去的不跳（骆驼一步一格半）
+    if ((dy > Math.max(0.6, b.stepHeight) && dx * dx + dz * dz < Math.max(1, w)) || (b.horizontalCollision && b.onGround)) input.jump = true
   }
 
   // ---------------------------------------------------------------- 挨打
@@ -959,7 +963,7 @@ export class Mob {
 export const feedSeconds = (ticks: number): number => Math.trunc(Math.fround(Math.trunc(ticks / 20) * Math.fround(0.1)))
 
 const dist2 = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2
-const wrapDeg = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180
+export const wrapDeg = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180
 /** 角度朝目标转，最多转 max 度（原版 Mth.rotLerp / rotateTowards） */
 export const approachDeg = (from: number, to: number, max: number) => from + Math.min(Math.max(wrapDeg(to - from), -max), max)
 const approach = (from: number, to: number, max: number) => from + Math.min(Math.max(to - from, -max), max)

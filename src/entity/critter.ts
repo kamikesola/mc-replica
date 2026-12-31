@@ -354,7 +354,9 @@ export class Tempt extends Own {
     private readonly tasty: (item: string) => boolean,
     /** 人一动就吓跑（猫） */
     private readonly shy = false,
-    private readonly allowed: () => boolean = () => true
+    private readonly allowed: () => boolean = () => true,
+    /** 走到离人多近停下 */
+    private readonly near = 2.5
   ) {
     super(m)
   }
@@ -401,7 +403,7 @@ export class Tempt extends Own {
     const [m, p] = [this.m, this.m.world.player]
     if (!p) return
     m.watch(p, 30)
-    if (dist2(p, m.pos) < 6.25) m.halt()
+    if (dist2(p, m.pos) < this.near ** 2) m.halt()
     else m.walkTo(p, this.speed)
   }
 }
@@ -415,7 +417,7 @@ export class FollowParent extends Own {
   ) {
     super(m)
   }
-  private parent: Vec3 | null = null
+  protected parent: Vec3 | null = null
   private next = 0
   canUse(): boolean {
     this.parent = this.m.isBaby ? this.m.world.adultNear(this.m) : null

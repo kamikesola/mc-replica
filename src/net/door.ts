@@ -1,6 +1,7 @@
 import type { Person } from '../control/person'
 import { arriveFresh, farewell, invite, packPerson, unpackPerson } from '../control/puppet'
 import { Boat } from '../entity/boat'
+import { Camel } from '../entity/camel'
 import { isLured } from '../entity/mount'
 import { itemOfBlock } from '../items/items'
 import { HOTBAR } from '../terrain/blocks'
@@ -310,7 +311,7 @@ export class Door {
 function mine(p: Person, watch: Watch): [Thing, object, object?][] {
   const v = p.vehicles.wheel
   const id = watch.idOf(v)
-  return [['self', p], ...(v && id ? ([[v instanceof Boat ? 'oars' : isLured(v) ? 'lure' : 'reins', v, Object.create(v, { helmId: { value: id } })]] as [Thing, object, object][]) : [])]
+  return [['self', p], ...(v && id ? ([[v instanceof Boat ? 'oars' : isLured(v) ? 'lure' : v instanceof Camel ? 'hump' : 'reins', v, Object.create(v, { helmId: { value: id } })]] as [Thing, object, object][]) : [])]
 }
 
 function* pairs(list: readonly number[]): Iterable<[number, number]> {

@@ -1,6 +1,8 @@
 import { BrainMob } from '../entity/brainMob'
 import { Critter, type Hand } from '../entity/critter'
+import { Camel } from '../entity/camel'
 import { Horse } from '../entity/horse'
+import { Ridden } from '../entity/ridden'
 import { isMount, SADDLE, type Steed } from '../entity/mount'
 import type { Mob, MobWorld } from '../entity/mob'
 import { Monster } from '../entity/monster'
@@ -31,7 +33,7 @@ export interface AnimalsHost {
   swap(to: string): void
   /** 坐上去、打开它背的东西 */
   mount(h: Steed): void
-  open(h: Horse): void
+  open(h: Ridden): void
   /** v40：村民、铁傀儡、僵尸村民（control/village.ts） */
   folk?(m: Mob): boolean
 }
@@ -114,7 +116,7 @@ export class Animals {
       if (got.left && me.mode === 'survival') this.h.swap(got.left)
       else this.spend(got.take)
     }
-    if (m instanceof Horse && got.open) this.h.open(m)
+    if (m instanceof Ridden && got.open) this.h.open(m)
     if (isMount(m) && got.ride) this.h.mount(m)
     return true
   }
@@ -186,10 +188,10 @@ export class Animals {
       },
       // v39
       get tame() {
-        return m instanceof Horse ? m.tamed : m instanceof Tamable && m.tame
+        return m instanceof Ridden ? m.tamed : m instanceof Tamable && m.tame
       },
       get sitting() {
-        return m instanceof Tamable && m.ordered
+        return m instanceof Camel ? m.sits : m instanceof Tamable && m.ordered
       },
       get variant() {
         return m instanceof Tamable ? m.variant : null
@@ -202,7 +204,7 @@ export class Animals {
         return isMount(m) && !!m.saddle
       },
       setSaddled: (on = true) => {
-        if (!alive() || !isMount(m) || m.isBaby || (m instanceof Horse && !m.tamed)) return false
+        if (!alive() || !isMount(m) || m.isBaby || (m instanceof Ridden && !m.tamed)) return false
         m.saddle = on ? (m.saddle ?? { item: SADDLE, count: 1 }) : null
         return true
       },
@@ -226,6 +228,8 @@ export class Animals {
         return true
       },
       sit: (on = true) => {
+        // v50：骆驼正在坐下、站起来的时候叫不动
+        if (alive() && m instanceof Camel && !m.isBaby) return !m.shifting && !m.body.inWater && (on ? m.sitDown() : m.standUp(), true)
         if (!alive() || !(m instanceof Tamable) || !m.tame) return false
         m.order(!!on)
         return true

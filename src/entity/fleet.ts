@@ -6,7 +6,7 @@ import { Boat, BOAT_SIZE, isBoatKind, type BoatSave, type BoatWorld } from './bo
 import { dismountSpot, floorHeight, isCartKind, Minecart, type CartBody, type CartSave, type CartWorld } from './cart'
 import { loadMob } from './bestiary'
 import { rayBox } from './clip'
-import { Horse } from './horse'
+import { Ridden } from './ridden'
 import { Mob } from './mob'
 import { isMount, type Steed } from './mount'
 import { Strider } from './strider'
@@ -194,7 +194,7 @@ export class Fleet {
         continue
       }
       const sink = sitting(m.kind, m.scale)
-      m.body.pos = v instanceof Boat ? v.seat(sink, m, m.loves) : v.seat(sink)
+      m.body.pos = v instanceof Boat ? v.seat(sink, m, m.loves) : v.seat(sink, m)
       m.body.velocity = { x: 0, y: 0, z: 0 }
       m.vitals.fallDistance = 0
       m.body.afloat = v instanceof Boat && !v.under
@@ -284,7 +284,7 @@ export const clampTurn = (yaw: number, boat: number): number => {
 /** 下来站哪：矿车看铁轨两边，船看脸朝着哪边。height：站着、蹲着，哪一种放得下 */
 export function leaveSpot(w: MoverWorld, v: Vehicle, width: number, heights: number[], yaw: number): { at: Vec3; height: number } {
   if (v instanceof Boat) return boatExit(w, v, width, heights, yaw)
-  if (v instanceof Horse) return horseExit(w, v, width, heights)
+  if (v instanceof Ridden) return horseExit(w, v, width, heights)
   if (v instanceof Strider) return striderExit(w, v, width, heights, yaw)
   if (isMount(v)) return pigExit(w, v, width, heights)
   return { at: dismountSpot(w, v as Minecart, width, heights), height: heights[0] }
@@ -341,7 +341,7 @@ function around(yaw: number): [number, number][] {
  * 下马（v39，原版 AbstractHorse.getDismountLocationForPassenger）：先试马的右边，再试左边；从马脚那一层往上找站得住的，
  * 最多高过马背 0.75 格。站着、蹲着、趴着有一种放得下就行；都不行就站在马的位置上
  */
-function horseExit(w: MoverWorld, h: Horse, width: number, heights: number[]): { at: Vec3; height: number } {
+function horseExit(w: MoverWorld, h: Ridden, width: number, heights: number[]): { at: Vec3; height: number } {
   const bare: ShapeFn = (x, y, z) => w.shape(x, y, z)
   const reach = (h.body.body.width + width + 1e-5) / 2
   for (const side of [90, -90]) {

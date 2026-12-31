@@ -18,6 +18,7 @@ import { createMob, loadMob } from '../src/entity/bestiary'
 import { Cat, catOn, Ocelot } from '../src/entity/cat'
 import { Goal, Goals, LOOK, MOVE } from '../src/entity/goals'
 import { Horse, inherit } from '../src/entity/horse'
+import type { Ridden } from '../src/entity/ridden'
 import type { Mob, MobPlayer, MobWorld } from '../src/entity/mob'
 import { mobTarget, type Monster } from '../src/entity/monster'
 import { spawnMonsters, type NaturalWorld } from '../src/entity/natural'
@@ -102,7 +103,7 @@ function setup(opts: Opts = {}) {
       if (h && mode === 'survival') h.damage = (h.damage ?? 0) + n
     }
   }
-  const opened: Horse[] = []
+  const opened: Ridden[] = []
   vehicles = new Vehicles(me as unknown as Me, { world: world() as never, get sneaking() { return keys.sneaking }, sleeping: false, input: () => keys.input, reach: () => 5, outline: () => 1, explode: () => {}, annoy: () => {}, crush: () => {}, say: () => {} })
   vehicles.onOpenHorse = (h) => void opened.push(h)
   animals = new Animals(me as unknown as Me, {

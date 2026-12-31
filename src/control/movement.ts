@@ -40,6 +40,8 @@ export interface MoveInput {
   glider?: boolean
   /** v39：被人骑着的马：原版的 yRot，输入原样用，不再乘 0.98 */
   deg?: number
+  /** v50：很小的速度归零以后马上做（骑着的跳、冲：早了会被一起归零） */
+  kick?: () => void
 }
 
 /** 移动需要知道的世界信息 */
@@ -146,6 +148,7 @@ export function moveTick(p: Player, input: MoveInput, world: MoveWorld): void {
   if (Math.abs(v.x) < P.MIN_VELOCITY) v.x = 0
   if (Math.abs(v.y) < P.MIN_VELOCITY) v.y = 0
   if (Math.abs(v.z) < P.MIN_VELOCITY) v.z = 0
+  input.kick?.()
 
   if (input.jump && !p.flying && !p.drifting) {
     const k = p.inLava ? p.lavaHeight : p.waterHeight
@@ -362,9 +365,13 @@ function move(p: Player, input: MoveInput, world: MoveWorld): void {
 
   const r = collide(bb, m, world.shape, p.stepHeight, p.onGround)
   const before = { ...p.velocity }
-  p.pos.x += r.x
-  p.pos.y += r.y
-  p.pos.z += r.z
+  // v50：被挡住、剩下的又太短就干脆不动（贴着墙蹭的最后那一点点，move.ts 里早就有）
+  const moved = r.x * r.x + r.y * r.y + r.z * r.z
+  if (moved > 1e-7 || m.x * m.x + m.y * m.y + m.z * m.z - moved < 1e-7) {
+    p.pos.x += r.x
+    p.pos.y += r.y
+    p.pos.z += r.z
+  }
 
   const hitX = Math.abs(m.x - r.x) > 1e-5
   const hitZ = Math.abs(m.z - r.z) > 1e-5

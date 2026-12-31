@@ -25,6 +25,7 @@ const SOME: Record<string, string> = {
   'horse donkey mule': 'coat marks armor saddle chested eat prevEat<eat rear prevRear<rear tailSwing+ body.waterHeight tamed stats',
   'pig strider': 'saddle',
   strider: 'cold',
+  camel: 'saddle sits poseAge+ dashing sinceDash+',
   wolf: 'variant owner anger+ collar sitting tilt prevTilt<tilt shake prevShake<shake wet armor',
   cat: 'variant owner collar sitting path speedMod crouched lie prevLie<lie',
   ocelot: 'path speedMod crouched',
@@ -88,7 +89,7 @@ const THINGS = {
     player.waterHeight player.lavaHeight player.sneakMultiplier player.waterEfficiency player.jumpBoost player.levitation player.slowFalling player.dolphinsGrace player.stepHeight
     player.onGround player.flying player.sprinting player.gliding player.walkDist player.prevWalkDist<player.walkDist player.bob player.prevBob<player.bob
     player.underWater player.underLava player.eyeInWater player.speedFactor player.fixedBody
-    vehicles.charge vehicles.pressed vehicles.held`,
+    vehicles.charge vehicles.pressed vehicles.held vehicles.rushing`,
   /**
    * 自己开着的船、马（v48），只告诉开它的人：他要先走，就得知道它下一步会怎么动。
    * helmId 是它在大家那本编号里的号；两种东西差在哪个字段，tests/ride48.test.ts 每一步都比一遍
@@ -98,6 +99,8 @@ const THINGS = {
     standing standFor+ spring springing leaping eating eatFor+`,
   /** 猪、炽足兽（v49） */
   lure: `helmId ${LIMBS} body.waterHeight boosting boostTime+ boostTotal`,
+  /** 骆驼（v50） */
+  hump: `helmId ${LIMBS} body.waterHeight spring`,
   /** 整个世界的事 */
   world: `terrain.dayTime+ terrain.gameTick+ terrain.daylightCycle terrain.weather.flash+ terrain.weather.bolts
     terrain.weather.state.raining terrain.weather.state.thundering

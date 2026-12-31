@@ -12,12 +12,12 @@ import { alike, visit } from './visit'
 
 /** 开着的船、骑着的马（v48）：会动的每一样 */
 export const under = (x: Person): unknown => {
-  const { driving: v, charge, pressed, held } = x.vehicles
+  const { driving: v, charge, pressed, held, rushing } = x.vehicles
   if (!v) return null
   const pick = (o: object, keys: string) => keys.split(' ').map((k) => (o as Record<string, unknown>)[k])
   if (v instanceof Boat) return pick(v, 'pos velocity onGround yaw spin status sunk lastYd level friction rowing paddles')
   const b = v.body
-  return [charge, pressed, held, pick(v as Horse, 'yaw headYaw pitch stats standing standFor spring springing leaping eating eat rear walkPos walkSpeed boosting boostTime boostTotal cold'), pick(b, 'pos velocity onGround waterHeight lavaHeight jumpHeld noJumpDelay stuck speedFactor jumpBoost levitation slowFalling airSpeed mobSpeed pose')]
+  return [charge, pressed, held, rushing, pick(v as Horse, 'yaw headYaw pitch stats standing standFor spring springing leaping eating eat rear walkPos walkSpeed boosting boostTime boostTotal cold sits poseAge dashing sinceDash'), pick(b, 'pos velocity onGround waterHeight lavaHeight jumpHeld noJumpDelay stuck speedFactor jumpBoost levitation slowFalling airSpeed mobSpeed pose')]
 }
 
 /** 会耽搁的线：每句话过 there / back 刻才到；jitter：再随便晚几刻（先说的还是先到） */

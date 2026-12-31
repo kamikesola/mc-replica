@@ -3,6 +3,7 @@ import type { Steered } from '../control/helm'
 import type { MoveInput } from '../control/movement'
 import type { Vec3 } from '../control/physics'
 import { Boat, type BoatWorld } from '../entity/boat'
+import { Camel } from '../entity/camel'
 import { Horse } from '../entity/horse'
 import { isLured, isMount, type Steed } from '../entity/mount'
 import { Critter } from '../entity/critter'
@@ -103,6 +104,7 @@ export class Drive {
       v.body.onGround = speed.y === 0
       if (v instanceof Horse) Object.assign(v, { standing: false, standFor: 0, spring: 0, springing: false, leaping: false, eating: false })
       else if (isLured(v)) v.boosting = false
+      else if (v instanceof Camel) Object.assign(v, { spring: 0 })
     }
     this.me.vehicles.ride(v, true)
   }
@@ -144,19 +146,19 @@ export class Drive {
     if (v instanceof Boat && !vehicles.driving) vehicles.swing(v.yaw - v.prevYaw)
   }
 
-  /** 和我坐一条船的：我的船比主人说的先走了一段，他们也得跟过来，不然就落在水里了 */
+  /** 和我坐一条船（v50：一头骆驼）的：我的船比主人说的先走了一段，他们也得跟过来，不然就落在水里了 */
   carry(): void {
     const v = this.me.vehicles.driving
     const last = this.last
     this.last = new Map()
-    if (!(v instanceof Boat)) return
+    if (!(v instanceof Boat || v instanceof Camel)) return
     for (const p of this.me.realm.everyone) if (p !== this.me && p.vehicles.riding === v) this.tow(v, p.player, p.player, sitting('player'), last)
     for (const m of this.me.entities.fleet.mobsOn(v)) this.tow(v, m, m.body, sitting(m.kind, m.scale), last, m.loves)
   }
   private last = new Map<object, Vec3>()
-  private tow(v: Boat, who: Mob | Person['player'], body: { pos: Vec3; prevPos: Vec3 }, sink: number, last: Map<object, Vec3>, animal = false): void {
+  private tow(v: Boat | Camel, who: Mob | Person['player'], body: { pos: Vec3; prevPos: Vec3 }, sink: number, last: Map<object, Vec3>, animal = false): void {
     if (!this.kept.has(body)) this.kept.set(body, { pos: { ...body.pos }, prevPos: { ...body.prevPos } })
-    const at = v.seat(sink, who, animal)
+    const at = v instanceof Boat ? v.seat(sink, who, animal) : v.seat(sink, who)
     body.prevPos = last.get(who) ?? { ...at }
     body.pos = at
     this.last.set(who, { ...at })

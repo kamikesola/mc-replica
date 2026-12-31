@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { Camel } from './camel'
+import { poseCamel } from './camelModel'
 import { Cat, Ocelot } from './cat'
 import { Critter } from './critter'
 import { COATS, Horse, HORSE_ARMOR } from './horse'
@@ -75,6 +77,7 @@ const rad = Math.PI / 180
 export function posePet(m: Critter, parts: Parts, root: THREE.Object3D | null, s: Stride): void {
   if (m instanceof Horse) poseHorse(m, parts, s)
   else if (m instanceof Strider) poseStrider(m, parts, s)
+  else if (m instanceof Camel) poseCamel(m, parts, s)
   else if (m instanceof Wolf) poseWolf(m, parts, s)
   else if (m instanceof Cat || m instanceof Ocelot) poseCat(m, parts, root, s)
 }

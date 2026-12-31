@@ -14,6 +14,8 @@ import type { Vehicle } from './vehicle'
 export interface Mount extends Vehicle {
   /** 坐在上面的，第一个说了算 */
   readonly riders: object[]
+  /** 能坐几个（v50：骆驼两个） */
+  readonly seats: number
   /** 骑着它的人按着什么；没人管它是 null */
   reins: Reins | null
   saddle: ItemStack | null
@@ -25,10 +27,12 @@ export interface Mount extends Vehicle {
   ready(hand: Pick<Hand, 'item' | 'sneaking'> & { off?: string | null }): boolean
   /** 右键它 */
   use(world: MobWorld, hand: Hand): Used | null
-  /** 摔着了：它疼多少、从多高、脚下的东西几折。背上的人也疼（背上的生物见 thud） */
-  onThud: ((damage: number, far: number, soft: number) => void) | null
+  /** 摔着了，背上的每个人也疼：谁怎么疼（背上的生物见 thud） */
+  readonly thuds: Map<object, Thud>
 }
 export type Steed = Mob & Mount
+/** 它疼多少、从多高、脚下的东西几折 */
+export type Thud = (damage: number, far: number, soft: number) => void
 
 /** 人在上面按着什么 */
 export interface Reins {
@@ -37,6 +41,8 @@ export interface Reins {
   /** 原版的 yRot、xRot */
   yaw: number
   pitch: number
+  /** 他在跑（v50：骆驼跟着快一点） */
+  sprint?: boolean
 }
 
 export const SADDLE = 'minecraft:saddle'
@@ -46,7 +52,7 @@ const f32 = Math.fround
 export function thud(m: Mount, damage: number, far: number, soft: number, shared = false): void {
   if (!m.riders.length) return
   for (const r of [...m.riders]) if (r instanceof Mob) shared ? damage > 0 && r.vitals.hurt('fall', damage) : r.vitals.causeFallDamage(far, soft)
-  if (!shared || damage > 0) m.onThud?.(damage, far, soft)
+  if (!shared || damage > 0) for (const f of m.thuds.values()) f(damage, far, soft)
 }
 
 export const isMount = (o: unknown): o is Steed => o instanceof Mob && 'reins' in o

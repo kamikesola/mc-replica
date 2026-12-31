@@ -5,11 +5,12 @@ import { attributeValue } from '../items/enchant'
 import type { BlockSound } from '../sound/tables'
 import { BLOCK_OF, NAME_BY_BLOCK } from '../terrain/blocks'
 import { cos, sin } from '../terrain/worldgen/math/Mth'
-import { Breed, Critter, CritterGoal, dist2, Float, FollowParent, LookAround, Panic, Stroll, Tempt, Watch, type Hand, type Used } from './critter'
+import { Breed, CritterGoal, dist2, Float, FollowParent, LookAround, Panic, Stroll, Tempt, Watch, type Hand, type Used } from './critter'
 import { MOVE, type Dice } from './goals'
 import { type HurtBy, Mob, type MobSave, type MobWorld } from './mob'
 import type { MobKind } from './types'
-import { type Mount, type Reins, SADDLE, thud } from './mount'
+import { SADDLE } from './mount'
+import { Ridden } from './ridden'
 
 /**
  * 马、驴、骡（v39，原版 AbstractHorse、Horse、AbstractChestedHorse）。
@@ -79,20 +80,14 @@ export interface HorseSave extends Stats {
   eating?: boolean
 }
 
-export class Horse extends Critter implements Mount {
+export class Horse extends Ridden {
   tamed = false
   owner: string | null = null
   temper = 0
   coat = 0
   marks = 0
   stats: Stats
-  saddle: ItemStack | null = null
-  armor: ItemStack | null = null
   chested = false
-  items: (ItemStack | null)[] = []
-  /** 骑着它的（现在只有玩家会骑） */
-  readonly riders: object[] = []
-  reins: Reins | null = null
   private bred = false
 
   /** 低头吃草、抬起前腿，各抬了多少（0..1） */
@@ -106,18 +101,14 @@ export class Horse extends Critter implements Mount {
   private standFor = 0
   /** 甩尾巴 */
   tailSwing = 0
-  /** 松开跳跃键攒下来的力气，这一 tick 用掉 */
-  private spring = 0
   private springing = false
   private leaping = false
   private steps = 0
 
-  constructor(...a: ConstructorParameters<typeof Critter>) {
+  constructor(...a: ConstructorParameters<typeof Ridden>) {
     super(...a)
     const t = this.type.attributes!
     this.stats = { health: t.max_health, speed: t.movement_speed, jump: t.jump_strength }
-    this.vitals.fallScale = 0.5
-    this.vitals.fell = (far, n, soft) => this.landed(far, n, soft)
     this.goals
       .add(0, new Float(this))
       .add(1, new Panic(this, 1.2))
@@ -185,17 +176,10 @@ export class Horse extends Critter implements Mount {
 
   // ---------------------------------------------------------------- 身上的东西
 
-  get canSaddle(): boolean {
-    return !this.dead && !this.isBaby && this.tamed
-  }
   get canChest(): boolean {
     return this.kind !== 'horse'
   }
-  putSaddle(st: ItemStack | null): void {
-    if (st && !this.saddle && this.ticks > 20) this.noise.at('horse.saddle', 0.5)
-    this.saddle = st
-  }
-  putArmor(st: ItemStack | null): void {
+  override putArmor(st: ItemStack | null): void {
     if (st && this.ticks > 20 && st.item !== this.armor?.item) this.noise.at('horse.armor', 0.5)
     this.armor = st
     const [armor, toughness] = HORSE_ARMOR[st?.item ?? ''] ?? [0, 0]
@@ -316,26 +300,9 @@ export class Horse extends Critter implements Mount {
     if (this.dice.nextInt(3) === 0) this.stand(true)
     return true
   }
-  /** 摔疼了：背上的人也疼 */
-  onThud: Mount['onThud'] = null
-  private landed(far: number, n: number, soft: number): void {
-    if (far > 1) this.noise.at('horse.land', 0.4)
-    thud(this, n, far, soft, true)
-  }
 
   // ---------------------------------------------------------------- 每 tick
 
-  /** 装了鞍就听，不管手上拿着什么 */
-  heeds(): boolean {
-    return !!this.saddle && !this.dead
-  }
-  /** 有人骑着、装了鞍：听他的 */
-  get driven(): boolean {
-    return !!this.riders.length && !!this.saddle && !!this.reins && !this.dead
-  }
-  override get idle(): boolean {
-    return this.driven
-  }
   override get movementSpeed(): number {
     return Math.max(0, attributeValue(this.vitals.effectMods, 'movement_speed', this.stats.speed))
   }
@@ -366,18 +333,12 @@ export class Horse extends Critter implements Mount {
     return NAME_BY_BLOCK[BLOCK_OF[world.block(Math.floor(x), Math.floor(y) - 1, Math.floor(z))]] === 'minecraft:grass_block'
   }
 
-  /** 松开跳跃键：n 是攒了多少（0..100） */
-  jump(n: number): void {
-    if (!this.saddle) return
-    if (n >= 0) {
+  override jump(n: number): void {
+    if (this.saddle && n >= 0) {
       this.springing = true
       this.stand(true)
     }
-    this.spring = n >= 90 ? 1 : f32(0.4 + (0.4 * Math.max(0, n)) / 90)
-  }
-  /** 起跳的声音（原版 handleStartJump） */
-  jumped(): void {
-    this.noise.at(`${this.kind}.jump`, 0.4)
+    super.jump(n)
   }
 
   /** 听人的（原版 tickRidden、getRiddenInput）：左右只有一半的力，后退只有四分之一 */
@@ -392,7 +353,11 @@ export class Horse extends Critter implements Mount {
     const rooted = b.onGround && this.spring === 0 && this.standing && !this.springing
     if (b.onGround) {
       this.leaping = false
-      if (this.spring > 0) this.bound(forward, yaw)
+      const { spring } = this
+      if (spring > 0) {
+        this.leaping = true
+        input.kick = () => this.bound(spring, forward, yaw)
+      }
       this.spring = 0
     }
     if (rooted) input.forward = input.left = 0
@@ -403,18 +368,14 @@ export class Horse extends Critter implements Mount {
     b.mobSpeed = f32(this.movementSpeed)
     b.airSpeed = f32(f32(this.movementSpeed) * f32(0.1))
   }
-  private bound(forward: number, yaw: number): void {
+  private bound(spring: number, forward: number, yaw: number): void {
     const b = this.body
     const v = b.velocity
-    // 很小的速度先归零（原版 aiStep 一开始就做了，我们要等到 moveTick）
-    if (Math.abs(v.x) < 0.003) v.x = 0
-    if (Math.abs(v.z) < 0.003) v.z = 0
-    v.y = f32(f32(f32(f32(this.stats.jump) * this.spring) * jumpFactorAt(b, this.world)) + b.jumpBoost)
-    this.leaping = true
+    v.y = f32(f32(f32(f32(this.stats.jump) * spring) * jumpFactorAt(b, this.world)) + b.jumpBoost)
     if (forward <= 0) return
     const a = f32(yaw * f32(Math.PI / 180))
-    v.x += f32(f32(f32(-0.4) * sin(a)) * this.spring)
-    v.z += f32(f32(f32(0.4) * cos(a)) * this.spring)
+    v.x += f32(f32(f32(-0.4) * sin(a)) * spring)
+    v.z += f32(f32(f32(0.4) * cos(a)) * spring)
   }
   get jumping(): boolean {
     return this.leaping
@@ -439,14 +400,6 @@ export class Horse extends Critter implements Mount {
 
   // ---------------------------------------------------------------- 能坐的东西（Vehicle）
 
-  get velocity(): Vec3 {
-    return this.body.velocity
-  }
-  drop(who: object): void {
-    const i = this.riders.indexOf(who)
-    if (i >= 0) this.riders.splice(i, 1)
-    if (!this.riders.length) this.reins = null
-  }
   /** 坐在背上哪：身子越高坐得越高；抬腿的时候往后仰 */
   seat(attach: number): Vec3 {
     const s = this.scale

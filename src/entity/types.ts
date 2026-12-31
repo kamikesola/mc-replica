@@ -56,7 +56,7 @@ export const WEAPONS = DATA.weapons as unknown as Record<string, [number, number
 export const ARROW_SIZE = (DATA as unknown as { arrow: { width: number; height: number } }).arrow
 
 /** 我们做了的动物（v11）：能看见、能打、会走 */
-export const ANIMAL_KINDS = ['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'wolf', 'cat', 'ocelot', 'strider'] as const
+export const ANIMAL_KINDS = ['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'wolf', 'cat', 'ocelot', 'strider', 'camel'] as const
 /** 我们做了的怪物（v11.1；v27 加了史莱姆、女巫、末影人，v29 加了烈焰人；v30 加了下界的四种，v31 加了猪灵和疣猪兽）：晚上、暗处自己生成，会打玩家 */
 export const MONSTER_KINDS = ['zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish', 'shulker', 'zombie_villager', 'wither'] as const
 /** v40：村里的，不是动物也不是怪物 */
@@ -77,6 +77,7 @@ export const MOB_NAMES: Record<MobKind, string> = {
   sheep: '羊',
   chicken: '鸡',
   horse: '马',
+  camel: '骆驼',
   donkey: '驴',
   mule: '骡',
   wolf: '狼',

@@ -152,6 +152,11 @@ export default class Hud {
     g.fillRect(0, y, W, 5)
     g.fillStyle = '#39415c'
     g.fillRect(1, y + 1, W - 2, 3)
+    if (k < 0) {
+      // v50：骆驼冲完了在歇：整条是灰的
+      g.fillStyle = '#7a7f8c'
+      return g.fillRect(1, y + 1, W - 2, 3)
+    }
     const w = Math.trunc(k * (W + 1))
     if (w <= 0) return
     g.fillStyle = '#4a74d8'
@@ -179,11 +184,11 @@ export default class Hud {
     this.attackBar.classList.toggle('hidden', !!u || s >= 1 || c.perspective > 0)
     if (s < 1) (this.attackBar.firstElementChild as HTMLElement).style.width = `${s * 100}%`
     if (!survival) {
-      const key = jumper ? `jump${c.vehicles.charge}` : ''
+      const key = jumper ? `jump${jumper.cooling ? -1 : c.vehicles.charge}` : ''
       if (key === this.last || !jumper) return
       this.last = key
       this.g.clearRect(0, 0, W, FULL_H)
-      return this.jumpBar(c.vehicles.charge)
+      return this.jumpBar(jumper.cooling ? -1 : c.vehicles.charge)
     }
 
     const p = c.player
@@ -192,7 +197,7 @@ export default class Hud {
     const regen = v.effects.has('regeneration')
     const showAir = p.eyeInWater || v.air < v.maxAir
     // 只有会变的东西变了才重画（抖动、跳动每 tick 都变，这时候每 tick 画一次）
-    const key = [jumper ? c.vehicles.charge : -1, steed ? `${Math.ceil(steed.vitals.health)}/${steed.vitals.maxHealth}` : '', c.xp.level, c.xp.progress, v.armor, Math.ceil(v.health), Math.ceil(v.absorption), v.maxHealth, v.food.foodLevel, v.air, showAir, [...v.effects.keys()].join(), v.invulnerableTime > 10 ? Math.floor(v.invulnerableTime / 3) % 2 : -1, low || regen || v.food.saturation <= 0 ? t : 0].join('|')
+    const key = [jumper ? (jumper.cooling ? -2 : c.vehicles.charge) : -1, steed ? `${Math.ceil(steed.vitals.health)}/${steed.vitals.maxHealth}` : '', c.xp.level, c.xp.progress, v.armor, Math.ceil(v.health), Math.ceil(v.absorption), v.maxHealth, v.food.foodLevel, v.air, showAir, [...v.effects.keys()].join(), v.invulnerableTime > 10 ? Math.floor(v.invulnerableTime / 3) % 2 : -1, low || regen || v.food.saturation <= 0 ? t : 0].join('|')
     if (key === this.last) return
     this.last = key
     const g = this.g
@@ -262,7 +267,7 @@ export default class Hud {
       }
     }
 
-    if (jumper) return this.jumpBar(c.vehicles.charge)
+    if (jumper) return this.jumpBar(jumper.cooling ? -1 : c.vehicles.charge)
     // ---- 经验条、等级（v18）
     const bar = H + 1
     g.fillStyle = '#0a0f05'

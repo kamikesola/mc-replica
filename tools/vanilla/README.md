@@ -322,6 +322,19 @@ python3 tools/vanilla/make-entity-fixture.py <服务端本体 jar> <库目录> d
 
 - 每 tick 之前要替世界先记一次“上一刻在哪”，不然走路的动画是错的，炽足兽背上的人坐多高也跟着错
 
+## 骆驼（v50）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/{WeatherDump,FishDump,MachineDump,CircuitDump,BrewDump,MonsterDump,PortalDump,FortressDump,NetherDump,PiglinDump,BastionDump,SmithDump,EndDump,DragonDump,CityDump,SoundDump,BoatDump,PetDump,MountDump,CamelDump}.java
+python3 tools/vanilla/make-camel-fixture.py <服务端本体 jar> <库目录> <类目录>
+```
+
+半分钟以内，写出 `tests/fixtures/camel50.json`：骑着走、跑、冲、坐下、站起来，右键，多大、坐多高，脸朝着东西被推一下，下来站哪。环境变量 `SEED` 换一批，`OUT` 写到别的文件，测试用 `F50=<文件>` 读它。
+
+- 骆驼的脑子要关掉（`customServerAiStep` 空着），不然它自己会走、会坐
+- 坐下、站起来记的是“哪一刻开始的”，世界的时间太小会算错，先拨到十万刻
+- 换几批种子很值得：在蛛网里落得太慢、冲进水里的那一刻，是换到第 6 批才碰上的
+
 ## 马、狼、猫（v39）
 
 ```bash

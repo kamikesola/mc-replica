@@ -1,11 +1,11 @@
-import type { Horse } from '../entity/horse'
 import { HORSE_ARMOR } from '../entity/horse'
+import type { Ridden } from '../entity/ridden'
 import { SADDLE } from '../entity/mount'
 import { clickMenuSlot, moveItemStackTo, type MenuSlot } from './containers'
 import { maxStack, type ItemStack } from './items'
 
 /**
- * 马背上的东西（v39，原版 HorseInventoryMenu）：0 鞍、1 马铠（只有马能穿）、2 起是驴骡背的箱子 15 格，后面是玩家的背包。
+ * 马背上的东西（v39，原版 HorseInventoryMenu；骆驼也用它）：0 鞍、1 马铠（只有马能穿）、2 起是驴骡背的箱子 15 格，后面是玩家的背包。
  * 鞍和马铠不是箱子里的，放上去马就变了样子，所以格子直接读写马自己
  */
 export class HorseMenu {
@@ -14,7 +14,7 @@ export class HorseMenu {
   readonly size: number
 
   constructor(
-    readonly horse: Horse,
+    readonly horse: Ridden,
     private readonly inventory: (ItemStack | null)[]
   ) {
     const own = (get: () => ItemStack | null, set: (s: ItemStack | null) => void, ok: (s: ItemStack) => boolean): MenuSlot => ({

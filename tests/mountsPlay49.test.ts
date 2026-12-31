@@ -92,7 +92,7 @@ test('装鞍、骑上去：手上没有杆子坐得上去，它不听；拿出�
     w.run(2)
     assert.equal(m.driven, true)
     w.me.vehicles.getOff()
-    assert.deepEqual([w.me.vehicles.riding, m.riders.length, m.reins, m.onThud], [null, 0, null, null])
+    assert.deepEqual([w.me.vehicles.riding, m.riders.length, m.reins, m.thuds.size], [null, 0, null, 0])
   }
 })
 

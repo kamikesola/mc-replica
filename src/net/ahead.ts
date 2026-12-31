@@ -405,7 +405,7 @@ interface Truth {
   /** 坐着什么；马的跳跃条（v48） */
   ride: Ride
 }
-type Ride = Pick<Person['vehicles'], 'riding' | 'charge' | 'pressed' | 'held'>
+type Ride = Pick<Person['vehicles'], 'riding' | 'charge' | 'pressed' | 'held' | 'rushing'>
 const twin = <V>(v: V): V => (Array.isArray(v) ? ([...v] as V) : v && typeof v === 'object' ? { ...v } : v)
 const stacks = (l: readonly (ItemStack | null)[]) => l.map(twin)
 /** 声音不是身子的一部分；stride 只在一步里用 */
@@ -425,7 +425,7 @@ function remember(me: Person): Truth {
     ride: rideOf(me)
   }
 }
-const rideOf = ({ vehicles: { riding, charge, pressed, held } }: Person): Ride => ({ riding, charge, pressed, held })
+const rideOf = ({ vehicles: { riding, charge, pressed, held, rushing } }: Person): Ride => ({ riding, charge, pressed, held, rushing })
 function recall(me: Person, t: Truth): void {
   const p = me.player as unknown as Record<string, unknown>
   for (const k in t.body) p[k] = twin(t.body[k])

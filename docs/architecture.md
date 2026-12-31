@@ -452,6 +452,9 @@ entity/pig.ts          Pig：没人骑的时候还是 Mob 的那一套
 entity/strider.ts      Strider：脚下的地（ground）、冷不冷、浮上来、去找岩浆
 entity/striderSpawn.ts 背着谁、自己刷；生成区块时放的在 spawn.ts
 entity/mountModels.ts  模型和贴图
+entity/ridden.ts       v50 Ridden：马和骆驼一样的地方（原版的 AbstractHorse）：鞍、背包、攒力气、背上的人一起摔、掉东西
+entity/camel.ts        v50 Camel：两个位子、坐下站起来、冲刺和歇着、自己想干什么
+entity/camelModel.ts   v50 骆驼的模型和贴图
 ```
 
 - 加一种能骑的：写一个类实现 `Mount`，到 `bestiary.ts` 登记。`Vehicles`、`Fleet`、`helm.ts`、`Drive`、`regard.ts` 都用 `isMount` 问，不用改。下来站哪按种类分，在 `fleet.ts` 的 `leaveSpot`
@@ -462,6 +465,11 @@ entity/mountModels.ts  模型和贴图
 - `Mob.steers`：骑在一只能骑的生物上、坐在最前面，找的路是给底下那只走的；`Mob.led` 是底下那只，这时候自己不拿主意
 - 骑在生物背上的生物跟着底下那只存（`MobSave.riders`），不单独存
 - `Player.beast`：不是人。水流推它不一样，走完以后只重新看水、不看岩浆
+- v50：`seats` 是能坐几个；`riders[0]` 牵着走，前面的下来了后面的往前挪。`seat(姿势, 谁)` 要说清楚问的是谁坐在哪；`thuds` 按人记，摔疼了每个人都告诉到
+- v50：骆驼的姿势只有两个数：`sits` 和 `poseAge`。正在坐下、正在站起来都是算出来的，动画和背上的人坐多高也是。联机只发这两个数，`sits` 一变客人那边重新算身子多高
+- v50：`sinceDash` 数到 55 才能再冲，`cooling` 是还差多少。发一个从零往上数的，客人自己接着数，不用每刻都发
+- v50：起跳、冲刺的力气放在 `MoveInput.kick` 里，由 `movement.ts` 在“很小的速度抹成零”之后加上，和原版的先后一样
+- v50：两个人一起骑，客人牵着的时候自己先走一步，背上别的人要跟着先走的那只画（`net/drive.ts`）；`net/looks.ts` 的 `hump` 是只告诉骑着它的人的
 
 ### 马、狼、猫（v39）
 
@@ -1011,6 +1019,8 @@ Person.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.finis
 | `tests/realm42.test.ts` | 从主控类里搬出来的老规则，以前只能在浏览器里试：生物看哪个人、矿车、雷、床、末影珍珠、捡经验、横扫和击退、准星、吃喝、换维度之前收手、读档站哪儿；还有公开版的盔甲贴图归谁画 |
 | `tests/mounts49.test.ts` | 骑着猪、炽足兽走 38 段，40 次下来，210 次右键，28 次甩杆子，77 次掉下来，和原版服务端逐 tick 对照 |
 | `tests/mountsPlay49.test.ts` | 接到游戏里的那一层：装鞍、听不听、甩杆子、冷、存档、下界里刷、背着谁、谁带路；隔着延迟骑，每一步比到最后一位；mod、声音 |
+| `tests/camel50.test.ts` | 骑着骆驼走 21 段 3210 刻，160 次右键，30 次下来，和原版服务端逐 tick 对照 |
+| `tests/camelPlay50.test.ts` | 接到游戏里的那一层：两个人坐、换人牵、坐下站起来、冲和歇、疾跑、一起摔、鞍、存档、自己想干什么、翻栅栏；隔着延迟骑，每一步比到最后一位；mod、声音 |
 | `tests/ride48.test.ts` | 隔着延迟划船、骑马（`tests/far.ts` 的线）：每一步两边比到最后一位，一刻补两步、停着等，上去下来，两个人一条船，睡莲，沉船，声音，mod |
 | `tests/net43.test.ts` | 主人和客人都在 node 里，中间的线真的变成字节：进门、按键、混战 160 刻每刻逐个字段比、背包只告诉本人、乱说话的请出去、走了再来、换维度 |
 | `tests/looks43.test.ts` | 让画面的代码在假画布（`tests/screen.ts`）上跑一遍，读过的字段都得在 `net/looks.ts` 里 |

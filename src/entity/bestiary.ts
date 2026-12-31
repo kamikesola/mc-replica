@@ -1,6 +1,7 @@
 import { Mob, type MobSave } from './mob'
 import { Monster } from './monster'
 import { Blaze } from './blaze'
+import { Camel } from './camel'
 import { Cat, Ocelot } from './cat'
 import { Enderman } from './enderman'
 import { Ghast } from './ghast'
@@ -26,7 +27,7 @@ import { isMonsterKind, type MobKind } from './types'
  * v39：动物也一样：ANIMAL_KINDS 加上名字，在这里登记一个继承 Critter 的类（牛羊鸡没登记，就是 Mob 自己；猪 v49 起能骑，有自己的类）。
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const CLASSES: Partial<Record<MobKind, any>> = { pig: Pig, strider: Strider, horse: Horse, donkey: Horse, mule: Horse, wolf: Wolf, cat: Cat, ocelot: Ocelot, slime: Slime, witch: Witch, enderman: Enderman, blaze: Blaze, zombified_piglin: ZombifiedPiglin, magma_cube: MagmaCube, ghast: Ghast, piglin: Piglin, piglin_brute: PiglinBrute, hoglin: Hoglin, zoglin: Zoglin, silverfish: Silverfish, shulker: Shulker, villager: Villager, iron_golem: IronGolem, zombie_villager: ZombieVillager, wither: Wither }
+const CLASSES: Partial<Record<MobKind, any>> = { pig: Pig, strider: Strider, camel: Camel, horse: Horse, donkey: Horse, mule: Horse, wolf: Wolf, cat: Cat, ocelot: Ocelot, slime: Slime, witch: Witch, enderman: Enderman, blaze: Blaze, zombified_piglin: ZombifiedPiglin, magma_cube: MagmaCube, ghast: Ghast, piglin: Piglin, piglin_brute: PiglinBrute, hoglin: Hoglin, zoglin: Zoglin, silverfish: Silverfish, shulker: Shulker, villager: Villager, iron_golem: IronGolem, zombie_villager: ZombieVillager, wither: Wither }
 
 const classOf = (kind: MobKind): typeof Mob => (CLASSES[kind] ?? (isMonsterKind(kind) ? Monster : Mob)) as unknown as typeof Mob
 

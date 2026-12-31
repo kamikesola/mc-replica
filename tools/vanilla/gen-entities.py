@@ -139,15 +139,16 @@ for name in sorted(creatures):
         OUT[name]['immune'] = ['minecraft:' + BLOCK_FIELD[f] for f in t['immune']]
 
 # v39：不在区块生成里放的几种动物
-ANIMALS = ('pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'wolf', 'cat', 'ocelot', 'strider')
+ANIMALS = ('pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'wolf', 'cat', 'ocelot', 'strider', 'camel')
 # v49：炽足兽在岩浆里放，规矩是它自己的
 OUT['strider'].update({'placement': 'in_lava', 'rule': {'kind': 'strider'}, 'fireImmune': True})
+PLACEMENT.setdefault('camel', [None, 'a', PLACEMENT['pig'][2], None])  # v50：只跟着沙漠村庄放
 for name in ANIMALS:
     if name in OUT: continue
     t, p = TYPES[name], PLACEMENT[name]
     OUT[name] = {
         'width': t['width'], 'height': t['height'], 'eyeHeight': t.get('eyeHeight', round(t['height'] * 0.85, 6)),
-        'placement': 'on_ground' if p[1] == on_ground else 'no_restrictions', 'heightmap': p[2], 'rule': {'kind': 'ocelot'} if name == 'ocelot' else rule(p[3]),
+        'placement': 'on_ground' if p[1] == on_ground else 'no_restrictions', 'heightmap': p[2], 'rule': {'kind': 'ocelot'} if name == 'ocelot' else {'kind': 'any'} if name == 'camel' else rule(p[3]),
     }
 # v11.1：怪物。生成规则都是 Monster.checkMonsterSpawnRules（够暗、不是和平、脚下能站），不看方块标签；只有史莱姆自己一套（v27）
 MONSTERS = ('zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish', 'shulker', 'zombie_villager', 'wither')

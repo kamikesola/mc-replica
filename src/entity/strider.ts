@@ -33,7 +33,8 @@ export class Strider extends Critter implements Lured {
   boosting = false
   boostTime = 0
   boostTotal = 0
-  onThud: Lured['onThud'] = null
+  readonly seats = 1
+  readonly thuds: Lured['thuds'] = new Map()
   /** 冷得发抖 */
   cold = false
   /** 这一 tick 开始的时候湿着 */
@@ -127,8 +128,8 @@ export class Strider extends Critter implements Lured {
   }
 
   /** 踩一步响什么；每步比别的生物早一点（原版 nextStep） */
-  tread(): [string, number] {
-    return [this.body.inLava ? 'entity.strider.step_lava' : 'entity.strider.step', 1]
+  tread(): { id: string; volume: number; brisk: boolean } {
+    return { id: this.body.inLava ? 'entity.strider.step_lava' : 'entity.strider.step', volume: 1, brisk: true }
   }
   override get mood(): string | null {
     return this.panicking || this.tempt.running ? null : 'strider.ambient'

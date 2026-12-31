@@ -438,6 +438,28 @@
     "minecraft:salmon"
    ]
   },
+  "camel": {
+   "width": 1.7,
+   "height": 2.375,
+   "eyeHeight": 2.275,
+   "placement": "no_restrictions",
+   "heightmap": "MOTION_BLOCKING_NO_LEAVES",
+   "rule": {
+    "kind": "any"
+   },
+   "attributes": {
+    "max_health": 32.0,
+    "movement_speed": 0.09000000357627869,
+    "step_height": 1.5,
+    "safe_fall_distance": 6.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08
+   },
+   "health": 32.0,
+   "food": [
+    "minecraft:cactus"
+   ]
+  },
   "zombie": {
    "width": 0.6,
    "height": 1.95,

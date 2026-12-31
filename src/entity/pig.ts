@@ -15,7 +15,8 @@ export class Pig extends Mob implements Lured {
   boosting = false
   boostTime = 0
   boostTotal = 0
-  onThud: Lured['onThud'] = null
+  readonly seats = 1
+  readonly thuds: Lured['thuds'] = new Map()
 
   constructor(...a: ConstructorParameters<typeof Mob>) {
     super(...a)

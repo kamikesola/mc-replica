@@ -215,6 +215,7 @@ test('公开版自己盖的村庄（demo:village）：/locate #village 找得到
     const folk = b.mobs.filter((m) => m.type === 'minecraft:villager').length
     assert.ok(n.bell === 1 && n.bed >= 4 && n.dirt_path > 40, `${x} ${JSON.stringify(n)}`)
     assert.ok(folk >= 3 && b.mobs.some((m) => m.type === 'minecraft:iron_golem'), `${x} 村民 ${folk}`)
+    assert.equal(b.mobs.filter((m) => m.type === 'minecraft:camel').length, 1, 'v50：每座一只骆驼')
     // 贴着地面盖：最低最高差得不多
     const ys = Array.from(b.cells).filter((_, i) => i % 4 === 1)
     assert.ok(Math.min(...ys.slice(0, 2000)) > 50 && Math.max(...ys.slice(0, 2000)) < 140)

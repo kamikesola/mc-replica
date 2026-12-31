@@ -11,7 +11,7 @@ import { isBox } from '../items/shulkerBox'
 import { StationMenu, type StationKind } from '../items/station'
 import { TradeMenu } from '../items/tradeMenu'
 import { isBoatKind } from '../entity/boat'
-import type { Horse } from '../entity/horse'
+import type { Ridden } from '../entity/ridden'
 import { MOB_NAMES } from '../entity/types'
 import type { Vehicle } from '../entity/vehicle'
 import { event } from '../sound/blocks'
@@ -303,7 +303,7 @@ export class Desk {
     this.turn('chest', TITLES[c.kind] ?? (isBoatKind(c.kind) ? '箱子船' : '矿车'), { menu: new ContainerMenu('chest', parts, this.me.inventory.slots), parts, body: c })
   }
   /** 马背上的东西（v39）：鞍、马铠、驴骡背的箱子 */
-  private openHorse(h: Horse): void {
+  private openHorse(h: Ridden): void {
     this.turn('horse', MOB_NAMES[h.kind], { menu: new HorseMenu(h, this.me.inventory.slots), body: h })
   }
   /** 和村民做买卖（v40） */

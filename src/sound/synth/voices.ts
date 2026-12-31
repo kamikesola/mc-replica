@@ -104,6 +104,8 @@ export const VOICES: Record<string, Voice> = {
     t.throat({ dur: 1.3 * h.long, f0: [[0, f * 0.7], [0.12, f * 1.2], [0.45, f], [1, f * (0.45 - 0.1 * h.fall)]], mouth: [[[[0, 900], [0.2, 1500], [1, 700]], 260, 1], [[[0, 2400], [0.2, 3000], [1, 2000]], 420, 0.6]], shake: [13, 0.07, 0.6], breath: 0.25, rough: 0.35, shape: [[0, 0], [0.1, 1], [0.6, 0.7], [1, 0]] })
     if (h.long > 0.8) t.hiss({ t: 1.2 * h.long, dur: 0.3, lo: 200, hi: 1600, shape: [[0, 0], [0.2, 0.7], [0.4, 0.3], [0.55, 0.6], [0.7, 0.25], [1, 0]], gain: 0.5 })
   },
+  // v50：骆驼：又低又长，喉咙里咕噜咕噜的，尾巴往下掉
+  camel: call({ f: 96, dur: 1.45, mouth: [[[[0, 330], [0.35, 620], [1, 380]], 120, 1], [[[0, 820], [0.4, 1180], [1, 760]], 200, 0.7], [2300, 380, 0.25]], shake: [17, 0.09, 0.35], breath: 0.24, rough: 0.6, rise: 1.12 }),
   // v49：炽足兽：细细的、发颤的哼
   strider: call({ f: 410, dur: 0.95, mouth: [[[[0, 520], [0.4, 860], [1, 560]], 140, 1], [[[0, 1500], [1, 1180]], 240, 0.6], [2900, 380, 0.25]], shake: [7, 0.06, 0.45], breath: 0.2, rough: 0.25, rise: 1.22 }),
   donkey: (t, h) => bray(t, h, 420, 170),
@@ -152,7 +154,7 @@ export const LIKE: [RegExp, string][] = [
   [/wither|warden|ravager/, 'ender_dragon'],
   [/husk|drowned|zombie_villager|illager|vindicator|evoker|pillager/, 'zombie'],
   [/stray|bogged|skeleton/, 'skeleton'],
-  [/llama|camel|goat|mooshroom/, 'cow'],
+  [/llama|goat|mooshroom/, 'cow'],
   [/horse/, 'horse'],
   [/parrot|allay|bat|bee|vex/, 'chicken'],
   [/fox/, 'wolf'],

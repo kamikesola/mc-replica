@@ -53,7 +53,8 @@ import { Farewell } from './farewell'
 import { Dispensing } from './dispensing'
 import { Spawning } from './spawning'
 import { Crossing } from './crossing'
-import { Bridge } from './bridge'
+import type { Bridge } from './bridge'
+import { Worlds } from './worlds'
 import { still, type Person } from './person'
 import { Puppet } from './puppet'
 import type { SavedPerson } from '../save/store'
@@ -69,17 +70,32 @@ const ENDER_EYE = 'minecraft:ender_eye'
  * leader 是坐在键盘前的那个人。只有几件事认他：开着哪个维度跟着他走、别人问“玩家”又没说是谁的时候算他。
  */
 export class Realm {
+  /** 一起开着的几个世界（v47）；自己一个人开的时候就只有自己 */
+  readonly worlds: Worlds
   /** 加入了的每一个人，在别的维度的也算；第一个是存档的主人（home） */
-  readonly everyone: Person[] = []
-  leader!: Person
-  /** v44：没有主人的世界（开着的服务器）：存档的主人不在里面，谁先来谁带头（开着哪个维度跟着他走）；一个人都没有就停着 */
-  vacant = false
-  /** v44：一个人都没有 */
-  get empty(): boolean {
-    return this.vacant && this.leader === this.home
+  get everyone(): Person[] {
+    return this.worlds.everyone
   }
-  /** v43：来做过客、现在不在的人：名字 → 东西替他留着（net/door.ts） */
-  readonly absent = new Map<string, SavedPerson>()
+  /** 归这个世界管的人：在里面的、死了等着回来的、刚到还没站出来的 */
+  get members(): Person[] {
+    const { everyone, vacant } = this.worlds
+    return everyone.filter((p) => p.realm === this && !(vacant && p === everyone[0]))
+  }
+  leader!: Person
+  /** v44：没有主人的世界（开着的服务器），见 worlds.ts */
+  get vacant(): boolean {
+    return this.worlds.vacant
+  }
+  set vacant(v: boolean) {
+    this.worlds.vacant = v
+  }
+  /** 没有主人，也没有别的人 */
+  get empty(): boolean {
+    return this.vacant && !this.members.length
+  }
+  get absent(): Map<string, SavedPerson> {
+    return this.worlds.absent
+  }
   /** 每只生物眼里的“玩家”是哪一个（control/regard.ts） */
   readonly regard = new Regard(this)
 
@@ -90,7 +106,9 @@ export class Realm {
   readonly spawning = new Spawning(this)
   readonly crossing = new Crossing(this)
   /** mod 脚本看到的世界 */
-  readonly bridge = new Bridge(this)
+  get bridge(): Bridge {
+    return this.worlds.bridge
+  }
 
   /** 地上的物品（v10） */
   drops: ItemEntity[] = []
@@ -107,7 +125,13 @@ export class Realm {
   readonly beacons = new Beacons(this)
   readonly world: LivingWorld
 
-  constructor(readonly terrain: Ground) {
+  constructor(
+    readonly terrain: Ground,
+    /** 和哪几个世界一起开着；不写就是第一个 */
+    worlds?: Worlds
+  ) {
+    this.worlds = worlds ?? new Worlds(this)
+    if (!worlds) this.worlds.realms.push(this)
     const world: LivingWorld = (this.world = {
       // 没加载的区块当作实心，防止掉进还没生成的地方
       // v8.1：每个状态用原版的碰撞箱（台阶、栅栏、雪层、灵魂沙……），见 collisionBoxes
@@ -229,7 +253,7 @@ export class Realm {
       swirl: (x, y, z, color, burst) => this.fx.onSwirl?.(x, y, z, color, burst)
     })
     // 坐在键盘前的那个人不用算：镜头就在他那里。没有镜头（node 里）就每个人都算
-    terrain.anchors = () => (this.everyone.length > 1 || !terrain.eye() ? this.everyone.filter((p) => (p !== this.leader || !terrain.eye()) && p.dimension === terrain.dimension).map((p) => p.player.pos) : [])
+    terrain.anchors = () => (this.everyone.length > 1 || !terrain.eye() ? this.everyone.filter((p) => p.realm === this && (p !== this.leader || !terrain.eye()) && p.dimension === terrain.dimension).map((p) => p.player.pos) : [])
     // v17：自己掉的方块（没了支撑的植物、腐烂的树叶）、耕地变泥土、天黑的程度
     terrain.onDrop = (x, y, z, s) => void this.dropLoot(x, y, z, s)
     terrain.onPushUp = (x, y, z) => this.bodies.pushUp(x, y, z)
@@ -303,43 +327,52 @@ export class Realm {
   join(p: Person): Person {
     if (this.everyone.some((o) => o.id === p.id)) throw new Error(`已经有一个 ${p.id} 了`)
     if (this.everyone.length) p.vitals.difficulty = this.difficulty
-    else this.leader = p
+    if (!this.members.length) this.leader = p
     this.everyone.push(p)
     return p
   }
   /** 走了（坐在键盘前的、存档的主人不能走） */
   part(p: Person): boolean {
     const i = this.everyone.indexOf(p)
-    if (i <= 0 || (p === this.leader && !this.vacant)) return false
+    if (i <= 0 || (p === this.leader && !this.vacant && !p.brain)) return false
     p.desk.close()
     if (p.bed.sleeping) p.bed.stopSleeping()
     p.vehicles.leave()
     p.angler.hook = null
     this.everyone.splice(i, 1)
-    if (p === this.leader) this.leader = this.everyone.find((o) => o !== this.home && o.spawned && o.dimension === this.terrain.dimension) ?? this.everyone[1] ?? this.home
+    this.release(p)
     return true
+  }
+  /** 不归这里管了：带头的换一个 */
+  release(p: Person): void {
+    if (p !== this.leader) return
+    const rest = this.members.filter((o) => o !== p)
+    this.leader = rest.find((o) => o.spawned) ?? rest[0] ?? (this.vacant ? this.home : p)
+  }
+  /** 从别的世界过来的（worlds.ts）；front：屏幕跟着他来的，就是他带头 */
+  take(p: Person, front: boolean): void {
+    if (front || !this.members.some((o) => o !== p)) this.leader = p
   }
   /** 存档里的“玩家”：第一个加入的，不管现在操作的是谁 */
   get home(): Person {
     return this.everyone[0]
   }
-  /** 换了一个人坐在键盘前（control/index.ts） */
-  onSeat: ((from: Person, to: Person) => void) | null = null
   /** 键盘交给 p：原来那个人留在原地，听命令的 */
   seat(p: Person): boolean {
     const from = this.leader
-    if (p === from || !this.people.includes(p) || p.vitals.dead || from.vitals.dead || p.bed.sleeping || from.bed.sleeping || this.crossing.travelling) return false
-    this.leader = p
+    if (p === from || !p.realm.people.includes(p) || p.vitals.dead || from.vitals.dead || p.bed.sleeping || from.bed.sleeping || this.crossing.travelling) return false
+    p.realm.leader = p
     p.brain = null
     from.input = still()
     from.brain = new Puppet(from)
-    this.onSeat?.(from, p)
+    this.worlds.onSeat?.(from, p)
+    this.worlds.show(p.realm)
     return true
   }
   /** 在这个世界里、已经站好了的人。只有一个人的时候就是他，不看站没站好（那时候世界不动） */
   get people(): Person[] {
     if (this.empty) return []
-    return this.everyone.length === 1 ? this.everyone : this.everyone.filter((p) => p === this.leader || (p.spawned && p.dimension === this.terrain.dimension))
+    return this.everyone.length === 1 ? this.everyone : this.everyone.filter((p) => p.realm === this && p.spawned && p.dimension === this.terrain.dimension)
   }
   /** 还活着的 */
   get living(): Person[] {
@@ -371,6 +404,10 @@ export class Realm {
   say(text: string, where: 'actionbar' | 'chat'): void {
     for (const p of this.everyone) p.onMessage?.(text, where)
   }
+  /** 只说给在这个维度里的人听（几个人睡了，v47） */
+  sayHere(text: string, where: 'actionbar' | 'chat'): void {
+    for (const p of this.people) p.onMessage?.(text, where)
+  }
   /** 生物看到的世界（v11，见 mobSight.ts）；不说是谁眼前的就按坐在键盘前的人算 */
   look(p: Person = this.leader): MobWorld {
     return p.mobWorld()
@@ -400,6 +437,11 @@ export class Realm {
   /** v43：一个 tick 全做完了（net/door.ts 告诉来做客的人） */
   onBeat: (() => void) | null = null
 
+  /** 这一轮里第一个走的：只该做一次的事（mod 的 tick 事件）归它 */
+  private get first(): boolean {
+    return this.worlds.realms.find((r) => r.members.some((p) => p.spawned)) === this || this.worlds.realms.length === 1
+  }
+
   /** 一个 tick。顺序和原来只有一个人的时候一模一样：人先动，世界再动，人再动手 */
   tick(): boolean {
     if (this.visit) return this.visit.tick()
@@ -419,7 +461,7 @@ export class Realm {
     this.asideOf(() => lookAround(this.leader.player.pos, (x, y, z) => this.terrain.getBlock(x, y, z), this.fx.onMote))
     this.terrain.tick()
     // v16：mod 脚本的 tick 事件、随机刻
-    this.scripts?.tick()
+    this.scripts?.tick(this.first)
     for (const p of this.people) p.resting || this.by(p, () => p.act())
     for (const t of this.entities.tnts) this.fx.onPuff?.(t.pos.x, t.pos.y + 1, t.pos.z, 'smoke')
     this.asideOf(() => this.fx.tick())
@@ -429,7 +471,7 @@ export class Realm {
     for (const p of this.people) p.resting || p.settle()
     for (const p of this.people) p.desk.tick() // v45
     // v42：刚加入的、死了又回来的：等脚下的区块好了站出来
-    if (this.everyone.length > 1) for (const p of this.everyone) if (p !== this.leader && !(this.vacant && p === this.home) && !p.spawned && p.dimension === this.terrain.dimension) p.spawned = p.trySpawn()
+    if (this.everyone.length > 1) for (const p of this.everyone) if (p.realm === this && !(this.vacant && p === this.home) && !p.spawned && p.dimension === this.terrain.dimension) p.spawned = p.trySpawn()
     this.onBeat?.()
     return true
   }
@@ -484,7 +526,12 @@ export class Realm {
   // ---------------------------------------------------------------- mod 脚本（v16）
 
   /** mod 脚本（game.ts 加载好以后设）；没有 mod 脚本时什么都不做 */
-  scripts: ScriptHost | null = null
+  get scripts(): ScriptHost | null {
+    return this.worlds.scripts
+  }
+  set scripts(s: ScriptHost | null) {
+    this.worlds.scripts = s
+  }
 
   mobGriefing = true
   /** v30：游戏规则 doMobSpawning：关了以后不自己刷怪（刷怪笼照刷） */
@@ -619,8 +666,13 @@ export class Realm {
   /** 没有存档的玩家时，在这一点附近找地方出生（v8：原版存档的出生点；生成的世界是原点） */
   spawnCenter = { x: 0, z: 0 }
 
-  /** v37：每 tick 的最后（周围的声音） */
-  onTick: (() => void) | null = null
+  /** v37：每 tick 的最后（周围的声音）；只有屏幕上的那个世界才要 */
+  get onTick(): (() => void) | null {
+    return this.worlds.shown === this ? this.worlds.onTick : null
+  }
+  set onTick(f: (() => void) | null) {
+    this.worlds.onTick = f
+  }
 
   // ---------------------------------------------------------------- 药水（v26）
 

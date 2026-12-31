@@ -41,22 +41,40 @@ export class HandCrew implements Crew {
    * 发给最空闲的；给了 affinity 就固定发给某一个（v5：同一个装饰区域的区块交给同一个 Worker，
    * 它缓存的区块原型和装饰结果才能复用，不用每个 Worker 各算一遍）
    */
-  call<M extends Method>(method: M, params: Params<M>, affinity?: number): Promise<Result<M>> {
+  call<M extends Method>(method: M, params: Params<M>, affinity?: number, room?: number): Promise<Result<M>> {
     const n = this.slots.length
-    return this.send(affinity === undefined ? this.slots.reduce((a, b) => (b.busy < a.busy ? b : a)) : this.slots[((affinity % n) + n) % n], method, params)
+    return this.send(affinity === undefined ? this.slots.reduce((a, b) => (b.busy < a.busy ? b : a)) : this.slots[((affinity % n) + n) % n], method, params, room)
   }
 
   /** 发给每一个（init 要让所有的都换种子），返回第一个的结果 */
-  async broadcast<M extends Method>(method: M, params: Params<M>): Promise<Result<M>> {
-    return (await Promise.all(this.slots.map((s) => this.send(s, method, params))))[0]
+  async broadcast<M extends Method>(method: M, params: Params<M>, room?: number): Promise<Result<M>> {
+    return (await Promise.all(this.slots.map((s) => this.send(s, method, params, room))))[0]
   }
 
-  private send<M extends Method>(slot: Slot, method: M, params: Params<M>): Promise<Result<M>> {
+  private rooms = 0
+  /** 再给一个维度用（v47）：干活的还是这几个，只是另开一间，互相不影响 */
+  room(): Crew {
+    const n = ++this.rooms
+    const all = this
+    return {
+      get size() {
+        return all.size
+      },
+      get busy() {
+        return all.busy
+      },
+      room: () => all.room(),
+      call: (method, params, affinity) => all.call(method, params, affinity, n),
+      broadcast: (method, params) => all.broadcast(method, method === 'init' ? { ...params, beside: true } : params, n)
+    }
+  }
+
+  private send<M extends Method>(slot: Slot, method: M, params: Params<M>, room?: number): Promise<Result<M>> {
     const id = this.nextId++
     slot.busy++
     return new Promise((resolve, reject) => {
       this.pending.set(id, { slot, resolve: resolve as (v: unknown) => void, reject })
-      slot.hand.post({ id, method, params })
+      slot.hand.post(room ? { id, method, params, room } : { id, method, params })
     })
   }
 

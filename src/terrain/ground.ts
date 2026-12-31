@@ -47,6 +47,8 @@ export interface Crew {
   readonly busy: number
   call<M extends Method>(method: M, params: Params<M>, affinity?: number): Promise<Result<M>>
   broadcast<M extends Method>(method: M, params: Params<M>): Promise<Result<M>>
+  /** 同一组人再管一个维度（v47） */
+  room(): Crew
 }
 
 /**
@@ -424,6 +426,13 @@ export default class Ground {
   gameTick = 0
   /** v40：床、工作方块、钟都在哪 */
   readonly poi = new Poi()
+  /** v47：几个世界一起开着，时间和天气是同一份，由第一个往前走 */
+  get follows(): boolean {
+    return this.weather.follows
+  }
+  set follows(v: boolean) {
+    this.weather.follows = v
+  }
   /** 原版游戏规则 doDaylightCycle */
   daylightCycle = true
   /** 维度的固定时间（下界 18000、末地 6000），主世界 null */
@@ -455,7 +464,8 @@ export default class Ground {
   protected get meshing(): { greedy: boolean } | null {
     return null
   }
-  protected lit(_c: Chunk, _meshes: SectionMeshes[]): void {}
+  /** meshes 是 null：发出去的时候没说要做网格 */
+  protected lit(_c: Chunk, _meshes: SectionMeshes[] | null): void {}
   /** 这个区块的第 sy 段要重新画 */
   protected touched(_cx: number, _cz: number, _sy: number): void {}
   protected arrived(_data: ChunkData): void {}
@@ -594,11 +604,12 @@ export default class Ground {
     const versions = nine.map((n) => n.version)
     const generation = this.generation
     c.lighting = true
+    const meshing = !!this.meshing
     this.pool
       .call('light', {
         chunks: nine.map((n) => n.flat),
         greedy: this.meshing?.greedy ?? true,
-        mesh: !!this.meshing,
+        mesh: meshing,
         cx: c.cx,
         cz: c.cz,
         spawn: this.world?.meta.source !== 'vanilla' && (this.wantsSpawn?.(c.cx, c.cz) ?? false)
@@ -612,7 +623,7 @@ export default class Ground {
         this.lastLightMs = r.ms
         // 落定改的方块（v7，树叶的 distance）：直接写进去，不算玩家的改动、也不影响光照
         for (let k = 0; k < r.changes.length; k += 2) c.setRaw(r.changes[k], r.changes[k + 1])
-        this.lit(c, r.meshes)
+        this.lit(c, meshing ? r.meshes : null)
         this.syncBorders(c)
         // v32：结构里自带的（堡垒遗迹里的猪灵）也在这时候放；wantsSpawn 说放过了的不再放
         if (r.spawns || c.made) this.onSpawns?.(c.cx, c.cz, r.spawns ?? [], c.made ?? [])
@@ -711,7 +722,7 @@ export default class Ground {
     this.fire.tick()
     this.falling.tick()
     this.tickBlockEntities()
-    if (this.daylightCycle) this.dayTime++
+    if (this.daylightCycle && !this.follows) this.dayTime++
   }
 
   /**

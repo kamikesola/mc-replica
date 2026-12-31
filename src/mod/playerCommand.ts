@@ -1,5 +1,6 @@
 import type { ItemStack } from '../items/items'
 import type { GameBridge, PlayerHandle } from './script'
+import { DIMENSION_NAMES, parseDimension } from '../save/dimension'
 
 /** 命令要用的几样小工具（在 script.ts 里，别的命令也用） */
 export interface CommandTools {
@@ -8,7 +9,7 @@ export interface CommandTools {
   giveMany(g: { give(st: ItemStack): void }, st: ItemStack, count: number): void
 }
 
-export const PLAYER_USAGE = 'list | <名字> <join|leave|follow|stop|move|jump|sneak|sprint|attack|use|look|slot|give|tp|mode|take> …'
+export const PLAYER_USAGE = 'list | <名字> <join|leave|follow|stop|move|jump|sneak|sprint|attack|use|look|slot|give|tp|mode|dimension|take> …'
 const HELP = `用法：
 /player list —— 都有谁
 /player <名字> join [x y z] —— 叫一个人来；leave 让他走
@@ -16,7 +17,7 @@ const HELP = `用法：
 /player <名字> move <forward|back|left|right> · jump · sneak · sprint
 /player <名字> attack [hold] · use [hold] —— 点一下左键、右键；hold 是一直按着
 /player <名字> look <x y z> —— 看着哪；不写坐标是看着你
-/player <名字> slot <1-9> · give <物品> [数量] · tp [x y z] · mode <creative|survival>
+/player <名字> slot <1-9> · give <物品> [数量] · tp [x y z] · mode <creative|survival> · dimension <overworld|nether|end>
 /player <名字> take —— 换你来操作他`
 
 /**
@@ -26,7 +27,7 @@ const HELP = `用法：
 export function playerCommand(g: GameBridge, args: string[], t: CommandTools): string {
   if (!g.players || !g.addPlayer) throw new Error('这里叫不来别的人')
   const all = g.players()
-  if (args[0] === 'list') return all.map((p) => `${p.name}：${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}，${Math.ceil(p.health)} 点血，${p.mode === 'creative' ? '创造' : '生存'}${p.bot ? '' : '（你）'}`).join('\n')
+  if (args[0] === 'list') return all.map((p) => `${p.name}：${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}，${Math.ceil(p.health)} 点血，${p.mode === 'creative' ? '创造' : '生存'}${p.dimension && p.dimension !== g.dimension() ? `，在${DIMENSION_NAMES[p.dimension]}` : ''}${p.bot ? '' : '（你）'}`).join('\n')
   const [name, verb, ...rest] = args
   if (!name || !verb) throw new Error(HELP)
   const you = g.player()
@@ -69,6 +70,12 @@ const VERBS: Record<string, (p: PlayerHandle, args: string[], you: PlayerHandle,
   follow(p, [whom], you) {
     keysOf(p).trail(whom ?? you.name!)
     return `跟着${whom ?? you.name}走`
+  },
+  dimension(p, [name]) {
+    const to = parseDimension(name ?? '')
+    if (!to) throw new Error('维度有 overworld、nether、end')
+    if (!p.changeDimension?.(to)) throw new Error('现在去不了')
+    return `去${DIMENSION_NAMES[to]}`
   },
   stop(p) {
     keysOf(p).stop()
@@ -118,6 +125,11 @@ const VERBS: Record<string, (p: PlayerHandle, args: string[], you: PlayerHandle,
   },
   tp(p, args, you, t) {
     const [x, y, z] = args.length ? t.coords(args, p) : [you.x, you.y, you.z]
+    // v47：在别的维度的，叫过来
+    if (!args.length && p.dimension !== you.dimension) {
+      if (!p.changeDimension?.(you.dimension!, { x, y, z })) throw new Error('现在过不来')
+      return `从${DIMENSION_NAMES[p.dimension!]}过来了`
+    }
     p.teleport(x, y, z)
     return '过来了'
   },

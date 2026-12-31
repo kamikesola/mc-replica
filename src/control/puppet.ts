@@ -4,7 +4,7 @@ import type { Vec3 } from './physics'
 import type { Realm } from './realm'
 import { Inventory } from '../items/inventory'
 import type { PuppetHandle } from '../mod/script'
-import type { SavedPerson } from '../save/store'
+import type { PlayerSave, SavedPerson } from '../save/store'
 
 /** 离多远算跟上了；离多远要跑起来 */
 const [CLOSE, FAR] = [2.5, 7]
@@ -172,13 +172,18 @@ export function belongings(p: Person): SavedPerson['inventory'] {
 }
 /** 一个人收起来（v43：做客的走了也这样留着） */
 export function packPerson(p: Person): SavedPerson {
+  const { from } = p.journey
   return {
     name: p.name,
-    dimension: p.dimension,
+    dimension: from?.dimension ?? p.dimension,
     mode: p.mode,
     inventory: belongings(p),
-    at: p.spawned || !p.resume ? p.saveState : { ...p.saveState, ...p.resume }
+    at: from ? { ...p.saveState, ...place(from.at) } : p.spawned || !p.resume ? p.saveState : { ...p.saveState, ...p.resume }
   }
+}
+/** 只要在哪、朝哪；血、经验这些以现在的为准 */
+export function place({ x, y, z, yaw, pitch, flying, gliding }: PlayerSave): PlayerSave {
+  return { x, y, z, yaw, pitch, flying, ...(gliding ? { gliding } : {}) }
 }
 
 /** 收起来的人回来；认不得的名字、和别人重名的返回 null */

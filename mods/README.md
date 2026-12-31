@@ -383,7 +383,9 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `mc.world.dropXp(x, y, z, 点数)` | 在这格方块中间掉经验球（v18） |
 | `mc.world.time` | 时间（tick，能写） |
 | `mc.world.randomTickSpeed` | 随机刻速度（能写） |
-| `mc.world.dimension` | 玩家在哪个维度：`'overworld'` `'nether'` `'end'`（v28） |
+| `mc.world.dimension` | 现在说的是哪个维度：`'overworld'` `'nether'` `'end'`（v28）。事件里是出事的那个，命令里是你在的那个（v47） |
+| `mc.world.in(维度, 函数)` | 对着另一个维度做事：函数里面的 `mc.world` 就是那边。那边没开着（没有人在）返回 `false`，函数不会跑（v47） |
+| `mc.world.open` | 开着哪几个维度（v47） |
 | `mc.world.getBeacon(x, y, z)` | 这一格的信标：`{ levels, primary, secondary }`；不是信标返回 `null`（v41） |
 | `mc.world.setBeacon(x, y, z, primary, secondary?)` | 换信标的效果，不用付钱；写 `null` 是不要（v41） |
 | `mc.bossBar(id, { text, progress, color })` | 屏幕上面加一条血条，同一个 `id` 再写一次就是改它，写 `null` 拿掉（v41）。`progress` 是 0 到 1，`color` 有 `pink` `blue` `red` `green` `yellow` `purple` `white` |
@@ -440,6 +442,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | --- | --- |
 | `name`、`bot` | 叫什么；是不是没有人坐在键盘前（叫来的那种） |
 | `guest`、`ping` | 是不是从别的窗口、别的电脑来做客的；他的消息一个来回多少毫秒，不是客人的是 0（v46） |
+| `dimension`、`changeDimension(维度, { x, y, z }?)` | 在哪个维度；去另一个，谁都能去，不只是你（v47） |
 | `press({ forward, left, jump, sneak, sprint, dig, use })` | 一直按着哪些键，写哪个改哪个。`forward` 1 往前、-1 往后，`left` 1 往左、-1 往右；`dig` 是左键，`use` 是右键 |
 | `click('left' \| 'right')`、`jump()` | 点一下鼠标、跳一下 |
 | `lookAt(x, y, z)`、`select(第几格)` | 看过去；换快捷栏，0 到 8 |

@@ -120,6 +120,9 @@ export interface PlayerHandle {
   readonly guest?: boolean
   /** v46：他的消息一个来回多少毫秒；就在这台电脑上的是 0 */
   readonly ping?: number
+  /** v47：在哪个维度；去另一个（at 不写就在对应的坐标附近找地方站），去不了返回 false */
+  readonly dimension?: Dimension
+  changeDimension?(to: Dimension, at?: { x: number; y: number; z: number }): boolean
   /** v45：面前翻开着哪种界面；翻开 mod 自己的（没有人看着他的屏幕返回 false）；合上 */
   readonly screen?: string | null
   openMenu?(m: ModMenu): boolean
@@ -239,6 +242,9 @@ export interface GameBridge {
   /** v28：玩家在哪个维度；去另一个（at 不写就在对应的坐标附近找地方站），去不了返回 false。这一 tick 跑完才走 */
   dimension(): Dimension
   changeDimension(to: Dimension, at?: { x: number; y: number; z: number }): boolean
+  /** v47：开着哪几个维度；做 f 的时候世界是那一个，没开着返回 false */
+  dimensions?(): Dimension[]
+  within?(d: Dimension, f: () => void): boolean
   /** 状态编号；区块没加载是 null */
   getBlock(x: number, y: number, z: number): number | null
   /** 写一格并通知邻居（和玩家放方块一样）；区块没加载返回 false */
@@ -257,6 +263,8 @@ export interface GameBridge {
   addPlayer?(name: string, at: { x: number; y: number; z: number }, mode: 'creative' | 'survival'): PlayerHandle
   /** 加载着的区块（随机刻用） */
   chunks(): Iterable<Chunk>
+  /** v47：人都在哪：随机刻只在他们周围。不写就是坐在键盘前的人 */
+  around?(): readonly { x: number; z: number }[]
   getTime(): number
   setTime(t: number): void
   /** v17：游戏自己的随机刻（作物、草……，terrain/growth.ts）：哪些状态会、挑中了做什么。mod 登记的在它之后调 */
@@ -724,12 +732,12 @@ export class ScriptHost {
   }
 
   /** 每个游戏 tick：tick 事件，然后随机刻 */
-  tick(): void {
-    this.ticks++
-    if (this.listens('tick')) this.emit('tick', { tick: this.ticks })
+  /** 每个开着的世界每 tick 一次；first：这一轮的第一个（tick 事件只发一次） */
+  tick(first = true): void {
+    if (first) this.ticks++
+    if (first && this.listens('tick')) this.emit('tick', { tick: this.ticks })
     if (this.random.size === 0 && !this.game.vanillaRandomTick) return
-    const p = this.game.player()
-    this.ticker.tick(this.game.chunks(), p.x, p.z, this.ticking, (x, y, z, s) => {
+    this.ticker.tick(this.game.chunks(), this.game.around?.() ?? [this.game.player()], this.ticking, (x, y, z, s) => {
       if (this.game.vanillaTicking?.[s]) this.game.vanillaRandomTick?.(x, y, z, s)
       for (const h of this.random.get(BLOCK_OF[s]) ?? []) {
         try {
@@ -840,7 +848,7 @@ export class ScriptHost {
         if (!args.length) return `现在在${DIMENSION_NAMES[g.dimension()]}（${g.dimension()}）`
         const to = parseDimension(args[0])
         if (!to || (args.length !== 1 && args.length !== 4)) throw new Error('用法：/dimension <overworld|nether|end> [x y z]，不写坐标就去对应的地方')
-        if (to === g.dimension()) throw new Error(`已经在${DIMENSION_NAMES[to]}了`)
+        if (to === (p.dimension ?? g.dimension())) throw new Error(`已经在${DIMENSION_NAMES[to]}了`)
         const at = args.length === 4 ? coords(args.slice(1), p) : null
         if (!g.changeDimension(to, at ? { x: at[0], y: at[1], z: at[2] } : undefined)) throw new Error('现在去不了')
         return `去${DIMENSION_NAMES[to]}`
@@ -1036,9 +1044,20 @@ export class ScriptHost {
       set time(t: number) {
         g.setTime(Math.floor(num(t, '时间')))
       },
-      // v28：玩家在哪个维度
+      // v28：在哪个维度；v47：事件里是出事的那个，别的时候是坐在键盘前的人在的那个
       get dimension(): Dimension {
         return g.dimension()
+      },
+      /** v47：开着哪几个维度（有人在的） */
+      get open(): Dimension[] {
+        return g.dimensions?.() ?? [g.dimension()]
+      },
+      /** v47：对着另一个维度做事：f 里面的 mc.world 就是那边。没开着返回 false，f 不会跑 */
+      in(dimension: Dimension, f: () => void): boolean {
+        const d = parseDimension(String(dimension))
+        if (!d) throw new Error(`没有这个维度：${String(dimension)}`)
+        if (d === g.dimension()) return f(), true
+        return g.within?.(d, f) ?? false
       },
       // v20：天气
       get weather(): WeatherKind {
@@ -1250,6 +1269,10 @@ function playerApi(g: GameBridge, who: () => PlayerHandle) {
     get ping() {
       return who().ping ?? 0
     },
+    /** v47：在哪个维度 */
+    get dimension(): Dimension {
+      return who().dimension ?? g.dimension()
+    },
     get x() {
       return who().x
     },
@@ -1337,12 +1360,13 @@ function playerApi(g: GameBridge, who: () => PlayerHandle) {
     consumeHeld(n = 1) {
       who().consumeHeld(Math.floor(num(n, '数量')))
     },
-    // v28
+    // v28；v47：谁都能去，不只是坐在键盘前的（这一 tick 跑完才走），去不了返回 false
     changeDimension(to: string, at?: { x: number; y: number; z: number }): boolean {
       const d = parseDimension(String(to))
       if (!d) throw new Error(`没有这个维度：${to}（overworld、nether、end）`)
-      if (who().bot || who().guest) return false // v42：只有坐在键盘前的人能换维度
-      return g.changeDimension(d, at && { x: num(at.x, 'x'), y: num(at.y, 'y'), z: num(at.z, 'z') })
+      const p = who()
+      const xyz = at && { x: num(at.x, 'x'), y: num(at.y, 'y'), z: num(at.z, 'z') }
+      return p.changeDimension ? p.changeDimension(d, xyz) : g.changeDimension(d, xyz)
     },
     teleport(x: number, y: number, z: number) {
       who().teleport(num(x, 'x'), num(y, 'y'), num(z, 'z'))

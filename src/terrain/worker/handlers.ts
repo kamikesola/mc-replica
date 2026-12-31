@@ -23,6 +23,11 @@ import { setModels } from '../models'
 import type { Climate } from '../../weather/precipitation'
 import CLIMATES from '../../weather/climates.json'
 
+/**
+ * 一起开着的几个维度（v47）：每个 Ground 有自己的一间（worker/crew.ts 的 room），请求里写着是哪一间的。
+ * 种子是同一个，噪声、群系按 noise_settings 分开缓存，所以共用一份 Worldgen
+ */
+const rooms = new Map<number, { settingsId: string; settings: NoiseSettingsInfo }>()
 let settingsId = ''
 /** 维度有没有天空光：noise_settings 是下界、末地的没有（原版 dimension_type 的 has_skylight） */
 const hasSkyLight = (id: string) => !/nether|end/.test(id)
@@ -45,7 +50,8 @@ const handlers: { [M in Method]: Handler<M> } = {
   },
 
   init(wg, p) {
-    const seed = wg.setSeed(p.seed)
+    // 别的维度正开着、种子又一样：它们缓存的还有用，不重来
+    const seed = rooms.size && p.beside ? wg.seed : wg.setSeed(p.seed)
     const all = [...wg.settings.keys()]
     // 指定的不存在时：有原版主世界就用原版，否则用 demo 的简化地形
     // v28：下界也一样，没有原版的就用简化的；v34：末地也是
@@ -71,10 +77,11 @@ const handlers: { [M in Method]: Handler<M> } = {
 
   async vanillaChunk(_wg, p) {
     if (!settings) throw new Error('还没有 init')
+    const [id, s] = [settingsId, settings]
     const mapper = new BlockMapper()
-    const d = decodeChunk(await chunkNbt(p.compression, p.data), settings.minY, settings.worldHeight, mapper)
+    const d = decodeChunk(await chunkNbt(p.compression, p.data), s.minY, s.worldHeight, mapper)
     if (!d.full) return [{ chunk: null, substituted: {}, unknown: {} }, []]
-    const chunk = { ...chunkFromBlocks(_wg, settingsId, settings, p.cx, p.cz, d.blocks), blockEntities: d.blockEntities }
+    const chunk = { ...chunkFromBlocks(_wg, id, s, p.cx, p.cz, d.blocks), blockEntities: d.blockEntities }
     const buffers: ArrayBufferLike[] = [chunk.tints.buffer, chunk.blocks.buffer]
     for (const s of chunk.sections) if (s.data) buffers.push(s.data.buffer)
     return [{ chunk, substituted: Object.fromEntries(mapper.substituted), unknown: Object.fromEntries(mapper.unknown) }, buffers as Transferable[]]
@@ -82,7 +89,8 @@ const handlers: { [M in Method]: Handler<M> } = {
 
   async vanillaPortals(_wg, p) {
     if (!settings) throw new Error('还没有 init')
-    const list = portalCells(await chunkNbt(p.compression, p.data), settings.minY, settings.worldHeight)
+    const { minY, worldHeight } = settings
+    const list = portalCells(await chunkNbt(p.compression, p.data), minY, worldHeight)
     return [list, [list.buffer]]
   },
 
@@ -258,9 +266,14 @@ const handlers: { [M in Method]: Handler<M> } = {
 }
 
 /** 处理一条请求：要发回去的话，和里面可以直接转移的内存 */
-export async function answer(ready: Promise<Worldgen>, { id, method, params }: RequestMessage): Promise<[ResponseMessage, Transferable[]]> {
+export async function answer(ready: Promise<Worldgen>, { id, method, params, room = 0 }: RequestMessage): Promise<[ResponseMessage, Transferable[]]> {
   try {
-    const [result, transfer] = await (handlers[method] as Handler<Method>)(await ready, params)
+    const wg = await ready
+    // 每个处理函数都在第一次 await 之前读完这两个，所以换过来就不会串
+    ;({ settingsId, settings } = rooms.get(room) ?? { settingsId: '', settings: null })
+    const job = (handlers[method] as Handler<Method>)(wg, params)
+    if (method === 'init') rooms.set(room, { settingsId, settings: settings! })
+    const [result, transfer] = await job
     return [{ id, ok: true, result }, transfer]
   } catch (err) {
     return [{ id, ok: false, error: (err as Error).message }, []]

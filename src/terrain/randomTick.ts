@@ -30,16 +30,14 @@ export class RandomTicker {
   }
 
   /**
-   * 跑一个 tick 的随机刻。ticking[状态] = 1 表示这个状态会随机刻；onTick 在挑中的格子上调用（可以改方块）。
+   * 跑一个 tick 的随机刻。near 是人在哪（v47 起每个人周围都算，以前只有带头的）。ticking[状态] = 1 表示这个状态会随机刻；onTick 在挑中的格子上调用（可以改方块）。
    * 返回调用了几次 onTick（测试、F3 用）
    */
-  tick(chunks: Iterable<Chunk>, px: number, pz: number, ticking: Uint8Array, onTick: (x: number, y: number, z: number, state: number) => void): number {
+  tick(chunks: Iterable<Chunk>, near: readonly { x: number; z: number }[], ticking: Uint8Array, onTick: (x: number, y: number, z: number, state: number) => void): number {
     if (this.speed <= 0) return 0
     let n = 0
     for (const c of chunks) {
-      const dx = c.cx * 16 + 8 - px
-      const dz = c.cz * 16 + 8 - pz
-      if (dx * dx + dz * dz >= 16384) continue
+      if (!near.some((p) => (c.cx * 16 + 8 - p.x) ** 2 + (c.cz * 16 + 8 - p.z) ** 2 < 16384)) continue
       for (let sy = 0; sy < c.sections.length; sy++) {
         if (!mayTick(c.sections[sy].blocks, ticking)) continue
         const y0 = c.minY + sy * 16

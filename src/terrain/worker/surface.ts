@@ -213,7 +213,8 @@ export function chunkSource(wg: Worldgen, settingsId: string, s: NoiseSettingsIn
   const key = `${settingsId}|${wg.seed}`
   let src = m.get(key)
   if (!src) {
-    m.clear()
+    // 换了种子，旧的都没用了；几个维度一起开着的时候轮流来问，各留各的（v47）
+    for (const k of m.keys()) if (!k.endsWith(`|${wg.seed}`)) m.delete(k)
     m.set(key, (src = new ChunkSource(wg, settingsId, s)))
   }
   return src

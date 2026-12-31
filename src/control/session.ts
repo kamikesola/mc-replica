@@ -1,7 +1,11 @@
 import { type Dimension, dimensionOf } from '../save/dimension'
 import type { Opened, WorldSave } from '../save/WorldSave'
-import { belongings, recallPeople, saveAbsent, savePeople } from './puppet'
-import type { Realm } from './realm'
+import { belongings, place, recallPeople, saveAbsent, savePeople } from './puppet'
+import type { Person } from './person'
+import { Realm } from './realm'
+import type { Worlds } from './worlds'
+import type Ground from '../terrain/ground'
+import type { PlayerSave } from '../save/store'
 import type { WorldInfo } from '../terrain/worker/protocol'
 
 /**
@@ -15,6 +19,7 @@ export async function openInto(realm: Realm, opened: { world: WorldSave } & Open
   const { meta } = opened.world
   terrain.world = opened.world
   me.restore(meta.player)
+  me.dimension = opened.world.dimension
   if (meta.vanilla) realm.spawnCenter = { x: meta.vanilla.spawn.x, z: meta.vanilla.spawn.z }
   // v28：原版存档的出生点总在主世界
   crossing.spawnDimension = meta.vanilla ? 'overworld' : dimensionOf(meta.settings)
@@ -45,38 +50,87 @@ export async function openInto(realm: Realm, opened: { world: WorldSave } & Open
   // v11：区块第一次生成时按原版放动物（算光照时顺便算）
   terrain.wantsSpawn = realm.entities.wantsSpawn
   terrain.onSpawns = realm.entities.onSpawns
-  return terrain.init(meta.seed, opened.world.settings, opened.edits, opened.blockEntities)
-}
-
-/** 存一次 */
-export function writeOut(realm: Realm): Promise<void> {
-  const { terrain, home } = realm
-  // v22：还在半空的沙子先落地（它既不在世界里也不存）
-  realm.entities.settle()
-  return terrain.world!.save(
-    terrain.edits,
-    {
-      // v44：主人一直没进来过（服务器）：上次在哪还在哪；从来没来过就不写
-      player: home.spawned ? home.saveState : home.resume ? { ...home.saveState, ...home.resume } : realm.vacant ? null : home.saveState,
-      dayTime: terrain.dayTime,
-      daylightCycle: terrain.daylightCycle,
-      mode: home.mode,
-      inventory: belongings(home),
-      people: savePeople(realm),
-      absent: saveAbsent(realm),
-      difficulty: realm.difficulty,
-      travelers: realm.crossing.travelers,
-      dragons: realm.dragons.toJSON(),
-      frames: realm.frames.toJSON(),
-      ...realm.weatherSave
-    },
-    terrain.blockEntities,
-    realm.entities
-  )
+  const info = await terrain.init(meta.seed, opened.world.settings, opened.edits, opened.blockEntities)
+  void realm.worlds.scatter() // v47：上次在别的维度的人
+  return info
 }
 
 /**
- * 去另一个维度（v28，crossing.leave 调的）：同时只开着一个维度，所以先把这边存好、关掉，再打开那边。
+ * 再开一个维度，和已经开着的一起走（v47，worlds.opener）。
+ * 它的地、生物、龙、展示框从存档里读，人、mod、时间、游戏规则是共用的
+ */
+export async function openSide(worlds: Worlds, to: Dimension, ground: Ground): Promise<Realm> {
+  const [first] = worlds.realms
+  const save = first.terrain.world!
+  const { world, ...opened } = await save.beside(to)
+  const realm = new Realm(ground, worlds)
+  realm.leader = first.leader // 还没有人，先借一个
+  realm.spawnCenter = { ...first.spawnCenter }
+  ground.world = world
+  ground.distance = first.terrain.distance
+  const { dragons, frames } = worlds.gather()
+  realm.dragons.load(dragons)
+  realm.frames.load(frames)
+  realm.entities.load(opened.entities, opened.strays, opened.carts)
+  ground.wantsSpawn = realm.entities.wantsSpawn
+  ground.onSpawns = realm.entities.onSpawns
+  for (const b of first.terrain.redstone.listening) ground.redstone.listening.add(b)
+  await ground.init(world.meta.seed, world.settings, opened.edits, opened.blockEntities)
+  realm.entities.orbs = worlds.unstow(realm, to)
+  worlds.add(realm)
+  return realm
+}
+
+/** 存一次：每个开着的维度一起存；存好以后，没有人的关掉 */
+export async function writeOut(realm: Realm): Promise<void> {
+  const { worlds, home } = realm
+  const open = () => worlds.realms.filter((r) => r.terrain.info && r.terrain.world && !r.crossing.travelling)
+  const list = realm.crossing.travelling ? [realm] : open()
+  const [first, ...rest] = list.map((r) => {
+    // v22：还在半空的沙子先落地（它既不在世界里也不存）
+    r.entities.settle()
+    const { terrain } = r
+    return { world: terrain.world!, edits: terrain.edits, blockEntities: terrain.blockEntities, entities: r.entities }
+  })
+  let idle: Realm[] = []
+  await first.world.save(
+    first.edits,
+    () => {
+      idle = worlds.idle
+      const { terrain } = realm
+      return {
+        ...whereabouts(home),
+        dayTime: terrain.dayTime,
+        daylightCycle: terrain.daylightCycle,
+        mode: home.mode,
+        inventory: belongings(home),
+        people: savePeople(realm),
+        absent: saveAbsent(realm),
+        difficulty: realm.difficulty,
+        travelers: worlds.travelers,
+        ...worlds.gather(),
+        ...realm.weatherSave
+      }
+    },
+    first.blockEntities,
+    first.entities,
+    rest
+  )
+  // 存的这一会儿又有人来了的不关
+  for (const r of worlds.idle) if (idle.includes(r)) worlds.close(r)
+}
+
+/** 存档的主人在哪 */
+function whereabouts(home: Person): { player: PlayerSave | null; dimension: Dimension } {
+  const { from } = home.journey
+  if (from) return { player: { ...home.saveState, ...place(from.at) }, dimension: from.dimension } // 还在路上：算在门口
+  // v44：主人一直没进来过（服务器）：上次在哪还在哪；从来没来过就不写
+  const player = home.spawned ? home.saveState : home.resume ? { ...home.saveState, ...home.resume } : home.realm.vacant ? null : home.saveState
+  return { player, dimension: home.dimension }
+}
+
+/**
+ * 整个世界换到另一个维度（v28，worlds.send 调的；这边那边都没有别人的时候）：先把这边存好、关掉，再打开那边。
  * 这期间 spawned 是 false，什么都不动，也不会自动保存
  */
 export async function travel(realm: Realm, to: Dimension, onOpen: (info: WorldInfo) => void = () => {}): Promise<void> {
@@ -88,6 +142,11 @@ export async function travel(realm: Realm, to: Dimension, onOpen: (info: WorldIn
   try {
     await writeOut(realm)
     opened = await w.enter(to)
+    if (realm.worlds.split) {
+      const { dragons, frames } = realm.worlds.gather()
+      realm.dragons.load(dragons)
+      realm.frames.load(frames)
+    }
   } catch (e) {
     console.error('换维度失败', e)
     return crossing.stay()
@@ -95,5 +154,5 @@ export async function travel(realm: Realm, to: Dimension, onOpen: (info: WorldIn
   crossing.swapWorld(from, to)
   realm.entities.load(opened.entities, opened.strays, opened.carts)
   onOpen(await terrain.init(w.meta.seed, w.settings, opened.edits, opened.blockEntities))
-  crossing.arrive(await terrain.portals(...crossing.searchAround))
+  crossing.arrive(await terrain.portals(...crossing.searchAround()))
 }

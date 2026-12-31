@@ -67,7 +67,7 @@ export interface Requests {
   /** 原版存档的一个区块里有哪些传送门方块（v28，区块内编号）；大多数区块看一眼调色板就知道没有 */
   vanillaPortals: [{ compression: number; data: Uint8Array }, Int32Array]
   /** 设置种子和 noise_settings，返回世界信息 */
-  init: [{ seed: string; settings: string }, WorldInfo]
+  init: [{ seed: string; settings: string; /** v47：别的维度正开着，种子没变 */ beside?: boolean }, WorldInfo]
   /** 生成一个区块的方块（v6 起不再顺便生成网格）。v10.2 起游戏里改用下面三种任务，这个留给工具和对照用 */
   chunk: [{ cx: number; cz: number }, ChunkData]
   /** 区块生成的三种任务（v10.2，见 worker/tasks.ts）：原型 */
@@ -117,6 +117,8 @@ export interface RequestMessage<M extends Method = Method> {
   id: number
   method: M
   params: Params<M>
+  /** 哪一间的（v47）；不写是第一间 */
+  room?: number
 }
 
 export type ResponseMessage = { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string }

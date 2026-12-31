@@ -11,7 +11,7 @@ import type { FromGuest, FromHost } from '../src/net/messages'
 import { Shadow, Watch } from '../src/net/watch'
 import { ears } from '../src/sound/bus'
 import { hold, open, S } from './realm'
-import { alike, FAST, visit, wire } from './visit'
+import { alike, FAST, post, visit, wire } from './visit'
 
 test('字节：什么都能发，一个数都不差；-0 还是 -0；坏了的说得出来', () => {
   const v = {
@@ -107,7 +107,7 @@ test('别的东西也一样：箭、掉落物、经验、TNT、沙子、船、�
     v.me.head.rotation.set(Math.sin(i) - 0.3, i * 0.4, 0) // 四面看看：准星碰到什么都不出错
     await v.go()
     alike(v)
-    for (const k of (v.door as unknown as { watch: { known: Map<object, { thing: string }> } }).watch.known.values()) seen.add(k.thing)
+    for (const k of (post(v) as unknown as { watch: { known: Map<object, { thing: string }> } }).watch.known.values()) seen.add(k.thing)
   }
   for (const k of ['drop', 'orb', 'tnt', 'hook', 'cart', 'boat', 'falling', 'frame']) assert.ok(seen.has(k), `没有试到 ${k}`)
   assert.equal(v.b.realm.entities.tnts.length, 0, '炸完了两边都没了')

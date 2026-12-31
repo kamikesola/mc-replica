@@ -1,7 +1,8 @@
 import { Person } from '../control/person'
 import { Puppet } from '../control/puppet'
 import { Realm } from '../control/realm'
-import { openInto, travel, writeOut } from '../control/session'
+import { openInto, openSide, travel, writeOut } from '../control/session'
+import type { Worlds } from '../control/worlds'
 import { mods } from '../mod/content'
 import { ScriptHost } from '../mod/script'
 import { PLAYER_ID } from '../control/me'
@@ -22,8 +23,14 @@ const BEHIND = 2000
  * 存档的主人也在里面，只是没有人坐在键盘前，他就站着；/player 照样能叫别人来
  */
 export class Host {
-  readonly terrain: Ground
-  readonly realm: Realm
+  readonly worlds: Worlds
+  /** 只开着一个的时候就是它；开着几个的时候是第一个来的人在的那个（v47） */
+  get realm(): Realm {
+    return this.worlds.shown
+  }
+  get terrain(): Ground {
+    return this.realm.terrain
+  }
   private timer: ReturnType<typeof setTimeout> | null = null
   private saving: Promise<void> = Promise.resolve()
   /** 最近一个 tick 花了多少毫秒 */
@@ -38,22 +45,20 @@ export class Host {
     /** 有人说话、有人来去 */
     say: (text: string) => void
   ) {
-    this.terrain = new Ground(crew)
-    this.realm = new Realm(this.terrain)
-    const me = this.realm.join(new Person(this.realm, PLAYER_ID, '玩家'))
+    const realm = new Realm(new Ground(crew))
+    this.worlds = realm.worlds
+    const me = realm.join(new Person(realm, PLAYER_ID, '玩家'))
     me.brain = new Puppet(me)
     // 开着服务器：主人不进去，谁先来谁带头
-    this.realm.vacant = guests !== null
-    this.door = guests ? new Door(this.realm, guests) : null
+    this.worlds.vacant = guests !== null
+    this.door = guests ? new Door(realm, guests) : null
     me.onMessage = (text, where) => where === 'chat' && say(text)
-    const scripts = new ScriptHost(this.realm.bridge.scriptBridge())
+    const scripts = new ScriptHost(this.worlds.bridge.scriptBridge())
     scripts.onError = (mod, where, message) => say(`mod ${mod} 出错了（${where}）：${message}`)
     scripts.load(mods())
-    this.realm.scripts = scripts
-    this.realm.crossing.onTravel = (to) => {
-      this.door?.moving()
-      void travel(this.realm, to)
-    }
+    this.worlds.scripts = scripts
+    this.worlds.onTravel = (to, realm) => travel(realm, to)
+    this.worlds.opener = (to) => openSide(this.worlds, to, new Ground(crew.room()))
   }
 
   static async open(o: { crew: Crew; store: SaveStore; id: string; seed: string; settings?: string; say?: (text: string) => void; /** v44：让人进来 */ guests?: { key?: string; most?: number; mode?: 'creative' | 'survival' } }): Promise<Host> {
@@ -66,30 +71,31 @@ export class Host {
 
   /** 站好了没有：脚下的区块加载完、找到地方站了，世界才动 */
   get ready(): boolean {
-    return this.realm.empty ? !!this.terrain.info : this.realm.leader.spawned
+    return this.worlds.everyone.some((p) => p.spawned) || (this.nobody && !!this.terrain.info)
+  }
+
+  /** 开着服务器，里面一个人都没有 */
+  private get nobody(): boolean {
+    return this.worlds.vacant && this.worlds.everyone.length <= 1
   }
 
   /** 走一下 */
   tick(): void {
     const t0 = performance.now()
-    const { realm, terrain } = this
-    const me = realm.leader
-    if (realm.empty) this.rest()
-    else if (!me.spawned) me.spawned = me.trySpawn()
+    if (this.nobody) this.rest()
     else {
-      realm.tick()
-      realm.crossing.depart()
+      this.worlds.tick()
+      this.worlds.depart()
     }
-    terrain.update()
+    this.worlds.update()
     this.lastMs = performance.now() - t0
   }
 
   /** 一个人都没有：世界停着。带头的把世界带去了别的维度才走的，先回来，下一个人好站在出生点 */
   private rest(): void {
     const { crossing } = this.realm
-    if (crossing.travelling || !this.terrain.info || this.terrain.dimension === crossing.spawnDimension) return
-    crossing.travelling = true
-    void travel(this.realm, crossing.spawnDimension)
+    if (crossing.travelling || this.worlds.realms.length > 1 || !this.terrain.info || this.terrain.dimension === crossing.spawnDimension) return
+    this.worlds.turn(this.realm, crossing.spawnDimension)
   }
 
   /** 开始走，一秒 20 下 */

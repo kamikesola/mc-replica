@@ -450,7 +450,7 @@ test('换到她身上：键盘、界面跟过去，原来的自己留在原地�
   const w = open()
   const r = w.call('小红', 6.5, 0.5)
   const moved: string[] = []
-  w.realm.onSeat = (a, b) => void moved.push(`${a.name}→${b.name}`)
+  w.realm.worlds.onSeat = (a, b) => void moved.push(`${a.name}→${b.name}`)
   assert.deepEqual(w.say('/player 小红 take'), ['现在你是小红，/player 玩家 take 换回去'])
   assert.deepEqual(moved, ['玩家→小红'])
   assert.deepEqual([w.realm.leader.name, r.brain, w.realm.home.name], ['小红', null, '玩家'])

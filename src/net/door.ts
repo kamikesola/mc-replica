@@ -1,5 +1,3 @@
-import { ShulkerBullet } from '../entity/shulker'
-import { Trident } from '../entity/trident'
 import type { Person } from '../control/person'
 import { arriveFresh, farewell, invite, packPerson, unpackPerson } from '../control/puppet'
 import { itemOfBlock } from '../items/items'
@@ -7,10 +5,10 @@ import { HOTBAR } from '../terrain/blocks'
 import type { Realm } from '../control/realm'
 import { ears, type Heard } from '../sound/bus'
 import type { Vec3 } from '../control/physics'
-import type { Thing } from './looks'
 import { decode, encode } from './codec'
-import { type FromGuest, type FromHost, type Link, sameness, type Shout } from './messages'
+import { type FromGuest, type FromHost, type Link, sameness } from './messages'
 import { Remote } from './remote'
+import { overhear, Post } from './post'
 import { Watch } from './watch'
 
 /** 多久没有一点消息就当他走了（毫秒） */
@@ -53,11 +51,8 @@ interface Guest {
 export class Door {
   private readonly guests: Guest[] = []
   private readonly ids = { next: 1 }
-  private readonly watch = new Watch(this.ids)
-  private writes: number[] = []
-  private shouts: Shout[] = []
-  /** 响了什么、谁弄出来的 */
-  private sounds: { s: Heard; by: Person | null }[] = []
+  /** 每个开着的世界派一个人盯着（v47） */
+  private readonly posts = new Map<Realm, Post>()
   private readonly undo: (() => void)[] = []
   /** 有人来、有人走（界面上写有几个人） */
   onChange: (() => void) | null = null
@@ -70,26 +65,29 @@ export class Door {
     /** key：要对上才让进；most：最多几个客人；chatty：一秒最多听他说几句 */
     private readonly o: { key?: string; most?: number; chatty?: number } = {}
   ) {
-    const { terrain, fx } = realm
     this.pulse = setInterval(() => this.check(), PULSE)
     // node 里别因为它不退出
     ;(this.pulse as { unref?(): void }).unref?.()
-    realm.onBeat = () => this.beat()
-    terrain.onWrite = (x, y, z, s) => this.guests.length && this.writes.push(x, y, z, s)
-    // 热闹、声音：原来谁在看在听照旧，顺便记一份
-    for (const k of ['onSparkle', 'onSweep', 'onSwirl', 'onPuff', 'onExplode'] as const) this.overhear(fx, k, k)
-    this.overhear(realm.dragons, 'onBreath', 'onBreath')
-    this.overhear(realm.flight, 'onTrail', 'onTrail')
-    this.overhear(ears, 'hear', (s: Heard) => !s.everywhere && void this.sounds.push({ s, by: realm.acting }))
+    const { worlds } = realm
+    for (const r of worlds.realms) this.watchOver(r)
+    this.hook(worlds.onOpen, (r) => this.watchOver(r))
+    this.hook(worlds.onClose, (r) => this.unwatch(r))
+    this.hook(worlds.onLeave, (p) => this.leaving(p))
+    this.undo.push(overhear(ears, 'hear', (s) => this.posts.get(worlds.here)?.hear(s as Heard)))
   }
-
-  private overhear<O extends object>(o: O, k: keyof O & string, name: string | ((...a: never[]) => void)): void {
-    const old = o[k] as ((...a: unknown[]) => unknown) | null
-    ;(o as Record<string, unknown>)[k] = (...a: unknown[]) => {
-      if (this.guests.length && !this.realm.aside) typeof name === 'string' ? this.shouts.push([name, ...a]) : (name as (...a: unknown[]) => void)(...a)
-      return old?.(...a)
-    }
-    this.undo.push(() => ((o as Record<string, unknown>)[k] = old))
+  private hook<V>(list: V[], f: V): void {
+    list.push(f)
+    this.undo.push(() => void list.splice(list.indexOf(f), 1))
+  }
+  private watchOver(r: Realm): void {
+    const post = new Post(r, this.ids, () => this.guests.some((g) => g.person?.realm === r))
+    this.posts.set(r, post)
+    r.onBeat = () => this.beat(post)
+  }
+  private unwatch(r: Realm): void {
+    this.posts.get(r)?.close()
+    this.posts.delete(r)
+    r.onBeat = null
   }
 
   get people(): string[] {
@@ -98,7 +96,7 @@ export class Door {
 
   /** 有人来敲门了 */
   admit(link: Link): void {
-    const g: Guest = { link, person: null, hands: new Remote((id) => this.watch.of(id)), chunks: new Set(), own: new Watch(this.ids), paused: false, greet: false, heard: Date.now(), told: 0, said: { at: 0, n: 0 }, world: null }
+    const g: Guest = { link, person: null, hands: new Remote((id) => this.posts.get(g.person!.realm)?.watch.of(id) ?? null), chunks: new Set(), own: new Watch(this.ids), paused: false, greet: false, heard: Date.now(), told: 0, said: { at: 0, n: 0 }, world: null }
     this.guests.push(g)
     link.onMessage = (bytes) => {
       g.heard = Date.now()
@@ -117,8 +115,7 @@ export class Door {
   close(why = '主人关门了'): void {
     clearInterval(this.pulse)
     for (const g of [...this.guests]) this.refuse(g, why)
-    this.realm.onBeat = null
-    this.realm.terrain.onWrite = null
+    for (const r of [...this.posts.keys()]) this.unwatch(r)
     for (const f of this.undo.reverse()) f()
   }
 
@@ -136,11 +133,12 @@ export class Door {
       else if (g.person && now - g.told > PULSE) this.tell(g, { t: 'alive' })
     }
   }
-  /** v44：要换维度了：带头的那个知道是自己在走，别人知道要等 */
-  moving(): void {
+  /** p 要去别的维度了：是客人就告诉他等一下。只开得了一个世界的话，别的客人也得等 */
+  private leaving(p: Person): void {
+    const all = !p.realm.worlds.canOpen
     for (const g of this.guests)
-      if (g.person && !g.paused && g.person.dimension === this.realm.terrain.dimension) {
-        this.tell(g, { t: 'paused', you: g.person === this.realm.leader })
+      if (g.person && !g.paused && (g.person === p || (all && g.person.dimension === p.realm.terrain.dimension))) {
+        this.tell(g, { t: 'paused', you: g.person === p })
         g.paused = true
       }
   }
@@ -173,7 +171,7 @@ export class Door {
       for (const [cx, cz] of pairs(m.chunks)) {
         if (g.chunks.size >= MOST_CHUNKS) throw new Error('要的区块太多了')
         g.chunks.add(`${cx},${cz}`)
-        const edits = this.realm.terrain.edits.get(`${cx},${cz}`)
+        const edits = p.realm.terrain.edits.get(`${cx},${cz}`)
         this.tell(g, { t: 'chunk', cx, cz, edits: Int32Array.from(edits ? [...edits].flat() : []) })
       }
     } else if (m.t === 'drop') for (const [cx, cz] of pairs(m.chunks)) g.chunks.delete(`${cx},${cz}`)
@@ -182,38 +180,58 @@ export class Door {
   }
 
   private hello(g: Guest, m: Extract<FromGuest, { t: 'hello' }>): void {
-    const { realm } = this
-    const { terrain, leader } = realm
+    const { worlds } = this.realm
+    const { terrain, leader, crossing } = worlds.shown
     const { same } = m
     const name = String(m.name)
     if (g.person || !this.guests.includes(g)) return
     if (this.o.key && m.key !== this.o.key) return this.refuse(g, '密码不对')
     if (this.people.length >= (this.o.most ?? 8)) return this.refuse(g, '里面满了')
+    const again = () => void setTimeout(() => this.hello(g, m), 200)
     // 世界正在换维度：等一会儿再说
-    if (realm.crossing.travelling || !terrain.info) return void setTimeout(() => this.hello(g, m), 200)
-    const mine = sameness(terrain.info?.packs ?? [])
+    if (crossing.travelling || !terrain.info) return again()
+    const mine = sameness(terrain.info.packs)
     if (same !== mine) return this.refuse(g, `两边的游戏不一样。\n主人：${mine}\n你：${same}`)
     if (terrain.world?.meta.source === 'vanilla') return this.refuse(g, '主人开的是导入的原版存档，还不能请人进来')
     if (this.guests.some((o) => o.person?.name === name)) return this.refuse(g, `${name} 已经在里面了，换个名字`)
     // 以前来过、主人用 /player 叫来过的：接着用那个人
-    let p = realm.everyone.find((o) => o.name === name)
-    if (p && (p === leader || p === realm.home)) return this.refuse(g, `${name} 是主人，换个名字`)
-    if (!p) {
-      const was = realm.absent.get(name)
-      realm.absent.delete(name)
-      try {
-        p = was && was.dimension === terrain.dimension ? unpackPerson(realm, was, true)! : realm.vacant ? arriveFresh(realm, name, realm.home.mode) : invite(realm, name, this.beside(leader), leader.mode)
-      } catch (e) {
-        return this.refuse(g, (e as Error).message)
-      }
-      if (was && was.dimension !== terrain.dimension) p.inventory.load(was.inventory)
-      // 第一次来、创造模式：主人快捷栏上有什么就给他什么；没有主人就给一开始的那九样
-      if (!was && p.mode === 'creative') {
-        const nine = realm.vacant ? HOTBAR.map(itemOfBlock).map((item) => item && { item, count: 1 }) : leader.inventory.slots.slice(0, 9)
-        nine.forEach((st, i) => (p!.inventory.slots[i] = st ? { ...st } : null))
-      }
+    const p = worlds.everyone.find((o) => o.name === name)
+    if (p && (p === leader || p === worlds.everyone[0])) return this.refuse(g, `${name} 是主人，换个名字`)
+    if (p) return this.seat(g, p)
+    // 上次在哪个维度走的，还从哪个维度进来；第一次来的站在主人旁边，没有主人就站在出生点
+    const was = worlds.absent.get(name)
+    const to = was?.dimension ?? (worlds.vacant ? worlds.spawnDimension : terrain.dimension)
+    if (to === terrain.dimension || !worlds.canOpen) {
+      if (!was && !worlds.vacant && !leader.spawned && leader.journey.busy) return again()
+      return this.enter(g, name, worlds.shown)
     }
-    if (realm.empty) realm.leader = p
+    void worlds.visit(to, (r) => this.guests.includes(g) && !g.person && this.enter(g, name, r)).catch((e) => this.refuse(g, (e as Error).message))
+  }
+
+  /** 新来的（或者以前来过、现在回来的）进到 realm 里 */
+  private enter(g: Guest, name: string, realm: Realm): void {
+    const { worlds, terrain } = realm
+    const { leader } = worlds.shown
+    const was = worlds.absent.get(name)
+    let p: Person
+    try {
+      if (worlds.everyone.some((o) => o.name === name)) throw new Error(`${name} 已经在里面了，换个名字`)
+      p = was && was.dimension === terrain.dimension ? unpackPerson(realm, was, true)! : worlds.vacant ? arriveFresh(realm, name, realm.home.mode) : invite(realm, name, this.beside(leader), leader.mode)
+    } catch (e) {
+      return this.refuse(g, (e as Error).message)
+    }
+    worlds.absent.delete(name)
+    if (was && was.dimension !== terrain.dimension) p.inventory.load(was.inventory)
+    // 第一次来、创造模式：主人快捷栏上有什么就给他什么；没有主人就给一开始的那九样
+    if (!was && p.mode === 'creative') {
+      const nine = worlds.vacant ? HOTBAR.map(itemOfBlock).map((item) => item && { item, count: 1 }) : leader.inventory.slots.slice(0, 9)
+      nine.forEach((st, i) => (p.inventory.slots[i] = st ? { ...st } : null))
+    }
+    this.seat(g, p)
+  }
+
+  /** 这个人从现在起听 g 的 */
+  private seat(g: Guest, p: Person): void {
     p.brain = g.hands
     p.onMessage = (text, where) => this.tell(g, { t: 'say', text, where })
     p.desk.attach()
@@ -252,49 +270,21 @@ export class Door {
 
   // ---------------------------------------------------------------- 说给客人听
 
-  /** 世界里看得见的每一样 */
-  private *visible(): Iterable<readonly [Thing, object, object?]> {
-    const { realm } = this
-    const { entities: e, terrain: t } = realm
-    yield ['world', realm]
-    for (const p of realm.people) {
-      yield ['person', p]
-      if (p.angler.hook) yield ['hook', p.angler.hook]
-    }
-    for (const c of e.fleet.carts) yield ['cart', c]
-    for (const b of e.fleet.boats) yield ['boat', b]
-    for (const m of e.mobs) yield [`mob:${m.kind}`, m]
-    for (const d of realm.drops) yield ['drop', d]
-    for (const o of e.orbs) yield ['orb', o]
-    for (const o of e.arrows) yield [o instanceof Trident ? 'trident' : 'arrow', o]
-    for (const o of e.thrown) yield [o instanceof ShulkerBullet ? 'bullet' : 'thrown', o]
-    for (const o of e.eyes) yield ['eye', o]
-    for (const o of e.tnts) yield ['tnt', o]
-    for (const o of e.falling) yield ['falling', o]
-    for (const o of e.clouds) yield ['cloud', o]
-    for (const r of realm.flight.rockets) yield ['rocket', r]
-    for (const f of realm.frames.list) yield ['frame', f]
-    for (const c of realm.dragons.crystals) yield ['crystal', c]
-    for (const d of realm.dragons.list) yield ['dragon', d]
-    for (const { x, y, z, m } of t.movings) yield ['moving', m, { x, y, z, of: m }]
-    for (const { x, y, z, be } of t.cages) yield ['cage', be, { x, y, z, of: { kind: be.kind, mob: (be as { mob?: unknown }).mob } }]
-    for (const { x, y, z, be } of t.beacons) yield ['beacon', be, { x, y, z, of: { kind: be.kind, levels: (be as { levels?: unknown }).levels } }]
-  }
-
-  private beat(): void {
-    const { realm } = this
-    const inside = this.guests.filter((g) => g.person)
-    const [writes, shouts, sounds] = [this.writes, this.shouts, this.sounds]
-    this.writes = []
-    this.shouts = []
-    this.sounds = []
-    if (!inside.length) return
-    const diff = this.watch.look(this.visible())
-    for (const g of inside) {
-      const p = g.person!
+  /** 一个世界走完了一刻：说给在里面的客人 */
+  private beat(post: Post): void {
+    const { realm } = post
+    const { writes, shouts, sounds, diff } = post.collect()
+    for (const g of this.guests) {
+      const p = g.person
+      if (!p || p.realm !== realm || !diff) continue
       if (p.dimension !== realm.terrain.dimension) {
         if (!g.paused) this.tell(g, { t: 'paused', you: false })
         g.paused = true
+        g.hands.skip()
+        continue
+      }
+      // 正要走，或者那边还在打开
+      if (p.journey.waiting) {
         g.hands.skip()
         continue
       }
@@ -304,7 +294,7 @@ export class Door {
         g.chunks.clear()
         g.own = new Watch(this.ids)
         const { seed, settings } = realm.terrain.info!
-        this.tell(g, { t: 'welcome', seed, settings, everything: this.watch.everything(), own: g.own.look([['self', p]]) })
+        this.tell(g, { t: 'welcome', seed, settings, everything: post.watch.everything(), own: g.own.look([['self', p]]) })
         continue
       }
       if (!p.spawned) g.hands.skip()

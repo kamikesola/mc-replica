@@ -32,6 +32,8 @@ export default class Chunk {
   light: Uint8Array | null = null
   /** 结构里自带的生物（v32）：第一次点亮时交给 EntityManager */
   made: MadeMob[] | null = null
+  /** 草、树叶、水的颜色（v4）；换到屏幕上的时候要再写一遍（v47） */
+  tints: Uint8Array | null = null
   /** 正在 Worker 里算光照 */
   lighting = false
   /**

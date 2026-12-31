@@ -10,6 +10,7 @@ import { bowFov } from '../items/bow'
 import type { Sight } from '../sky'
 import type { Facing } from '../player/bed'
 import { Realm } from './realm'
+import type { Worlds } from './worlds'
 import { Person, type Intent } from './person'
 import { PLAYER_ID } from './me'
 import { outline } from './aim'
@@ -68,9 +69,15 @@ class Control {
   private rightDown = false
 
   /** 世界；没有键盘也能跑（control/realm.ts） */
-  readonly realm: Realm
+  readonly worlds: Worlds
+  /** 屏幕上的这个世界（v47）：自己去了别的维度，它就跟着换 */
+  get realm(): Realm {
+    return this.worlds.shown
+  }
   /** 看得见的地：准星的框画在上面 */
-  private readonly view: Terrain
+  private get view(): Terrain {
+    return this.realm.terrain as Terrain
+  }
   /** 现在操作的这个人（control/person.ts）；/player <名字> be 可以换成别人 */
   get me(): Person {
     return this.realm.leader
@@ -79,12 +86,11 @@ class Control {
   constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera, player: Player, terrain: Terrain) {
     this.scene = scene
     this.camera = camera
-    this.view = terrain
-    this.realm = new Realm(terrain)
+    this.worlds = new Realm(terrain).worlds
     const me = this.realm.join(new Person(this.realm, PLAYER_ID, '玩家', player))
     me.input = this.pressed
     me.desk.attach()
-    this.realm.onSeat = (from, to) => this.moveTo(from, to)
+    this.worlds.onSeat = (from, to) => this.moveTo(from, to)
     this.control = new PointerLockControls(me.head as unknown as THREE.Camera, document.body)
     this.initKeyboard()
     this.initMouse()
@@ -193,24 +199,28 @@ class Control {
   // ---------------------------------------------------------------- 每帧
 
   update = (dt: number) => {
-    const { me, realm } = this
+    const { me, worlds, realm } = this
     if (!me.spawned) {
       me.spawned = me.trySpawn()
-      this.render(1)
-      return
+      // v47：自己还在路上，别人那边照走
+      if (realm.visit || !worlds.busyWithout(me)) return this.render(1)
     }
     // 卡顿太久（切到别的标签页再回来）就不补了，最多补 5 个 tick
     this.acc = Math.min(this.acc + dt, PHYSICS.TICK * 5)
     while (this.acc >= PHYSICS.TICK) {
       this.acc -= PHYSICS.TICK
-      if (!realm.tick()) {
+      if (!worlds.tick()) {
         // v43：做客，那边的下一刻还没到：停在这一刻的末尾等着，不往回跳
         this.acc = PHYSICS.TICK * (1 - 1e-9)
         break
       }
       this.tick()
-      realm.crossing.depart()
-      if (!this.me.spawned) return this.render(1) // 走了、或者重生去了
+      worlds.depart()
+      if (!this.me.spawned && (realm.visit || !worlds.busyWithout(this.me))) return this.render(1) // 走了、或者重生去了
+    }
+    if (!this.me.spawned) {
+      this.view.highlight.hide()
+      return this.render(1)
     }
     me.vehicles.frame(dt)
     this.render(this.selfPartial)

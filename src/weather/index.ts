@@ -30,6 +30,8 @@ export class WeatherSystem {
   bolts: LightningBolt[] = []
   /** 天被闪电照亮还剩几 tick（原版 ClientLevel.skyFlashTime） */
   flash = 0
+  /** v47：state 是和别的世界共用的，别人在往前走 */
+  follows = false
   /** 这个维度有没有天气 */
   active = true
   /** 天气变了（晴 / 雨 / 雷暴）时调一次（mod 脚本的事件） */
@@ -80,7 +82,7 @@ export class WeatherSystem {
 
   tick(): void {
     // v28：人在下界的时候，主世界的天气照样往前走（只是没有雨雪和闪电）
-    this.state.tick(this.random, this.cycle)
+    if (!this.follows) this.state.tick(this.random, this.cycle)
     if (!this.active) return
     const kind = this.state.kind
     if (kind !== this.last) {

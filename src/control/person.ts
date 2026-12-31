@@ -54,6 +54,7 @@ import type { Realm } from './realm'
 import { Aim, isPureFluid, outline } from './aim'
 import { Work } from './work'
 import { Sleep } from './sleep'
+import { Journey } from './journey'
 import { deathMessage } from './death'
 import type { Brain } from './puppet'
 
@@ -86,6 +87,8 @@ export class Person implements Me {
   readonly aim = new Aim(this)
   readonly work = new Work(this)
   readonly bed = new Sleep(this)
+  /** 去别的维度走到哪一步了（v47） */
+  readonly journey = new Journey()
   /** 谁替他拿主意（puppet.ts）；坐在键盘前的没有，键盘直接写在 input 里 */
   brain: Brain | null = null
 
@@ -158,17 +161,18 @@ export class Person implements Me {
   prevEye = 1.62
 
   constructor(
-    readonly realm: Realm,
+    /** 在哪个世界里；去别的维度的时候会换（worlds.ts），所以下面到处都是用的时候再问 */
+    public realm: Realm,
     /** 存档里、认主的动物记的是它；坐在键盘前的那个一直叫 'player' */
     readonly id: string = PLAYER_ID,
     /** 头上、聊天栏里显示的 */
     readonly name: string = '玩家',
     player: Player = new Player()
   ) {
-    const { world, terrain } = realm
+    const me = this
     const mobWorld = () => this.mobWorld()
     this.player = player
-    this.dimension = terrain.dimension
+    this.dimension = realm.terrain.dimension
     this.vitals.creative = this.mode === 'creative' // v29：没开存档直接进来的时候以前没设，创造模式也会死
     // v12：护甲管用的伤害 → 身上的盔甲掉耐久（下界合金不怕火）
     this.vitals.onArmorHurt = (type, amount) => {
@@ -190,29 +194,29 @@ export class Person implements Me {
     this.vitals.onCry = (type, died) => this.noise.cry(type, died)
     this.head.rotation.order = 'YXZ'
 
-    this.angler = new Angler(this, { world, puff: (x, y, z, kind) => realm.fx.onPuff?.(x, y, z, kind) })
+    this.angler = new Angler(this, { get world() { return me.realm.world }, puff: (x, y, z, kind) => this.realm.fx.onPuff?.(x, y, z, kind) })
     this.vehicles = new Vehicles(
       this,
       Object.defineProperties(
         {
-          world,
+          world: realm.world,
           input: () => this.readInput(),
           reach: () => this.reach,
           outline,
-          explode: (at: Vec3, power: number, spared?: (x: number, y: number, z: number) => boolean) => realm.blast.explode(null, at.x, at.y, at.z, power, { damage: 'explosion', decay: realm.tntDecay, spared }),
+          explode: (at: Vec3, power: number, spared?: (x: number, y: number, z: number) => boolean) => this.realm.blast.explode(null, at.x, at.y, at.z, power, { damage: 'explosion', decay: this.realm.tntDecay, spared }),
           annoy: () => this.annoyPiglins(true),
           crush: (x: number, y: number, z: number) => {
-            const s = terrain.getBlock(x, y, z)
+            const s = this.terrain.getBlock(x, y, z)
             if (s === null) return
-            void realm.dropLoot(x, y, z, s)
+            void this.realm.dropLoot(x, y, z, s)
             broke(x, y, z, s)
-            realm.setAndUpdate(x, y, z, BlockType.air)
+            this.realm.setAndUpdate(x, y, z, BlockType.air)
           },
           say: (text: string) => this.onMessage?.(text, 'actionbar'),
           sneaking: false,
           sleeping: false
         },
-        { sneaking: { get: () => this.sneaking }, sleeping: { get: () => !!this.bed.sleeping } }
+        { world: { get: () => this.realm.world }, sneaking: { get: () => this.sneaking }, sleeping: { get: () => !!this.bed.sleeping } }
       )
     )
     this.animals = new Animals(this, {
@@ -225,17 +229,21 @@ export class Person implements Me {
       open: (h) => this.vehicles.openHorse(h),
       folk: (m) => this.village.use(m)
     })
-    this.animals.mine = (m) => (realm.regard.blames(m) ?? realm.leader) === this
-    this.animals.onSparkle = (x, y, z, kind) => realm.fx.onSparkle?.(x, y, z, kind)
-    this.melee.onSweep = (x, y, z) => realm.fx.onSweep?.(x, y, z)
-    this.village = new Village(this, { id, world: mobWorld, shape: world.shape }) // v40
+    this.animals.mine = (m) => (this.realm.regard.blames(m) ?? this.realm.leader) === this
+    this.animals.onSparkle = (x, y, z, kind) => this.realm.fx.onSparkle?.(x, y, z, kind)
+    this.melee.onSweep = (x, y, z) => this.realm.fx.onSweep?.(x, y, z)
+    this.village = new Village(this, { id, world: mobWorld, get shape() { return me.realm.world.shape } }) // v40
     this.mobSight = new MobSight(this, {
-      world,
+      get world() {
+        return me.realm.world
+      },
       animals: this.animals,
       village: this.village,
-      bosses: realm.bosses,
-      hostile: () => realm.hostileWorld(this),
-      now: () => ({ difficulty: realm.difficulty, look: this.lookDirection, knockbackResistance: this.knockbackResistance, sleeping: !!this.bed.sleeping, sleepCounter: this.bed.sleepCounter, griefing: realm.mobGriefing })
+      get bosses() {
+        return me.realm.bosses
+      },
+      hostile: () => this.realm.hostileWorld(this),
+      now: () => ({ difficulty: this.realm.difficulty, look: this.lookDirection, knockbackResistance: this.knockbackResistance, sleeping: !!this.bed.sleeping, sleepCounter: this.bed.sleepCounter, griefing: this.realm.mobGriefing })
     })
     this.guard = new Guard(this, {
       raised: () => (this.using?.kind === 'block' ? { slot: this.using.slot, ticks: this.using.ticks! } : null),
@@ -245,10 +253,12 @@ export class Person implements Me {
     this.vitals.shield = (type, amount, blow) => this.guard.block(type, amount, blow)
     this.vitals.onBlocked = () => this.guard.clang()
     this.spear = new Spear(this, {
-      shape: world.shape,
-      raining: () => [0, player.body.height].some((h) => terrain.weather.rainingAt(Math.floor(player.pos.x), Math.floor(player.pos.y + h), Math.floor(player.pos.z))),
-      seesSky: (x, y, z) => (terrain.lightAt(x, y, z)?.sky ?? 15) >= 15,
-      strike: (x, y, z) => void terrain.weather.strike(x, y, z, false),
+      get shape() {
+        return me.realm.world.shape
+      },
+      raining: () => [0, player.body.height].some((h) => this.terrain.weather.rainingAt(Math.floor(player.pos.x), Math.floor(player.pos.y + h), Math.floor(player.pos.z))),
+      seesSky: (x, y, z) => (this.terrain.lightAt(x, y, z)?.sky ?? 15) >= 15,
+      strike: (x, y, z) => void this.terrain.weather.strike(x, y, z, false),
       attack: (m, damage) => this.melee.attack(m, damage)
     })
     this.hands = new Hands(this, {
@@ -581,7 +591,8 @@ export class Person implements Me {
     this.resume = null
     // v28：死在别的维度：先回重生点所在的维度
     const home = this.bed.respawnPoint ? 'overworld' : this.realm.crossing.spawnDimension
-    if (home !== this.terrain.dimension && this.leads && (this.realm.home === this || this.realm.vacant)) return this.realm.crossing.leave(home, { kind: 'spawn' })
+    const { canOpen } = this.realm.worlds
+    if (home !== this.terrain.dimension && (canOpen || (this.leads && (this.realm.home === this || this.realm.vacant)))) return this.realm.crossing.leave(home, { kind: 'spawn' }, this)
     if (home !== this.dimension && !this.leads) this.dimension = home // v42：别的人先回去，等那边的世界开着再出来
     this.goToSpawn()
   }
@@ -611,8 +622,9 @@ export class Person implements Me {
   trySpawn = (): boolean => {
     const info = this.terrain.info
     const { crossing } = this.realm
-    if (!info || crossing.travelling) return false
-    if (this.leads && crossing.arrival) return crossing.tryArrive()
+    const { journey } = this
+    if (!info || crossing.travelling || journey.waiting) return false
+    if (journey.arrival) return crossing.tryArrive(this)
     // v8：存档里有玩家的位置 → 回到那里（等脚下的区块点亮了再开始物理，免得掉下去）
     const r0 = this.resume
     if (r0) {
@@ -650,7 +662,7 @@ export class Person implements Me {
       this.teleport(this.realm.spawnCenter.x + 0.5, this.player.pos.y, this.realm.spawnCenter.z + 0.5)
       return false
     }
-    const { x: sx, z: sz } = (this.leads && crossing.landNear) || this.realm.spawnCenter
+    const { x: sx, z: sz } = journey.landNear ?? this.realm.spawnCenter
     for (let r = 0; r <= 48; r += 4) {
       for (let i = 0; i < Math.max(1, r * 2); i++) {
         const a = (i / Math.max(1, r * 2)) * Math.PI * 2
@@ -668,13 +680,13 @@ export class Person implements Me {
         }
         if (top >= info.seaLevel || /end/.test(info.settings)) {
           this.teleport(x + 0.5, top + 1, z + 0.5)
-          if (this.leads) crossing.landNear = null
+          journey.landNear = null
           return true
         }
       }
     }
     this.teleport(sx + 0.5, info.seaLevel + 10, sz + 0.5)
-    if (this.leads) crossing.landNear = null
+    journey.landNear = null
     this.player.flying = this.mode === 'creative' || this.seated
     return true
   }

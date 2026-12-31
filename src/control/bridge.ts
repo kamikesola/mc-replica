@@ -19,6 +19,7 @@ import { RANDOM_TICKING } from '../terrain/growth'
 import { NOT_PET, type GameBridge, type MobHandle, type PlayerHandle } from '../mod/script'
 import type { Vec3 } from './physics'
 import type { Realm } from './realm'
+import type { Worlds } from './worlds'
 import type { Person } from './person'
 import { isPureFluid } from './aim'
 import { farewell, invite, Puppet } from './puppet'
@@ -27,7 +28,11 @@ import { farewell, invite, Puppet } from './puppet'
  * 世界给 mod 脚本的那一面（v42 从 Control 里搬出来）：mod/script.ts 只认 GameBridge 这个接口，这里把它接到 Realm 和里面的人身上。
  */
 export class Bridge {
-  constructor(private readonly realm: Realm) {}
+  constructor(private readonly worlds: Worlds) {}
+  /** 正在动的那个世界；不在 tick 里（命令、按键）是坐在键盘前的人在的那个 */
+  private get realm(): Realm {
+    return this.worlds.here
+  }
 
   private readonly handles = new WeakMap<Person, PlayerHandle>()
   /** 脚本手里的一个人（v42 起每个人一个，一直是同一个对象） */
@@ -50,14 +55,15 @@ export class Bridge {
       dropItem: (x, y, z, st) => void this.realm.drops.push(popResource(x, y, z, st)),
       dropXp: (x, y, z, n) => this.realm.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, n),
       give: (st) => {
-        this.handle(this.realm.leader).give!(st)
+        this.handle(this.worlds.shown.leader).give!(st)
       },
       message: (text, where) => this.realm.say(text, where),
-      player: () => this.handle(this.realm.leader),
+      player: () => this.handle(this.worlds.shown.leader),
       // v42
       players: () => this.realm.everyone.map((p) => this.handle(p)),
       addPlayer: (name, at, mode) => this.handle(invite(this.realm, name, at, mode)),
       chunks: () => this.realm.terrain.chunks.values(),
+      around: () => this.realm.people.map((p) => p.player.pos),
       getTime: () => this.realm.terrain.dayTime,
       setTime: (t) => void (this.realm.terrain.dayTime = t),
       // v17：作物、树苗、草、树叶……
@@ -77,7 +83,7 @@ export class Bridge {
       },
       container: (x, y, z) => containerAt(this.realm.terrain.hopperWorld, x, y, z),
       signalAt: (x, y, z) => bestNeighborSignal(this.realm.terrain.placeWorld, x, y, z),
-      listenSignal: (b) => void this.realm.terrain.redstone.listening.add(b),
+      listenSignal: (b) => this.worlds.realms.forEach((r) => r.terrain.redstone.listening.add(b)),
       carts: (x, y, z, r, boats) => {
         const d = (c: Minecart | Boat) => Math.hypot(c.pos.x - x, c.pos.y - y, c.pos.z - z)
         const list: (Minecart | Boat)[] = boats ? this.realm.entities.boats : this.realm.entities.carts
@@ -94,7 +100,9 @@ export class Bridge {
       },
       // v28
       dimension: () => this.realm.terrain.dimension,
-      changeDimension: (to, at) => this.realm.crossing.changeDimension(to, at && { kind: 'at', ...at }),
+      changeDimension: (to, at) => this.handle(this.worlds.shown.leader).changeDimension!(to, at),
+      dimensions: () => this.worlds.realms.filter((r) => r.terrain.info && !r.crossing.travelling).map((r) => r.terrain.dimension), // v47
+      within: (d, f) => this.worlds.within(d, f),
       // v29
       locate: (x, z, id) => this.realm.terrain.locate(x, z, id),
       // v32
@@ -218,6 +226,11 @@ function personHandle(p: Person): PlayerHandle {
     get ping() {
       return p.brain?.ping ?? 0
     },
+    // v47
+    get dimension() {
+      return p.dimension
+    },
+    changeDimension: (to, at) => p.realm.crossing.changeDimension(to, at && { kind: 'at', ...at }, p),
     get screen() {
       return p.desk.page?.kind ?? null
     },

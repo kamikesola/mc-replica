@@ -14,12 +14,14 @@
  */
 import * as THREE from 'three'
 import './items/lootFiles'
-import { openInto, travel, writeOut } from './control/session'
+import { openInto, openSide, travel, writeOut } from './control/session'
 import Control from './control'
 import Core from './core'
 import Player from './player'
 import Sky from './sky'
 import Terrain from './terrain'
+import { follow } from './follow'
+import type { Realm } from './control/realm'
 import UI from './ui'
 import { Clouds } from './sky/clouds'
 import { cloudColor, timeOfDay } from './sky/formulas'
@@ -56,15 +58,19 @@ const scene = core.scene
 const renderer = core.renderer
 
 const player = new Player()
-const terrain = new Terrain(scene, camera)
-const control = new Control(scene, camera, player, terrain)
+/** 第一片地；Worker、材质、资源包都在它那里 */
+const ground = new Terrain(scene, camera)
+const control = new Control(scene, camera, player, ground)
+const { worlds } = control
+/** 屏幕上的那一片（v47）：人去了别的维度，它就是那边的 */
+const terrain = follow(() => control.realm.terrain as Terrain)
 const sky = new Sky()
 // v8：存档放在浏览器的 IndexedDB 里
 const store = new IdbStore()
 const ui = new UI(core, terrain, control, sky, store)
 
 // v16：mod 脚本。游戏的表都建好了、界面也有了（脚本出错要在聊天栏里显示），在打开世界之前运行
-const scripts = new ScriptHost(control.realm.bridge.scriptBridge())
+const scripts = new ScriptHost(worlds.bridge.scriptBridge())
 scripts.onError = (mod, where, message) => {
   const c = modCatalog().find((x) => x.id === mod)
   if (c && !c.scriptError) {
@@ -221,7 +227,7 @@ function keepBeating(): void {
     const now = performance.now()
     if (document.hidden) {
       control.update((now - last) / 1000)
-      terrain.update()
+      worlds.update()
     }
     last = now
   }
@@ -229,19 +235,31 @@ function keepBeating(): void {
 
 /** 自动保存（v8）：每 10 秒一次，切到别的标签页、关掉页面时也存一次 */
 function save() {
-  if (!terrain.world || !control.spawned) return
+  // 换到一半不存；v47：自己还在路上，别人在的那几个世界照存
+  if (!terrain.world || !(control.spawned || worlds.busyWithout(control.me))) return
   writeOut(control.realm)
     .then(() => !volatile && ui.saves.saved())
     .catch((e) => console.error('保存失败', e))
 }
 /** 去另一个维度（crossing.leave 调的） */
-control.crossing.onTravel = (to: Dimension) => {
-  ui.leaveWorld()
-  door?.moving()
-  return travel(control.realm, to, (info) => {
-    sky.setDimension(info.settings)
-    ui.onDimension(info)
-  })
+worlds.onTravel = (to: Dimension, realm: Realm) => {
+  const mine = () => control.realm === realm
+  if (mine()) ui.leaveWorld()
+  return travel(realm, to, (info) => mine() && arrived(info))
+}
+function arrived(info: WorldInfo): void {
+  sky.setDimension(info.settings)
+  ui.onDimension(info)
+}
+// v47：有人留在这边、或者那边已经有人了：几个维度一起开着，屏幕上是自己在的那个。做客的时候不用，主人那边会开
+if (!guestOf) worlds.opener = (to) => openSide(worlds, to, new Terrain(scene, camera, ground))
+worlds.onLeave.push((p) => p === control.me && ui.leaveWorld())
+worlds.onShow = (from, to) => {
+  const [a, b] = [from.terrain, to.terrain] as Terrain[]
+  a.hide()
+  b.distance = a.distance
+  b.show()
+  arrived(b.info!)
 }
 // 有方块正往下掉就等它们掉完，最多等 5 秒
 let waited = 0
@@ -278,23 +296,18 @@ const people = new PeopleRenderer(core.scene, terrain, mobs)
 ui.mobs = mobs
 // v35：末影龙、末影水晶
 const dragons = new DragonRenderer(core.scene, terrain, mobs)
-control.dragons.onBreath = (x, y, z, vx, vy, vz) => swirls.drift(x, y, z, 0xc44fd6, vx * 11, vy * 11, vz * 11)
 // v36：展示框、潜影贝的导弹、烟花；烟花尾巴上的火星
 const city = new CityRenderer(core.scene, terrain, mobs)
-control.flight.onTrail = (x, y, z, vx, vy, vz) => swirls.drift(x, y, z, Math.random() < 0.5 ? 0xffd27a : 0xffffff, vx * 8, vy * 8, vz * 8)
 const explosions = new ExplosionFx(core.scene)
-control.fx.onExplode = (x, y, z, r) => explosions.add(x, y, z, r)
 // v18：经验球、扔出去的东西、小心心
 const orbs = new OrbRenderer(core.scene, terrain)
 const thrown = new ThrownRenderer(core.scene, terrain)
 const sparkles = new SparkleFx(core.scene)
-control.fx.onSparkle = (x, y, z, kind) => (kind === 'smoke' ? puffs.add(x, y, z, 'smoke') : sparkles.add(x, y, z, kind))
 // v41：凋灵的头颅、信标的光柱
 const skulls = new SkullRenderer(core.scene, mobs)
 const beams = new BeamRenderer(core.scene, terrain)
 // v19：横扫的刀光
 const sweeps = new SweepFx(core.scene)
-control.fx.onSweep = (x, y, z) => sweeps.add(x, y, z)
 // v21：点着的 TNT、浮标和鱼线、烟和水花
 const tnts = new TntRenderer(core.scene, terrain)
 // v22：往下掉的沙子
@@ -309,14 +322,26 @@ const shield = new FirstPersonShield(core.scene, terrain, mobs)
 const pistons = new PistonRenderer(core.scene, terrain)
 const hooks = new HookRenderers(core.scene, terrain)
 const puffs = new PuffFx(core.scene)
-control.fx.onPuff = (x, y, z, kind) => puffs.add(x, y, z, kind)
 
 // v26：药水的颜色
 const swirls = new SwirlFx(core.scene)
-control.fx.onSwirl = (x, y, z, color, burst) => swirls.add(x, y, z, color, burst)
 // v28：传送门的紫色小点
 const motes = new SwirlFx(core.scene, true)
-control.fx.onMote = (x, y, z, dx, dy, dz) => motes.drift(x, y, z, 0xb35cff, dx, dy, dz)
+
+/** 一个世界里的热闹画出来；不在屏幕上的不画（v47） */
+function dress(r: Realm): void {
+  const here = <A extends unknown[]>(f: (...a: A) => void) => (...a: A) => void (control.realm === r && f(...a))
+  r.dragons.onBreath = here((x, y, z, vx, vy, vz) => swirls.drift(x, y, z, 0xc44fd6, vx * 11, vy * 11, vz * 11))
+  r.flight.onTrail = here((x, y, z, vx, vy, vz) => swirls.drift(x, y, z, Math.random() < 0.5 ? 0xffd27a : 0xffffff, vx * 8, vy * 8, vz * 8))
+  r.fx.onExplode = here((x, y, z, r) => explosions.add(x, y, z, r))
+  r.fx.onSparkle = here((x, y, z, kind) => (kind === 'smoke' ? puffs.add(x, y, z, 'smoke') : sparkles.add(x, y, z, kind)))
+  r.fx.onSweep = here((x, y, z) => sweeps.add(x, y, z))
+  r.fx.onPuff = here((x, y, z, kind) => puffs.add(x, y, z, kind))
+  r.fx.onSwirl = here((x, y, z, color, burst) => swirls.add(x, y, z, color, burst))
+  r.fx.onMote = here((x, y, z, dx, dy, dz) => motes.drift(x, y, z, 0xb35cff, dx, dy, dz))
+}
+dress(control.realm)
+worlds.onOpen.push(dress)
 
 // v20：雨雪、闪电、云
 const rain = new RainRenderer(core.scene, terrain)
@@ -335,7 +360,7 @@ const clock = new THREE.Clock()
   const dt = clock.getDelta()
 
   control.update(dt)
-  terrain.update()
+  worlds.update()
   ui.update(dt)
 
   // 天空、光照贴图、雾（v6）

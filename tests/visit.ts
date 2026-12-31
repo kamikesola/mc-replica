@@ -68,11 +68,14 @@ export async function visit(o: { mode?: 'survival' | 'creative'; name?: string; 
   return { a, b, door, mirror, line, go, his, me: b.me, ended: () => ended }
 }
 
+/** 盯着主人那个世界的 */
+export const post = (v: { door: Door; a: World }) => (v.door as unknown as { posts: Map<object, object> }).posts.get(v.a.realm)
+
 /** 主人那边看得见的每一样，在客人这边都有一样的一个，每个字段都一样 */
 export function alike(v: Awaited<ReturnType<typeof visit>>): number {
   v.mirror.listen(0) // 客人那边攒着的都走完
   v.mirror.ahead.before() // 自己先走的那几步不算，看主人说的装得对不对
-  const known = (v.door as unknown as { watch: { known: Map<object, { id: number; thing: Thing; last: unknown[] }> } }).watch.known
+  const known = (post(v) as unknown as { watch: { known: Map<object, { id: number; thing: Thing; last: unknown[] }> } }).watch.known
   const shadow = (v.mirror as unknown as { shadow: Shadow }).shadow
   const ids = new Map([...known.values()].map((k) => [shadow.of(k.id), k.id]))
   for (const k of known.values()) {

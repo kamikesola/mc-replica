@@ -18,6 +18,17 @@ export interface Opened {
   carts: Map<string, RideSave[]>
 }
 
+/** 存的时候跟着区块一起写的世界信息 */
+export type SavedState = { player: PlayerSave | null; dayTime: number; daylightCycle: boolean } & Partial<Pick<WorldMeta, 'dimension' | 'mode' | 'inventory' | 'difficulty' | 'weather' | 'rules' | 'travelers' | 'dragons' | 'frames' | 'people' | 'absent'>>
+
+/** 一个开着的维度里要存的东西 */
+export interface Part {
+  world: WorldSave
+  edits: Map<string, Map<number, number>>
+  blockEntities?: { save(key: string): [number, BlockEntity][] | undefined }
+  entities?: { save(key: string): MobSave[] | undefined; strays?(key: string): MobSave[] | undefined; saveCarts?(key: string): RideSave[] | undefined; dirtyKeys(): string[] }
+}
+
 /**
  * 一个打开着的世界（v8）：从存储里读出玩家改过的方块，玩的时候记下哪些区块改了，定时存回去。
  *
@@ -30,27 +41,40 @@ export class WorldSave {
   readonly dirty = new Set<string>()
   /** 区域文件（解析过的路径 → 内容；null = 没有这个文件），按需从存储里读 */
   private readonly regions = new Map<string, Promise<Uint8Array | null>>()
-  private saving: Promise<void> | null = null
 
   private constructor(
     readonly store: SaveStore,
-    public meta: WorldMeta
+    /** 世界信息、正在存的那一次；几个维度一起开着的时候是同一份（v47） */
+    private readonly book: { meta: WorldMeta; saving: Promise<void> | null },
+    /** 这一个管的是哪个维度 */
+    private dim: Dimension = book.meta.dimension ?? dimensionOf(book.meta.settings)
   ) {}
+  get meta(): WorldMeta {
+    return this.book.meta
+  }
+  set meta(m: WorldMeta) {
+    this.book.meta = m
+  }
+  /** 同一个存档的另一个维度，和这个一起开着（v47） */
+  async beside(dim: Dimension): Promise<{ world: WorldSave } & Opened> {
+    const world = new WorldSave(this.store, this.book, dim)
+    return { world, ...(await world.read()) }
+  }
 
   /** 打开世界，返回它和玩家改过的方块（交给 Terrain.edits）、方块实体（v10.3，交给 Terrain.blockEntities） */
   static async open(store: SaveStore, id: string): Promise<({ world: WorldSave } & Opened) | null> {
     const meta = await store.getWorld(id)
     if (!meta) return null
-    const world = new WorldSave(store, meta)
+    const world = new WorldSave(store, { meta, saving: null })
     const opened = await world.read()
     meta.lastPlayed = Date.now()
     await store.putWorld(meta)
     return { world, ...opened }
   }
 
-  /** 玩家现在在哪个维度（v28） */
+  /** 管的是哪个维度；只开着一个的时候就是玩家在的那个（v28） */
   get dimension(): Dimension {
-    return this.meta.dimension ?? dimensionOf(this.meta.settings)
+    return this.dim
   }
 
   /** 这个维度用的 noise_settings */
@@ -63,8 +87,9 @@ export class WorldSave {
    * 这里不写存储：下一次 save 才把新维度和新位置一起写进去，中途关掉页面的话还在原来那边
    */
   async enter(dim: Dimension): Promise<Opened> {
-    const from = this.meta.dimension
+    const [from, was] = [this.meta.dimension, this.dim]
     this.meta = { ...this.meta, dimension: dim }
+    this.dim = dim
     try {
       const opened = await this.read()
       this.dirty.clear()
@@ -72,6 +97,7 @@ export class WorldSave {
       return opened
     } catch (e) {
       this.meta = { ...this.meta, dimension: from }
+      this.dim = was
       throw e
     }
   }
@@ -153,19 +179,34 @@ export class WorldSave {
 
   /**
    * 把改过的区块和世界信息存回去。同一时间只存一次：上一次还没存完时，等它存完再存这一次
-   * （不能直接返回上一次的 Promise —— 那一次存的是旧的玩家位置，这期间改的方块也不在里面）
+   * （不能直接返回上一次的 Promise —— 那一次存的是旧的玩家位置，这期间改的方块也不在里面）。
+   * more：一起开着的别的维度（v47），和这个一次存完
    */
-  async save(
-    edits: Map<string, Map<number, number>>,
-    state: { player: PlayerSave | null; dayTime: number; daylightCycle: boolean } & Partial<Pick<WorldMeta, 'mode' | 'inventory' | 'difficulty' | 'weather' | 'rules' | 'travelers' | 'dragons' | 'frames' | 'people' | 'absent'>>,
-    blockEntities?: { save(key: string): [number, BlockEntity][] | undefined },
-    entities?: { save(key: string): MobSave[] | undefined; strays?(key: string): MobSave[] | undefined; saveCarts?(key: string): RideSave[] | undefined; dirtyKeys(): string[] }
-  ): Promise<void> {
-    while (this.saving) await this.saving.catch(() => {})
+  async save(edits: Part['edits'], state: SavedState | (() => SavedState), blockEntities?: Part['blockEntities'], entities?: Part['entities'], more: readonly Part[] = []): Promise<void> {
+    while (this.book.saving) await this.book.saving.catch(() => {})
+    const chunks = new Map<string, ChunkEdits>()
+    const parts: Part[] = [{ world: this, edits, blockEntities, entities }, ...more]
+    const taken = parts.map((p) => [p.world, p.world.collect(p, chunks)] as const)
+    this.meta = { ...this.meta, ...(typeof state === 'function' ? state() : state), lastPlayed: Date.now() }
+    this.book.saving = (async () => {
+      try {
+        if (chunks.size) await this.store.putChunks(this.meta.id, chunks)
+        await this.store.putWorld(this.meta)
+      } catch (e) {
+        for (const [w, keys] of taken) for (const k of keys) w.dirty.add(k) // 没存上，下次再试
+        throw e
+      } finally {
+        this.book.saving = null
+      }
+    })()
+    return this.book.saving
+  }
+
+  /** 这个维度里改过的区块，装进 out；返回是哪几个 */
+  private collect({ edits, blockEntities, entities }: Part, out: Map<string, ChunkEdits>): string[] {
     for (const k of entities?.dirtyKeys() ?? []) this.dirty.add(k) // v11：动物进出过的区块也要存
     const keys = [...this.dirty]
     this.dirty.clear()
-    const chunks = new Map<string, ChunkEdits>()
     for (const k of keys) {
       const e = edits.get(k)
       // v10.3：方块实体按区块一起存（存的是这一刻的副本，熔炉接着烧不影响这次保存）
@@ -174,21 +215,9 @@ export class WorldSave {
       // 只要动物那边认得这个区块，en 和 st 总有一个（哪怕是空的），所以车开走了以后旧的也会被盖掉
       const st = entities?.strays?.(k)
       const ca = entities?.saveCarts?.(k)
-      if (e || be || en || st || ca?.length) chunks.set(chunkKeyIn(this.meta.settings, this.dimension, k), { ...(e ? encodeEdits(e) : { palette: [], entries: new Int32Array(0) }), ...(be ? { blockEntities: be } : {}), ...(en ? { entities: en } : {}), ...(st ? { strays: st } : {}), ...(ca?.length ? { carts: ca } : {}) })
+      if (e || be || en || st || ca?.length) out.set(chunkKeyIn(this.meta.settings, this.dimension, k), { ...(e ? encodeEdits(e) : { palette: [], entries: new Int32Array(0) }), ...(be ? { blockEntities: be } : {}), ...(en ? { entities: en } : {}), ...(st ? { strays: st } : {}), ...(ca?.length ? { carts: ca } : {}) })
     }
-    this.meta = { ...this.meta, ...state, lastPlayed: Date.now() }
-    this.saving = (async () => {
-      try {
-        if (chunks.size) await this.store.putChunks(this.meta.id, chunks)
-        await this.store.putWorld(this.meta)
-      } catch (e) {
-        for (const k of keys) this.dirty.add(k) // 没存上，下次再试
-        throw e
-      } finally {
-        this.saving = null
-      }
-    })()
-    return this.saving
+    return keys
   }
 }
 

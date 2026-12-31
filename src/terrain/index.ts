@@ -14,6 +14,9 @@ import type { SectionMeshes } from './worker/surface'
 
 export { BlockType } from './blocks'
 
+/** 刚换到屏幕上的时候，一帧最多花多少毫秒补网格 */
+const CATCH_UP = 8
+
 /**
  * Terrain：看得见的地。方块、光照、流体、红石……都在 ground.ts（v43 分开的），这里只管画：网格、材质、镜头。
  *
@@ -37,10 +40,15 @@ export { BlockType } from './blocks'
  * 之后挖放方块、流体流动，光照在主线程增量更新（light/LightUpdater.ts），亮度变了的 section 也重建网格。
  */
 export default class Terrain extends Ground {
-  materials = new Materials()
-  highlight: Highlight
-  /** 贪婪网格开关（G 键），关掉就是 v0 那样一个面一个四边形，方便对比 */
-  greedy = true
+  readonly materials: Materials
+  readonly highlight: Highlight
+  /**
+   * 屏幕上的是不是这一片（v47）：几个维度一起开着的时候，只有一片画出来。
+   * 不在屏幕上的不做网格、不看镜头，和 node 里的 Ground 一样，只留着人脚下的区块
+   */
+  shown = true
+  /** 刚换到屏幕上，还没有网格的区块 */
+  private behind: Chunk[] = []
   /** 最近一次主线程重建 section 网格的耗时 */
   lastRemeshMs = 0
   /** 等待重建网格的 section（"cx,cz,sy"） */
@@ -48,29 +56,66 @@ export default class Terrain extends Ground {
 
   constructor(
     readonly scene: THREE.Scene,
-    readonly camera: THREE.PerspectiveCamera
+    readonly camera: THREE.PerspectiveCamera,
+    /** 和它一起开着：Worker、材质、资源包都用它的 */
+    private readonly twin?: Terrain
   ) {
-    super(new WorkerPool())
-    this.highlight = new Highlight(scene)
+    super(twin ? twin.pool.room() : new WorkerPool())
+    this.materials = twin?.materials ?? new Materials()
+    this.highlight = twin?.highlight ?? new Highlight(scene)
+    this.look = twin?.look ?? { greedy: true, pack: null, resourcePack: null }
+    if (twin) this.shown = false
+  }
+  /** 几片地共用的：贪婪网格开关（G 键，关掉就是 v0 那样一个面一个四边形，方便对比）、资源包 */
+  private readonly look: { greedy: boolean; pack: LoadedPack | null; resourcePack: string | null }
+  get greedy(): boolean {
+    return this.look.greedy
   }
 
-  eye(): THREE.Vector3 {
-    return this.camera.position
+  /** 从屏幕上撤下来：网格都不要了，方块和光照留着 */
+  hide(): void {
+    this.shown = false
+    this.behind = []
+    this.dirty.clear()
+    for (const c of this.chunks.values()) c.dispose(this.scene)
+  }
+  /** 换到屏幕上：颜色马上写，网格一帧做一点，近的先来 */
+  show(): void {
+    this.shown = true
+    for (const c of this.chunks.values()) if (c.tints) this.materials.writeTints(c.cx, c.cz, c.tints)
+    const { x, z } = this.camera.position
+    const far = (c: Chunk) => (c.cx * 16 + 8 - x) ** 2 + (c.cz * 16 + 8 - z) ** 2
+    this.behind = [...this.chunks.values()].filter((c) => c.light).sort((a, b) => far(b) - far(a))
+  }
+  private catchUp(): void {
+    const t0 = performance.now()
+    while (this.behind.length && performance.now() - t0 < CATCH_UP) {
+      const c = this.behind.pop()!
+      if (this.chunks.get(`${c.cx},${c.cz}`) === c) for (let sy = 0; sy < c.meshes.length; sy++) this.remeshSection(c, sy)
+    }
+  }
+
+  eye(): THREE.Vector3 | null {
+    return this.shown ? this.camera.position : null
   }
   protected prepare(): Promise<void> {
     return this.loadModels()
   }
-  protected get meshing(): { greedy: boolean } {
-    return this
+  protected get meshing(): { greedy: boolean } | null {
+    return this.shown ? this.look : null
   }
-  protected lit(c: Chunk, meshes: SectionMeshes[]): void {
+  protected lit(c: Chunk, meshes: SectionMeshes[] | null): void {
+    if (!this.shown) return
+    // 问的时候还没在屏幕上，回来的时候在了：没有网格，自己做
+    if (!meshes) return void this.behind.push(c)
     for (let sy = 0; sy < meshes.length; sy++) this.setSectionMesh(c, sy, meshes[sy])
   }
   protected touched(cx: number, cz: number, sy: number): void {
-    this.dirty.add(`${cx},${cz},${sy}`)
+    if (this.shown) this.dirty.add(`${cx},${cz},${sy}`)
   }
   protected arrived(data: ChunkData): void {
-    this.materials.writeTints(data.cx, data.cz, data.tints)
+    this.chunks.get(`${data.cx},${data.cz}`)!.tints = data.tints
+    if (this.shown) this.materials.writeTints(data.cx, data.cz, data.tints)
   }
   protected unload(c: Chunk): void {
     c.dispose(this.scene)
@@ -78,7 +123,8 @@ export default class Terrain extends Ground {
 
   /** 每帧：该重画的重画，再看要加载、卸载哪些区块 */
   update(): void {
-    if (this.info) {
+    if (this.info && this.shown) {
+      this.catchUp()
       this.flushRemesh()
       this.materials.flushTints()
     }
@@ -88,18 +134,23 @@ export default class Terrain extends Ground {
   /** 原版资源包（v7.1）：有就读进来、烘焙模型、做纹理数组，发给每个 Worker；只做一次 */
   private modelsReady: Promise<void> | null = null
   /** 读进来的资源包（v10：物品图标、挖掘的裂纹也从这里取） */
-  pack: LoadedPack | null = null
+  get pack(): LoadedPack | null {
+    return this.look.pack
+  }
   /** 用的是哪个资源包（F3 显示），没有是 null */
-  resourcePack: string | null = null
+  get resourcePack(): string | null {
+    return this.look.resourcePack
+  }
   loadModels(): Promise<void> {
+    if (this.twin) return this.twin.loadModels()
     this.modelsReady ??= (async () => {
       const pack = await loadResourcePack()
-      this.pack = pack
+      this.look.pack = pack
       const models = pack ? bakeAll(pack.source) : null
       setModels(models)
       if (pack && models) {
         this.materials.setPackTextures(await loadPackTextures(pack, models.textures))
-        this.resourcePack = pack.name
+        this.look.resourcePack = pack.name
       }
       await this.pool.broadcast('models', { models })
     })()
@@ -107,7 +158,7 @@ export default class Terrain extends Ground {
   }
 
   setGreedy(on: boolean): void {
-    this.greedy = on
+    this.look.greedy = on
     this.reload()
   }
 

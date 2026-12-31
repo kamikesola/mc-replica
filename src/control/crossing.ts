@@ -6,199 +6,229 @@ import { ItemEntity } from '../items/entities'
 import type { Mob } from '../entity/mob'
 import { ExperienceOrb } from '../entity/orb'
 import type { Dimension } from '../sky/formulas'
-import { type Box, isPortal, nearest, PORTAL_COOLDOWN, PORTAL_DELAY, PortalTimer, type Pos, rectangleAt, scaled, searchRadius } from '../terrain/portal'
+import { type Box, isPortal, nearest, PORTAL_COOLDOWN, PortalTimer, type Pos, rectangleAt, scaled, searchRadius } from '../terrain/portal'
 import { type Arrival, type ArrivalWorld, comeOut, type Entry, entryOf, otherSide, PortalArrival, type Traveler } from './travel'
 import { loadMob } from '../entity/bestiary'
 import type { Vec3 } from './physics'
 import type { Realm } from './realm'
 import type { Person } from './person'
+import type { Worlds } from './worlds'
+
+/** 没骑着东西、活着、没在睡觉：传送门才管用 */
+const free = (p: Person) => !p.vehicles.riding && !p.vitals.dead && !p.bed.sleeping
 
 const END_ARRIVAL: Arrival = { kind: 'at', x: END_SPAWN.x, y: END_SPAWN.y, z: END_SPAWN.z, yaw: END_SPAWN.yaw, platform: true } // 走进末地传送门：到了末地站在哪
 
 /**
  * 去另一个维度（v28，v42 从 Control 里搬出来；规则在 terrain/portal.ts、endPortal.ts、gateway.ts 和 travel.ts）。
  *
- * 同时只开着一个维度，所以换维度是“整个世界换一个”，由坐在键盘前的人带路（realm.leader）。
- * 别的人留在原来那边不动，等他回来（见 Person.dimension）。每个人各开各的维度要等世界能同时开好几个
+ * 每个人各走各的（v47）：他自己的那一份在 Person.journey。人怎么换到另一个世界里在 worlds.ts；
+ * 这边只剩他一个、那边也没有人的时候，不用另外开一个，这个世界自己换成那边（session.ts 的 travel）
  */
 export class Crossing {
   constructor(private readonly realm: Realm) {}
   private get leader(): Person {
     return this.realm.leader
   }
-
+  private get worlds(): Worlds {
+    return this.realm.worlds
+  }
 
   /** 站多少 tick 才走（游戏规则 playersNetherPortalDefaultDelay / CreativeDelay） */
-  portalDelay = { ...PORTAL_DELAY }
+  get portalDelay(): { survival: number; creative: number } {
+    return this.worlds.portalDelay
+  }
+  set portalDelay(v: { survival: number; creative: number }) {
+    this.worlds.portalDelay = v
+  }
   /** 世界出生点在哪个维度（没有床的时候死了回这里） */
-  spawnDimension: Dimension = 'overworld'
-  /** 正在换维度：旧的在存、新的在读 */
+  get spawnDimension(): Dimension {
+    return this.worlds.spawnDimension
+  }
+  set spawnDimension(d: Dimension) {
+    this.worlds.spawnDimension = d
+  }
+  get onTravel(): Worlds['onTravel'] {
+    return this.worlds.onTravel
+  }
+  set onTravel(f: Worlds['onTravel']) {
+    this.worlds.onTravel = f
+  }
+  /** 整个世界正在换维度：旧的在存、新的在读 */
   travelling = false
-  /** 到了那边怎么出现；null 是没在路上 */
-  arrival: Arrival | null = null
-  /** 换维度（game.ts：存旧的、读新的，好了以后调 arrive；失败了调 stay） */
-  onTravel: ((to: Dimension) => void) | null = null
-  /** 走进了传送门、要等玩家过去才出来的生物（存档）、掉落物（不存） */
-  travelers: Traveler[] = []
-  private itemTravelers: (Entry & Pick<Traveler, 'by' | 'exit' | 'exact'> & { to: Dimension; item: ItemEntity })[] = []
-  private gate: PortalArrival | null = null
-  private landed: { pos: Vec3; turn: number } | null = null
-  /** 不是走传送门去的（命令、mod）：在这附近找地方站 */
-  landNear: { x: number; z: number } | null = null
-  /** 刚到的时候知道的传送门（包括原版存档里的） */
+  /** 走进了传送门、要等那边有人才出来的生物（存档） */
+  get travelers(): Traveler[] {
+    return this.worlds.travelers
+  }
+  set travelers(l: Traveler[]) {
+    this.worlds.travelers = l
+  }
+  /** 这边知道的传送门（包括原版存档里的） */
   private knownPortals: Pos[] = []
-  private momentum: Vec3 = { x: 0, y: 0, z: 0 }
-  /** 等这一 tick 跑完再走 */
-  private leaving: { to: Dimension; how: Arrival } | null = null
-  /** 别的维度的地面上留着的东西（存档里不存掉落物，只在这次玩的时候记着） */
-  private away = new Map<Dimension, { drops: ItemEntity[]; orbs: ExperienceOrb[] }>()
   /** 生物、掉落物的传送门计时 */
   private timers = new WeakMap<object, PortalTimer>()
 
-  /** 人在往哪个维度走（UI 显示用），没在路上是 null */
+  /** 坐在键盘前的人在往哪个维度走（UI 显示用），没在路上是 null */
   get heading(): Dimension | null {
-    return this.travelling || this.arrival ? this.destination : null
+    const { journey } = this.leader
+    return this.travelling || journey.waiting || journey.arrival ? journey.destination : null
   }
-  private destination: Dimension = 'overworld'
 
-  /** 去另一个维度；mod 拦下来了、已经在路上了返回 false。how 不写就在对应的坐标附近找地方站 */
-  changeDimension(to: Dimension, how?: Arrival): boolean {
+  /** p 去另一个维度；mod 拦下来了、已经在路上了返回 false。how 不写就在对应的坐标附近找地方站 */
+  changeDimension(to: Dimension, how?: Arrival, p: Person = this.leader): boolean {
     const from = this.realm.terrain.dimension
-    if (to === from || this.travelling || this.arrival || this.leaving || !this.leader.spawned || !this.realm.terrain.world || this.leader.vitals.dead) return false
-    if (this.leader !== this.realm.home && !this.realm.vacant) return this.leader.onMessage?.('先回到自己身上再换维度', 'actionbar'), false // 存档跟着自己走
-    if (this.realm.scripts?.listens('dimension') && this.realm.scripts.emit('dimension', { entity: 'minecraft:player', from, to }).cancelled) return false
+    if (to === from || this.travelling || p.journey.busy || !p.spawned || !this.realm.terrain.world || p.vitals.dead) return false
+    if (!this.worlds.canOpen) {
+      if (p !== this.leader) return false
+      if (p !== this.realm.home && !this.realm.vacant) return p.onMessage?.('先回到自己身上再换维度', 'actionbar'), false // 存档跟着自己走
+    }
+    if (this.realm.scripts?.listens('dimension') && p.scripts!.emit('dimension', { entity: 'minecraft:player', from, to }).cancelled) return false
     if (!how && to === 'end') how = END_ARRIVAL // v34
     if (!how) {
-      const p = this.leader.player.pos
-      const [x, z] = from === 'end' || to === 'end' ? [Math.floor(p.x), Math.floor(p.z)] : scaled(p.x, p.z, to === 'nether')
-      this.landNear = { x, z }
+      const { pos } = p.player
+      const [x, z] = from === 'end' || to === 'end' ? [Math.floor(pos.x), Math.floor(pos.z)] : scaled(pos.x, pos.z, to === 'nether')
+      p.journey.landNear = { x, z }
       how = { kind: 'near' }
     }
-    this.leaving = { to, how }
+    p.journey.leaving = { to, how }
     return true
   }
 
   /** 这一 tick 跑完了：要走的现在走 */
   depart(): void {
-    if (this.leaving) this.leave(this.leaving.to, this.leaving.how)
-    if (this.warping) this.warp(this.warping)
+    for (const p of [...this.realm.members]) {
+      const { leaving, warping } = p.journey
+      if (leaving) this.leave(leaving.to, leaving.how, p)
+      if (warping) this.warp(warping, p)
+    }
   }
 
-  /** 真的走了：手上的事都停下，交给 game.ts 换维度 */
-  leave(to: Dimension, how: Arrival): void {
-    this.leaving = null
-    if (this.leader.bed.sleeping) this.leader.bed.stopSleeping()
-    this.leader.vehicles.leave()
-    this.leader.hands.using = null
-    this.leader.work.mining = null
-    this.leader.angler.hook = null
-    this.leader.aim.clear()
-    this.momentum = { ...this.leader.player.velocity }
-    this.arrival = how
-    this.destination = to
-    this.travelling = true
-    if (how.kind === 'portal') sound('block.portal.travel', this.leader.player.pos, 0.25, within(0.8, 0.4), 'ambient', true) // v37
-    this.leader.spawned = false
-    this.realm.terrain.keep = 0 // v35
-    this.onTravel?.(to)
+  /** 手上的事都停下 */
+  private pack(p: Person): void {
+    if (p.bed.sleeping) p.bed.stopSleeping()
+    p.vehicles.leave()
+    p.hands.using = null
+    p.work.mining = null
+    p.angler.hook = null
+    p.aim.clear()
+    p.journey.momentum = { ...p.player.velocity }
+  }
+
+  /** 真的走了：手上的事都停下，交给 worlds.ts 换过去 */
+  leave(to: Dimension, how: Arrival, p: Person = this.leader): void {
+    const j = p.journey
+    j.leaving = null
+    this.pack(p)
+    j.from = { dimension: this.realm.terrain.dimension, at: p.saveState }
+    j.arrival = how
+    j.destination = to
+    if (how.kind === 'portal') sound('block.portal.travel', p.player.pos, 0.25, within(0.8, 0.4), 'ambient', true) // v37
+    p.resume = null // 上次读档站的地方，和那边没有关系
+    p.spawned = false
+    this.worlds.send(p, to)
   }
 
   /** 旧的维度存好了、新的读出来了：地上的东西先收起来，换成那边的 */
   swapWorld(from: Dimension, to: Dimension): void {
-    this.away.set(from, { drops: this.realm.drops, orbs: this.realm.entities.orbs })
-    const there = this.away.get(to)
-    this.realm.drops = there?.drops ?? []
-    this.away.delete(to)
-    this.arrivedOrbs = there?.orbs ?? []
+    this.worlds.stow(this.realm, from)
+    this.arrivedOrbs = this.worlds.unstow(this.realm, to)
     this.realm.spawning.reset()
     this.leader.noise.forget()
     // v42：别的人：留在 from 的先不动；本来就在 to 的，等脚下的区块好了再站出来
-    for (const p of this.realm.everyone) if (p !== this.leader && p.spawned && p.dimension === from) p.pause()
-    this.leader.dimension = to
+    for (const p of this.realm.members) if (p !== this.leader && p.spawned && p.dimension === from) p.pause()
+    if (!this.realm.empty) this.leader.dimension = to
   }
   private arrivedOrbs: ExperienceOrb[] = []
 
-  /** 那边的世界准备好了：portals 是周围的传送门。接下来每帧 trySpawn 里等区块、找门 */
+  /** 整个世界换过来了：portals 是周围的传送门。接下来每帧 trySpawn 里等区块、找门 */
   arrive(portals: Pos[]): void {
     this.realm.entities.orbs = this.arrivedOrbs
-    this.knownPortals = portals
-    const a = this.arrival
-    this.landed = null
-    if (a?.kind === 'portal') {
-      this.gate = new PortalArrival(this.arrivalWorld, this.realm.terrain.dimension, a.entry, portals)
-      const [x, y, z] = this.gate.where
-      this.leader.teleport(x + 0.5, y, z + 0.5)
-    }
     this.travelling = false
+    this.receive(this.leader, portals)
   }
 
-  /** 没走成（旧的维度没存上）：留在原地 */
-  stay(): void {
+  /** p 到这边来了：先站到对面的那个位置，等区块、找门 */
+  receive(p: Person, portals: Pos[]): void {
+    this.knownPortals = portals
+    const j = p.journey
+    const a = j.arrival
+    j.landed = null
+    j.waiting = false
+    if (a?.kind === 'portal') {
+      j.gate = new PortalArrival(this.arrivalWorld, this.realm.terrain.dimension, a.entry, portals)
+      const [x, y, z] = j.gate.where
+      p.teleport(x + 0.5, y, z + 0.5)
+    }
+  }
+
+  /** 没走成（旧的维度没存上、那边打不开）：留在原地 */
+  stay(p: Person = this.leader): void {
     this.travelling = false
-    this.arrival = null
-    this.landNear = null
-    this.leader.spawned = true
-    this.leader.portal.cooldown = this.leader.portal.delay
-    this.leader.onMessage?.('这边的世界没存上，先不过去', 'chat')
+    p.journey.done()
+    p.journey.landNear = null
+    p.spawned = true
+    p.portal.cooldown = p.portal.delay
+    p.onMessage?.('这边的世界没存上，先不过去', 'chat')
   }
 
   /** 过去以后的坐标附近要加载哪些传送门（读原版存档的区域文件用） */
-  get searchAround(): [x: number, z: number, radius: number] {
+  searchAround(p: Person = this.leader): [x: number, z: number, radius: number] {
     const to = this.realm.terrain.dimension
-    const a = this.arrival
+    const a = p.journey.arrival
     const [x, z] = a?.kind === 'portal' ? scaled(a.entry.x, a.entry.z, to === 'nether') : [0, 0]
     return [x, z, a?.kind === 'portal' ? searchRadius(to === 'nether') : 0]
   }
 
-  tryArrive(): boolean {
-    const a = this.arrival!
+  tryArrive(p: Person = this.leader): boolean {
+    const j = p.journey
+    const a = j.arrival!
     if (a.kind === 'spawn') {
-      this.arrival = null
-      this.leader.goToSpawn()
+      j.done()
+      p.goToSpawn()
       return false
     }
     if (a.kind === 'near') {
-      this.arrival = null
-      const { x, z } = this.landNear!
-      this.leader.teleport(x + 0.5, this.leader.player.pos.y, z + 0.5)
+      j.done()
+      const { x, z } = j.landNear!
+      p.teleport(x + 0.5, p.player.pos.y, z + 0.5)
       return false
     }
     if (a.kind === 'gateway') {
       // 先过去，那边的区块才会加载
-      this.leader.teleport(a.exit[0] + 0.5, a.exit[1], a.exit[2] + 0.5)
+      p.teleport(a.exit[0] + 0.5, a.exit[1], a.exit[2] + 0.5)
       const out = this.realm.dragons.exit(a.exit, a.exact)
       if (!out) return false
-      this.leader.teleport(out.x, out.y, out.z)
-      this.leader.player.velocity = this.momentum
-      this.leader.portal.cooldown = this.leader.portal.delay
-      if (a.pearl && this.leader.mode === 'survival') this.leader.vitals.hurt('ender_pearl', 5)
+      p.teleport(out.x, out.y, out.z)
+      p.player.velocity = j.momentum
+      p.portal.cooldown = p.portal.delay
+      if (a.pearl && p.mode === 'survival') p.vitals.hurt('ender_pearl', 5)
     } else if (a.kind === 'at') {
-      this.leader.teleport(a.x, a.y, a.z)
+      p.teleport(a.x, a.y, a.z)
       if (!this.realm.terrain.getChunk(Math.floor(a.x), Math.floor(a.z))?.light) return false
       if (a.platform && !this.layPlatform()) return false
-      if (a.yaw !== undefined) this.leader.head.rotation.y = ((180 - a.yaw) * Math.PI) / 180
-      this.leader.player.velocity = this.momentum
-      this.leader.portal.cooldown = this.leader.portal.delay
+      if (a.yaw !== undefined) p.head.rotation.y = ((180 - a.yaw) * Math.PI) / 180
+      p.player.velocity = j.momentum
+      p.portal.cooldown = p.portal.delay
     } else {
-      const p = this.leader.player
-      if (!this.landed) {
-        const r = this.gate!.finish(p.body)
+      const body = p.player
+      if (!j.landed) {
+        const r = j.gate!.finish(body.body)
         if (!r) return false
-        this.landed = r
+        j.landed = r
         // 原版的 yaw 顺时针增加，我们的逆时针；速度跟着转
         if (r.turn) {
-          this.leader.head.rotation.y -= Math.PI / 2
-          this.momentum = { x: -this.momentum.z, y: this.momentum.y, z: this.momentum.x }
+          p.head.rotation.y -= Math.PI / 2
+          j.momentum = { x: -j.momentum.z, y: j.momentum.y, z: j.momentum.x }
         }
       }
-      const { x, y, z } = this.landed.pos
-      this.leader.teleport(x, y, z)
+      const { x, y, z } = j.landed.pos
+      p.teleport(x, y, z)
       if (!this.realm.terrain.getChunk(Math.floor(x), Math.floor(z))?.light) return false
-      p.velocity = this.momentum
-      this.leader.portal.cooldown = this.leader.portal.delay
+      body.velocity = j.momentum
+      p.portal.cooldown = p.portal.delay
     }
-    this.arrival = this.gate = this.landed = null
-    this.leader.vitals.fallDistance = 0
+    j.done()
+    p.vitals.fallDistance = 0
     this.releaseTravelers()
     return true
   }
@@ -224,6 +254,11 @@ export class Crossing {
         for (let z = Math.floor(r[2]); z <= Math.floor(r[5]); z++) for (const b of this.realm.world.shape(x, y, z)) yield [x + b.minX, y + b.minY, z + b.minZ, x + b.maxX, y + b.maxY, z + b.maxZ]
   }
 
+  /** 能自己走传送门的人：同时只开得了一个世界的话，只有带头的 */
+  private get walkers(): Person[] {
+    return this.worlds.canOpen ? this.realm.people : [this.leader]
+  }
+
   timerOf(e: object): PortalTimer {
     let t = this.timers.get(e)
     if (!t) this.timers.set(e, (t = new PortalTimer(PORTAL_COOLDOWN.other)))
@@ -247,7 +282,7 @@ export class Crossing {
     const gone = new Set(this.falling)
     this.falling.clear()
     const to: Dimension = this.realm.terrain.dimension === 'end' ? 'overworld' : 'end'
-    if (gone.has(this.leader.portal) && !this.leader.vehicles.riding && !this.leader.vitals.dead && !this.leader.bed.sleeping) this.changeDimension(to, to === 'end' ? END_ARRIVAL : { kind: 'spawn' })
+    for (const p of this.walkers) if (gone.has(p.portal) && free(p)) this.changeDimension(to, to === 'end' ? END_ARRIVAL : { kind: 'spawn' }, p)
     if (!this.realm.terrain.world) return
     const entry = (p: Vec3): Entry & { by: 'end' } => ({ x: p.x, y: p.y, z: p.z, axis: 'x', rel: { x: 0, y: 0, z: 0 }, by: 'end' })
     for (const m of this.realm.entities.mobs) {
@@ -257,7 +292,7 @@ export class Crossing {
     }
     for (const d of this.realm.drops) {
       if (!gone.has(d) || !this.mayCross('minecraft:item', to)) continue
-      this.itemTravelers.push({ ...entry(d.pos), to, item: d })
+      this.worlds.itemTravelers.push({ ...entry(d.pos), to, item: d })
       this.realm.drops = this.realm.drops.filter((o) => o !== d)
     }
   }
@@ -275,23 +310,15 @@ export class Crossing {
 
   // ---------------------------------------------------------------- 折跃门、末影龙（v35，规则在 control/dragons.ts）
 
-  /** 等这一 tick 跑完再走 */
-  private warping: { exit: Cell; exact: boolean; pearl: boolean } | null = null
-
   /** 玩家走折跃门：同一个维度里，等那边的区块加载好再出来 */
-  warp(w: { exit: Cell; exact: boolean; pearl: boolean }): void {
-    this.warping = null
-    if (!this.leader.spawned || this.leader.vitals.dead || this.travelling || this.arrival || this.leaving || this.realm.terrain.dimension !== 'end') return
-    if (this.leader.bed.sleeping) this.leader.bed.stopSleeping()
-    this.leader.vehicles.leave()
-    this.leader.hands.using = null
-    this.leader.work.mining = null
-    this.leader.angler.hook = null
-    this.leader.aim.clear()
-    this.momentum = { ...this.leader.player.velocity }
-    this.arrival = { kind: 'gateway', ...w }
-    this.destination = 'end'
-    this.leader.spawned = false
+  warp(w: { exit: Cell; exact: boolean; pearl: boolean }, p: Person = this.leader): void {
+    const j = p.journey
+    j.warping = null
+    if (!p.spawned || p.vitals.dead || this.travelling || j.busy || this.realm.terrain.dimension !== 'end') return
+    this.pack(p)
+    j.arrival = { kind: 'gateway', ...w }
+    j.destination = 'end'
+    p.spawned = false
   }
 
   /** 走进了 (x, y, z) 的折跃门：玩家、生物、掉落物 */
@@ -301,15 +328,15 @@ export class Crossing {
     t.cooldown = t.delay
     if (wait) return
     if (walker instanceof PortalTimer) {
-      if (walker !== this.leader.portal) return // v42：只开着一个世界，由坐在键盘前的人带路
-      if (!this.leader.vehicles.riding && !this.leader.vitals.dead && !this.leader.bed.sleeping) this.realm.dragons.enter(x, y, z, (exit, exact) => (this.warping = { exit, exact, pearl: false }))
+      const p = this.realm.people.find((o) => o.portal === walker)
+      if (p && free(p)) this.realm.dragons.enter(x, y, z, (exit, exact) => (p.journey.warping = { exit, exact, pearl: false }))
       return
     }
     this.realm.dragons.enter(x, y, z, (exit, exact) => {
       const at = (p: Vec3) => ({ x: p.x, y: p.y, z: p.z, axis: 'x' as const, rel: { x: 0, y: 0, z: 0 }, by: 'gateway' as const, exit, exact, to: 'end' as const })
       if (walker instanceof ItemEntity) {
         if (!this.realm.drops.includes(walker)) return
-        this.itemTravelers.push({ ...at(walker.pos), item: walker })
+        this.worlds.itemTravelers.push({ ...at(walker.pos), item: walker })
         this.realm.drops = this.realm.drops.filter((d) => d !== walker)
       } else {
         const m = walker as Mob
@@ -325,22 +352,23 @@ export class Crossing {
   pearlsThroughGates(): void {
     if (this.realm.terrain.dimension !== 'end') return
     for (const t of this.realm.entities.thrown) {
-      if (t.kind !== 'ender_pearl' || t.removed || !t.owner || t.owner !== this.leader.playerArrowTarget()) continue
+      const p = t.kind === 'ender_pearl' && !t.removed ? this.realm.personOf(t.owner) : null
+      if (!p) continue
       const at = this.realm.dragons.gateBetween(t.prevPos, t.pos)
       if (!at) continue
       t.removed = true
-      this.realm.dragons.enter(...at, (exit, exact) => (this.warping = { exit, exact, pearl: true }))
+      this.realm.dragons.enter(...at, (exit, exact) => (p.journey.warping = { exit, exact, pearl: true }))
     }
   }
 
   /** 每 tick 开头：站够时间的就走 */
   tick(): void {
     this.tickEndPortals()
-    const p = this.leader.player
     const to = otherSide(this.realm.terrain.dimension)
-    if (this.leader.portal.tick(this.leader.mode === 'creative' ? this.portalDelay.creative : this.portalDelay.survival, !this.leader.vehicles.riding && !this.leader.vitals.dead && !this.leader.bed.sleeping) && to) {
-      const entry = entryOf(this.realm.terrain.portalWorld, this.leader.portal.entry!, p.pos, p.body)
-      if (entry) this.changeDimension(to, { kind: 'portal', entry })
+    for (const p of this.walkers) {
+      if (!p.portal.tick(p.mode === 'creative' ? this.portalDelay.creative : this.portalDelay.survival, free(p)) || !to) continue
+      const entry = entryOf(this.realm.terrain.portalWorld, p.portal.entry!, p.player.pos, p.player.body)
+      if (entry) this.changeDimension(to, { kind: 'portal', entry }, p)
     }
     for (const m of this.realm.entities.mobs) {
       const t = this.timers.get(m)
@@ -355,7 +383,7 @@ export class Crossing {
       if (!t?.tick(0) || !to || !this.realm.terrain.world) continue
       const entry = entryOf(this.realm.terrain.portalWorld, t.entry!, d.pos, { width: ItemEntity.SIZE, height: ItemEntity.SIZE }, false)
       if (!entry || !this.mayCross('minecraft:item', to)) continue
-      this.itemTravelers.push({ ...entry, to, item: d })
+      this.worlds.itemTravelers.push({ ...entry, to, item: d })
       this.realm.drops = this.realm.drops.filter((o) => o !== d)
     }
     if (this.realm.terrain.gameTick % 100 === 0) this.releaseTravelers()
@@ -368,7 +396,7 @@ export class Crossing {
   /** 从别的维度走过来的生物、掉落物：它们那扇门这边对应的门加载好了，就从里面出来 */
   releaseTravelers(): void {
     const here = this.realm.terrain.dimension
-    if (![...this.travelers, ...this.itemTravelers].some((t) => t.to === here)) return
+    if (![...this.travelers, ...this.worlds.itemTravelers].some((t) => t.to === here)) return
     const w = this.realm.terrain.portalWorld
     // 拆掉了的不算；没加载的还不知道，留着
     const portals = [...this.knownPortals, ...this.realm.terrain.ownPortals()].filter((p) => (w.get(...p) === null ? true : isPortal(w.get(...p))))
@@ -393,7 +421,7 @@ export class Crossing {
       this.realm.entities.mobs.push(back)
       return false
     })
-    this.itemTravelers = this.itemTravelers.filter((t) => {
+    this.worlds.itemTravelers = this.worlds.itemTravelers.filter((t) => {
       if (t.to !== here) return true
       const out = exit(t, { width: ItemEntity.SIZE, height: ItemEntity.SIZE })
       if (!out) return true

@@ -196,7 +196,7 @@ test('随机刻：每个 section 挑 randomTickSpeed 格；离玩家 128 格以�
   for (let i = 0; i < 4096; i++) full.setRaw(i, stone)
   const t = new RandomTicker(42)
   const hits: number[][] = []
-  assert.equal(t.tick([full], 8, 8, ticking, (x, y, z) => void hits.push([x, y, z])), 3)
+  assert.equal(t.tick([full], [{ x: 8, z: 8 }], ticking, (x, y, z) => void hits.push([x, y, z])), 3)
   assert.ok(hits.every(([x, y, z]) => x >= 0 && x < 16 && y >= 0 && y < 16 && z >= 0 && z < 16))
   // 第二个 section 是空气（调色板里没有石头）：跳过，所以 LCG 也没有多走
   const t2 = new RandomTicker(42)
@@ -204,13 +204,13 @@ test('随机刻：每个 section 挑 randomTickSpeed 格；离玩家 128 格以�
   assert.deepEqual(t.nextPos(), t2.nextPos())
   // speed 改成 10、0
   t.speed = 10
-  assert.equal(t.tick([full], 8, 8, ticking, () => {}), 10)
+  assert.equal(t.tick([full], [{ x: 8, z: 8 }], ticking, () => {}), 10)
   t.speed = 0
-  assert.equal(t.tick([full], 8, 8, ticking, () => {}), 0)
+  assert.equal(t.tick([full], [{ x: 8, z: 8 }], ticking, () => {}), 0)
   // 区块中心 (8, 8) 离玩家正好 128 格：不算（原版 < 16384）
   t.speed = 3
-  assert.equal(t.tick([full], 8 + 128, 8, ticking, () => {}), 0)
-  assert.equal(t.tick([full], 8 + 127.9, 8, ticking, () => {}), 3)
+  assert.equal(t.tick([full], [{ x: 8 + 128, z: 8 }], ticking, () => {}), 0)
+  assert.equal(t.tick([full], [{ x: 8 + 127.9, z: 8 }], ticking, () => {}), 3)
 })
 
 test('随机刻：平均一格每 4096 / 3 tick 被挑中一次，每格都挑得到', () => {
@@ -222,7 +222,7 @@ test('随机刻：平均一格每 4096 / 3 tick 被挑中一次，每格都挑�
   const count = new Uint32Array(4096)
   const t = new RandomTicker(7)
   const ticks = 4096 * 20
-  for (let i = 0; i < ticks; i++) t.tick([c], 8, 8, ticking, (x, y, z) => void count[(y * 16 + z) * 16 + x]++)
+  for (let i = 0; i < ticks; i++) t.tick([c], [{ x: 8, z: 8 }], ticking, (x, y, z) => void count[(y * 16 + z) * 16 + x]++)
   // 每格期望 60 次。原版的 LCG 没有真随机那么匀：这个种子下最少 24 次、最多 111 次（真随机大约 33..90），
   // 但每格都会被挑到。这里只检查总数和“都挑到了”
   assert.equal(count.reduce((a, b) => a + b, 0), ticks * 3)

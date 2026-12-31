@@ -65,6 +65,8 @@ export function liveSound(o: { control: Control; terrain: Terrain; camera: THREE
   /** mod 在 sound 事件里又放了声音：那个不再发事件，免得没完没了 */
   let telling = false
   ears.hear = (s: Heard) => {
+    // v47：别的维度里响的，这边听不见（事件照发）
+    const far = control.worlds.here !== control.realm
     if (scripts.listens('sound') && !telling) {
       telling = true
       try {
@@ -75,7 +77,7 @@ export function liveSound(o: { control: Control; terrain: Terrain; camera: THREE
         telling = false
       }
     }
-    engine.play(s)
+    if (!far) engine.play(s)
   }
 
   const ear = () => camera.position

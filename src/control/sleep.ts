@@ -73,7 +73,7 @@ export class Sleep {
     this.me.onSleep?.(true)
     // v42：告诉大家还差几个（原版 announceSleepStatus）
     const { realm } = this.me
-    if (realm.people.length > 1) realm.say(`${realm.people.filter((p) => p.bed.sleeping).length}/${realm.sleepersNeeded} 个人睡下了`, 'actionbar')
+    if (realm.people.length > 1) realm.sayHere(`${realm.people.filter((p) => p.bed.sleeping).length}/${realm.sleepersNeeded} 个人睡下了`, 'actionbar')
   }
 
   /**

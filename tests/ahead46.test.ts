@@ -8,7 +8,7 @@ import { Remote } from '../src/net/remote'
 import { Door } from '../src/net/door'
 import { ears } from '../src/sound/bus'
 import { open, S, type World } from './realm'
-import { alike, FAST, visit } from './visit'
+import { alike, FAST, visit, post } from './visit'
 
 const it = (item: string, count = 1): ItemStack => ({ item: `minecraft:${item}`, count })
 const names = (l: readonly (ItemStack | null)[]) => l.map((s) => (s ? `${s.item.slice(10)}*${s.count}` : '')).join()
@@ -446,7 +446,7 @@ test('打会动的东西：客人看见的是半秒前的样子，照他看见�
     const far = v.a.mob('cow', x, z)
     far.body.pos = { x, y: 0, z }
     await v.go(12)
-    const id = (v.door as unknown as { watch: { idOf(o: object): number } }).watch.idOf(far)
+    const id = (post(v) as unknown as { watch: { idOf(o: object): number } }).watch.idOf(far)
     assert.ok(id)
     ;(v.ahead as unknown as { taps: Act['taps'] }).taps.push([0, { id }])
     await v.go(12)

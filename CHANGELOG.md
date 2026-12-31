@@ -2,6 +2,35 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v47 · 各走各的
+
+文章：[docs/articles/v47-各走各的.md](docs/articles/v47-各走各的.md) · 日志：[docs/notes/v47-notes.md](docs/notes/v47-notes.md)
+
+**新增**
+
+- 几个人能同时在不同的维度里：主人去下界，朋友留在主世界接着玩，谁都不用停下来等
+- 每个人都能自己走传送门、末地传送门、折跃门，包括来做客的朋友和 `/player` 叫来的人
+- 走进传送门的牛、掉在门里的东西，那边开着的话马上就过去
+- `/player <名字> dimension <维度>` 让他去别的维度；`/player <名字> tp` 能把别的维度的人叫过来；`take` 能换到别的维度的人身上
+- mod：`player.dimension`，每个人都能 `changeDimension`；`mc.world.in(维度, 函数)`、`mc.world.open`
+- 庄稼、树苗在每个人身边都会长，以前只有带头的那个人身边会
+
+**改动**
+
+- 一个维度一个 `Realm`，几个一起开着的归 `control/worlds.ts` 管。只有一个人的时候和以前一样，只开一个
+- `Door` 里盯着世界的那一半搬到 `net/post.ts`，每个世界一个
+- 事件里 `mc.world` 是出事的那个维度
+- 消息的样子没有变，但是两边都用 v47 才有上面这些
+
+**修正**
+
+- 读档以后用命令换维度，会站到上次存档的坐标上，可能卡在墙里（v28 起）
+
+**已知问题**
+
+- 主人的电脑要同时算几个维度，会更忙
+- 坐船、骑马还是要等一个来回
+
 ## v46 · 不用等
 
 文章：[docs/articles/v46-不用等.md](docs/articles/v46-不用等.md) · 日志：[docs/notes/v46-notes.md](docs/notes/v46-notes.md)

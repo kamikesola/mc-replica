@@ -275,7 +275,7 @@ Realm 的零件                               Person 的零件
 - 人打到生物之前要叫 `regard.provoke(生物, 人)`，它才知道该找谁还手。近战在 `Melee` 里叫，箭和雪球走 `onHitTarget`，药水在 `Realm.drenched`
 - `realm.people` 是这个维度里站好了的人，`living` 是还活着的，`everyone` 连别的维度的也算。写新东西的时候用 `living` 走一圈，或者用 `near(在哪)` 找最近的
 - `realm.leader` 是坐在键盘前的，`realm.home` 是存档的主人，一般是同一个。`realm.seat(谁)` 把键盘交给别人，`Control.moveTo` 把界面也搬过去
-- 同时只开着一个维度，所以只有 `leader` 能换维度。留在那边的人 `pause()`，等他回来
+- 别的维度也开着的时候（v47，见“几个世界一起开着”），每个 `Realm` 有自己的 `leader`；屏幕跟着的是 `worlds.shown.leader`
 - 区块按镜头加载；别的人脚下另外留 7×7 个（`Terrain.anchors`）
 - 存档：`WorldMeta.people` 一人一份（`savePeople`、`recallPeople`），自己的还在原来的地方，旧存档照样读
 - 界面和画面照旧写 `control.vitals`、`control.entities`：`FROM_ME`、`FROM_REALM` 两张名单里的名字会转到 `me`、`realm` 身上
@@ -310,13 +310,38 @@ Realm 的零件                               Person 的零件
 - 只和坐在键盘前的人有关的（他身边的小声音、小颜色）包在 `realm.asideOf` 里，不发，客人那边自己做
 
 加一种新生物：在 `looks.ts` 的 `SOME` 里写上它特有的、画出来要看的字段。`tests/looks43.test.ts` 会把画面读了但没发的列出来。
-加一类新东西（不是生物）：`looks.ts` 的 `THINGS`、`door.ts` 的 `visible`、`mirror.ts` 的 `CLASSES` 和 `listOf` 各加一行。
+加一类新东西（不是生物）：`looks.ts` 的 `THINGS`、`post.ts` 的 `visible`、`mirror.ts` 的 `CLASSES` 和 `listOf` 各加一行。
 
 不开浏览器（`server/`）：`host.ts` 的 `Host` 建 `Ground` 和 `Realm`，看着钟一秒 `tick` 20 下。`Ground.eye()` 返回 null，就只留每个人脚下 7×7 个区块。
 没有主人的世界（v44，`realm.vacant`）：存档的主人还是 `realm.home`，但是不在 `people` 里，也不站出来。第一个进来的客人当 `leader`，他走了 `Realm.part` 换下一个；`realm.empty` 的时候 `Host` 不走 tick。`p.leads` 是“世界跟着他”，`p.seated` 是“真的有人坐在这台电脑前”，写新规则的时候分清要哪一个。
 `server/site.ts` 开端口：发 `dist/` 里的网页，把 WebSocket 交给 `Door.admit`。
 
 造地形的活都在 `terrain/worker/handlers.ts`；谁来跑是一个 `Crew`：浏览器的 `WorkerPool`，node 的 `ThreadCrew`。
+
+### 几个世界一起开着（v47）
+
+```text
+Worlds（control/worlds.ts）     有哪些人、mod、时间、天气、游戏规则、走在两边中间的生物
+  realms[0]  Realm 主世界 ── Ground ── 房间 0 ┐
+  realms[1]  Realm 下界   ── Ground ── 房间 1 ┤ 同一组 Worker，请求里写着是哪一间的
+  shown      屏幕上的是哪一个（坐在键盘前的人在的那个）
+  now        正在走的是哪一个；here = now ?? shown
+
+p 要走：Crossing.leave → worlds.send
+  这边没有别人、那边也没开着   turn：整个世界换过去，和以前一样
+  别的情况                     go：open 那边（没开就 openSide）→ move：p.realm 换掉 → receive → trySpawn
+没有人的世界：writeOut 存好以后 close。存不上就不关
+```
+
+- `Person.realm` 会变。拿着人的代码每次都从 `me.realm` 问，不要在构造函数里把 `realm`、`terrain`、`world` 存下来
+- `realm.members` 是归这个世界管的人（死了的、刚到还没站出来的也算），`people` 是站好了的，`everyone` 是所有世界的
+- 一个人走到哪一步了在 `Person.journey`。路上存档，存的是出发的地方（`journey.from`）
+- 时间、天气、规则由 `Worlds.share` 指到同一份。时间只有第一个世界在走，别的 `terrain.follows` 是 `true`。加一条新的游戏规则：在 `share` 的 `law` 里也写上
+- 龙、展示框按维度存，`Worlds.gather` 从每个开着的世界里收上来；没开着的用上一次收的
+- 存档：每个世界一个 `WorldSave`，用 `beside(维度)` 从第一个分出来，`meta` 是同一份。`save(…, more)` 几个维度一次存完
+- mod 的接口只有一个 `Bridge`，对着的是 `worlds.here`。声音也一样：`here` 不是屏幕上的那个就不放出来
+- 画面：`game.ts` 里的 `terrain` 是一个替身（`follow.ts`），总是屏幕上的那一片。`Terrain.hide` 扔掉网格、留着方块，`show` 一帧补一点。新的画面回调写在 `game.ts` 的 `dress` 里，每个世界都会接上
+- 联机：`Door` 给每个世界派一个 `Post`（`net/post.ts`）。客人那边不知道有几个世界，换维度就是主人又说了一次 `welcome`
 
 ### 自己先走（v46）
 
@@ -610,10 +635,10 @@ light ─────► settleFences：3×3 个区块都在了，栅栏按邻�
 
 ### 下界传送门和几个维度（v28）
 
-同时只开着一个维度。`Terrain`、`EntityManager`、Worker 里都只有现在这个维度的东西，换维度就是整个换掉：
+一个人玩的时候同时只开着一个维度，换维度就是整个换掉（好几个人的时候见“几个世界一起开着”）：
 
 ```text
-Crossing.leave ──► game.ts onTravel
+Crossing.leave ──► worlds.send ──► turn ──► onTravel（session.ts 的 travel）
                     1. 存旧的（失败就 Crossing.stay，留在原地）
                     2. WorldSave.enter：读新维度改过的区块
                     3. Crossing.swapWorld：地上的东西按维度收着；entities.load

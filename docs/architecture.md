@@ -361,7 +361,17 @@ Ahead.step      读键盘，编上号，自己走一步，寄 act
 - 界面：`Desk.rehearse` 照着发来的格子摆一份自己点。`page.kind` 不在里面的就等主人
 - 点的时候带上 `Claim`（点的是哪），主人的 `Aim.believe` 看够不够得着、隔没隔墙，不信就照自己这边的准星算
 - 自己先走了、主人不同意，`Ahead.corrected` 加一，画面用 `shift(t)` 慢慢挪过去。改完规则看看测试里这个数有没有变多
-- 自己的声音：`Realm.acting` 是这会儿在动的是谁，`Door` 里 `HIS_OWN` 那几种不说给本人听
+- 自己的声音：`Realm.acting` 是这会儿在动的是谁，`messages.ts` 里 `OWN_SOUND` 那几种不说给本人听
+
+### 开着的船、马也先走（v48）
+
+- `Vehicles.driving`：听他的那一样。船是第一个上来的划，马要装了鞍。是 `null` 就还是听主人的（坐后面、矿车、没驯服的马）
+- 客人这边 `net/drive.ts`：`step` 是 `Person.move` 后半段加上世界里的那一下（`steer` → `Boat.tick` / `Horse.tick` → `sit`），接在 `livingTick` 后面。改了船、马的规则，两边一起变
+- `mark` 记住主人说的样子，`restore` 放回去。记的是对象上的每个数，所以给 `Boat`、`Horse` 加字段不用改这里；但是下一步要用到的，得加进 `looks.ts` 的 `oars`、`reins`，不然客人不知道主人那边是多少。`tests/far.ts` 的 `under` 也加上，测试会每一步比
+- 马的 tick 里能掷骰子的地方，客人这边永远掷不中（`NEVER`）。新加的要是管往哪走，就不能在有人骑着的时候掷
+- 主人这边 `control/helm.ts`：`EntityManager`、`Fleet` 轮到一样东西动的时候先问 `helm`。开它的人在等下一步（`resting`）就 `hold`；`Remote` 一刻补两步的时候 `stroke` 多动一下
+- 谁坐在哪：`person` 带着 `vehicles.riding` 和第几个，客人这边 `Drive.seats` 每次装完照着排好 `riders`
+- 画：`Control.steering` 给出“自己开着的、几点、差多少”，画船、生物、人的三处照着它画
 
 ### 翻开的界面（v45）
 
@@ -980,6 +990,7 @@ Person.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.finis
 | `tests/witherPlay41.test.ts` | 接到游戏里的那一层：叫出来、11 秒以后炸、打谁、头颅砸中（和原版对照）、蓝头颅、凋灵玫瑰、下界之星、存档；信标亮和灭、付钱、升到 II、mod 事件；爆炸点火、掉东西 |
 | `tests/people42.test.ts` | 真的世界、真的人，在 node 里跑（`tests/realm.ts` 搭的，只有地形是假的）：来和走、按键、跟着走、怪物盯谁、狗认主、箭和剑打人、谁捡到归谁、睡觉、挖和放、爆炸、刷怪、坐船、死了回来、换人操作、存档、换维度、mod 接口、`/player`、保镖 mod |
 | `tests/realm42.test.ts` | 从主控类里搬出来的老规则，以前只能在浏览器里试：生物看哪个人、矿车、雷、床、末影珍珠、捡经验、横扫和击退、准星、吃喝、换维度之前收手、读档站哪儿；还有公开版的盔甲贴图归谁画 |
+| `tests/ride48.test.ts` | 隔着延迟划船、骑马（`tests/far.ts` 的线）：每一步两边比到最后一位，一刻补两步、停着等，上去下来，两个人一条船，睡莲，沉船，声音，mod |
 | `tests/net43.test.ts` | 主人和客人都在 node 里，中间的线真的变成字节：进门、按键、混战 160 刻每刻逐个字段比、背包只告诉本人、乱说话的请出去、走了再来、换维度 |
 | `tests/looks43.test.ts` | 让画面的代码在假画布（`tests/screen.ts`）上跑一遍，读过的字段都得在 `net/looks.ts` 里 |
 | `tests/ground43.test.ts` | 没有浏览器的世界：造地形、存在文件夹里再打开；主人和客人各造各的地，方块和光照逐格相同 |

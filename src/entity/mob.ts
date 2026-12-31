@@ -395,6 +395,15 @@ export class Mob {
   /** 刚下车：还要多少 tick 才会再被捎上（原版 boardingCooldown） */
   boardingCooldown = 0
 
+  /** v48：这一刻不动：停在这儿，画面不往前猜 */
+  hold(): void {
+    this.body.prevPos = { ...this.body.pos }
+    this.prevYaw = this.yaw
+    this.prevHeadYaw = this.headYaw
+    this.prevPitch = this.pitch
+    this.prevWalkSpeed = this.walkSpeed
+  }
+
   // ---------------------------------------------------------------- 每 tick
 
   tick(world: MobWorld): void {

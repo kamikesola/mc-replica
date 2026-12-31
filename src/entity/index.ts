@@ -113,6 +113,8 @@ export class EntityManager {
       biome?(x: number, y: number, z: number): string | null
       /** v31：一只生物要变成别的了（离开下界的猪灵、疣猪兽）；返回 false 就不变（mod 拦下了） */
       mayConvert?(m: Mob, to: MobKind): boolean
+      /** v48：轮到这条船、这匹马动了：有人开着就听他的，见 control/helm.ts */
+      helm?(v: Boat | Horse, tick: () => void): void
     }
   ) {}
 
@@ -122,6 +124,7 @@ export class EntityManager {
     return {
       world: () => this.env.cartWorld?.(),
       ready: (cx: number, cz: number) => this.env.ready(cx, cz),
+      helm: (b: Boat, tick: () => void) => (this.env.helm ? this.env.helm(b, tick) : tick()),
       loaded: (cx: number, cz: number) => (this.env.loaded ?? this.env.ready)(cx, cz),
       get mobs() {
         return self.mobs
@@ -289,6 +292,15 @@ export class EntityManager {
     this.touched.add(chunkKey(m.pos))
   }
 
+  /** v48：只有这一样多动一下 */
+  stroke(v: Boat | Horse): void {
+    if (!(v instanceof Horse)) return this.fleet.stroke(v)
+    const [cx, cz] = keyXZ(chunkKey(v.pos))
+    if (v.removed || !this.env.ready(cx, cz)) return
+    const common = this.env.world()
+    v.tick(this.env.viewOf?.(v, common) ?? common)
+  }
+
   tick(): void {
     const common = this.env.world()
     this.fleet.restore()
@@ -321,7 +333,8 @@ export class EntityManager {
         continue
       }
       const world = this.env.viewOf?.(m, common) ?? common
-      m.tick(world)
+      if (m instanceof Horse && m.riders.length && this.env.helm) this.env.helm(m, () => m.tick(world))
+      else m.tick(world)
       // 死了就掉东西（原版在 die 的那一刻掉；被打死发生在 tick 外面，所以在这里统一看）。苦力怕炸了不算死，不掉
       if (m.dead && !m.looted) {
         m.looted = true

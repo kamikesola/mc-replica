@@ -8,6 +8,7 @@ import { boatModel, RIPTIDE_MODEL, SHIELD_MODEL, TRIDENT_MODEL, WATER_LID } from
 import type { ModelDef } from './models'
 import { lightColor, type MobRenderer } from './render'
 import type { Trident } from './trident'
+import { aboard, type Steering } from './vehicle'
 
 const DEG = Math.PI / 180
 const lerpDeg = (a: number, b: number, t: number) => a + ((((b - a + 180) % 360) + 360) % 360 - 180) * t
@@ -25,7 +26,7 @@ abstract class Pool<T extends object, B extends { root: THREE.Object3D; mat: THR
   }
   protected abstract build(o: T): B
   protected abstract pose(o: T, b: B, t: number): THREE.Vector3
-  update(list: readonly T[], t: number, lightmap: Uint8Array): void {
+  update(list: readonly T[], t: number, lightmap: Uint8Array, mine: Steering | null = null): void {
     const alive = new Set(list)
     for (const [o, b] of this.built) {
       if (alive.has(o)) continue
@@ -41,7 +42,9 @@ abstract class Pool<T extends object, B extends { root: THREE.Object3D; mat: THR
         this.group.add(b.root)
         this.built.set(o, b)
       }
-      const at = this.pose(o, b, t)
+      const own = aboard(mine, o)
+      const at = this.pose(o, b, own ? mine.t : t)
+      if (own) b.root.position.add(mine.shift as THREE.Vector3)
       const l = this.terrain.lightAt(Math.floor(at.x), Math.floor(at.y), Math.floor(at.z))
       b.mat.color.setRGB(...lightColor(lightmap, l?.sky ?? 15, l?.block ?? 0))
     }

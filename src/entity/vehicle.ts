@@ -21,6 +21,18 @@ export interface Vehicle {
   seat(attach: number, who?: object): Vec3
 }
 
+/**
+ * 自己正开着的（v48，在别人家做客的时候）：它和自己的眼睛走同一个钟（t），和主人说的差了一点也一起慢慢挪（shift）；
+ * 别的东西走的是主人的钟。画它、画坐在它上面的，都得照这个来，不然船和人就错开了
+ */
+export interface Steering {
+  readonly on: object
+  readonly t: number
+  readonly shift: Vec3
+}
+/** o 是它，或者坐在它上面 */
+export const aboard = (s: Steering | null | undefined, o: object): s is Steering => !!s && (o === s.on || (o as { riding?: object | null }).riding === s.on)
+
 const f32 = Math.fround
 /**
  * 坐着的时候身子往下沉多少（原版 EntityType 的 vehicleAttachment、ridingOffset），没写的是 0：牛羊鸡这些是站在里面的。

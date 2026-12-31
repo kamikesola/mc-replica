@@ -185,10 +185,11 @@ export class Mirror {
     await this.onOpen?.(w.seed, w.settings)
     const h = { make: this.make, filled: this.filled, gone: this.gone, mine: (o: object, name: string) => o === realm.leader && MINE.test(name) }
     this.shadow = new Shadow(h)
-    this.own = new Shadow({ ...h, make: () => realm.leader })
+    this.own = new Shadow({ ...h, make: (thing, value) => (thing === 'self' ? realm.leader : (this.shadow!.of(value('helmId') as number) ?? {})) })
     this.shadow.apply({ born: w.everything.born, changed: [], gone: [] }, true)
     this.shadow.resume(w.everything.steps)
     this.own.apply(w.own, true)
+    this.ahead.drive.seats()
     this.opening = false
   }
 
@@ -223,9 +224,8 @@ export class Mirror {
     const kind = CLASSES[thing]
     // 会动的方块：就是 { x, y, z, of }
     if (!kind) return { of: { items: [] } }
-    const o = Object.create(kind.prototype) as object
-    // v45：谁坐在上面没有发过来，但准星要看（坐着船的时候不能点到同船的）
-    if (thing === 'boat') Object.assign(o, { riders: [] })
+    // v48：船可能是自己来开，得是一条完整的
+    const o = thing === 'boat' ? new Boat(value('kind') as string, value('pos.x') as number, value('pos.y') as number, value('pos.z') as number) : (Object.create(kind.prototype) as object)
     const list = this.listOf(thing)
     list?.push(o)
     return o
@@ -326,6 +326,7 @@ export class Mirror {
     for (let i = 0; i < b.writes.length; i += 4) this.ahead.write(b.writes[i], b.writes[i + 1], b.writes[i + 2], b.writes[i + 3])
     this.shadow!.apply(b.diff)
     this.own!.apply(b.own)
+    this.ahead.drive.seats()
     for (const [name, ...args] of b.shouts) {
       const o = (name === 'onBreath' ? realm.dragons : name === 'onTrail' ? realm.flight : fx) as unknown as Record<string, ((...a: unknown[]) => void) | null>
       if (/^on(Sparkle|Sweep|Swirl|Puff|Explode|Breath|Trail)$/.test(name)) o[name]?.(...args)

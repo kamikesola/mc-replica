@@ -22,7 +22,7 @@ const MOB = `${bodyAt} yaw prevYaw<yaw headYaw prevHeadYaw<headYaw pitch prevPit
 const SOME: Record<string, string> = {
   sheep: 'color sheared eatTick+',
   chicken: 'flap prevFlap<flap flapSpeed prevFlapSpeed<flapSpeed',
-  'horse donkey mule': 'coat marks armor saddle chested eat prevEat<eat rear prevRear<rear tailSwing+ body.waterHeight tamed',
+  'horse donkey mule': 'coat marks armor saddle chested eat prevEat<eat rear prevRear<rear tailSwing+ body.waterHeight tamed stats',
   wolf: 'variant owner anger+ collar sitting tilt prevTilt<tilt shake prevShake<shake wet armor',
   cat: 'variant owner collar sitting path speedMod crouched lie prevLie<lie',
   ocelot: 'path speedMod crouched',
@@ -59,7 +59,7 @@ const THINGS = {
   cloud: 'pos.x pos.y pos.z radius waiting color',
   eye: `${at} kind item stack isFire`,
   cart: `${at} kind yaw prevYaw<yaw hurtTime+ hurtDir damage fuel fuse+`,
-  boat: `${at} kind yaw prevYaw<yaw hurtTime+ hurtDir damage status rowing`,
+  boat: `${at} kind yaw prevYaw<yaw hurtTime+ hurtDir damage status rowing paddles`,
   rocket: `${at} velocity.x velocity.y velocity.z`,
   frame: 'x y z face glow turn item',
   crystal: 'pos.x pos.y pos.z age+ bottom beam removed',
@@ -72,7 +72,8 @@ const THINGS = {
     player.pose player.riding player.spinTicks+ player.velocity.x player.velocity.y player.velocity.z
     figure.bodyYaw figure.prevBodyYaw<figure.bodyYaw figure.headYaw figure.prevHeadYaw<figure.headYaw figure.pitch figure.prevPitch<figure.pitch
     figure.walkPos figure.walkSpeed figure.prevWalkSpeed<figure.walkSpeed figure.glide+ figure.attack figure.prevAttack<figure.attack
-    figure.ticks+ figure.wings figure.prevWings<figure.wings`,
+    figure.ticks+ figure.wings figure.prevWings<figure.wings
+    &vehicles.riding vehicles.place`,
   /** 自己的事，只告诉本人：血、饿不饿、背包、经验…… */
   self: `inventory.slots cursor desk.page desk.cells desk.dials bed.sleepCounter+ attackTicker+ eye prevEye<eye work.mining portal.inside cooldowns
     vitals.health vitals.baseHealth vitals.absorption vitals.air vitals.maxAir vitals.tickCount+ vitals.armor vitals.toughness vitals.difficulty vitals.fullEffects
@@ -80,7 +81,16 @@ const THINGS = {
     player.horizontalCollision player.minorHorizontalCollision player.verticalCollision player.noJumpDelay player.jumpHeld player.glideTicks+ player.stuck player.climbing player.afloat player.ledge player.adrift
     player.waterHeight player.lavaHeight player.sneakMultiplier player.waterEfficiency player.jumpBoost player.levitation player.slowFalling player.dolphinsGrace player.stepHeight
     player.onGround player.flying player.sprinting player.gliding player.walkDist player.prevWalkDist<player.walkDist player.bob player.prevBob<player.bob
-    player.underWater player.underLava player.eyeInWater player.speedFactor player.fixedBody`,
+    player.underWater player.underLava player.eyeInWater player.speedFactor player.fixedBody
+    vehicles.charge vehicles.pressed vehicles.held`,
+  /**
+   * 自己开着的船、马（v48），只告诉开它的人：他要先走，就得知道它下一步会怎么动。
+   * helmId 是它在大家那本编号里的号；两种东西差在哪个字段，tests/ride48.test.ts 每一步都比一遍
+   */
+  oars: 'helmId velocity.x velocity.y velocity.z spin sunk+ lastYd friction',
+  reins: `helmId body.velocity.x body.velocity.y body.velocity.z body.onGround body.horizontalCollision body.minorHorizontalCollision body.verticalCollision body.noJumpDelay
+    body.jumpHeld body.stuck body.lavaHeight body.underWater body.underLava body.eyeInWater body.ledge body.adrift body.jumpBoost body.levitation body.slowFalling body.speedFactor body.stepHeight body.fixedBody
+    standing standFor+ spring springing leaping eating eatFor+ vitals.fullEffects`,
   /** 整个世界的事 */
   world: `terrain.dayTime+ terrain.gameTick+ terrain.daylightCycle terrain.weather.flash+ terrain.weather.bolts
     terrain.weather.state.raining terrain.weather.state.thundering
@@ -115,6 +125,9 @@ const dig = (o: unknown, path: readonly string[]): Bag | null => {
   return o as Bag | null
 }
 
+/** 每个人坐在第几个位子上（客人这边） */
+export const places = new WeakMap<object, number>()
+
 /** 不是照着字段抄的几样：发的是 get 的结果，那边用 set 装回去 */
 const SPECIAL: Record<string, { get(o: Bag): unknown; set(o: Bag, v: unknown): void }> = {
   // 别人只看得见有哪几种效果（隐身、冒什么颜色），看不见还剩多久
@@ -138,6 +151,10 @@ const SPECIAL: Record<string, { get(o: Bag): unknown; set(o: Bag, v: unknown): v
       for (const [id, e] of v as [string, { duration: number }][]) effects.set(id, { ...e, duration: e.duration === -1 ? -1 : Math.max(0, e.duration - tickCount) })
     }
   },
+  // 编号是主人编的，这边认出来是哪一样就够了（v48）
+  helmId: { get: (o) => o.helmId, set: () => {} },
+  // 坐在第几个：主人那边是数出来的，这边先记着，见 net/drive.ts
+  'vehicles.place': { get: (o) => dig(o, ['vehicles'])!.place, set: (o, v) => void places.set(o, v as number) },
   held: { get: (o) => o.held, set: (o, v) => void ((dig(o, ['inventory', 'slots']) as unknown as unknown[])[o.slot as number] = v) },
   'inventory.offhand': { get: (o) => dig(o, ['inventory'])!.offhand, set: (o, v) => void ((dig(o, ['inventory', 'slots']) as unknown as unknown[])[36] = v) },
   'inventory.slots': {

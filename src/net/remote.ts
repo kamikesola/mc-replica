@@ -1,3 +1,4 @@
+import { stroke } from '../control/helm'
 import { still } from '../control/person'
 import type { Person } from '../control/person'
 import type { Brain } from '../control/puppet'
@@ -69,6 +70,7 @@ export class Remote implements Brain {
       this.play(p, a)
       this.saved--
       p.move()
+      stroke(p)
       p.act()
       p.settle()
       a = this.queue.shift()

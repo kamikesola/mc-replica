@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { aboard, type Steering } from './vehicle'
 import type { Person } from '../control/person'
 import type { Realm } from '../control/realm'
 import { blockOfItem, type ItemStack } from '../items/items'
@@ -321,7 +322,7 @@ export class PeopleRenderer {
 
   /** self：看得见自己（第三人称） */
   /** own：自己走到两刻之间的哪了（做客的时候和别的东西不一样，v46） */
-  update(realm: Realm, self: boolean, camera: THREE.Camera, t: number, lightmap: Uint8Array, own = t): void {
+  update(realm: Realm, self: boolean, camera: THREE.Camera, t: number, lightmap: Uint8Array, own = t, steering: Steering | null = null): void {
     const { people, leader } = realm
     for (const [p, { model, tag }] of this.shown) {
       if (people.includes(p)) continue
@@ -342,7 +343,9 @@ export class PeopleRenderer {
       model.root.visible = p.spawned && (!mine || (self && !p.bed.sleeping))
       tag.sprite.visible = false
       if (!model.root.visible) continue
-      this.draw(p, model, mine ? own : t, lightmap)
+      const on = aboard(steering, p.vehicles)
+      this.draw(p, model, mine || on ? own : t, lightmap)
+      if (on) model.root.position.add(steering.shift as THREE.Vector3)
       if (mine || p.vitals.dead || p.sneaking || p.vitals.effects.has('invisibility')) continue
       const { x, y, z } = model.root.position
       tag.sprite.position.set(x, y + (p.bed.sleeping ? 0.4 : p.player.body.height) + TAG_ABOVE, z)

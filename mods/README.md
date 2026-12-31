@@ -331,6 +331,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `shield` | 举着的盾牌要挡住一下（v38） | `damage` `type`（哪种伤害，`'mob_attack'`……） `attacker`（谁打的，没有是 `null`） | 能：没挡住，照样掉血 |
 | `tame` | 马、狼、猫要认主了（喂了骨头和鱼，或者骑到它服）（v39） | `entity`（`'minecraft:wolf'`……） `x` `y` `z` | 能：不认，喂的东西照样没了 |
 | `mount` | 要骑上马、驴、骡了（v39） | `entity` `x` `y` `z` `tame`（驯服了没有） | 能：不上去 |
+| `dismount` | 按了 Shift，要从船、车、马上下来了（v48） | `vehicle`（`type` `x` `y` `z`） | 能：下不来 |
 | `tradeOpen` | 右键村民，要做买卖了（v40） | `entity` `profession`（`'minecraft:farmer'`……） `level` `x` `y` `z` | 能：不开张 |
 | `trade` | 做成了一笔（v40） | 同上，还有 `paid`（付了什么，一个或两个物品） `got`（得了什么） | 不能 |
 | `hire` | 一个村民找到了工作（v40） | `entity` `profession` `x` `y` `z` | 不能 |
@@ -443,6 +444,7 @@ mc.onSignal('mymod:lamp', (e) => mc.world.setBlock(e.x, e.y, e.z, 'mymod:lamp', 
 | `name`、`bot` | 叫什么；是不是没有人坐在键盘前（叫来的那种） |
 | `guest`、`ping` | 是不是从别的窗口、别的电脑来做客的；他的消息一个来回多少毫秒，不是客人的是 0（v46） |
 | `dimension`、`changeDimension(维度, { x, y, z }?)` | 在哪个维度；去另一个，谁都能去，不只是你（v47） |
+| `vehicle`、`dismount()` | 坐着的船、车、马（v48），没坐着是 `null`：`type` `x y z` `vx vy vz` `riders`、`seat`（第几个位子，0 是最前面）、`driving`（是不是他在开）、`setVelocity(x, y, z)`、`eject()`；请他下来，没坐着返回 `false` |
 | `press({ forward, left, jump, sneak, sprint, dig, use })` | 一直按着哪些键，写哪个改哪个。`forward` 1 往前、-1 往后，`left` 1 往左、-1 往右；`dig` 是左键，`use` 是右键 |
 | `click('left' \| 'right')`、`jump()` | 点一下鼠标、跳一下 |
 | `lookAt(x, y, z)`、`select(第几格)` | 看过去；换快捷栏，0 到 8 |

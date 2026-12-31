@@ -108,8 +108,14 @@ export class Cushion {
 }
 const SPAN = 40
 
+/**
+ * 他自己当场就听见了的（v46；v48 加上桨声、蹄声）：脚步、挖、放、摔、水声。他弄出来的这几样不再说给他听；
+ * 他那边先走的时候也只响这几样，别的（马叫、挨打）等主人说
+ */
+export const OWN_SOUND = /^block\..+\.(step|hit|break|place|fall)$|^entity\.(player|generic)\.(swim|splash|small_fall|big_fall|eat|drink|burp)|^entity\.(horse|donkey|mule)\.(step|step_wood|gallop|jump|land)$|^entity\.boat\.paddle_/
+
 /** 改了消息的样子就加 1 */
-const VERSION = 4
+const VERSION = 5
 
 /**
  * 两边一样不一样：方块的编号、mod、地形用的数据包，差一样，同一个种子生成的地就对不上。

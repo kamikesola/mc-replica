@@ -1,4 +1,5 @@
 import { sound, within } from '../sound/bus'
+import type { Steering } from '../entity/vehicle'
 import * as THREE from 'three'
 import { clipBlocks } from '../entity/clip'
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js'
@@ -57,6 +58,12 @@ class Control {
   /** 自己走到哪儿了：做客的时候主人的话没到，别的东西停着，自己照样走（v46） */
   get selfPartial(): number {
     return this.acc / PHYSICS.TICK
+  }
+  /** 做客的时候自己开着的船、骑着的马（v48）：画的时候跟着自己的眼睛走，不跟主人的钟 */
+  get steering(): Steering | null {
+    const { visit } = this.realm
+    const on = this.me.vehicles.driving
+    return visit?.shift && on ? { on, t: this.selfPartial, shift: visit.shift(this.selfPartial) } : null
   }
   /** 视野倍数：疾跑 1.15、飞行 1.1，每 tick 走一半（原版 GameRenderer.tickFov） */
   private fovMod = 1

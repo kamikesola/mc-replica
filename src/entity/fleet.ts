@@ -2,7 +2,7 @@ import { AABB, collides, type ShapeFn, type Vec3 } from '../control/physics'
 import { FLUIDS, FluidKind } from '../terrain/blocks'
 import { cos, sin } from '../terrain/worldgen/math/Mth'
 import type { MoverWorld } from './move'
-import { Boat, BOAT_SIZE, isBoatKind, type BoatSave } from './boat'
+import { Boat, BOAT_SIZE, isBoatKind, type BoatSave, type BoatWorld } from './boat'
 import { dismountSpot, floorHeight, isCartKind, Minecart, type CartBody, type CartSave, type CartWorld } from './cart'
 import { loadMob } from './bestiary'
 import { rayBox } from './clip'
@@ -31,6 +31,8 @@ export interface RideWorld extends Omit<CartWorld, 'carts' | 'bodies' | 'eject' 
 interface Host {
   world(): RideWorld | undefined
   ready(cx: number, cz: number): boolean
+  /** v48：有人开着的听他的 */
+  helm(b: Boat, tick: () => void): void
   loaded(cx: number, cz: number): boolean
   readonly mobs: Mob[]
   add(m: Mob): void
@@ -116,6 +118,7 @@ export class Fleet {
     const env = this.host.world()
     if (!env || !(this.carts.length || this.boats.length)) return
     const w = this.cartWorld(env)
+    const bw = this.boatWorld(env, w)
     // 生物、玩家挤到车船（原版 LivingEntity.pushEntities）；谁动谁推，所以在车船走之前
     for (const v of this.all) {
       const box = v.box
@@ -126,7 +129,11 @@ export class Fleet {
       }
     }
     this.carts = this.advance(this.carts, (c) => c.tick(w), () => this.carts)
-    const bw = {
+    this.boats = this.advance(this.boats, (b) => this.host.helm(b, () => b.tick({ ...bw, boats: this.boats })), () => this.boats)
+    this.seat(env)
+  }
+  private boatWorld(env: RideWorld, w: CartWorld) {
+    return {
       ...env,
       bodies: w.bodies,
       others: (r: AABB) => this.carts.filter((c) => !c.removed && c.box.intersects(r)).map((c) => c.box),
@@ -135,8 +142,12 @@ export class Fleet {
       },
       board: (b: Boat, who: object) => who instanceof Mob && !who.aloof && !SWIMMER.test(who.kind) && (env.mayBoard?.(b, who) ?? true)
     }
-    this.boats = this.advance(this.boats, (b) => b.tick({ ...bw, boats: this.boats }), () => this.boats)
-    this.seat(env)
+  }
+  /** v48：只有这条船动一下；view：它看到的世界换一换（net/drive.ts） */
+  stroke(b: Boat, view = (w: BoatWorld): BoatWorld => w): void {
+    const env = this.host.world()
+    const [cx, cz] = keyXZ(chunkKey(b.pos))
+    if (env && !b.removed && this.host.ready(cx, cz)) b.tick(view({ ...this.boatWorld(env, this.cartWorld(env)), boats: this.boats }))
   }
 
   private advance<T extends Minecart | Boat>(list: T[], tick: (v: T) => void, now: () => T[]): T[] {

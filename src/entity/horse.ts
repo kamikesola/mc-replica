@@ -235,17 +235,11 @@ export class Horse extends Critter implements Vehicle {
         this.angry()
         return {}
       }
-      if (this.canChest && !this.chested && item === 'minecraft:chest') {
-        this.putChest()
-        return { take: 1 }
-      }
-      if (this.isBaby) return null
-      if (item === SADDLE && !this.saddle && this.canSaddle) {
-        this.putSaddle({ item, count: 1 })
-        return { take: 1 }
-      }
-      if (this.kind === 'horse' && HORSE_ARMOR[item] && !this.armor && this.canSaddle) {
-        this.putArmor({ item, count: 1 })
+      const gear = this.fits(item)
+      if (gear) {
+        if (gear === 'chest') this.putChest()
+        else if (gear === 'saddle') this.putSaddle({ item, count: 1 })
+        else this.putArmor({ item, count: 1 })
         return { take: 1 }
       }
     }
@@ -253,6 +247,19 @@ export class Horse extends Critter implements Vehicle {
     this.eating = false
     this.stand(false)
     return { ride: true }
+  }
+
+  /** 这样东西能给它装上：箱子、鞍、马铠 */
+  private fits(item: string): 'chest' | 'saddle' | 'armor' | null {
+    if (item === 'minecraft:chest') return this.canChest && !this.chested ? 'chest' : null
+    if (!this.canSaddle) return null
+    if (item === SADDLE) return this.saddle ? null : 'saddle'
+    return this.kind === 'horse' && HORSE_ARMOR[item] && !this.armor ? 'armor' : null
+  }
+  /** 右键它就骑上去，而且听话（v48，客人那边先问一声；和 use 是同一套规则） */
+  ready({ item, sneaking }: Pick<Hand, 'item' | 'sneaking'>): boolean {
+    if (this.dead || this.riders.length || !this.tamed || !this.saddle || this.isBaby || sneaking) return false
+    return !item || (!this.likes(item) && !this.fits(item))
   }
 
   /** 喂（原版 handleEating）；什么用都没有就不吃 */

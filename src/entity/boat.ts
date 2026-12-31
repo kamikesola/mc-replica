@@ -169,6 +169,12 @@ export class Boat implements Mover, Vehicle {
 
   // ---------------------------------------------------------------- 每 tick
 
+  /** v48：这一刻不动：停在这儿，画面不往前猜 */
+  hold(): void {
+    this.prevPos = { ...this.pos }
+    this.prevYaw = this.yaw
+  }
+
   tick(w: BoatWorld): void {
     this.prevPos = { ...this.pos }
     this.prevYaw = this.yaw

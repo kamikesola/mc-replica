@@ -2,6 +2,26 @@
 
 每个版本对应一个 git tag 和一篇文章。数字来自 `tools/` 下的脚本或 `tests/` 里的测试，可以自己复现。
 
+## v48 · 说走就走
+
+文章：[docs/articles/v48-说走就走.md](docs/articles/v48-说走就走.md) · 日志：[docs/notes/v48-notes.md](docs/notes/v48-notes.md)
+
+**新增**
+
+- 来做客的朋友划船、骑马，按下去当场就走，不等消息走一个来回；右键空船、装了鞍的马当场就坐上去，按 Shift 当场下来
+- 客人骑马的时候有跳跃条、马的血了；坐船的时候头跟着船转
+- mod：`player.vehicle`、`player.dismount()`，`dismount` 事件（按 Shift 要下来了，能拦）
+
+**改动**
+
+- 有客人在开的船、马跟着他的步子动，不跟着世界的钟：他走一步它动一下，见 `control/helm.ts`
+- 速度、转得多快这些只告诉开它的人；每个人坐着什么、坐在第几个，大家都知道
+- 消息的样子变了，两边都要用 v48
+
+**修正**
+
+- 有人在划船的时候，客人的画面停住（v43 起）
+
 ## v47 · 各走各的
 
 文章：[docs/articles/v47-各走各的.md](docs/articles/v47-各走各的.md) · 日志：[docs/notes/v47-notes.md](docs/notes/v47-notes.md)

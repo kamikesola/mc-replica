@@ -1,12 +1,14 @@
 import type { Person } from '../control/person'
 import { arriveFresh, farewell, invite, packPerson, unpackPerson } from '../control/puppet'
+import { Boat } from '../entity/boat'
 import { itemOfBlock } from '../items/items'
 import { HOTBAR } from '../terrain/blocks'
 import type { Realm } from '../control/realm'
 import { ears, type Heard } from '../sound/bus'
 import type { Vec3 } from '../control/physics'
 import { decode, encode } from './codec'
-import { type FromGuest, type FromHost, type Link, sameness } from './messages'
+import type { Thing } from './looks'
+import { type FromGuest, type FromHost, type Link, OWN_SOUND, sameness } from './messages'
 import { Remote } from './remote'
 import { overhear, Post } from './post'
 import { Watch } from './watch'
@@ -19,8 +21,6 @@ const [MOST_CHUNKS, LONGEST] = [4096, 256]
 const PULSE = 3000
 /** 一秒最多听他说几句：正常是 20 句出头 */
 const CHATTY = 200
-/** 这些声音他自己那边当场就响了（v46）：自己的脚步、挖、放、吃 */
-const HIS_OWN = /^block\..+\.(step|hit|break|place|fall)$|^entity\.(player|generic)\.(swim|splash|small_fall|big_fall|eat|drink|burp)/
 
 interface Guest {
   link: Link
@@ -294,15 +294,22 @@ export class Door {
         g.chunks.clear()
         g.own = new Watch(this.ids)
         const { seed, settings } = realm.terrain.info!
-        this.tell(g, { t: 'welcome', seed, settings, everything: post.watch.everything(), own: g.own.look([['self', p]]) })
+        this.tell(g, { t: 'welcome', seed, settings, everything: post.watch.everything(), own: g.own.look(mine(p, post.watch)) })
         continue
       }
       if (!p.spawned) g.hands.skip()
       const his: number[] = []
       for (let i = 0; i < writes.length; i += 4) if (g.chunks.has(`${writes[i] >> 4},${writes[i + 2] >> 4}`)) his.push(writes[i], writes[i + 1], writes[i + 2], writes[i + 3])
-      this.tell(g, { t: 'beat', ack: g.hands.done, writes: Int32Array.from(his), diff, own: g.own.look([['self', p]]), shouts, sounds: sounds.filter((o) => o.by !== p || !HIS_OWN.test(o.s.id)).map((o) => o.s) })
+      this.tell(g, { t: 'beat', ack: g.hands.done, writes: Int32Array.from(his), diff, own: g.own.look(mine(p, post.watch)), shouts, sounds: sounds.filter((o) => o.by !== p || !OWN_SOUND.test(o.s.id)).map((o) => o.s) })
     }
   }
+}
+
+/** 只说给本人听的：他自己的事；他开着的船、马（v48） */
+function mine(p: Person, watch: Watch): [Thing, object, object?][] {
+  const v = p.vehicles.driving
+  const id = watch.idOf(v)
+  return [['self', p], ...(v && id ? ([[v instanceof Boat ? 'oars' : 'reins', v, Object.create(v, { helmId: { value: id } })]] as [Thing, object, object][]) : [])]
 }
 
 function* pairs(list: readonly number[]): Iterable<[number, number]> {

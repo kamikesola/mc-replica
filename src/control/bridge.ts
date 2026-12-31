@@ -16,7 +16,7 @@ import { ThrownItem } from '../entity/thrown'
 import { isInstant } from '../player/effects'
 import { potionStack } from '../items/potions'
 import { RANDOM_TICKING } from '../terrain/growth'
-import { NOT_PET, type GameBridge, type MobHandle, type PlayerHandle } from '../mod/script'
+import { NOT_PET, type GameBridge, type MobHandle, type PlayerHandle, type RideHandle } from '../mod/script'
 import type { Vec3 } from './physics'
 import type { Realm } from './realm'
 import type { Worlds } from './worlds'
@@ -231,6 +231,16 @@ function personHandle(p: Person): PlayerHandle {
       return p.dimension
     },
     changeDimension: (to, at) => p.realm.crossing.changeDimension(to, at && { kind: 'at', ...at }, p),
+    // v48
+    get vehicle() {
+      const v = p.vehicles.riding
+      return v && Object.freeze(Object.create(p.vehicles.handle(v), { seat: { get: () => p.vehicles.place, enumerable: true }, driving: { get: () => p.vehicles.driving === v, enumerable: true } }) as RideHandle)
+    },
+    dismount: () => {
+      const on = !!p.vehicles.riding
+      p.vehicles.leave()
+      return on
+    },
     get screen() {
       return p.desk.page?.kind ?? null
     },

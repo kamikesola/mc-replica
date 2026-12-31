@@ -214,9 +214,10 @@ export class Person implements Me {
           },
           say: (text: string) => this.onMessage?.(text, 'actionbar'),
           sneaking: false,
-          sleeping: false
+          sleeping: false,
+          remote: false
         },
-        { world: { get: () => this.realm.world }, sneaking: { get: () => this.sneaking }, sleeping: { get: () => !!this.bed.sleeping } }
+        { remote: { get: () => !!this.brain?.remote }, world: { get: () => this.realm.world }, sneaking: { get: () => this.sneaking }, sleeping: { get: () => !!this.bed.sleeping } }
       )
     )
     this.animals = new Animals(this, {
@@ -795,7 +796,7 @@ export class Person implements Me {
     const p = this.player
     const v = this.vitals
     this.vehicles.sitBack()
-    if (this.vehicles.riding && this.sneaking && !this.bed.sleeping) this.vehicles.leave()
+    if (this.vehicles.riding && this.sneaking && !this.bed.sleeping) this.vehicles.getOff()
     if (this.realm.flight.waits(p)) p.prevPos = { ...p.pos } // v36
     else {
       livingTick(p, v, this.readInput(), this.realm.world)

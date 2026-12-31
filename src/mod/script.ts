@@ -26,6 +26,7 @@
  *   mc.on('useCart', ...)                            右键矿车、船（v38），坐上去、打开箱子之前：cancel 就不做（v25）
  *   mc.on('board', ...)、mc.on('shield', ...)、mc.on('trident', ...)   船要捎上一只生物；盾牌要挡住一下；三叉戟要扔出去（e.riptide：是激流）；cancel 就不做（v38）
  *   mc.on('tame', ...)、mc.on('mount', ...)           马、狼、猫要认主了；要骑上马了，e.tame 是驯服了没有：cancel 就不认、不上去（v39）
+ *   mc.on('dismount', ...)                           按了潜行要从船、车、马上下来了：e.vehicle，cancel 就下不来（v48）
  *   mc.on('tradeOpen', ...)、mc.on('trade', ...)、mc.on('hire', ...)   要和村民做买卖了（cancel 就不开张）；做成一笔：e.paid、e.got；村民找到了工作：e.profession（v40）
  *   mc.on('witherSummon', ...)、mc.on('beacon', ...)   要叫出凋灵了；信标要给玩家效果了：e.levels、e.effects（能改）；cancel 就不做（v41）
  *   mc.on('openScreen', ...)、mc.on('closeScreen', ...)   要翻开一个界面了：e.screen，cancel 就不开；合上了（v45）
@@ -118,6 +119,9 @@ export interface PlayerHandle {
   take?(): boolean
   /** v45：在别的电脑上来做客的 */
   readonly guest?: boolean
+  /** v48：坐着的船、车、马；没坐着是 null。请他下来，没坐着返回 false */
+  readonly vehicle?: RideHandle | null
+  dismount?(): boolean
   /** v46：他的消息一个来回多少毫秒；就在这台电脑上的是 0 */
   readonly ping?: number
   /** v47：在哪个维度；去另一个（at 不写就在对应的坐标附近找地方站），去不了返回 false */
@@ -236,6 +240,14 @@ export interface CartHandle {
   setVelocity(x: number, y: number, z: number): void
   /** 把坐着的请下来 */
   eject(): void
+}
+
+/** v48：玩家坐着的 */
+export interface RideHandle extends CartHandle {
+  /** 坐在第几个位子上，0 是最前面 */
+  readonly seat: number
+  /** 是不是他在开：坐在船的后面、骑着没装鞍的马、坐矿车都不是 */
+  readonly driving: boolean
 }
 
 export interface GameBridge {
@@ -397,6 +409,8 @@ interface EventFields {
   tame: Cancellable & { entity: string; x: number; y: number; z: number }
   /** v39：要骑上马了；tame：驯服了没有 */
   mount: Cancellable & { entity: string; x: number; y: number; z: number; tame: boolean }
+  /** v48：按了潜行，要从船、车、马上下来了；cancel 就下不来 */
+  dismount: Cancellable & { vehicle: { type: string; x: number; y: number; z: number } }
   /** v40：要和村民做买卖了；cancel 就不开张 */
   tradeOpen: Cancellable & { entity: string; profession: string; level: number; x: number; y: number; z: number }
   /** v40：做成了一笔：付了什么、得了什么 */
@@ -429,7 +443,7 @@ export type ScriptEvents = { [K in EventName]: EventFields[K] & { player: Script
 type Payload<K extends EventName> = Omit<EventFields[K], 'cancelled' | 'cancel'> & { player?: boolean }
 
 /** 只有玩家会做的 */
-const BY_PLAYER = new Set<EventName>(['join', 'leave', 'death', 'openScreen', 'closeScreen', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade', 'witherSummon', 'beacon'])
+const BY_PLAYER = new Set<EventName>(['join', 'leave', 'death', 'openScreen', 'closeScreen', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'chat', 'fish', 'useCart', 'smith', 'enderEye', 'endPortal', 'shield', 'trident', 'tame', 'mount', 'dismount', 'tradeOpen', 'trade', 'witherSummon', 'beacon'])
 /** 是不是玩家做的：游戏这边说了算；没说的看是哪种事件、写的是谁 */
 function byPlayer(name: EventName, p: { player?: boolean; entity?: string; by?: string | null; byPlayer?: boolean }): boolean {
   return p.player ?? (BY_PLAYER.has(name) || p.byPlayer === true || p.entity === 'minecraft:player' || p.by === 'minecraft:player')
@@ -447,7 +461,7 @@ interface Command {
   fn: CommandFn
 }
 
-const EVENTS: EventName[] = ['join', 'leave', 'death', 'openScreen', 'closeScreen', 'witherSummon', 'beacon', 'sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'tame', 'mount', 'tradeOpen', 'trade', 'hire', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
+const EVENTS: EventName[] = ['join', 'leave', 'death', 'openScreen', 'closeScreen', 'witherSummon', 'beacon', 'sound', 'useBlock', 'placeBlock', 'breakBlock', 'useItem', 'eat', 'attack', 'tick', 'chat', 'weather', 'lightning', 'fish', 'dispense', 'piston', 'useCart', 'board', 'shield', 'trident', 'tame', 'mount', 'dismount', 'tradeOpen', 'trade', 'hire', 'brew', 'splash', 'smith', 'enderEye', 'endPortal', 'spawn', 'teleport', 'portal', 'dimension', 'convert', 'deflect', 'barter', 'dragonPhase', 'dragonDeath', 'dragonRespawn', 'crystal', 'gateway', 'glide', 'itemFrame']
 
 // ---------------------------------------------------------------- 工具
 
@@ -1268,6 +1282,13 @@ function playerApi(g: GameBridge, who: () => PlayerHandle) {
     },
     get ping() {
       return who().ping ?? 0
+    },
+    /** v48：坐着什么；请他下来 */
+    get vehicle(): RideHandle | null {
+      return who().vehicle ?? null
+    },
+    dismount(): boolean {
+      return who().dismount?.() ?? false
     },
     /** v47：在哪个维度 */
     get dimension(): Dimension {

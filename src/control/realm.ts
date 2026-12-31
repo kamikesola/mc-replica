@@ -4,6 +4,7 @@ import { Flight } from './flight'
 import { Frames } from './frames'
 import { lookAround } from './nearby'
 import { Blast } from './blast'
+import { helm } from './helm'
 import { Projectiles } from './projectiles'
 import { EnderEye } from '../entity/enderEye'
 import { Shulker } from '../entity/shulker'
@@ -187,7 +188,8 @@ export class Realm {
       mayConvert: (m, to) => this.mayConvert(m, to),
       cartWorld: () => ({ ...this.leader.vehicles.world(), people: () => this.living.flatMap((p) => p.vehicles.body ?? []), ejectPlayer: (_v, who) => this.people.find((p) => p.player === who)?.vehicles.leave() }),
       trident: (t) => (this.everyone.find((p) => p.id === t.by) ?? this.leader).spear.load(t),
-      biome: (x, _y, z) => terrain.climateAt(Math.floor(x), Math.floor(z))?.id ?? null
+      biome: (x, _y, z) => terrain.climateAt(Math.floor(x), Math.floor(z))?.id ?? null,
+      helm: (v, tick) => helm(this, v, tick)
     })
     this.bosses = new Bosses(this, { difficulty: () => this.difficulty, griefing: () => this.mobGriefing, dragon: () => this.dragons.bar, puff: (x, y, z) => this.fx.onPuff?.(x, y, z, 'smoke'), swirl: (x, y, z, color) => this.fx.onSwirl?.(x, y, z, color) })
     this.dragons = new Dragons({
@@ -424,10 +426,11 @@ export class Realm {
   }
   /** v46：正在做谁的事：这时候响的声音是他弄出来的 */
   acting: Person | null = null
-  private by(p: Person, f: () => void): void {
+  by(p: Person, f: () => void): void {
+    const was = this.acting
     this.acting = p
     f()
-    this.acting = null
+    this.acting = was
   }
   /**
    * v43：在别人家做客（net/mirror.ts）：这边的世界不自己动，等那边说。返回 false 是还没开始。

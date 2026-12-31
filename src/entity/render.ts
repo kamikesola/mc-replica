@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { aboard, type Steering } from './vehicle'
 import type Terrain from '../terrain'
 import { facingOf, headState, isPistonBase, movingOffset, PISTON_HEAD, STICKY_PISTON } from '../terrain/piston'
 import { BLOCK_OF, parseState, withState } from '../terrain/blocks'
@@ -350,7 +351,7 @@ export class MobRenderer {
   }
 
   /** 每帧：加新的、删没了的、摆姿势。t 是两个 tick 之间的位置（0..1） */
-  update(mobs: Mob[], t: number, lightmap: Uint8Array): void {
+  update(mobs: Mob[], t: number, lightmap: Uint8Array, mine: Steering | null = null): void {
     const alive = new Set(mobs)
     for (const [m, b] of this.built) {
       if (alive.has(m)) continue
@@ -367,7 +368,9 @@ export class MobRenderer {
         b = undefined
       }
       if (!b) this.built.set(m, (b = this.build(m)))
-      this.pose(m, b, t, lightmap)
+      const own = aboard(mine, m)
+      this.pose(m, b, own ? mine.t : t, lightmap)
+      if (own) b.root.position.add(mine.shift as THREE.Vector3)
     }
   }
 

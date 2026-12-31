@@ -7,10 +7,12 @@ import { collisionBoxes } from '../control/shapes'
 import type { ItemStack } from '../items/items'
 import { armorSlotOf } from '../items/armor'
 import { livingTick, type LivingWorld } from '../player/living'
-import { FoodData, Vitals } from '../player/vitals'
 import { broke, placed } from '../sound/blocks'
+import { BlockType } from '../terrain/blocks'
 import { breaksNow, type Cells, clicked, dug } from './foresee'
+import { Drive } from './drive'
 import { type Act, KEYS, type Tap, TAPS } from './messages'
+import { Shell } from './shell'
 
 /**
  * 先走一步（v46，客人这边）：按下 W 当场就走，不等消息走一个来回。
@@ -21,6 +23,7 @@ import { type Act, KEYS, type Tap, TAPS } from './messages'
  *   2. 他已经算过的几步扔掉，还没算到的（pending）从这里重新走一遍
  * 平时重走出来和刚才一模一样；被人打了一下、主人那边不让，就从这里改过来，画面上慢慢挪过去（shift）。
  *
+ * 开着的船、骑着的马也是自己的一部分，跟着一起先走、一起重走（v48，drive.ts）。
  * 背包、手上的东西也一样重做一遍（deeds）。方块不重做：先改成猜的，主人算到那一步还没说它变了，就改回来（guesses）。
  */
 export class Ahead {
@@ -38,6 +41,8 @@ export class Ahead {
   /** 只管走路的那个身子：不疼、不饿、不着火，那些主人说了算 */
   private readonly shell = new Shell()
   private readonly world: LivingWorld
+  /** 开着的船、骑着的马（v48） */
+  readonly drive: Drive
   private lastHeld: string | undefined
   private readonly now: Pair = [zero(), zero()]
   /** 对账的时候差了多少次（F3、测试） */
@@ -55,6 +60,8 @@ export class Ahead {
       return s === null ? real.shape(x, y, z) : collisionBoxes(s)
     }, { reach: real.shape.reach, solids: real.shape.solids })
     this.world = Object.create(real, { onLand: { value: undefined }, shape: { value: shape }, block: { value: (x: number, y: number, z: number) => this.then(x, y, z) ?? real.block(x, y, z) } }) as LivingWorld
+    // 压碎睡莲是在走的时候：从下一步起那一格才是空的
+    this.drive = new Drive(me, this.world, (x, y, z) => void (this.at === Infinity && this.guess([[x, y, z, BlockType.air]], 1)))
     const fly = me.toggleFly
     const { inventory } = me
     me.leftClick = () => this.left()
@@ -108,6 +115,9 @@ export class Ahead {
     this.truth = null
     this.guesses.clear()
     this.me.cursor = null
+    this.drive.forget()
+    this.me.vehicles.riding = null
+    this.me.player.riding = false
     this.me.desk.shown = blank()
     for (const v of this.now) Object.assign(v, zero())
   }
@@ -134,7 +144,7 @@ export class Ahead {
   private left(): void {
     const { me } = this
     this.tap('left')
-    if (me.vitals.dead || me.bed.sleeping || me.using) return
+    if (me.vitals.dead || me.bed.sleeping || me.using || me.vehicles.rowing) return
     me.figure.swing()
     const { aim } = me
     if (aim.mobTarget || aim.personTarget || me.vehicles.target || aim.ballTarget || aim.dragonTarget) me.attackTicker = 0
@@ -143,8 +153,16 @@ export class Ahead {
   private right(): void {
     const { me } = this
     this.tap('right')
-    if (me.vitals.dead || me.bed.sleeping || me.using) return
+    if (me.vitals.dead || me.bed.sleeping || me.using || me.vehicles.rowing) return
     me.hands.both(() => {
+      // v48：船、马：坐得上去就当场坐上去；别的（箱子、喂它）等主人说，手上的东西先别用
+      const v = me.aim.mobTarget ?? me.vehicles.target
+      if (this.drive.boards(v)) {
+        if (v === me.aim.mobTarget) me.figure.swing()
+        this.do(() => this.drive.board(v))
+        return true
+      }
+      if (v && v === me.vehicles.target) return true
       const r = me.aim.target && clicked(me)
       if (r === 'wait') return true
       if (r) {
@@ -166,14 +184,15 @@ export class Ahead {
 
   // ---------------------------------------------------------------- 猜的方块
 
-  private guess(cells: Cells): void {
+  /** later：再过几步才算数 */
+  private guess(cells: Cells, later = 0): void {
     const t = this.me.terrain
     for (const [x, y, z, s] of cells) {
       const key = `${x},${y},${z}`
       const truth = t.getBlock(x, y, z)
       if (truth === null) continue
       if (!this.guesses.has(key)) this.guesses.set(key, { x, y, z, truth, tries: [] })
-      this.guesses.get(key)!.tries.push([this.n, s])
+      this.guesses.get(key)!.tries.push([this.n + later, s])
       t.receive(x, y, z, s)
     }
   }
@@ -206,11 +225,11 @@ export class Ahead {
 
   // ---------------------------------------------------------------- 走
 
-  /** 自己能走：站在世界里、活着、醒着、没坐着什么（坐着的听那样东西的），脚下的地这边也造好了 */
+  /** 自己能走：站在世界里、活着、醒着，没坐着什么、或者坐着的听我的（v48），脚下的地这边也造好了 */
   private get free(): boolean {
     const { me } = this
     const { pos, riding } = me.player
-    return me.spawned && !me.vitals.dead && !me.bed.sleeping && !riding && !!me.terrain.getChunk(Math.floor(pos.x), Math.floor(pos.z))?.light
+    return me.spawned && !me.vitals.dead && !me.bed.sleeping && (!riding || !!me.vehicles.driving) && !!me.terrain.getChunk(Math.floor(pos.x), Math.floor(pos.z))?.light
   }
 
   /** 走一步，返回要寄给主人的 */
@@ -234,34 +253,44 @@ export class Ahead {
       presses: this.presses.splice(0),
       ping: this.pending.length * 50
     }
-    const s: Step = { n: this.n, input: me.readInput(), deeds: this.deeds.splice(0), after: [] }
+    const s: Step = { n: this.n, input: me.readInput(), look: [rotation.x, rotation.y], deeds: this.deeds.splice(0), after: [] }
     this.pending.push(s)
     for (const k of ['x', 'y', 'z'] as const) {
       this.now[0][k] = this.now[1][k]
       this.now[1][k] = Math.abs(this.now[1][k]) < 1e-4 ? 0 : this.now[1][k] * FADE
     }
     if (this.free) {
-      this.walk(s)
+      this.walk(s, true)
       this.doing = s
       this.act()
       this.doing = null
     } else p.prevPos = { ...p.pos }
+    this.drive.carry()
     this.n++
     return act
   }
-  private walk(s: Step): void {
+  /** aloud：头一回走，要响的就响；重走的时候不出声 */
+  private walk(s: Step, aloud = false): void {
     const { me, shell: v } = this
     const p = me.player
     v.creative = me.vitals.creative
     v.effects = me.vitals.effects
     v.fireTicks = me.vitals.fireTicks
     v.food.foodLevel = me.vitals.food.foodLevel
+    if (p.riding && s.input.sneak) this.getOff()
     if (me.realm.flight.waits(p)) p.prevPos = { ...p.pos }
     else {
       livingTick(p, v, s.input, this.world)
       p.glideTicks = p.gliding ? p.glideTicks + 1 : 0
     }
+    this.drive.step(s.input, aloud)
     me.settle()
+  }
+  /** 下来；它自己接着漂到哪去，主人会说 */
+  private getOff(): void {
+    const v = this.me.vehicles.driving
+    this.me.vehicles.leave()
+    v?.hold()
   }
   /** 动手：挖、按着右键、攻击的冷却、自己的样子。这几样只往前走，不重做 */
   private act(): void {
@@ -282,39 +311,50 @@ export class Ahead {
 
   // ---------------------------------------------------------------- 对账
 
-  private seen: Vec3 | null = null
+  private seen: { pos: Vec3; on: object | null } | null = null
   /** 要装主人这一刻说的了：先回到他上一次说的样子 */
   before(): void {
-    this.seen = this.free ? { ...this.me.player.pos } : null
+    const { player, vehicles } = this.me
+    this.seen = this.free ? { pos: { ...player.pos }, on: vehicles.riding } : null
     if (this.truth) recall(this.me, this.truth)
+    this.drive.restore()
   }
   /** 装好了；ack：我的第几步已经算在里面了 */
   after(ack: number): void {
     const { me, pending } = this
     const p = me.player
     this.truth = remember(me)
+    this.drive.mark()
     while (pending.length && pending[0].n <= ack) pending.shift()
     this.settle(ack)
     const { noise } = p
     const { fallDistance } = this.shell
     p.noise = null
+    const { rotation } = me.head
+    const now = rotation.clone()
+    const { turning } = me.vehicles
     for (const s of pending) {
       this.at = s.n
+      rotation.set(s.look[0], s.look[1], 0)
       for (const f of s.deeds) f()
       if (this.free) this.walk(s)
       for (const f of s.after) f()
     }
     this.at = Infinity
+    // 船带着头转多少，走的时候已经转过了
+    rotation.copy(now)
+    me.vehicles.turning = turning
     for (const f of this.deeds) f()
     p.noise = noise
     this.shell.fallDistance = fallDistance
     if (!this.seen || !this.free) return void this.now.forEach((v) => Object.assign(v, zero()))
-    const off = { x: this.seen.x - p.pos.x, y: this.seen.y - p.pos.y, z: this.seen.z - p.pos.z }
+    const { pos } = this.seen
+    const off = { x: pos.x - p.pos.x, y: pos.y - p.pos.y, z: pos.z - p.pos.z }
     const far = Math.hypot(off.x, off.y, off.z)
     if (far === 0) return
     this.corrected++
     for (const v of this.now)
-      for (const k of ['x', 'y', 'z'] as const) v[k] = far > JUMP ? 0 : v[k] + off[k]
+      for (const k of ['x', 'y', 'z'] as const) v[k] = far > JUMP || this.seen.on !== me.vehicles.riding ? 0 : v[k] + off[k] // 上去、下来是一下子的事
   }
 
   /** 画面上还差多少没挪过去：t 是两刻之间走到哪了 */
@@ -338,6 +378,8 @@ interface Guess {
 interface Step {
   n: number
   input: MoveInput
+  /** 头朝哪：抬头低头、左右 */
+  look: [number, number]
   /** 这一步里对背包做的事：走之前、走完以后 */
   deeds: (() => void)[]
   after: (() => void)[]
@@ -345,20 +387,6 @@ interface Step {
 type Pair = [Vec3, Vec3]
 const zero = (): Vec3 => ({ x: 0, y: 0, z: 0 })
 const blank = (): Shown => ({ page: null, cells: [], dials: [] })
-
-class Shell extends Vitals {
-  override food = Object.assign(new FoodData(), { tick: () => {} })
-  override hurt(): boolean {
-    return false
-  }
-  override heal(): void {}
-  override ignite(): void {}
-  override tickEffects(): void {}
-  override causeExhaustion(): void {}
-  override addEffect(): boolean {
-    return false
-  }
-}
 
 /** 会被自己先改掉的：身子、眼高、背包、面前的界面、饿不饿 */
 interface Truth {
@@ -369,7 +397,10 @@ interface Truth {
   cursor: ItemStack | null
   shown: Shown
   food: [level: number, saturation: number]
+  /** 坐着什么；马的跳跃条（v48） */
+  ride: Ride
 }
+type Ride = Pick<Person['vehicles'], 'riding' | 'charge' | 'pressed' | 'held'>
 const twin = <V>(v: V): V => (Array.isArray(v) ? ([...v] as V) : v && typeof v === 'object' ? { ...v } : v)
 const stacks = (l: readonly (ItemStack | null)[]) => l.map(twin)
 /** 声音不是身子的一部分；stride 只在一步里用 */
@@ -385,9 +416,11 @@ function remember(me: Person): Truth {
     armor: stacks(me.inventory.armor),
     cursor: twin(me.cursor),
     shown: { page, cells: stacks(cells), dials },
-    food: [me.vitals.food.foodLevel, me.vitals.food.saturation]
+    food: [me.vitals.food.foodLevel, me.vitals.food.saturation],
+    ride: rideOf(me)
   }
 }
+const rideOf = ({ vehicles: { riding, charge, pressed, held } }: Person): Ride => ({ riding, charge, pressed, held })
 function recall(me: Person, t: Truth): void {
   const p = me.player as unknown as Record<string, unknown>
   for (const k in t.body) p[k] = twin(t.body[k])
@@ -396,5 +429,6 @@ function recall(me: Person, t: Truth): void {
   Object.assign(me.inventory.armor, stacks(t.armor))
   me.cursor = twin(t.cursor)
   ;[me.vitals.food.foodLevel, me.vitals.food.saturation] = t.food
+  Object.assign(me.vehicles, t.ride)
   me.desk.shown = { page: t.shown.page, cells: stacks(t.shown.cells), dials: t.shown.dials }
 }

@@ -24,6 +24,8 @@ export interface VehiclesHost {
   world: LivingWorld
   readonly sneaking: boolean
   readonly sleeping: boolean
+  /** v48：线那头的人：头朝哪边由他自己转 */
+  readonly remote?: boolean
   input(): MoveInput
   reach(): number
   outline(s: number): boolean | number
@@ -61,6 +63,17 @@ export class Vehicles {
     const b = this.riding
     const o = b instanceof Boat && b.riders[0] === this.me.player ? b.oars : null
     return !!o && (o.left || o.right || o.forward || o.back)
+  }
+
+  /** 听我的那一样（v48）：第一个上船的划船；装了鞍的马听骑它的。坐在后面、骑着没驯服的马、坐矿车是 null */
+  get driving(): Boat | Horse | null {
+    const v = this.riding
+    if (v?.riders[0] !== this.me.player) return null
+    return v instanceof Boat || (v instanceof Horse && v.saddle && !v.dead) ? v : null
+  }
+  /** 坐在第几个位子上；没坐着是 -1（v48） */
+  get place(): number {
+    return this.riding?.riders.indexOf(this.me.player) ?? -1
   }
 
   // ---------------------------------------------------------------- 给 fleet.ts 的世界
@@ -204,7 +217,8 @@ export class Vehicles {
 
   // ---------------------------------------------------------------- 坐着
 
-  ride(v: Minecart | Boat | Horse): void {
+  /** quiet：客人那边自己先坐上去的（v48），说话、摔疼是主人的事 */
+  ride(v: Minecart | Boat | Horse, quiet = false): void {
     this.leave()
     const p = this.me.player
     // 玩家坐在动物前面，由他来划；v42：两个人坐一条船，先上来的划
@@ -212,7 +226,7 @@ export class Vehicles {
     else if (v instanceof Horse) {
       v.riders.push(p)
       // 摔疼了马，人也疼
-      v.onThud = (n) => void (this.me.mode === 'survival' && this.me.vitals.hurt('fall', n))
+      if (!quiet) v.onThud = (n) => void (this.me.mode === 'survival' && this.me.vitals.hurt('fall', n))
     } else v.rider = p
     this.riding = v
     p.riding = true
@@ -223,7 +237,15 @@ export class Vehicles {
     this.sit()
     this.charge = this.pressed = 0
     this.held = false
-    this.h.say(`按左 Shift 键下${v instanceof Boat ? '船' : v instanceof Horse ? '马' : '车'}`)
+    if (!quiet) this.h.say(`按左 Shift 键下${v instanceof Boat ? '船' : v instanceof Horse ? '马' : '车'}`)
+  }
+
+  /** 按了 Shift：下来；mod 能拦（v48） */
+  getOff(): void {
+    const v = this.riding
+    const s = this.me.scripts
+    if (v && s?.listens('dismount') && s.emit('dismount', { vehicle: { type: `minecraft:${v.kind}`, ...v.pos } }).cancelled) return
+    this.leave()
   }
 
   /** 下来；place 是 false 就留在原地（传送走的） */
@@ -264,13 +286,16 @@ export class Vehicles {
     p.pos = v.seat(sitting('player'), p)
     p.velocity = { x: 0, y: 0, z: 0 }
     p.afloat = v instanceof Boat && !v.under
-    if (!(v instanceof Boat)) return
+    if (v instanceof Boat && !this.h.remote) this.swing(v.spin)
+  }
+  /** 船转了这么多：下一刻里慢慢把头也转过去；上一刻没转完的这就转完 */
+  swing(deg: number): void {
     this.look(this.turning)
-    this.turning = v.spin
+    this.turning = deg
   }
 
   /** 船转了多少还没转给头：两个 tick 之间一点一点转，画面不会一顿一顿 */
-  private turning = 0
+  turning = 0
   frame(dt: number): void {
     const v = this.riding
     if (!(v instanceof Boat)) return
@@ -284,11 +309,11 @@ export class Vehicles {
   }
 
   /** 方向键：停着的矿车慢慢推起来；船按左右转、按前后划 */
-  steer(): void {
+  steer(keys: MoveInput = this.h.input()): void {
     const v = this.riding
     if (!v) return
-    if (v instanceof Horse) return this.rein(v)
-    const { forward: f, left: l, yaw } = this.h.input()
+    if (v instanceof Horse) return this.rein(v, keys)
+    const { forward: f, left: l, yaw } = keys
     if (v instanceof Boat) {
       if (v.riders[0] === this.me.player) v.oars = { left: l > 0, right: l < 0, forward: f > 0, back: f < 0 }
     } else if (v instanceof Minecart) {
@@ -298,8 +323,8 @@ export class Vehicles {
   }
 
   /** 马的跳跃条：按了多少 tick（松开以后歇 10 tick）、攒了多少（0..1） */
-  private pressed = 0
-  private held = false
+  pressed = 0
+  held = false
   charge = 0
   /** 骑着马、装了鞍：能跳 */
   get jumper(): Horse | null {
@@ -307,8 +332,7 @@ export class Vehicles {
     return h instanceof Horse && h.saddle && h.driven ? h : null
   }
   /** 按住空格攒力气，松开才跳（原版 LocalPlayer.aiStep）：攒到 10 tick 最满，再按下去反而少 */
-  private rein(h: Horse): void {
-    const { forward, left, jump } = this.h.input()
+  private rein(h: Horse, { forward, left, jump }: MoveInput): void {
     h.reins = { left: Math.fround(left * Math.fround(0.98)), forward: Math.fround(forward * Math.fround(0.98)), yaw: this.facing, pitch: (-this.me.head.rotation.x * 180) / Math.PI }
     if (!h.saddle) return void (this.charge = 0)
     if (this.pressed < 0 && ++this.pressed === 0) this.charge = 0
@@ -387,7 +411,7 @@ export class Vehicles {
 
   // ---------------------------------------------------------------- 给 mod 脚本的
 
-  handle(v: Minecart | Boat): CartHandle {
+  handle(v: Vehicle): CartHandle {
     const riders = () => v.riders.map((r) => (r instanceof Mob ? `minecraft:${r.kind}` : 'minecraft:player'))
     return Object.freeze({
       type: `minecraft:${v.kind}`,
@@ -419,7 +443,7 @@ export class Vehicles {
         return v.removed
       },
       setVelocity: (x: number, y: number, z: number) => {
-        if ([x, y, z].every(Number.isFinite)) v.velocity = { x, y, z }
+        if ([x, y, z].every(Number.isFinite)) Object.assign(v.velocity, { x, y, z }) // v48：马的速度在身子上，不能整个换掉
       },
       eject: () => {
         for (const who of [...v.riders]) if (who === this.me.player) this.leave()

@@ -147,6 +147,7 @@ export class Spawning {
       players: this.realm.living.map((p) => ({ ...p.player.pos })),
       spawn: this.realm.spawnCenter,
       seaLevel: terrain.info?.seaLevel,
+      lavaSea: terrain.dimension === 'nether',
       mobs: this.realm.entities.mobs,
       random: Math.random
     }

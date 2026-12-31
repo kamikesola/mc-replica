@@ -42,7 +42,8 @@ const KNOWN: Record<string, string> = {
   'inventory.slots': '别的人只发手里拿的（held、inventory.offhand）',
   'brain.mem': '发的是 brain.dancing、brain.admiring_item',
   'input.sneak': '发的是 sneaking',
-  'vitals.fireImmune': '按种类定的'
+  'vitals.fireImmune': '按种类定的',
+  riders: '谁坐在上面：照坐着的人和生物自己说的“坐在哪”排（Drive.seats）'
 }
 
 const w = open()

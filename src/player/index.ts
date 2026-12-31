@@ -72,6 +72,10 @@ export default class Player {
   /** v30：岩浆怪：跳得比别人高多少；在岩浆里一蹦有多快（null：和大家一样慢慢往上游） */
   jumpExtra = 0
   lavaJump: number | null = null
+  /** v49：炽足兽：脚踩着的那一格是岩浆，也当成在地上走 */
+  lavaWalker = false
+  /** v49：不是人：水流、岩浆流推它的力气是固定的，不管流得斜不斜、浅不浅 */
+  beast = false
 
   /** 脚底中心的位置（tick 结束时的值） */
   pos: Vec3 = { x: 0.5, y: 120, z: 0.5 }

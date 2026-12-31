@@ -286,7 +286,7 @@ export class Crossing {
     if (!this.realm.terrain.world) return
     const entry = (p: Vec3): Entry & { by: 'end' } => ({ x: p.x, y: p.y, z: p.z, axis: 'x', rel: { x: 0, y: 0, z: 0 }, by: 'end' })
     for (const m of this.realm.entities.mobs) {
-      if (!gone.has(m) || m.riding || m.aloof || m.dead || this.travelers.length >= 256 || !this.mayCross(`minecraft:${m.kind}`, to)) continue
+      if (!gone.has(m) || !m.alone || m.dead || this.travelers.length >= 256 || !this.mayCross(`minecraft:${m.kind}`, to)) continue
       this.travelers.push({ ...entry(m.pos), to, mob: m.toJSON() })
       this.realm.entities.take(m)
     }
@@ -340,7 +340,7 @@ export class Crossing {
         this.realm.drops = this.realm.drops.filter((d) => d !== walker)
       } else {
         const m = walker as Mob
-        if (m.dead || m.riding || m.aloof || this.travelers.length >= 256 || !this.realm.entities.mobs.includes(m)) return
+        if (m.dead || !m.alone || this.travelers.length >= 256 || !this.realm.entities.mobs.includes(m)) return
         this.travelers.push({ ...at(m.pos), mob: m.toJSON() })
         this.realm.entities.take(m)
       }
@@ -372,7 +372,7 @@ export class Crossing {
     }
     for (const m of this.realm.entities.mobs) {
       const t = this.timers.get(m)
-      if (!t?.tick(0, !m.riding && !m.dead && !m.aloof) || !to || !this.realm.terrain.world || this.travelers.length >= 256) continue
+      if (!t?.tick(0, m.alone && !m.dead) || !to || !this.realm.terrain.world || this.travelers.length >= 256) continue
       const entry = entryOf(this.realm.terrain.portalWorld, t.entry!, m.pos, m.body.body)
       if (!entry || !this.mayCross(`minecraft:${m.kind}`, to)) continue
       this.travelers.push({ ...entry, to, mob: m.toJSON() })

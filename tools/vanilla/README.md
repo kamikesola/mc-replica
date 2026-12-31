@@ -309,6 +309,19 @@ python3 tools/vanilla/gen-trades.py tests/fixtures/village40.json src/village/tr
 - 盖好的区块要自己指定看哪几个：`REAL='[[区块x, 区块z, 最低y, 最高y], …]'`。不写就没有这一项，仓库里那份看了 30 个
 - 原版相邻的区块谁先长树不固定，所以比的时候树和花草只看“是不是植物”
 
+## 骑猪、骑炽足兽（v49）
+
+```bash
+javac -proc:none -cp "<server-1.21.4.jar>:<libs 下所有 jar>" -d <类目录> tools/vanilla/{WeatherDump,FishDump,MachineDump,CircuitDump,BrewDump,MonsterDump,PortalDump,FortressDump,NetherDump,PiglinDump,BastionDump,SmithDump,EndDump,DragonDump,CityDump,SoundDump,BoatDump,PetDump,MountDump}.java
+python3 tools/vanilla/make-mount-fixture.py <服务端本体 jar> <库目录> <类目录>
+python3 tools/vanilla/make-entity-fixture.py <服务端本体 jar> <库目录> datapacks/vanilla/worldgen nether
+```
+
+第一个半分钟，写出 `tests/fixtures/mounts49.json`：骑着走、下来站哪、右键、甩杆子、多大、坐多高、掉下来疼多少。环境变量 `SEED` 换一批，`OUT` 写到别的文件，测试用 `F49=<文件>` 读它。
+第二个三分钟左右，写出 `tests/fixtures/spawn49.json`：种子 42、关掉结构，下界三片 16×16 个区块里生成时放的炽足兽。
+
+- 每 tick 之前要替世界先记一次“上一刻在哪”，不然走路的动画是错的，炽足兽背上的人坐多高也跟着错
+
 ## 马、狼、猫（v39）
 
 ```bash

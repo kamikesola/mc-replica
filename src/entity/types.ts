@@ -16,6 +16,7 @@ import DATA from './entities.json'
  * v39：马、驴、骡、狼、猫、豹猫的血量、速度、爱吃什么。
  * v40：村民、铁傀儡、僵尸村民。
  * v41：凋灵（自己不会刷，要人叫出来）。
+ * v49：炽足兽（刷在岩浆面上）。
  */
 export interface EntityTypeInfo {
   width: number
@@ -23,7 +24,7 @@ export interface EntityTypeInfo {
   eyeHeight: number
   placement: string
   heightmap: string
-  rule: { kind: 'tag'; tag: string } | { kind: 'turtle' } | { kind: 'polar_bear'; biomeTag: string; tag: string } | { kind: 'monster' } | { kind: 'slime' } | { kind: 'any_light' } | { kind: 'ocelot' } | { kind: 'any' } | { kind: 'ghast' } | { kind: 'zombified_piglin' } | { kind: 'piglin' } | { kind: 'unknown' }
+  rule: { kind: 'tag'; tag: string } | { kind: 'turtle' } | { kind: 'polar_bear'; biomeTag: string; tag: string } | { kind: 'monster' } | { kind: 'slime' } | { kind: 'any_light' } | { kind: 'ocelot' } | { kind: 'strider' } | { kind: 'any' } | { kind: 'ghast' } | { kind: 'zombified_piglin' } | { kind: 'piglin' } | { kind: 'unknown' }
   immune?: string[]
   /** v29：不怕火和岩浆（烈焰人） */
   fireImmune?: boolean
@@ -55,7 +56,7 @@ export const WEAPONS = DATA.weapons as unknown as Record<string, [number, number
 export const ARROW_SIZE = (DATA as unknown as { arrow: { width: number; height: number } }).arrow
 
 /** 我们做了的动物（v11）：能看见、能打、会走 */
-export const ANIMAL_KINDS = ['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'wolf', 'cat', 'ocelot'] as const
+export const ANIMAL_KINDS = ['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'wolf', 'cat', 'ocelot', 'strider'] as const
 /** 我们做了的怪物（v11.1；v27 加了史莱姆、女巫、末影人，v29 加了烈焰人；v30 加了下界的四种，v31 加了猪灵和疣猪兽）：晚上、暗处自己生成，会打玩家 */
 export const MONSTER_KINDS = ['zombie', 'skeleton', 'creeper', 'spider', 'slime', 'witch', 'enderman', 'blaze', 'zombified_piglin', 'wither_skeleton', 'magma_cube', 'ghast', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'silverfish', 'shulker', 'zombie_villager', 'wither'] as const
 /** v40：村里的，不是动物也不是怪物 */
@@ -81,6 +82,7 @@ export const MOB_NAMES: Record<MobKind, string> = {
   wolf: '狼',
   cat: '猫',
   ocelot: '豹猫',
+  strider: '炽足兽',
   zombie: '僵尸',
   skeleton: '骷髅',
   creeper: '苦力怕',

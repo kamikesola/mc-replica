@@ -83,7 +83,8 @@ export abstract class Critter extends Mob {
     const f = this.foe && this.being(this.foe)
     if (this.foe && (!f || !f.alive)) this.foe = null
     // 坐在车船上走不了（原版坐船的时候关掉 MOVE、JUMP）
-    this.goals.blocked = this.riding ? MOVE | JUMP : 0
+    // v49：背上的生物带路的时候什么都听它的；自己在上面带路的照常想去哪
+    this.goals.blocked = this.led ? MOVE | LOOK | JUMP : this.riding && !this.steers ? MOVE | JUMP : 0
     this.hop = false
     if (this.idle) this.goals.clear()
     else if (this.ticks <= 1 || (this.ticks + this.id) % 2 === 0) {

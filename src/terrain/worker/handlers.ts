@@ -287,6 +287,7 @@ function chunkSpawns(wg: Worldgen, settingsId: string, s: NoiseSettingsInfo, cx:
     minY: s.minY,
     height: s.worldHeight,
     seaLevel: s.seaLevel,
+    ceiling: /nether/.test(settingsId),
     state: (x, y, z) => {
       if (y < s.minY || y >= s.minY + s.worldHeight) return BlockType.air
       const lx = x - cx * 16

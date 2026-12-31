@@ -1,6 +1,7 @@
 import { BrainMob } from '../entity/brainMob'
 import { Critter, type Hand } from '../entity/critter'
 import { Horse } from '../entity/horse'
+import { isMount, SADDLE, type Steed } from '../entity/mount'
 import type { Mob, MobWorld } from '../entity/mob'
 import { Monster } from '../entity/monster'
 import { ZombifiedPiglin } from '../entity/piglin'
@@ -29,7 +30,7 @@ export interface AnimalsHost {
   /** 手上的一个换成别的（桶 → 牛奶桶） */
   swap(to: string): void
   /** 坐上去、打开它背的东西 */
-  mount(h: Horse): void
+  mount(h: Steed): void
   open(h: Horse): void
   /** v40：村民、铁傀儡、僵尸村民（control/village.ts） */
   folk?(m: Mob): boolean
@@ -73,7 +74,7 @@ export class Animals {
   /** 用现在这只手右键它。做了什么返回 true */
   use(m: Mob): boolean {
     if (m.dead) return false
-    if (m instanceof Critter) return this.critter(m)
+    if (m instanceof Critter || isMount(m)) return this.critter(m)
     if (this.h.folk?.(m)) return true
     const { me } = this
     const held = me.held
@@ -103,7 +104,7 @@ export class Animals {
     return false
   }
 
-  private critter(m: Critter): boolean {
+  private critter(m: Critter | Steed): boolean {
     const { me } = this
     const hand: Hand = { item: me.held?.item ?? null, sneaking: this.h.sneaking(), by: this.id, last: me.mode === 'survival' && me.held?.count === 1 }
     const got = m.use(this.h.world(), hand)
@@ -113,10 +114,8 @@ export class Animals {
       if (got.left && me.mode === 'survival') this.h.swap(got.left)
       else this.spend(got.take)
     }
-    if (m instanceof Horse) {
-      if (got.open) this.h.open(m)
-      if (got.ride) this.h.mount(m)
-    }
+    if (m instanceof Horse && got.open) this.h.open(m)
+    if (isMount(m) && got.ride) this.h.mount(m)
     return true
   }
   private spend(n: number): void {
@@ -197,6 +196,15 @@ export class Animals {
       },
       get stats() {
         return m instanceof Horse ? { ...m.stats } : null
+      },
+      // v49
+      get saddled() {
+        return isMount(m) && !!m.saddle
+      },
+      setSaddled: (on = true) => {
+        if (!alive() || !isMount(m) || m.isBaby || (m instanceof Horse && !m.tamed)) return false
+        m.saddle = on ? (m.saddle ?? { item: SADDLE, count: 1 }) : null
+        return true
       },
       // v40
       get profession() {

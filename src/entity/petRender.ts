@@ -3,7 +3,10 @@ import { Cat, Ocelot } from './cat'
 import { Critter } from './critter'
 import { COATS, Horse, HORSE_ARMOR } from './horse'
 import type { Mob } from './mob'
-import { woolColor, type ModelDef } from './models'
+import { isLured } from './mount'
+import { pigSaddle, STRIDER, STRIDER_COLD, STRIDER_SADDLE } from './mountModels'
+import { MODELS, woolColor, type ModelDef } from './models'
+import { Strider } from './strider'
 import { CAT_COLLAR, catTexture, crackLayer, horseLayer, horseModel, WOLF_ARMOR_LAYER, WOLF_COLLAR, wolfTexture } from './petModels'
 import { Tamable } from './tamable'
 import { cracks, Wolf } from './wolf'
@@ -25,18 +28,23 @@ export const petKey = (m: Mob): string =>
       ? `${m.variant},${m.tame},${m.angry && !m.tame},${m.collar},${m.armor ? cracks(m.armor) : ''}`
       : m instanceof Cat
         ? `${m.variant},${m.tame},${m.collar}`
-        : folkKey(m)
+        : isLured(m)
+          ? `${!!m.saddle},${m instanceof Strider && m.cold}`
+          : folkKey(m)
 
 /** 身子用哪张贴图；null 是这种生物没有花色 */
 export function petSkin(m: Mob): ModelDef | null {
   if (m instanceof Horse) return m.kind === 'horse' ? horseModel(`entity/horse/horse_${COATS[m.coat]}`) : null
+  if (m instanceof Strider) return m.cold ? STRIDER_COLD : STRIDER
   if (m instanceof Wolf) return wolfTexture(m.variant, m.tame ? '_tame' : m.angry ? '_angry' : '')
   return m instanceof Cat ? catTexture(m.variant) : null
 }
 /** 套在外面的几层；color：乘上什么颜色（项圈） */
 export function petLayers(m: Mob): { def: ModelDef; color?: readonly number[] }[] {
   const out: { def: ModelDef; color?: readonly number[] }[] = folkLayers(m)
-  if (m instanceof Horse) {
+  if (isLured(m)) {
+    if (m.saddle) out.push({ def: m instanceof Strider ? STRIDER_SADDLE : pigSaddle(MODELS.pig) })
+  } else if (m instanceof Horse) {
     if (m.kind === 'horse' && m.marks) out.push({ def: horseLayer(`entity/horse/horse_markings_${MARK_FILES[m.marks]}`, 0.005) })
     const metal = m.armor && HORSE_ARMOR[m.armor.item] && METAL[m.armor.item.replace('minecraft:', '').replace('_horse_armor', '')]
     if (metal) out.push({ def: horseLayer(`entity/equipment/horse_body/${metal}`, 0.1) })
@@ -66,6 +74,7 @@ const rad = Math.PI / 180
 /** 摆姿势；root 是整只（猫趴下要侧过来） */
 export function posePet(m: Critter, parts: Parts, root: THREE.Object3D | null, s: Stride): void {
   if (m instanceof Horse) poseHorse(m, parts, s)
+  else if (m instanceof Strider) poseStrider(m, parts, s)
   else if (m instanceof Wolf) poseWolf(m, parts, s)
   else if (m instanceof Cat || m instanceof Ocelot) poseCat(m, parts, root, s)
 }
@@ -103,6 +112,25 @@ function poseHorse(m: Horse, parts: Parts, { pos, speed, headYaw, pitch, age, t 
   for (const n of ['saddle', 'bridle']) if (parts.has(n)) get(n).visible = !!m.saddle
   if (parts.has('reins')) get('reins').visible = !!m.saddle && m.riders.length > 0
   for (const n of ['left_chest', 'right_chest']) if (parts.has(n)) get(n).visible = m.chested
+}
+
+/** 炽足兽（v49，原版 StriderModel.setupAnim）：一步一晃，毛跟着飘；有人骑着的时候身子不跟着头转 */
+function poseStrider(m: Strider, parts: Parts, { pos, speed, headYaw, pitch, age }: Stride): void {
+  const get = (n: string) => parts.get(n)!
+  const k = Math.min(speed, 0.25)
+  const [body, left, right] = [get('body'), get('left_leg'), get('right_leg')]
+  body.rotation.set(m.riders.length ? 0 : pitch, m.riders.length ? 0 : headYaw, 0.1 * Math.sin(pos * 1.5) * 4 * k)
+  body.position.y = (2 - 2 * Math.cos(pos * 1.5) * 2 * k) / 16
+  left.rotation.x = Math.sin(pos * 0.75) * 2 * k
+  right.rotation.x = Math.sin(pos * 0.75 + Math.PI) * 2 * k
+  left.rotation.z = 0.17453292 * Math.cos(pos * 0.75) * k
+  right.rotation.z = 0.17453292 * Math.cos(pos * 0.75 + Math.PI) * k
+  left.position.y = (8 + 4 * Math.sin(pos * 0.75 + Math.PI) * k) / 16
+  right.position.y = (8 + 4 * Math.sin(pos * 0.75) * k) / 16
+  if (!parts.has('left_top_bristle')) return
+  const flow = Math.cos(pos * 1.5 + Math.PI) * k
+  for (const side of ['left', 'right'])
+    for (const [n, sway, amp, w] of [['top', 0.6, 0.1, 0.4], ['middle', 1.2, 0.1, 0.2], ['bottom', 1.3, 0.05, -0.4]] as const) get(`${side}_${n}_bristle`).rotation.z += flow * sway + amp * Math.sin(age * w)
 }
 
 /** 抖水的时候身子每一段拧多少（原版 getBodyRollAngle） */

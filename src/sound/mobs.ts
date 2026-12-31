@@ -60,6 +60,10 @@ export class MobNoise extends BodyNoise {
     return (this.m as { hoofs?(t: BlockSound): [string, number][] }).hoofs?.(t)
   }
 
+  protected override tread(): [string, number] | null {
+    return (this.m as { tread?(): [string, number] }).tread?.() ?? null
+  }
+
   cry(died: boolean): void {
     if (!died) this.quiet = -this.s.every
     const { kind } = this.m

@@ -9,7 +9,7 @@ import { Breed, Critter, CritterGoal, dist2, Float, FollowParent, LookAround, Pa
 import { MOVE, type Dice } from './goals'
 import { type HurtBy, Mob, type MobSave, type MobWorld } from './mob'
 import type { MobKind } from './types'
-import type { Vehicle } from './vehicle'
+import { type Mount, type Reins, SADDLE, thud } from './mount'
 
 /**
  * 马、驴、骡（v39，原版 AbstractHorse、Horse、AbstractChestedHorse）。
@@ -25,7 +25,6 @@ export type HorseKind = 'horse' | 'donkey' | 'mule'
 export const COATS = ['white', 'creamy', 'chestnut', 'brown', 'black', 'gray', 'darkbrown'] as const
 export const MARKS = ['none', 'white', 'white_field', 'white_dots', 'black_dots'] as const
 
-export const SADDLE = 'minecraft:saddle'
 /** 马铠：护甲、韧性 */
 export const HORSE_ARMOR: Record<string, [number, number]> = {
   'minecraft:leather_horse_armor': [3, 0],
@@ -80,16 +79,7 @@ export interface HorseSave extends Stats {
   eating?: boolean
 }
 
-/** 人在马上按着什么 */
-export interface Reins {
-  left: number
-  forward: number
-  /** 原版的 yRot、xRot */
-  yaw: number
-  pitch: number
-}
-
-export class Horse extends Critter implements Vehicle {
+export class Horse extends Critter implements Mount {
   tamed = false
   owner: string | null = null
   temper = 0
@@ -127,7 +117,7 @@ export class Horse extends Critter implements Vehicle {
     const t = this.type.attributes!
     this.stats = { health: t.max_health, speed: t.movement_speed, jump: t.jump_strength }
     this.vitals.fallScale = 0.5
-    this.vitals.fell = (far, n) => this.landed(far, n)
+    this.vitals.fell = (far, n, soft) => this.landed(far, n, soft)
     this.goals
       .add(0, new Float(this))
       .add(1, new Panic(this, 1.2))
@@ -327,14 +317,18 @@ export class Horse extends Critter implements Vehicle {
     return true
   }
   /** 摔疼了：背上的人也疼 */
-  onThud: ((damage: number) => void) | null = null
-  private landed(far: number, n: number): void {
+  onThud: Mount['onThud'] = null
+  private landed(far: number, n: number, soft: number): void {
     if (far > 1) this.noise.at('horse.land', 0.4)
-    if (n > 0 && this.riders.length) this.onThud?.(n)
+    thud(this, n, far, soft, true)
   }
 
   // ---------------------------------------------------------------- 每 tick
 
+  /** 装了鞍就听，不管手上拿着什么 */
+  heeds(): boolean {
+    return !!this.saddle && !this.dead
+  }
   /** 有人骑着、装了鞍：听他的 */
   get driven(): boolean {
     return !!this.riders.length && !!this.saddle && !!this.reins && !this.dead

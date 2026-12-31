@@ -77,3 +77,47 @@ test('和原版对照：区块生成时放的动物（种类、位置、朝向�
   assert.ok(mobs > 50, `原版存档里只有 ${mobs} 只动物`)
   assert.deepEqual(wrong, [], `${wrong.length} / ${fixture.length} 个区块不一致`)
 })
+
+test('v49 和原版对照：下界生成区块时放的炽足兽', { skip: vanilla ? false : '没有 datapacks/vanilla，跳过' }, () => {
+  const fixture = JSON.parse(readFileSync(repoPath('tests/fixtures/spawn49.json'), 'utf8')) as Chunk[]
+  const wg = new Worldgen([vanilla!])
+  wg.setSeed(42n)
+  const s = wg.getSettings('minecraft:nether')
+  const src = chunkSource(wg, 'minecraft:nether', s)
+  ;(src.structures as unknown as { sets: unknown[] }).sets.length = 0 // 对照的存档关掉了结构
+  const biomes = wg.biomes('minecraft:nether')
+  const seen = new Set<string>()
+  const wrong: string[] = []
+  let mobs = 0
+  for (const f of fixture) {
+    const [cx, cz] = f.chunk
+    const near = new Map<string, Uint16Array>()
+    const at = (x: number, z: number) => {
+      const k = `${x},${z}`
+      if (!near.has(k)) near.set(k, src.withDecorations(x, z))
+      return near.get(k)!
+    }
+    const level: SpawnLevel = {
+      minY: s.minY,
+      height: s.height,
+      seaLevel: s.seaLevel,
+      ceiling: true,
+      state: (x, y, z) => (y < s.minY || y >= s.minY + s.height ? 0 : at(Math.floor(x / 16), Math.floor(z / 16))[((y - s.minY) * 16 + (z & 15)) * 16 + (x & 15)]),
+      brightness: () => 0,
+      biome: (x, y, z) => biomes.getBiome(x, y, z),
+      creatures: (b) => {
+        const d = wg.biome(b)
+        return { spawners: d.creatures, probability: d.creatureProbability }
+      },
+      biomeInTag: () => false
+    }
+    const fmt = (l: Chunk['mobs']) => l.map((m) => `${m[0].replace('minecraft:', '')}@${m[1]},${m[2]},${m[3]}/${m[4].toFixed(3)}`).sort().join(' ')
+    const ours = fmt(spawnForChunk(level, wg.seed, cx, cz).map((m) => [m.type, m.x, m.y, m.z, m.yaw]))
+    mobs += f.mobs.length
+    for (const m of f.mobs) seen.add(biomes.getBiome(Math.floor(m[1]), m[2], Math.floor(m[3])))
+    if (ours !== fmt(f.mobs)) wrong.push(`${cx},${cz}\n  原版 ${fmt(f.mobs)}\n  我们 ${ours}`)
+  }
+  assert.ok(mobs > 25, `原版存档里只有 ${mobs} 只`)
+  assert.deepEqual(wrong, [], `${wrong.length} / ${fixture.length} 个区块不一致`)
+  assert.ok(seen.size > 1, [...seen].join())
+})

@@ -330,7 +330,7 @@ mc.command('hello', (args) => `你好，${args[0] ?? '玩家'}`, { usage: '[名�
 | `board` | 一只生物碰到船，要坐上来了（v38） | `vehicle`（`type` `x` `y` `z`） `entity`（`'minecraft:cow'`……） | 能：不让上 |
 | `shield` | 举着的盾牌要挡住一下（v38） | `damage` `type`（哪种伤害，`'mob_attack'`……） `attacker`（谁打的，没有是 `null`） | 能：没挡住，照样掉血 |
 | `tame` | 马、狼、猫要认主了（喂了骨头和鱼，或者骑到它服）（v39） | `entity`（`'minecraft:wolf'`……） `x` `y` `z` | 能：不认，喂的东西照样没了 |
-| `mount` | 要骑上马、驴、骡了（v39） | `entity` `x` `y` `z` `tame`（驯服了没有） | 能：不上去 |
+| `mount` | 要骑上马、驴、骡了（v39）；猪、炽足兽也算（v49） | `entity` `x` `y` `z` `tame`（驯服了没有；猪、炽足兽总是 `true`） | 能：不上去 |
 | `dismount` | 按了 Shift，要从船、车、马上下来了（v48） | `vehicle`（`type` `x` `y` `z`） | 能：下不来 |
 | `tradeOpen` | 右键村民，要做买卖了（v40） | `entity` `profession`（`'minecraft:farmer'`……） `level` `x` `y` `z` | 能：不开张 |
 | `trade` | 做成了一笔（v40） | 同上，还有 `paid`（付了什么，一个或两个物品） `got`（得了什么） | 不能 |
@@ -499,6 +499,7 @@ const menu = mc.openMenu(e.player, {
 | `setStats({ speed, jump, health })` | 改马的本事，写哪个改哪个。原版的马速度 0.11 到 0.34，跳 0.4 到 1，血 15 到 30（v39） |
 | `setProfession(id)` | 给村民换个职业，原来挂着的都没了。不是村民、没有这种职业返回 `false`（v40） |
 | `reputation()` | 玩家在这个村民心里的名声，越高越便宜；不是村民是 `null`（v40） |
+| `saddled`、`setSaddled(on?)` | 装着鞍没有（马驴骡、猪、炽足兽，别的是 `false`）；给它装上，`setSaddled(false)` 卸下来。小的、没驯服的马装不上，返回 `false`（v49） |
 | `hurt(n)` | 掉 n 点血；刚挨过打的那半秒伤不到，返回 `false` |
 | `setVelocity(x, y, z)` | 推一把（格 / tick） |
 | `remove()` | 拿走，不掉东西 |

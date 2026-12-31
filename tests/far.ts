@@ -17,7 +17,7 @@ export const under = (x: Person): unknown => {
   const pick = (o: object, keys: string) => keys.split(' ').map((k) => (o as Record<string, unknown>)[k])
   if (v instanceof Boat) return pick(v, 'pos velocity onGround yaw spin status sunk lastYd level friction rowing paddles')
   const b = v.body
-  return [charge, pressed, held, pick(v as Horse, 'yaw headYaw pitch stats standing standFor spring springing leaping eating eat rear walkPos walkSpeed'), pick(b, 'pos velocity onGround waterHeight lavaHeight jumpHeld noJumpDelay stuck speedFactor jumpBoost levitation slowFalling airSpeed mobSpeed pose')]
+  return [charge, pressed, held, pick(v as Horse, 'yaw headYaw pitch stats standing standFor spring springing leaping eating eat rear walkPos walkSpeed boosting boostTime boostTotal cold'), pick(b, 'pos velocity onGround waterHeight lavaHeight jumpHeld noJumpDelay stuck speedFactor jumpBoost levitation slowFalling airSpeed mobSpeed pose')]
 }
 
 /** 会耽搁的线：每句话过 there / back 刻才到；jitter：再随便晚几刻（先说的还是先到） */

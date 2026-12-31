@@ -211,14 +211,15 @@ export function livingTick(p: Player, v: Vitals, input: MoveInput, world: Living
 function afterMove(p: Player, v: Vitals, sneaking: boolean, world: LivingWorld): void {
   // 摔落（原版 LivingEntity.checkFallDamage：先补一次水的检查，落进水里就不摔）
   if (!p.inWater) {
-    updateFluids(p, world)
+    updateFluids(p, world, true, true) // v49：原版只补水的，岩浆等下一 tick 开头再看
     if (p.stride && !v.isPlayer) p.noise?.water(p, p.stride.before)
     if (p.inWater) {
       v.fallDistance = 0
       v.clearFire()
     }
   }
-  if (p.flying) v.fallDistance = 0
+  // v49：炽足兽开头那一刻就在岩浆里的，不摔（原版 Strider.checkFallDamage）；从高处一下掉到岩浆面上还是疼
+  if (p.flying || (p.lavaWalker && p.inLava)) v.fallDistance = 0
   else if (p.onGround) {
     if (v.fallDistance > 0) {
       const at = onPosLegacy(p, world)

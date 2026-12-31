@@ -43,6 +43,8 @@ export interface SpawnLevel {
   minY: number
   height: number
   seaLevel: number
+  /** v49：有顶（下界）：从顶往下，穿过顶上那层石头，再穿过空的，找到第一个不空的 */
+  ceiling?: boolean
   /** 状态（世界坐标；只会问当前区块和它旁边一格） */
   state(x: number, y: number, z: number): number
   /** 原版 getRawBrightness(pos, 0)：天空光和方块光里大的那个 */
@@ -100,7 +102,13 @@ function pathfindableLand(s: number): boolean {
 
 /** 原版 getTopNonCollidingPos */
 function topPos(level: SpawnLevel, t: EntityTypeInfo, x: number, z: number): number {
-  const y = heightmap(level, t.heightmap, x, z)
+  let y = heightmap(level, t.heightmap, x, z)
+  if (level.ceiling) {
+    do y--
+    while (level.state(x, y, z) !== 0 && y > level.minY)
+    do y--
+    while (level.state(x, y, z) === 0 && y > level.minY)
+  }
   if (t.placement === 'on_ground' && pathfindableLand(level.state(x, y - 1, z))) return y - 1
   return y
 }
@@ -130,6 +138,7 @@ export function validEmpty(s: number, t: EntityTypeInfo): boolean {
 
 /** 原版 SpawnPlacementType.isSpawnPositionOk */
 export function positionOk(level: Pick<SpawnLevel, 'state'>, t: EntityTypeInfo, type: string, x: number, y: number, z: number): boolean {
+  if (t.placement === 'in_lava') return FLUID_KIND[level.state(x, y, z)] === FluidKind.lava
   if (t.placement !== 'on_ground') return true
   return validSpawnOn(level.state(x, y - 1, z), type) && validEmpty(level.state(x, y, z), t) && validEmpty(level.state(x, y + 1, z), t)
 }
@@ -151,14 +160,22 @@ export function anyLiquid(level: Pick<SpawnLevel, 'state'>, box: AABB): boolean 
   return false
 }
 
+/** 炽足兽（v49，原版 Strider.checkStriderSpawnRules）：往上穿过岩浆，上面是空的 */
+export function striderRule(level: Pick<SpawnLevel, 'state'>, x: number, y: number, z: number): boolean {
+  do y++
+  while (FLUID_KIND[level.state(x, y, z)] === FluidKind.lava)
+  return level.state(x, y, z) === 0
+}
+
 /** 这种动物在这里能不能生成（原版各动物的 checkXxxSpawnRules；区块生成不免亮度检查） */
 function rulesOk(level: SpawnLevel, t: EntityTypeInfo, x: number, y: number, z: number): boolean {
   const below = name(level.state(x, y - 1, z))
   const bright = level.brightness(x, y, z) > 8
   const r = t.rule
+  if (r.kind === 'strider') return striderRule(level, x, y, z)
   if (r.kind === 'tag') return inTag(below, `minecraft:${r.tag}`) && bright
   if (r.kind === 'turtle') return y < level.seaLevel + 4 && inTag(below, 'minecraft:sand') && bright
-  if (r.kind !== 'polar_bear') return false // 炽足兽：下界的，我们只在主世界放；怪物不在区块生成时放
+  if (r.kind !== 'polar_bear') return false // 怪物不在区块生成时放
   // 北极熊：冻洋里站在冰上，别的地方按普通动物（草方块）
   if (level.biomeInTag(level.biome(x, y, z), `minecraft:${r.biomeTag}`)) return bright && inTag(below, `minecraft:${r.tag}`)
   return inTag(below, 'minecraft:animals_spawnable_on') && bright
@@ -172,6 +189,7 @@ const f32 = Math.fround
  * 所以狐狸、狼站在灰化土、雪上时，要比“亮度 > 8”更亮才行。哞菇看菌丝（不看草方块），海龟看水和沙子
  */
 function walkTargetOk(level: SpawnLevel, type: string, x: number, y: number, z: number): boolean {
+  if (type === 'strider') return true // 岩浆里 10
   const below = name(level.state(x, y - 1, z))
   if (type === 'mooshroom') {
     if (below === 'minecraft:mycelium') return true
@@ -229,7 +247,7 @@ export function spawnForChunk(level: SpawnLevel, seed: bigint, cx: number, cz: n
             if (!noCollision(level, box) || !rulesOk(level, t, Math.floor(d), y, Math.floor(e))) continue
             const yaw = f32(r.nextFloat() * 360)
             // 原版 Mob.checkSpawnRules（走路的价值 ≥ 0）和 checkSpawnObstruction（碰撞箱里没有液体）
-            if (walkTargetOk(level, type, Math.floor(d), y, Math.floor(e)) && !anyLiquid(level, box)) {
+            if (walkTargetOk(level, type, Math.floor(d), y, Math.floor(e)) && (type === 'strider' || !anyLiquid(level, box))) {
               out.push({ type, x: d, y, z: e, yaw, ...(type === 'wolf' ? { biome: level.biome(Math.floor(d), y, Math.floor(e)) } : {}) })
               ok = true
             }

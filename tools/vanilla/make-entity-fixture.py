@@ -12,6 +12,9 @@
 `tick freeze` 冻住实体，不然 forceload 的区块里动物生成以后会走动。
 读存档：region/*.mca 里区块的 Status（只要 minecraft:full 的），entities/*.mca 里的实体（id、Pos、Rotation）。
 
+v49：最后多写一个 nether，就看下界的（炽足兽）：三片 16×16 个区块，写出 tests/fixtures/spawn49.json：
+有炽足兽的区块全留下，没有的每 64 个留一个。
+
 写出 tests/fixtures/spawn11.json：[{ "chunk": [cx, cz], "mobs": [[类型, x, y, z, 朝向], ...] }, ...]
 """
 import gzip, io, json, os, queue, re, shutil, struct, subprocess, sys, tempfile, threading, time, zlib
@@ -19,6 +22,7 @@ import gzip, io, json, os, queue, re, shutil, struct, subprocess, sys, tempfile,
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.dirname(os.path.dirname(here))
 jar, libs, worldgen = sys.argv[1], sys.argv[2], sys.argv[3]
+nether = sys.argv[4:] == ['nether']
 
 # ---------------------------------------------------------------- 最小的 NBT 读取
 def read_nbt(b):
@@ -116,15 +120,16 @@ def cmd(c, expect):
 wait_for(r'Done \(', 900)
 # forceload 的区块就算没人也会跑实体 tick：动物生成以后会走动。冻住，只让区块生成
 cmd('tick freeze', r'(frozen|freeze)')
-areas = [l.split() for l in open(os.path.join(here, 'areas.txt')) if l.strip()]
+areas = [('', 0, 0), ('', 40, 40), ('', -60, 30)] if nether else [l.split() for l in open(os.path.join(here, 'areas.txt')) if l.strip()]
 wanted = set()
 for name, cx, cz in areas:
     x, z = int(cx) * 16, int(cz) * 16
-    cmd(f'forceload add {x - 32} {z - 32} {x + 31} {z + 31}', r'(Marked|already)')
-    for dx in range(-2, 2):
-        for dz in range(-2, 2):
+    r = 8 if nether else 2
+    cmd(('execute in the_nether run ' if nether else '') + f'forceload add {x - r * 16} {z - r * 16} {x + r * 16 - 1} {z + r * 16 - 1}', r'(Marked|already)')
+    for dx in range(-r, r):
+        for dz in range(-r, r):
             wanted.add((int(cx) + dx, int(cz) + dz))
-world = os.path.join(tmp, 'full')
+world = os.path.join(tmp, 'full', *(['DIM-1'] if nether else []))
 
 
 def full_chunks():
@@ -159,6 +164,9 @@ for f in os.listdir(os.path.join(world, 'entities')):
             mobs.setdefault(pos, []).append([e['id'], *e['Pos'], e['Rotation'][0]])
 out = [{'chunk': list(k), 'mobs': sorted(mobs.get(k, []), key=lambda m: (m[1], m[3], m[2]))} for k in sorted(wanted) if k in full]
 shutil.rmtree(tmp, ignore_errors=True)
-with open(os.path.join(root, 'tests/fixtures/spawn11.json'), 'w') as f:
+if nether:
+    out = [c for i, c in enumerate(out) if c['mobs'] or i % 64 == 0]
+name = 'spawn49' if nether else 'spawn11'
+with open(os.path.join(root, f'tests/fixtures/{name}.json'), 'w') as f:
     f.write('[\n' + ',\n'.join(json.dumps(c, separators=(',', ':')) for c in out) + '\n]\n')
-print(f'写出 tests/fixtures/spawn11.json：{len(out)} 个区块，{sum(len(c["mobs"]) for c in out)} 只动物（想要 {len(wanted)} 个区块）')
+print(f'写出 tests/fixtures/{name}.json：{len(out)} 个区块，{sum(len(c["mobs"]) for c in out)} 只动物（想要 {len(wanted)} 个区块）')

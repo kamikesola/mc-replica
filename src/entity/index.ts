@@ -24,10 +24,13 @@ import { crowd } from './crowd'
 import { Cat, CAT_VARIANTS } from './cat'
 import { Critter } from './critter'
 import { COATS, Horse } from './horse'
+import { isMount, type Steed } from './mount'
 import { Wolf, wolfOf } from './wolf'
 import { Fleet, type RideSave, type RideWorld } from './fleet'
 import { Trident, type TridentSave } from './trident'
 import { rayBox } from './clip'
+import { Strider } from './strider'
+import { dressStrider, spawnStriders } from './striderSpawn'
 import { shouldDespawn, spawnMonsters, type NaturalWorld } from './natural'
 import { createMob, loadMob } from './bestiary'
 import { naturalSize, Slime } from './slime'
@@ -114,7 +117,7 @@ export class EntityManager {
       /** v31：一只生物要变成别的了（离开下界的猪灵、疣猪兽）；返回 false 就不变（mod 拦下了） */
       mayConvert?(m: Mob, to: MobKind): boolean
       /** v48：轮到这条船、这匹马动了：有人开着就听他的，见 control/helm.ts */
-      helm?(v: Boat | Horse, tick: () => void): void
+      helm?(v: Boat | Steed, tick: () => void): void
     }
   ) {}
 
@@ -174,6 +177,14 @@ export class EntityManager {
       // v39：一群马一个毛色；马驴两成是小的；狼看群系，没有小的
       if (m instanceof Horse) m.outfit(undefined, (coat ??= Math.floor(Math.random() * COATS.length)))
       if (m instanceof Wolf) m.variant = wolfOf(s.biome)
+      if (m instanceof Strider) {
+        // v49：有的背着僵尸猪灵，有的背着小的
+        this.mobs.push(m)
+        const rider = dressStrider(m, Math.random, first)
+        if (rider) this.mount(rider, m, true)
+        first = false
+        continue
+      }
       if (!first && Math.random() < (m instanceof Horse ? 0.2 : m instanceof Wolf ? 0 : 0.05)) {
         m.age = -24000
         m.syncBody()
@@ -286,6 +297,24 @@ export class EntityManager {
     return o
   }
 
+  /** 从存档里放回来：骑在上面的一起（v49：炽足兽背着僵尸猪灵、小炽足兽） */
+  private revive(s: MobSave): void {
+    const m = loadMob(s)
+    this.mobs.push(m)
+    if (isMount(m)) for (const r of s.riders ?? []) this.mount(loadMob(r), m, true)
+  }
+  /** 让 m 骑到 on 上去（v49） */
+  mount(m: Mob, on: Steed, fresh = false): void {
+    if (fresh) this.mobs.push(m)
+    on.riders.push(m)
+    m.riding = on
+  }
+  /** 存它，和骑在它上面的生物 */
+  private json(m: Mob): MobSave {
+    const riders = isMount(m) ? this.fleet.mobsOn(m).filter((r) => !r.dead) : []
+    return { ...m.toJSON(), ...(riders.length ? { riders: riders.map((r) => r.toJSON()) } : {}) }
+  }
+
   /** v28：走进传送门了：从这个世界拿走（不算死，不掉东西） */
   take(m: Mob): void {
     this.mobs = this.mobs.filter((o) => o !== m)
@@ -293,8 +322,8 @@ export class EntityManager {
   }
 
   /** v48：只有这一样多动一下 */
-  stroke(v: Boat | Horse): void {
-    if (!(v instanceof Horse)) return this.fleet.stroke(v)
+  stroke(v: Boat | Steed): void {
+    if (!isMount(v)) return this.fleet.stroke(v)
     const [cx, cz] = keyXZ(chunkKey(v.pos))
     if (v.removed || !this.env.ready(cx, cz)) return
     const common = this.env.world()
@@ -308,7 +337,7 @@ export class EntityManager {
     for (const [key, list] of this.stored) {
       const [cx, cz] = key.split(',').map(Number)
       if (!this.env.ready(cx, cz) || list.length === 0) continue
-      for (const s of list) this.mobs.push(loadMob(s))
+      for (const s of list) this.revive(s)
       this.stored.set(key, [])
     }
     const alive: Mob[] = []
@@ -321,7 +350,7 @@ export class EntityManager {
         // 区块卸载了：存起来
         if (!m.dead && !m.riding) {
           const l = this.stored.get(key) ?? []
-          l.push(m.toJSON())
+          l.push(this.json(m))
           this.stored.set(key, l)
         }
         this.touched.add(key)
@@ -333,7 +362,7 @@ export class EntityManager {
         continue
       }
       const world = this.env.viewOf?.(m, common) ?? common
-      if (m instanceof Horse && m.riders.length && this.env.helm) this.env.helm(m, () => m.tick(world))
+      if (isMount(m) && m.riders.length && this.env.helm) this.env.helm(m, () => m.tick(world))
       else m.tick(world)
       // 死了就掉东西（原版在 die 的那一刻掉；被打死发生在 tick 外面，所以在这里统一看）。苦力怕炸了不算死，不掉
       if (m.dead && !m.looted) {
@@ -439,6 +468,12 @@ export class EntityManager {
         dress(m, this.env.biome?.(m.pos.x, m.pos.y, m.pos.z)) // v40
         this.touched.add(chunkKey(m.pos))
       }
+    // v49：下界的动物只有炽足兽
+    if (nw?.lavaSea)
+      spawnStriders(nw, common.gameTime ?? 1, (s, rider) => {
+        this.adopt(s)
+        if (rider) this.mount(rider, s, true)
+      })
   }
 
   // ---------------------------------------------------------------- 矿车、船（v25、v38，见 fleet.ts）
@@ -615,7 +650,7 @@ export class EntityManager {
   }
 
   private mobsIn(key: string): MobSave[] {
-    const live = this.mobs.filter((m) => !m.dead && !m.riding && chunkKey(m.pos) === key).map((m) => m.toJSON())
+    const live = this.mobs.filter((m) => !m.dead && !m.riding && chunkKey(m.pos) === key).map((m) => this.json(m))
     return [...(this.stored.get(key) ?? []), ...live]
   }
 }
@@ -636,6 +671,7 @@ function fallbackDrops(m: Mob): ItemStack[] {
   if (m.kind === 'cow') out.push({ item: 'minecraft:leather', count: n(0, 2) }, { item: meat('minecraft:beef', 'minecraft:cooked_beef'), count: n(1, 3) })
   if (/^(horse|donkey|mule)$/.test(m.kind)) out.push({ item: 'minecraft:leather', count: n(0, 2) }) // v39
   if (m.kind === 'cat') out.push({ item: 'minecraft:string', count: n(0, 2) })
+  if (m.kind === 'strider') out.push({ item: 'minecraft:string', count: n(2, 5) }) // v49
   if (m.kind === 'chicken') out.push({ item: 'minecraft:feather', count: n(0, 2) }, { item: meat('minecraft:chicken', 'minecraft:cooked_chicken'), count: n(1, 1) })
   if (m.kind === 'sheep') {
     out.push({ item: meat('minecraft:mutton', 'minecraft:cooked_mutton'), count: n(1, 2) })

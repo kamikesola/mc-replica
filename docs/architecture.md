@@ -444,6 +444,25 @@ control/mobSight.ts    生物看见的世界（以前是 Person.mobWorld）
 - 生物在 `tick` 里把自己变成另一种（治好了、被咬了），新的要等这一轮走完才加进名单，见 `EntityManager.ticking`
 - `demo:village` 的房子是 `data/demo/structure/village/` 里的文字模板，和 v32 的哨站一样写法
 
+### 能骑的生物（v49）
+
+```text
+entity/mount.ts        Mount：听不听、坐哪、右键马上骑不骑得上；Lured：要拿着杆子才听的，甩一下、摔着了背上的怎么疼
+entity/pig.ts          Pig：没人骑的时候还是 Mob 的那一套
+entity/strider.ts      Strider：脚下的地（ground）、冷不冷、浮上来、去找岩浆
+entity/striderSpawn.ts 背着谁、自己刷；生成区块时放的在 spawn.ts
+entity/mountModels.ts  模型和贴图
+```
+
+- 加一种能骑的：写一个类实现 `Mount`，到 `bestiary.ts` 登记。`Vehicles`、`Fleet`、`helm.ts`、`Drive`、`regard.ts` 都用 `isMount` 问，不用改。下来站哪按种类分，在 `fleet.ts` 的 `leaveSpot`
+- `heeds(主手, 副手)` 决定 `Vehicles.driving` 是不是它；`Vehicles.wheel` 是坐在开它的位子上，不管这会儿听不听。联机的时候“下一步会怎么动”发给 `wheel` 上的人，手上一换成杆子就能接着算
+- 每一步带着 `slot`，重走的时候放回去
+- `Mob.ground(world)`：它眼里的地。炽足兽把岩浆面的下半格当成方块，只有脚在上面的时候
+- `Mob.feet`：寻路的时候什么地方站得住（`path.ts` 的 `onLava`）
+- `Mob.steers`：骑在一只能骑的生物上、坐在最前面，找的路是给底下那只走的；`Mob.led` 是底下那只，这时候自己不拿主意
+- 骑在生物背上的生物跟着底下那只存（`MobSave.riders`），不单独存
+- `Player.beast`：不是人。水流推它不一样，走完以后只重新看水、不看岩浆
+
 ### 马、狼、猫（v39）
 
 ```text
@@ -963,7 +982,7 @@ Person.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.finis
 | `tests/movement.test.ts` | 移动速度、跳跃、飞行、潜行、抬步、碰撞、游泳，对照原版数值 |
 | `tests/feature.test.ts` | 地物排序、HashSet 顺序；矿脉、矿石、树和原版存档逐格对照（v5）；其余地物按类别和原版完整存档对照（v5.1） |
 | `tests/biome.test.ts` | 气候参数表、温度 / 草色、地表规则的每种条件、原版数据生成的区块（v4） |
-| `tests/spawn.test.ts` | 区块生成时放的动物和原版服务端的世界逐只对照（v11） |
+| `tests/spawn.test.ts` | 区块生成时放的动物和原版服务端的世界逐只对照（v11）；下界的炽足兽（v49） |
 | `tests/mobs.test.ts` | 动物的身体、打、击退、AI、寻路、战利品表、存档（v11） |
 | `tests/armor.test.ts` | 盔甲减伤和原版服务端对照；掉耐久、盔甲格、存档；弓的力度、玩家射的箭（v12） |
 | `tests/bed.test.ts` | 爬梯子、起床站在哪和原版服务端对照；睡觉的检查顺序、跳过夜晚、sleepCounter（v13） |
@@ -990,6 +1009,8 @@ Person.trySpawn ─► tryArrive（每帧）：等区块 → PortalArrival.finis
 | `tests/witherPlay41.test.ts` | 接到游戏里的那一层：叫出来、11 秒以后炸、打谁、头颅砸中（和原版对照）、蓝头颅、凋灵玫瑰、下界之星、存档；信标亮和灭、付钱、升到 II、mod 事件；爆炸点火、掉东西 |
 | `tests/people42.test.ts` | 真的世界、真的人，在 node 里跑（`tests/realm.ts` 搭的，只有地形是假的）：来和走、按键、跟着走、怪物盯谁、狗认主、箭和剑打人、谁捡到归谁、睡觉、挖和放、爆炸、刷怪、坐船、死了回来、换人操作、存档、换维度、mod 接口、`/player`、保镖 mod |
 | `tests/realm42.test.ts` | 从主控类里搬出来的老规则，以前只能在浏览器里试：生物看哪个人、矿车、雷、床、末影珍珠、捡经验、横扫和击退、准星、吃喝、换维度之前收手、读档站哪儿；还有公开版的盔甲贴图归谁画 |
+| `tests/mounts49.test.ts` | 骑着猪、炽足兽走 38 段，40 次下来，210 次右键，28 次甩杆子，77 次掉下来，和原版服务端逐 tick 对照 |
+| `tests/mountsPlay49.test.ts` | 接到游戏里的那一层：装鞍、听不听、甩杆子、冷、存档、下界里刷、背着谁、谁带路；隔着延迟骑，每一步比到最后一位；mod、声音 |
 | `tests/ride48.test.ts` | 隔着延迟划船、骑马（`tests/far.ts` 的线）：每一步两边比到最后一位，一刻补两步、停着等，上去下来，两个人一条船，睡莲，沉船，声音，mod |
 | `tests/net43.test.ts` | 主人和客人都在 node 里，中间的线真的变成字节：进门、按键、混战 160 刻每刻逐个字段比、背包只告诉本人、乱说话的请出去、走了再来、换维度 |
 | `tests/looks43.test.ts` | 让画面的代码在假画布（`tests/screen.ts`）上跑一遍，读过的字段都得在 `net/looks.ts` 里 |

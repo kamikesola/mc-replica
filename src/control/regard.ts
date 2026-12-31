@@ -1,6 +1,6 @@
 import { BrainMob } from '../entity/brainMob'
 import { Critter } from '../entity/critter'
-import { Horse } from '../entity/horse'
+import { isMount } from '../entity/mount'
 import type { Mob, MobWorld } from '../entity/mob'
 import { Monster } from '../entity/monster'
 import { Tamable } from '../entity/tamable'
@@ -90,7 +90,7 @@ const closest = (list: Person[], at: Vec3): Person => list.reduce((a, b) => (dis
 
 /** 只认一个人的：主人、骑着它的、顾客 */
 function boundTo(m: Mob, living: Person[]): Person | undefined {
-  if (m instanceof Horse) {
+  if (isMount(m)) {
     const rider = living.find((p) => m.riders.includes(p.player))
     if (rider) return rider
   }

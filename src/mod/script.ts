@@ -192,6 +192,9 @@ export interface MobHandle {
   setTame(): boolean
   sit(on?: boolean): boolean
   setStats(s: { speed?: number; jump?: number; health?: number }): boolean
+  /** v49：装着鞍（马驴骡、猪、炽足兽）；给它装上 / 卸下，不能装的（小的、没驯服的马）返回 false */
+  readonly saddled: boolean
+  setSaddled(on?: boolean): boolean
   /** v40：村民、僵尸村民是干什么的、几级；村民挂着的买卖；别的是 null */
   readonly profession: string | null
   readonly level: number | null
@@ -220,7 +223,7 @@ export interface TradeInfo {
   maxUses: number
 }
 /** 不是宠物、不是村民的生物（v39、v40） */
-export const NOT_PET = { profession: null, level: null, trades: null, setProfession: () => false, reputation: () => null, tame: false, sitting: false, variant: null, stats: null, setTame: () => false, sit: () => false, setStats: () => false }
+export const NOT_PET = { saddled: false, setSaddled: () => false, profession: null, level: null, trades: null, setProfession: () => false, reputation: () => null, tame: false, sitting: false, variant: null, stats: null, setTame: () => false, sit: () => false, setStats: () => false }
 
 /** 一辆矿车（v25）、一条船（v38）：读到的都是现在的；车没了以后 removed 是 true，再推也没用 */
 export interface CartHandle {

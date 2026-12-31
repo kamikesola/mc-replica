@@ -139,7 +139,9 @@ for name in sorted(creatures):
         OUT[name]['immune'] = ['minecraft:' + BLOCK_FIELD[f] for f in t['immune']]
 
 # v39：不在区块生成里放的几种动物
-ANIMALS = ('pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'wolf', 'cat', 'ocelot')
+ANIMALS = ('pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'wolf', 'cat', 'ocelot', 'strider')
+# v49：炽足兽在岩浆里放，规矩是它自己的
+OUT['strider'].update({'placement': 'in_lava', 'rule': {'kind': 'strider'}, 'fireImmune': True})
 for name in ANIMALS:
     if name in OUT: continue
     t, p = TYPES[name], PLACEMENT[name]

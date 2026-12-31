@@ -278,11 +278,24 @@
    "width": 0.9,
    "height": 1.7,
    "eyeHeight": 1.445,
-   "placement": "other:c",
+   "placement": "in_lava",
    "heightmap": "MOTION_BLOCKING_NO_LEAVES",
    "rule": {
-    "kind": "unknown"
-   }
+    "kind": "strider"
+   },
+   "fireImmune": true,
+   "attributes": {
+    "max_health": 20.0,
+    "movement_speed": 0.17499999701976776,
+    "step_height": 0.6,
+    "safe_fall_distance": 3.0,
+    "jump_strength": 0.41999998688697815,
+    "gravity": 0.08
+   },
+   "health": 20.0,
+   "food": [
+    "minecraft:warped_fungus"
+   ]
   },
   "turtle": {
    "width": 1.2,

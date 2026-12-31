@@ -376,6 +376,8 @@ export class Work {
       if (this.me.mode === 'survival') this.me.inventory.take(this.me.slot, 1)
       return true
     }
+    // v49：胡萝卜钓竿、诡异菌钓竿：按住不放不算
+    if (fresh && this.me.vehicles.flick()) return true
     // v18：鸡蛋、雪球、附魔之瓶；v34：末影之眼
     return this.me.throwHeld() || this.throwEye()
   }

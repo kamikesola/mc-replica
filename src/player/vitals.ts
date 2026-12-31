@@ -172,6 +172,8 @@ export class Vitals {
   armor = 0
   /** 盔甲韧性（v12：钻石每件 2、下界合金每件 3） */
   toughness = 0
+  /** v49：挨了一下，无敌时间里的也算（生物的腿蹬一下） */
+  onFlinch: (() => void) | null = null
   /** 护甲管用的伤害打到身上时（v12：玩家的盔甲掉耐久，原版 hurtArmor）：伤害是减伤前的 */
   onArmorHurt: ((type: string, amount: number) => void) | null = null
 
@@ -217,7 +219,7 @@ export class Vitals {
   safeFall = 3
   fallScale = 1
   /** v39：落地了，摔了多远、该掉多少血（可能是 0） */
-  fell: ((distance: number, damage: number) => void) | null = null
+  fell: ((distance: number, damage: number, multiplier: number) => void) | null = null
   /** v39：有东西替它挨（狼铠）：返回 true 就不掉血 */
   soak: ((type: string, amount: number) => boolean) | null = null
 
@@ -296,6 +298,7 @@ export class Vitals {
       this.onBlocked?.()
       return false
     }
+    this.onFlinch?.()
     let fresh = false
     if (this.invulnerableTime > 10 && !damageHas(type, 'bypasses_cooldown')) {
       if (amount <= this.lastHurt) return false
@@ -368,7 +371,7 @@ export class Vitals {
     if ((this.isPlayer && this.creative) || this.fallDamageImmune) return
     const safe = this.safeFall + (this.effects.get('jump_boost')?.amplifier ?? -1) + 1
     const i = Math.ceil(f32(f32(distance - safe) * multiplier) * this.fallScale)
-    this.fell?.(distance, Math.max(i, 0))
+    this.fell?.(distance, Math.max(i, 0), multiplier)
     if (i <= 0) return
     this.onLanded?.(i)
     this.hurt(type, i)

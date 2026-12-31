@@ -4,6 +4,8 @@ import type { MoveInput } from '../control/movement'
 import type { Vec3 } from '../control/physics'
 import { Boat, type BoatWorld } from '../entity/boat'
 import { Horse } from '../entity/horse'
+import { isLured, isMount, type Steed } from '../entity/mount'
+import { Critter } from '../entity/critter'
 import type { Dice } from '../entity/goals'
 import { Mob, type MobWorld } from '../entity/mob'
 import { sitting, type Vehicle } from '../entity/vehicle'
@@ -66,16 +68,19 @@ export class Drive {
     eject: (b) => b.riders.includes(this.me.player) && this.me.vehicles.leave()
   })
 
-  private gallop(h: Horse, aloud: boolean): void {
-    const real = { vitals: h.vitals, dice: h.dice, noise: h.body.noise }
+  private gallop(h: Steed, aloud: boolean): void {
+    const dice = h instanceof Critter ? { dice: h.dice } : {}
+    const real = { vitals: h.vitals, noise: h.body.noise }
     const v = this.shell
-    const { effects, fireTicks, fireImmuneTicks, safeFall, fallScale, fell, maxAir } = real.vitals
-    Object.assign(v, { effects, fireTicks, fireImmuneTicks, safeFall, fallScale, fell, maxAir, air: maxAir, isPlayer: false })
-    Object.assign(h, { vitals: v, dice: NEVER })
+    const { effects, fireTicks, fireImmuneTicks, fireImmune, onFlinch, safeFall, fallScale, fell, maxAir } = real.vitals
+    v.fallDistance = real.vitals.fallDistance
+    Object.assign(v, { effects, fireTicks, fireImmuneTicks, fireImmune, onFlinch, safeFall, fallScale, fell, maxAir, air: maxAir, isPlayer: false })
+    Object.assign(h, { vitals: v }, h instanceof Critter && { dice: NEVER })
     if (!aloud) h.body.noise = null
     h.tick(this.field)
     h.body.noise = real.noise
-    Object.assign(h, { vitals: real.vitals, dice: real.dice })
+    real.vitals.fallDistance = v.fallDistance
+    Object.assign(h, { vitals: real.vitals }, dice)
   }
 
   // ---------------------------------------------------------------- 自己先坐上去
@@ -84,7 +89,7 @@ export class Drive {
   boards(o: object | null): o is Steered {
     const { me } = this
     if (o instanceof Boat) return !o.removed && !me.sneaking && o.room && !o.riders.length
-    return o instanceof Horse && o.ready({ item: me.held?.item ?? null, sneaking: me.sneaking })
+    return isMount(o) && o.ready({ item: me.held?.item ?? null, off: me.inventory.offhand?.item ?? null, sneaking: me.sneaking })
   }
   /** 坐上去。它现在有多快主人没说过，照它上一刻挪了多少算；差一点点，下一次对账就好了 */
   board(v: Steered): void {
@@ -96,17 +101,18 @@ export class Drive {
     else {
       v.body.velocity = { ...speed, y: speed.y || RESTING }
       v.body.onGround = speed.y === 0
-      Object.assign(v, { standing: false, standFor: 0, spring: 0, springing: false, leaping: false, eating: false })
+      if (v instanceof Horse) Object.assign(v, { standing: false, standFor: 0, spring: 0, springing: false, leaping: false, eating: false })
+      else if (isLured(v)) v.boosting = false
     }
     this.me.vehicles.ride(v, true)
   }
 
   // ---------------------------------------------------------------- 记住、放回去
 
-  /** 主人刚说完：开着的那一样现在是什么样 */
+  /** 主人刚说完：开着的那一样现在是什么样（v49：手上没拿杆子的也记着，说不定下一步就拿了） */
   mark(): void {
     this.kept.clear()
-    const v = this.me.vehicles.driving
+    const v = this.me.vehicles.wheel
     if (v) this.keep(v)
   }
   private keep(o: object): void {
@@ -131,7 +137,7 @@ export class Drive {
     for (const p of people.sort((a, b) => (places.get(a) ?? 0) - (places.get(b) ?? 0))) add(p.vehicles.riding, p.player)
     for (const m of mobs) add(m.riding, m)
     for (const c of fleet.carts) c.rider = on.get(c)?.[0] ?? null
-    for (const v of [...fleet.boats, ...mobs.filter((m) => m instanceof Horse)] as Steered[]) v.riders.splice(0, v.riders.length, ...(on.get(v) ?? []))
+    for (const v of [...fleet.boats, ...mobs.filter(isMount)] as Steered[]) v.riders.splice(0, v.riders.length, ...(on.get(v) ?? []))
     // 坐在后面的，船转了头也跟着转
     const { vehicles } = this.me
     const v = vehicles.riding
@@ -163,13 +169,14 @@ const RESTING = -0.0784000015258789
 const NEVER: Dice = { nextInt: (n: number) => n - 1, nextDouble: () => 1 - 1e-9, nextFloat: () => 1 - 1e-7, nextBoolean: () => false }
 
 type Snap = Record<string, unknown>
-/** 谁坐在上面另外算；箱子里的东西、声音走多远不归这里管 */
+/** 谁坐在上面另外算；箱子里的东西、声音走多远不归这里管；血、效果是主人的事，只有摔了多远要记（v49） */
 const SKIP = new Set(['riders', 'riding', 'items', 'noise', 'stride', 'steps', 'vitals'])
 const plain = (v: object): boolean => Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype
 /** 自己先走会改掉的：一个个数、位置、速度；马的身子（和人的一样是 Player）也在里面 */
 function snap(o: object): Snap {
   const out: Snap = {}
   for (const [k, v] of Object.entries(o)) {
+    if (k === 'vitals') out[k] = { fallDistance: (v as Shell).fallDistance }
     if (SKIP.has(k) || typeof v === 'function') continue
     if (v === null || typeof v !== 'object') out[k] = v
     else if (plain(v)) out[k] = Array.isArray(v) ? [...v] : { ...v }
@@ -180,7 +187,7 @@ function snap(o: object): Snap {
 function put(o: object, s: Snap): void {
   const to = o as Record<string, unknown>
   for (const [k, v] of Object.entries(s)) {
-    if (k === 'body') put(to.body as object, v as Snap)
+    if (k === 'body' || k === 'vitals') put(to[k] as object, v as Snap)
     else to[k] = v !== null && typeof v === 'object' ? (Array.isArray(v) ? [...v] : { ...v }) : v
   }
 }

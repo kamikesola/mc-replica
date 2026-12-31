@@ -83,7 +83,7 @@ export function defaultBiome(id: string): BiomeData {
   // v28：公开版的简化下界：雾是暗红色的，不下雨。
   // v29：刷怪表照原版写全（以前只写了末影人，下界的刷怪规矩改对以后会刷得满地都是）；猪灵还没做，抽到了那一群就不刷
   if (id === 'minecraft:nether_wastes')
-    return { ...defaultBiome(''), id, temperature: 2, downfall: 0, precipitation: false, skyColor: 0x6eb1ff, fogColor: 0x330808, creatures: [], monsters: NETHER_WASTES_MONSTERS }
+    return { ...defaultBiome(''), id, temperature: 2, downfall: 0, precipitation: false, skyColor: 0x6eb1ff, fogColor: 0x330808, creatures: [{ type: 'minecraft:strider', weight: 60, minCount: 1, maxCount: 2 }], monsters: NETHER_WASTES_MONSTERS }
   // v34：公开版的简化末地：天空是黑的、雾是灰紫色，不下雨，只刷末影人
   if (/^minecraft:(the_end|end_\w+|small_end_islands)$/.test(id))
     return { ...defaultBiome(''), id, temperature: 0.5, downfall: 0.5, precipitation: false, skyColor: 0, fogColor: 0xa080a0, creatures: [], monsters: [{ type: 'minecraft:enderman', weight: 10, minCount: 4, maxCount: 4 }] }

@@ -1,5 +1,5 @@
 import { BossBars } from './bars'
-import { Horse } from '../entity/horse'
+import { isMount } from '../entity/mount'
 import type Control from '../control'
 import { effectName, effectTime } from '../player/effects'
 import { EFFECTS } from '../player/vitals'
@@ -166,7 +166,7 @@ export default class Hud {
     const v = c.vitals
     const survival = c.mode === 'survival'
     // v39：骑着马：经验条换成跳跃条，创造模式也看得见；饥饿值换成马的血
-    const steed = c.vehicles.riding instanceof Horse ? c.vehicles.riding : null
+    const steed = isMount(c.vehicles.riding) ? c.vehicles.riding : null
     const jumper = c.vehicles.jumper
     this.canvas.classList.toggle('hidden', (!survival && !jumper) || !c.spawned)
     // 吃东西的进度、身上着火（屏幕下面一层火光）

@@ -104,6 +104,8 @@ export const VOICES: Record<string, Voice> = {
     t.throat({ dur: 1.3 * h.long, f0: [[0, f * 0.7], [0.12, f * 1.2], [0.45, f], [1, f * (0.45 - 0.1 * h.fall)]], mouth: [[[[0, 900], [0.2, 1500], [1, 700]], 260, 1], [[[0, 2400], [0.2, 3000], [1, 2000]], 420, 0.6]], shake: [13, 0.07, 0.6], breath: 0.25, rough: 0.35, shape: [[0, 0], [0.1, 1], [0.6, 0.7], [1, 0]] })
     if (h.long > 0.8) t.hiss({ t: 1.2 * h.long, dur: 0.3, lo: 200, hi: 1600, shape: [[0, 0], [0.2, 0.7], [0.4, 0.3], [0.55, 0.6], [0.7, 0.25], [1, 0]], gain: 0.5 })
   },
+  // v49：炽足兽：细细的、发颤的哼
+  strider: call({ f: 410, dur: 0.95, mouth: [[[[0, 520], [0.4, 860], [1, 560]], 140, 1], [[[0, 1500], [1, 1180]], 240, 0.6], [2900, 380, 0.25]], shake: [7, 0.06, 0.45], breath: 0.2, rough: 0.25, rise: 1.22 }),
   donkey: (t, h) => bray(t, h, 420, 170),
   mule: (t, h) => bray(t, h, 560, 210),
   wolf: bursts({ f: 260, each: 0.11, gap: 0.16, n: 2, mouth: [[[[0, 480], [0.4, 900], [1, 520]], 170, 1], [1650, 260, 0.7], [2800, 380, 0.3]], rough: 0.55, breath: 0.3, drop: 0.05 }),
@@ -159,6 +161,6 @@ export const LIKE: [RegExp, string][] = [
 ]
 /** 每种叫法：多长、多高、往下掉多少 */
 export const MOODS: Record<string, [long: number, up: number, fall: number]> = {
-  yes: [0.9, 1.15, -0.5], no: [0.9, 0.95, 1], trade: [0.75, 1.05, -0.1], ambient: [1, 1, 0.3], hurt: [0.45, 1.3, 0.5], hurt_closed: [0.3, 1.5, 0.3], death: [1.25, 0.95, 1], angry: [0.9, 1.2, 0.1], attack: [0.6, 1.25, 0.2], retreat: [0.8, 1.35, 0.3],
+  yes: [0.9, 1.15, -0.5], happy: [0.8, 1.35, -0.4], no: [0.9, 0.95, 1], trade: [0.75, 1.05, -0.1], ambient: [1, 1, 0.3], hurt: [0.45, 1.3, 0.5], hurt_closed: [0.3, 1.5, 0.3], death: [1.25, 0.95, 1], angry: [0.9, 1.2, 0.1], attack: [0.6, 1.25, 0.2], retreat: [0.8, 1.35, 0.3],
   admiring_item: [0.8, 1.45, -0.2], jealous: [0.7, 1.3, -0.3], celebrate: [1.4, 1.4, -0.2], converted_to_zombified: [1.6, 0.8, 0.8], scream: [1, 1.7, 0], stare: [2.6, 1.25, -0.4], warn: [0.8, 1.25, 0], growl: [1.25, 1, 0.3], stray_ambient: [0.9, 1.05, 0.5], beg_for_food: [0.7, 1.4, -0.4], milk: [0, 0, 0]
 }

@@ -84,8 +84,34 @@ export function groundSpot(w: PathWorld, x: number, y: number, z: number): boole
 
 const inWater = (w: PathWorld, x: number, y: number, z: number) => FLUID_KIND[w.block(x, y, z)] === FluidKind.water
 
+/** 什么地方站得住、过得去（v49） */
+export interface Feet {
+  standable(w: PathWorld, x: number, y: number, z: number, height: number): boolean
+  passable(w: PathWorld, x: number, y: number, z: number): boolean
+}
+/**
+ * 在岩浆上走的（v49，炽足兽，原版 StriderPathNavigation + 它自己的代价表）：脚踩在最上面那一格岩浆里就算站着；
+ * 火、岩浆块随便踩，水一点都不碰
+ */
+const overLava = (w: PathWorld, x: number, y: number, z: number): boolean => {
+  const s = w.block(x, y, z)
+  if (FLUID_KIND[s] === FluidKind.water || (harmful(s) && !/fire$|magma_block$|lava$/.test(name(s)))) return false
+  return top(s) <= 0.2 && top(w.block(x, y - 1, z)) <= 1
+}
+const crust = (w: PathWorld, x: number, y: number, z: number) => FLUID_KIND[w.block(x, y, z)] === FluidKind.lava && FLUID_KIND[w.block(x, y + 1, z)] !== FluidKind.lava
+export const onLava: Feet = {
+  passable: overLava,
+  standable(w, x, y, z, height) {
+    for (let i = 0; i < Math.ceil(height); i++) if (!overLava(w, x, y + i, z)) return false
+    // 岩浆面上方那一格不算：站在上面，脚是在岩浆那一格里
+    return crust(w, x, y, z) || (!crust(w, x, y - 1, z) && top(w.block(x, y - 1, z)) >= 0.5)
+  }
+}
+
 /** 从 from 走到 to（都是脚所在的格子）。maxNodes 限制搜索的格数；doors：会开门；close：离 to 几格就算到（v40） */
-export function findPath(w: PathWorld, from: PathNode, to: PathNode, height: number, maxNodes = 600, { doors = false, close = 0 } = {}): PathNode[] | null {
+export function findPath(w: PathWorld, from: PathNode, to: PathNode, height: number, maxNodes = 600, { doors = false, close = 0, feet }: { doors?: boolean; close?: number; feet?: Feet } = {}): PathNode[] | null {
+  const can = feet?.standable ?? ((w: PathWorld, x: number, y: number, z: number, h: number) => standable(w, x, y, z, h, doors))
+  const pass = feet?.passable ?? passable
   const key = (n: PathNode) => `${n.x},${n.y},${n.z}`
   const h = (n: PathNode) => Math.abs(n.x - to.x) + Math.abs(n.y - to.y) + Math.abs(n.z - to.z)
   const open: { n: PathNode; g: number; f: number }[] = [{ n: from, g: 0, f: h(from) }]
@@ -113,15 +139,15 @@ export function findPath(w: PathWorld, from: PathNode, to: PathNode, height: num
       const x = n.x + dx
       const z = n.z + dz
       let next: PathNode | null = null
-      if (standable(w, x, n.y, z, height, doors)) next = { x, y: n.y, z }
+      if (can(w, x, n.y, z, height)) next = { x, y: n.y, z }
       // 高一格：要跳，起跳的地方头顶也要空
-      else if (standable(w, x, n.y + 1, z, height, doors) && passable(w, n.x, n.y + Math.ceil(height), n.z)) next = { x, y: n.y + 1, z }
-      else if (passable(w, x, n.y, z))
+      else if (can(w, x, n.y + 1, z, height) && pass(w, n.x, n.y + Math.ceil(height), n.z)) next = { x, y: n.y + 1, z }
+      else if (pass(w, x, n.y, z))
         for (let d = 1; d <= 3; d++)
-          if (standable(w, x, n.y - d, z, height, doors)) {
+          if (can(w, x, n.y - d, z, height)) {
             next = { x, y: n.y - d, z }
             break
-          } else if (!passable(w, x, n.y - d, z)) break
+          } else if (!pass(w, x, n.y - d, z)) break
       if (!next) continue
       const k = key(next)
       const ng = g + 1 + (inWater(w, next.x, next.y, next.z) ? 8 : 0)

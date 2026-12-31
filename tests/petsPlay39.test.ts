@@ -777,9 +777,9 @@ test('自己找吃的：野狼咬羊、狼见了骷髅就咬（认了主的也�
   assert.deepEqual([chase('wolf', 'sheep'), chase('wolf', 'sheep', true), chase('wolf', 'skeleton', true), chase('wolf', 'cow'), chase('ocelot', 'chicken')], [true, false, true, false, true])
 })
 
-test('公开版：主世界也有动物了，下界、末地没有', () => {
+test('公开版：主世界也有动物了，下界只有炽足兽（v49），末地没有', () => {
   assert.deepEqual(defaultBiome('demo:plains').creatures.map((c) => c.type.slice(10)), ['sheep', 'pig', 'chicken', 'cow', 'horse', 'donkey', 'wolf'])
-  assert.deepEqual([defaultBiome('minecraft:nether_wastes').creatures, defaultBiome('minecraft:the_end').creatures], [[], []])
+  assert.deepEqual([defaultBiome('minecraft:nether_wastes'), defaultBiome('minecraft:the_end')].map((b) => b.creatures.map((c) => c.type.slice(10))), [['strider'], []])
 })
 
 test('刷出来的一群马一个毛色，五匹里大约一匹小马；狼看群系', () => {

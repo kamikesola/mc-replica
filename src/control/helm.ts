@@ -1,5 +1,5 @@
 import { Boat } from '../entity/boat'
-import type { Horse } from '../entity/horse'
+import type { Steed } from '../entity/mount'
 import type { Vehicle } from '../entity/vehicle'
 import type { Person } from './person'
 import type { Realm } from './realm'
@@ -11,8 +11,8 @@ import type { Realm } from './realm'
  * 他走一步，它动一下；他的下一步还没寄到，它就停着等；一刻里做了他两步，它也动两下。多动一下、少动一下，两边就对不上。
  */
 
-/** 听人的：船（第一个上来的）、装了鞍的马。矿车有自己的主意，没驯服的马也是 */
-export type Steered = Boat | Horse
+/** 听人的：船（第一个上来的）、装了鞍的马、看见杆子的猪和炽足兽。矿车有自己的主意，没驯服的马也是 */
+export type Steered = Boat | Steed
 
 /** 这一样是谁在开；没人开是 undefined */
 export const driverOf = (realm: Realm, v: Vehicle): Person | undefined => realm.people.find((p) => p.vehicles.driving === v)

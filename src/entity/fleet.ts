@@ -8,6 +8,8 @@ import { loadMob } from './bestiary'
 import { rayBox } from './clip'
 import { Horse } from './horse'
 import { Mob } from './mob'
+import { isMount, type Steed } from './mount'
+import { Strider } from './strider'
 import type { TridentSave } from './trident'
 import { sitting, type Vehicle } from './vehicle'
 
@@ -116,7 +118,8 @@ export class Fleet {
 
   tick(): void {
     const env = this.host.world()
-    if (!env || !(this.carts.length || this.boats.length)) return
+    if (!env) return
+    if (!(this.carts.length || this.boats.length)) return this.seat(env)
     const w = this.cartWorld(env)
     const bw = this.boatWorld(env, w)
     // 生物、玩家挤到车船（原版 LivingEntity.pushEntities）；谁动谁推，所以在车船走之前
@@ -175,7 +178,7 @@ export class Fleet {
 
   /** 坐着的跟着走；车船没了、人没了就分开 */
   private seat(env: RideWorld): void {
-    for (const v of this.all)
+    for (const v of [...this.all, ...this.host.mobs.filter(isMount)])
       for (const m of this.mobsOn(v)) {
         if (m.dead || m.removed || (m.riding && m.riding !== v)) v.drop(m)
         else if (m.riding !== v) {
@@ -195,6 +198,7 @@ export class Fleet {
       m.body.velocity = { x: 0, y: 0, z: 0 }
       m.vitals.fallDistance = 0
       m.body.afloat = v instanceof Boat && !v.under
+      if (v instanceof Mob) m.yaw = v.yaw // v49：身子跟着底下那只
       if (v instanceof Boat) {
         // 船转弯带着人转（原版 positionRider、clampRotation）；两只动物坐满了是侧着坐的
         const turn = v.spin
@@ -281,7 +285,56 @@ export const clampTurn = (yaw: number, boat: number): number => {
 export function leaveSpot(w: MoverWorld, v: Vehicle, width: number, heights: number[], yaw: number): { at: Vec3; height: number } {
   if (v instanceof Boat) return boatExit(w, v, width, heights, yaw)
   if (v instanceof Horse) return horseExit(w, v, width, heights)
+  if (v instanceof Strider) return striderExit(w, v, width, heights, yaw)
+  if (isMount(v)) return pigExit(w, v, width, heights)
   return { at: dismountSpot(w, v as Minecart, width, heights), height: heights[0] }
+}
+
+/** 下猪（v49，原版 Pig.getDismountLocationForPassenger）：右手边、左手边，再斜着，最后前后，只看同一层；不行就站在它背上 */
+function pigExit(w: MoverWorld, m: Steed, width: number, heights: number[]): { at: Vec3; height: number } {
+  const [x, y, z] = [Math.floor(m.pos.x), Math.floor(m.pos.y), Math.floor(m.pos.z)]
+  for (const height of [...heights, 0.6])
+    for (const [dx, dz] of around(m.yaw)) {
+      const at = foothold(w, x + dx, y, z + dz)
+      if (at && !collides(at, height === 0.6 ? 0.6 : width, height, bareOf(w))) return { at, height }
+    }
+  return { at: { x: m.pos.x, y: m.box.maxY, z: m.pos.z }, height: heights[0] }
+}
+/** 下炽足兽（v49）：脸朝着的那一边、左右偏一点、再偏一点，从它头顶那一层往下找；不站到岩浆里 */
+function striderExit(w: MoverWorld, m: Strider, width: number, heights: number[], yaw: number): { at: Vec3; height: number } {
+  const { minY, maxY } = m.box
+  const reach = (m.body.body.width + width + 1e-5) / 2
+  const cells = new Map<string, [number, number, number]>()
+  for (const turn of [0, -22.5, 22.5, -45, 45]) {
+    const a = f32(f32(yaw + turn) * f32(Math.PI / 180))
+    const [f, g] = [-sin(a), cos(a)]
+    const k = Math.max(Math.abs(f), Math.abs(g))
+    let y = Math.floor(maxY)
+    for (let d = maxY; d > minY - 0.5; d--, y--) {
+      const c: [number, number, number] = [Math.floor(m.pos.x + (f * reach) / k), y, Math.floor(m.pos.z + (g * reach) / k)]
+      if (!cells.has(c.join())) cells.set(c.join(), c)
+    }
+  }
+  for (const c of cells.values()) {
+    if (FLUIDS[w.block(...c)].kind === FluidKind.lava) continue
+    const at = foothold(w, ...c)
+    if (at) for (const height of [...heights, 0.6]) if (!collides(at, height === 0.6 ? 0.6 : width, height, bareOf(w))) return { at, height }
+  }
+  return { at: { x: m.pos.x, y: maxY, z: m.pos.z }, height: heights[0] }
+}
+const bareOf = (w: MoverWorld): ShapeFn => (x, y, z) => w.shape(x, y, z)
+/** 这一格里站得住的话，脚在哪 */
+function foothold(w: MoverWorld, x: number, y: number, z: number): Vec3 | null {
+  const h = floorHeight(w, x, y, z)
+  return h === -Infinity || h >= 1 ? null : { x: x + 0.5, y: y + h, z: z + 0.5 }
+}
+/** 朝着 yaw 的时候身边的八格，先试哪边（原版 DismountHelper.offsetsForDirection） */
+function around(yaw: number): [number, number][] {
+  const flat: [number, number][] = [[0, 1], [-1, 0], [0, -1], [1, 0]]
+  const d = Math.floor(yaw / 90 + 0.5) & 3
+  const [ahead, right, back, left] = [0, 1, 2, 3].map((i) => flat[(d + i) & 3])
+  const add = (a: [number, number], b: [number, number]): [number, number] => [a[0] + b[0], a[1] + b[1]]
+  return [right, left, add(back, right), add(back, left), add(ahead, right), add(ahead, left), back, ahead]
 }
 
 /**

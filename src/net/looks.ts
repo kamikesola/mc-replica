@@ -23,6 +23,8 @@ const SOME: Record<string, string> = {
   sheep: 'color sheared eatTick+',
   chicken: 'flap prevFlap<flap flapSpeed prevFlapSpeed<flapSpeed',
   'horse donkey mule': 'coat marks armor saddle chested eat prevEat<eat rear prevRear<rear tailSwing+ body.waterHeight tamed stats',
+  'pig strider': 'saddle',
+  strider: 'cold',
   wolf: 'variant owner anger+ collar sitting tilt prevTilt<tilt shake prevShake<shake wet armor',
   cat: 'variant owner collar sitting path speedMod crouched lie prevLie<lie',
   ocelot: 'path speedMod crouched',
@@ -45,6 +47,10 @@ const SOME: Record<string, string> = {
   villager: 'job type_ level asleep unhappy+ showing',
   iron_golem: 'smash+'
 }
+
+/** 骑着的生物，身子下一步会怎么动（v48） */
+const LIMBS = `body.velocity.x body.velocity.y body.velocity.z body.onGround body.horizontalCollision body.minorHorizontalCollision body.verticalCollision body.noJumpDelay
+    body.jumpHeld body.stuck body.lavaHeight body.underWater body.underLava body.eyeInWater body.ledge body.adrift body.jumpBoost body.levitation body.slowFalling body.speedFactor body.stepHeight body.fixedBody vitals.fallDistance vitals.fullEffects`
 
 /** 除了生物以外的东西 */
 const THINGS = {
@@ -88,9 +94,10 @@ const THINGS = {
    * helmId 是它在大家那本编号里的号；两种东西差在哪个字段，tests/ride48.test.ts 每一步都比一遍
    */
   oars: 'helmId velocity.x velocity.y velocity.z spin sunk+ lastYd friction',
-  reins: `helmId body.velocity.x body.velocity.y body.velocity.z body.onGround body.horizontalCollision body.minorHorizontalCollision body.verticalCollision body.noJumpDelay
-    body.jumpHeld body.stuck body.lavaHeight body.underWater body.underLava body.eyeInWater body.ledge body.adrift body.jumpBoost body.levitation body.slowFalling body.speedFactor body.stepHeight body.fixedBody
-    standing standFor+ spring springing leaping eating eatFor+ vitals.fullEffects`,
+  reins: `helmId ${LIMBS}
+    standing standFor+ spring springing leaping eating eatFor+`,
+  /** 猪、炽足兽（v49） */
+  lure: `helmId ${LIMBS} body.waterHeight boosting boostTime+ boostTotal`,
   /** 整个世界的事 */
   world: `terrain.dayTime+ terrain.gameTick+ terrain.daylightCycle terrain.weather.flash+ terrain.weather.bolts
     terrain.weather.state.raining terrain.weather.state.thundering

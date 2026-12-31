@@ -103,9 +103,10 @@ export function collectColliders(region: AABB, shape: ShapeFn): AABB[] {
   const y1 = Math.floor(region.maxY + EPS) + r
   const z0 = Math.floor(region.minZ - EPS) - r
   const z1 = Math.floor(region.maxZ + EPS) + r
-  for (let x = x0; x <= x1; x++)
+  // 先 x 再 y 再 z（原版 Cursor3D 的顺序）：差不到 1e-7 的那一点点归谁，看谁排在最后
+  for (let z = z0; z <= z1; z++)
     for (let y = y0; y <= y1; y++)
-      for (let z = z0; z <= z1; z++)
+      for (let x = x0; x <= x1; x++)
         for (const b of shape(x, y, z)) {
           const w = b.move(x, y, z)
           if (w.intersects(region)) out.push(w)
@@ -119,16 +120,16 @@ export function collectColliders(region: AABB, shape: ShapeFn): AABB[] {
  * 只看在另外两个轴上和 bb 有重叠的盒子（贴着边的不算重叠，所以能贴着墙滑动）。
  */
 export function clipAxis(axis: 0 | 1 | 2, bb: AABB, boxes: readonly AABB[], d: number): number {
-  if (Math.abs(d) < EPS) return 0
   const a1 = ((axis + 1) % 3) as 0 | 1 | 2
   const a2 = ((axis + 2) % 3) as 0 | 1 | 2
   for (const b of boxes) {
+    if (Math.abs(d) < EPS) return 0
     if (b.max(a1) - EPS <= bb.min(a1) || b.min(a1) + EPS >= bb.max(a1)) continue
     if (b.max(a2) - EPS <= bb.min(a2) || b.min(a2) + EPS >= bb.max(a2)) continue
     if (d > 0 && b.min(axis) >= bb.max(axis) - EPS) d = Math.min(d, b.min(axis) - bb.max(axis))
     else if (d < 0 && b.max(axis) <= bb.min(axis) + EPS) d = Math.max(d, b.max(axis) - bb.min(axis))
   }
-  return Math.abs(d) < EPS ? 0 : d
+  return d
 }
 
 /** 按原版顺序（y，然后 x / z 里位移小的先走）裁剪整个位移。对应 Entity.collideWithShapes */
@@ -177,7 +178,7 @@ export function collide(bb: AABB, m: Vec3, shape: ShapeFn, stepHeight: number, o
   // 候选的抬升高度：各个碰撞箱的顶面相对脚底的高度，在 (r.y, stepHeight] 之间，从低到高
   const heights: number[] = []
   for (const b of boxes2) {
-    const h = b.maxY - base.minY
+    const h = Math.fround(b.maxY - base.minY) // 原版这里是 float：会差出 1e-10，刚好够让炽足兽算还踩在岩浆里（v49）
     if (h > r.y + EPS && h <= stepHeight + EPS && !heights.includes(h)) heights.push(h)
   }
   heights.sort((a, b) => a - b)

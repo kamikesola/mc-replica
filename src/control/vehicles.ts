@@ -6,6 +6,8 @@ import { clampTurn, leaveSpot, type RideWorld } from '../entity/fleet'
 import { explosionHit } from '../entity/explosion'
 import { Horse } from '../entity/horse'
 import { Mob } from '../entity/mob'
+import { flick, isMount, type Steed } from '../entity/mount'
+import { MOB_NAMES } from '../entity/types'
 import type { ThrownItem } from '../entity/thrown'
 import { sitting, type Vehicle } from '../entity/vehicle'
 import { dropContents, ItemEntity } from '../items/entities'
@@ -65,11 +67,21 @@ export class Vehicles {
     return !!o && (o.left || o.right || o.forward || o.back)
   }
 
-  /** 听我的那一样（v48）：第一个上船的划船；装了鞍的马听骑它的。坐在后面、骑着没驯服的马、坐矿车是 null */
-  get driving(): Boat | Horse | null {
+  /** 听我的那一样（v48）：第一个上船的划船；装了鞍的马听骑它的；猪、炽足兽还要看手上拿着什么（v49）。坐在后面、骑着没驯服的马、坐矿车是 null */
+  get driving(): Boat | Steed | null {
     const v = this.riding
     if (v?.riders[0] !== this.me.player) return null
-    return v instanceof Boat || (v instanceof Horse && v.saddle && !v.dead) ? v : null
+    return v instanceof Boat || (isMount(v) && v.heeds(...this.hands)) ? v : null
+  }
+  /** 坐在开它的那个位子上，不管这会儿听不听我的（v49）：手上换成杆子，下一步它就听了 */
+  get wheel(): Boat | Steed | null {
+    const v = this.riding
+    return v?.riders[0] === this.me.player && (v instanceof Boat || isMount(v)) ? v : null
+  }
+  /** 两只手上拿着什么（v49：猪要看见胡萝卜钓竿才听话） */
+  private get hands(): [string | null, string | null] {
+    const { held, inventory } = this.me
+    return [held?.item ?? null, inventory.offhand?.item ?? null]
   }
   /** 坐在第几个位子上；没坐着是 -1（v48） */
   get place(): number {
@@ -196,9 +208,9 @@ export class Vehicles {
     if (v.kind !== 'hopper_minecart') this.h.annoy()
   }
   /** 骑上去（v39）；mod 能拦 */
-  mount(h: Horse): void {
+  mount(h: Steed): void {
     const s = this.me.scripts
-    if (s?.listens('mount') && s.emit('mount', { entity: `minecraft:${h.kind}`, ...h.pos, tame: h.tamed }).cancelled) return
+    if (s?.listens('mount') && s.emit('mount', { entity: `minecraft:${h.kind}`, ...h.pos, tame: !(h instanceof Horse) || h.tamed }).cancelled) return
     this.ride(h)
   }
   /** 打开马背上的东西；没驯服的不给看 */
@@ -218,15 +230,15 @@ export class Vehicles {
   // ---------------------------------------------------------------- 坐着
 
   /** quiet：客人那边自己先坐上去的（v48），说话、摔疼是主人的事 */
-  ride(v: Minecart | Boat | Horse, quiet = false): void {
+  ride(v: Minecart | Boat | Steed, quiet = false): void {
     this.leave()
     const p = this.me.player
     // 玩家坐在动物前面，由他来划；v42：两个人坐一条船，先上来的划
     if (v instanceof Boat) v.riders.splice(v.riders.filter((r) => r instanceof Player).length, 0, p)
-    else if (v instanceof Horse) {
+    else if (isMount(v)) {
       v.riders.push(p)
-      // 摔疼了马，人也疼
-      if (!quiet) v.onThud = (n) => void (this.me.mode === 'survival' && this.me.vitals.hurt('fall', n))
+      // 摔疼了马，人也疼；骑别的，人按自己从多高掉下来算
+      if (!quiet) v.onThud = (n, far, soft) => void (v instanceof Horse ? this.me.mode === 'survival' && n > 0 && this.me.vitals.hurt('fall', n) : this.me.vitals.causeFallDamage(far, soft))
     } else v.rider = p
     this.riding = v
     p.riding = true
@@ -237,7 +249,7 @@ export class Vehicles {
     this.sit()
     this.charge = this.pressed = 0
     this.held = false
-    if (!quiet) this.h.say(`按左 Shift 键下${v instanceof Boat ? '船' : v instanceof Horse ? '马' : '车'}`)
+    if (!quiet) this.h.say(`按左 Shift 键下${v instanceof Boat ? '船' : isMount(v) ? (v instanceof Horse ? '马' : MOB_NAMES[v.kind]) : '车'}`)
   }
 
   /** 按了 Shift：下来；mod 能拦（v48） */
@@ -260,7 +272,7 @@ export class Vehicles {
     else if (v instanceof Boat) {
       v.oars = null
       v.rowing[0] = v.rowing[1] = false
-    } else if (v instanceof Horse) v.onThud = null
+    } else if (isMount(v)) v.onThud = null
     v.drop(p)
     p.velocity = { x: 0, y: 0, z: 0 }
     if (!place) return
@@ -276,13 +288,26 @@ export class Vehicles {
     return 180 - (this.me.head.rotation.y * 180) / Math.PI
   }
 
+  private get tilt(): number {
+    return (-this.me.head.rotation.x * 180) / Math.PI
+  }
+
+  /** 甩一下手上的杆子（v49）：骑着的猪、炽足兽跑快一阵 */
+  flick(): boolean {
+    const { me } = this
+    const got = me.held && flick(this.riding, me.held, (n) => Math.floor(Math.random() * n), me.mode === 'survival')
+    if (!got) return false
+    me.inventory.slots[me.slot] = got
+    return true
+  }
+
   /** 跟着走（车船动完以后） */
   sit(): void {
     const v = this.riding
     if (!v) return
     const p = this.me.player
     // 马在深水里驮不住人
-    if (v.removed || !v.riders.includes(p) || this.me.vitals.dead || (v instanceof Horse && p.eyeInWater)) return this.leave()
+    if (v.removed || !v.riders.includes(p) || this.me.vitals.dead || (isMount(v) && p.eyeInWater)) return this.leave()
     p.pos = v.seat(sitting('player'), p)
     p.velocity = { x: 0, y: 0, z: 0 }
     p.afloat = v instanceof Boat && !v.under
@@ -313,6 +338,7 @@ export class Vehicles {
     const v = this.riding
     if (!v) return
     if (v instanceof Horse) return this.rein(v, keys)
+    if (isMount(v)) return void (v.reins = v.riders[0] === this.me.player && v.heeds(...this.hands) ? { left: 0, forward: 1, yaw: this.facing, pitch: this.tilt } : null)
     const { forward: f, left: l, yaw } = keys
     if (v instanceof Boat) {
       if (v.riders[0] === this.me.player) v.oars = { left: l > 0, right: l < 0, forward: f > 0, back: f < 0 }
@@ -333,7 +359,7 @@ export class Vehicles {
   }
   /** 按住空格攒力气，松开才跳（原版 LocalPlayer.aiStep）：攒到 10 tick 最满，再按下去反而少 */
   private rein(h: Horse, { forward, left, jump }: MoveInput): void {
-    h.reins = { left: Math.fround(left * Math.fround(0.98)), forward: Math.fround(forward * Math.fround(0.98)), yaw: this.facing, pitch: (-this.me.head.rotation.x * 180) / Math.PI }
+    h.reins = { left: Math.fround(left * Math.fround(0.98)), forward: Math.fround(forward * Math.fround(0.98)), yaw: this.facing, pitch: this.tilt }
     if (!h.saddle) return void (this.charge = 0)
     if (this.pressed < 0 && ++this.pressed === 0) this.charge = 0
     if (this.held && !jump) {
@@ -356,9 +382,9 @@ export class Vehicles {
     if (this.riding) return
     const p = this.me.player.pos
     const d = (v: Vehicle) => (v.pos.x - p.x) ** 2 + (v.pos.y - p.y) ** 2 + (v.pos.z - p.z) ** 2
-    const horses = this.me.entities.mobs.filter((m): m is Horse => m instanceof Horse && m.tamed && !m.dead && !m.isBaby)
-    const near = [...this.me.entities.fleet.all, ...horses]
-      .filter((v) => (v instanceof Horse || (v instanceof Boat ? v.riders.length < v.seats : v.kind === 'minecart' && !v.rider)) && d(v) < 4)
+    const steeds = this.me.entities.mobs.filter((m): m is Steed => isMount(m) && (m instanceof Horse ? m.tamed : !!m.saddle) && !m.dead && !m.isBaby && !m.riders.length)
+    const near = [...this.me.entities.fleet.all, ...steeds]
+      .filter((v) => (isMount(v) || (v instanceof Boat ? v.riders.length < v.seats : v.kind === 'minecart' && !v.rider)) && d(v) < 4)
       .sort((a, b) => d(a) - d(b))[0]
     if (!near) return
     this.rideBack = 0

@@ -253,7 +253,7 @@ export class Ahead {
       presses: this.presses.splice(0),
       ping: this.pending.length * 50
     }
-    const s: Step = { n: this.n, input: me.readInput(), look: [rotation.x, rotation.y], deeds: this.deeds.splice(0), after: [] }
+    const s: Step = { n: this.n, input: me.readInput(), look: [rotation.x, rotation.y], slot: me.slot, deeds: this.deeds.splice(0), after: [] }
     this.pending.push(s)
     for (const k of ['x', 'y', 'z'] as const) {
       this.now[0][k] = this.now[1][k]
@@ -333,9 +333,11 @@ export class Ahead {
     const { rotation } = me.head
     const now = rotation.clone()
     const { turning } = me.vehicles
+    const { slot } = me
     for (const s of pending) {
       this.at = s.n
       rotation.set(s.look[0], s.look[1], 0)
+      me.slot = s.slot // 猪看手上拿的是什么（v49）
       for (const f of s.deeds) f()
       if (this.free) this.walk(s)
       for (const f of s.after) f()
@@ -343,6 +345,7 @@ export class Ahead {
     this.at = Infinity
     // 船带着头转多少，走的时候已经转过了
     rotation.copy(now)
+    me.slot = slot
     me.vehicles.turning = turning
     for (const f of this.deeds) f()
     p.noise = noise
@@ -380,6 +383,8 @@ interface Step {
   input: MoveInput
   /** 头朝哪：抬头低头、左右 */
   look: [number, number]
+  /** 手上是第几格 */
+  slot: number
   /** 这一步里对背包做的事：走之前、走完以后 */
   deeds: (() => void)[]
   after: (() => void)[]

@@ -182,16 +182,19 @@ export const THINGS: [RegExp, seconds: number, make: Make, variants?: number][] 
   [/splash_potion\.break|splash_potion|lingering/, 0.6, (t) => { m('glass', 1, 1)(t); bubbles(t, 0.3, 8, 500, 1500, 0.4) }, 2],
   // 生物身上发出来的
   // v39：马、狼、猫
+  // v49
+  [/strider\.step_lava/, 0.3, (t) => { t.hiss({ dur: 0.12, lo: 60, hi: 520, fall: 2, gain: 1.1 }); bubble(t, 0.03, 190, 0.09, 0.5) }, 4],
+  [/strider\.step/, 0.2, (t) => { t.hiss({ dur: 0.05, lo: 90, hi: 900, fall: 2.4, gain: 1 }); m('gravel', 0.3, 0)(t) }, 4],
   [/horse\.gallop/, 0.3, (t) => { for (const at of [0, t.any(0.08, 0.11)]) { t.hiss({ t: at, dur: 0.05, lo: 70, hi: 900, fall: 2.4, gain: 1.4 }); m('gravel', 0.5, 0.1)(t) } }, 4],
   [/horse\.step_wood/, 0.25, (t) => { t.ring({ f: t.near(340, 0.1), partials: [1, 2.3, 3.9], decay: 0.07, gain: 1 }); t.hiss({ dur: 0.03, lo: 200, hi: 1800 }) }, 4],
   [/horse\.step/, 0.25, (t) => { t.hiss({ dur: 0.06, lo: 60, hi: 700, fall: 2.4, gain: 1.3 }); m('gravel', 0.4, 0)(t) }, 4],
   [/(horse|donkey|mule)\.jump/, 0.45, (t) => { t.hiss({ dur: 0.08, lo: 60, hi: 900, fall: 2.2, gain: 1.4 }); t.hiss({ t: 0.05, dur: 0.35, lo: 250, hi: 2200, shape: [[0, 0], [0.2, 0.8], [1, 0]], gain: 0.6 }) }],
   [/horse\.land/, 0.4, (t) => { for (const at of [0, 0.05, 0.12]) t.hiss({ t: at, dur: 0.08, lo: 50, hi: 700, fall: 2.2, gain: 1.5 }); m('gravel', 0.7, 0.3)(t) }],
   [/horse\.breathe/, 0.5, (t) => t.hiss({ dur: 0.42, lo: 220, hi: 1900, shape: [[0, 0], [0.15, 1], [0.3, 0.4], [0.45, 0.8], [0.6, 0.3], [0.75, 0.5], [1, 0]] }), 3],
-  [/horse\.saddle/, 0.45, (t) => { t.hiss({ dur: 0.25, lo: 180, hi: 2200, shape: [[0, 0], [0.2, 1], [0.5, 0.35], [0.7, 0.7], [1, 0]] }); creak(t, 70, 110, 0.3, false) }],
+  [/(horse|pig|strider)\.saddle/, 0.45, (t) => { t.hiss({ dur: 0.25, lo: 180, hi: 2200, shape: [[0, 0], [0.2, 1], [0.5, 0.35], [0.7, 0.7], [1, 0]] }); creak(t, 70, 110, 0.3, false) }],
   [/horse\.armor|wolf_armor\.repair/, 0.5, (t) => { for (const at of [0, 0.11]) t.ring({ t: at, f: t.near(760, 0.1), partials: [1, 1.5, 2.8, 4.1], decay: 0.26, gain: 0.7 }); t.hiss({ dur: 0.2, lo: 400, hi: 3200, attack: 0.02, gain: 0.5 }) }],
   [/(donkey|mule)\.chest/, 0.3, (t) => m('wood', 1, 0.3)(t)],
-  [/(horse|donkey|mule|cat)\.eat/, 0.5, (t) => { for (const at of [0, 0.16, 0.32]) { t.hiss({ t: at, dur: 0.06, lo: 700, hi: 4200, gain: 0.8 }); t.grains({ t: at, dur: 0.08, n: 7, lo: 900, hi: 3600, gain: 0.6 }) } }, 2],
+  [/(horse|donkey|mule|cat|strider)\.eat/, 0.5, (t) => { for (const at of [0, 0.16, 0.32]) { t.hiss({ t: at, dur: 0.06, lo: 700, hi: 4200, gain: 0.8 }); t.grains({ t: at, dur: 0.08, n: 7, lo: 900, hi: 3600, gain: 0.6 }) } }, 2],
   [/wolf\.growl/, 1.2, (t) => void t.throat({ dur: 1.05, f0: [[0, 78], [0.5, 92], [1, 74]], mouth: [[420, 130, 1], [1050, 220, 0.6], [2300, 380, 0.25]], rough: 1, breath: 0.45, shake: [26, 0.03, 0.55] }), 2],
   [/wolf\.whine/, 0.9, (t) => void t.throat({ dur: 0.75, f0: [[0, 780], [0.3, 1120], [0.7, 980], [1, 700]], mouth: [[1100, 260, 1], [2500, 400, 0.4]], breath: 0.15, shake: [7, 0.02, 0.2] }), 2],
   [/wolf\.pant/, 1.3, (t) => { for (let i = 0; i < 6; i++) t.hiss({ t: i * 0.2, dur: 0.15, lo: i % 2 ? 500 : 800, hi: i % 2 ? 2200 : 3400, shape: [[0, 0], [0.35, 1], [1, 0]], gain: 0.8 }) }, 2],

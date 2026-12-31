@@ -60,6 +60,8 @@ export interface NaturalWorld {
   allow?(m: Mob): boolean
   /** v39：海平面多高（豹猫只在上面刷） */
   seaLevel?: number
+  /** v49：下界：岩浆面上会刷炽足兽 */
+  lavaSea?: boolean
   /** 能刷怪的区块（加载并点亮了） */
   chunks(): [number, number][]
   /** 活着的人都在哪（v42 起可能好几个）；一个都没有就不刷 */

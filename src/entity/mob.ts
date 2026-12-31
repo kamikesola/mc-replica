@@ -11,7 +11,7 @@ import { loadEffects, saveEffects, Vitals, type EffectsSave } from '../player/vi
 import type { MoveInput } from '../control/movement'
 import { AABB, type Vec3 } from '../control/physics'
 import { BLOCK_OF, FLUID_KIND, FluidKind, NAME_BY_BLOCK } from '../terrain/blocks'
-import { findPath, standable, type PathNode } from './path'
+import { type Feet, findPath, standable, type PathNode } from './path'
 import { BABY_EYE, ENTITY_TYPES, HOLDING, isAnimalKind, type AnimalKind, type MobKind } from './types'
 
 /**
@@ -86,6 +86,9 @@ export interface MobSave {
   pet?: import('./tamable').PetSave
   wolf?: import('./wolf').WolfSave
   horse?: import('./horse').HorseSave
+  /** v49：猪、炽足兽：装了鞍；骑在上面的生物跟着它存 */
+  saddled?: boolean
+  riders?: MobSave[]
   trusting?: boolean
   /** v40：村民的一切；铁傀儡是不是玩家造的；僵尸村民还要多久治好 */
   villager?: import('../village/villager').VillagerSave
@@ -323,6 +326,7 @@ export class Mob {
   ) {
     const t = ENTITY_TYPES[kind]
     this.body.fixedBody = { width: t.width, height: t.height, eye: t.eyeHeight }
+    this.body.beast = true
     this.body.pos = { x, y, z }
     this.body.prevPos = { x, y, z }
     this.vitals.isPlayer = false
@@ -340,6 +344,8 @@ export class Mob {
     this.yaw = this.prevYaw = this.headYaw = this.prevHeadYaw = yaw
     // v18：受伤就没心情了（原版 Animal.actuallyHurt → resetLove）
     this.vitals.onHurt = () => (this.love = 0)
+    // v49：挨打的时候腿蹬一下（原版 hurtServer 里的 walkAnimation.setSpeed）
+    this.vitals.onFlinch = () => void (this.walkSpeed = 1.5)
     if (kind === 'chicken') this.eggTime = 6000 + Math.floor(Math.random() * 6000)
     this.noise = this.body.noise = new MobNoise(this)
     this.vitals.onCry = (_type, died) => this.noise.cry(died)
@@ -440,7 +446,7 @@ export class Mob {
     if (!v.dead) this.ai(world, input)
     // 我们的移动代码用玩家的朝向（弧度，0 朝北）；原版 yRot 是角度，0 朝南
     input.yaw = Math.PI - (this.yaw * Math.PI) / 180
-    livingTick(b, v, input, world)
+    livingTick(b, v, input, this.ground(world))
 
     // 鸡：下落很慢（原版 Chicken.aiStep：往下掉时速度 ×0.6），扑翅膀
     if (this.kind === 'chicken') {
@@ -468,6 +474,10 @@ export class Mob {
     if (v.dead && ++this.deathTime >= 20) this.removed = true
   }
 
+  /** v49：它脚下的地：炽足兽踩得住岩浆 */
+  protected ground<W extends LivingWorld>(world: W): W {
+    return world
+  }
   /** v11.1：怪物在 AI 之前要做的（被太阳晒着火、苦力怕膨胀……） */
   protected beforeAi(_world: MobWorld): void {}
   /** v11.1：移动之后（蜘蛛贴墙就爬） */
@@ -677,7 +687,7 @@ export class Mob {
    * 往下找能站的地方；挑“走路价值”最高的（动物：脚下是草方块最好；怪物：越暗越好）。avoidWater：不选水里的点
    */
   protected randomPos(world: MobWorld, h: number, v: number, avoidWater: boolean): PathNode | null {
-    const b = this.body
+    const { body: b, feet } = this.steers ?? this
     const r = world.random
     let best: PathNode | null = null
     let bestScore = -Infinity
@@ -686,7 +696,7 @@ export class Mob {
       let y = Math.floor(b.pos.y) + Math.floor(r() * (2 * v + 1)) - v
       const z = Math.floor(b.pos.z) + Math.floor(r() * (2 * h + 1)) - h
       let ok = false
-      for (let k = 0; k < 2 * v && !ok; k++, y--) ok = standable(world, x, y, z, b.body.height)
+      for (let k = 0; k < 2 * v && !ok; k++, y--) ok = (feet?.standable ?? standable)(world, x, y, z, b.body.height)
       if (!ok) continue
       y++
       if (avoidWater && FLUID_KIND[world.block(x, y, z)] !== FluidKind.none) continue
@@ -704,13 +714,25 @@ export class Mob {
     return NAME_BY_BLOCK[BLOCK_OF[world.block(x, y - 1, z)]] === 'minecraft:grass_block' ? 10 : 0
   }
 
+  /** v49：什么地方站得住、过得去，不写就是普通的（path.ts 的 onLava） */
+  protected readonly feet?: Feet
   /** v40：会开木门（村民） */
   protected readonly opensDoors: boolean = false
 
+  /** v49：骑在一只能骑的生物上、坐在最前面：是它在带路（僵尸猪灵骑着炽足兽，原版 getControlledVehicle） */
+  get steers(): Mob | null {
+    const on = this.riding
+    return on instanceof Mob && on.riders[0] === this ? on : null
+  }
+  /** v49：背上最前面坐着一只生物：听它的，自己不拿主意 */
+  get led(): boolean {
+    return (this as { riders?: object[] }).riders?.[0] instanceof Mob
+  }
+
   protected navigate(world: MobWorld, to: PathNode, speed: number, maxNodes?: number): boolean {
-    const b = this.body
+    const { body: b, feet } = this.steers ?? this
     const from = { x: Math.floor(b.pos.x), y: Math.floor(b.pos.y + 0.01), z: Math.floor(b.pos.z) }
-    this.path = findPath(world, from, to, b.body.height, maxNodes, { doors: this.opensDoors })
+    this.path = findPath(world, from, to, b.body.height, maxNodes, { doors: this.opensDoors, feet })
     this.speedMod = speed
     this.stuckTicks = 0
     this.lastPathDist = Infinity
@@ -730,6 +752,9 @@ export class Mob {
    * 100 tick 没靠近就放弃
    */
   protected followPath(input: MoveInput): void {
+    // v49：路是给底下那只走的
+    const on = this.steers
+    if (on) return void ((on.path = this.path), (on.speedMod = this.speedMod))
     const b = this.body
     const path = this.path
     if (!path || path.length === 0) return
@@ -812,6 +837,11 @@ export class Mob {
 
   /** v41：弄死了一个，在哪（凋灵要种玫瑰） */
   killed(_at: Vec3): void {}
+
+  /** v49：自己一个：没坐在别的上面，背上也没有谁。只有这样才能走传送门（原版会带着背上的一起走，这里不走） */
+  get alone(): boolean {
+    return !this.riding && !this.aloof && !(this as { riders?: object[] }).riders?.length
+  }
 
   /** v27：死的那一刻，战利品表以外还掉什么（末影人手里的方块） */
   dropsOnDeath(_world: MobWorld): void {}

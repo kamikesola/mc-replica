@@ -281,7 +281,7 @@ function travel(p: Player, left: number, forward: number, input: MoveInput, worl
     return
   }
 
-  if (p.inLava && !p.flying) {
+  if (p.inLava && !p.flying && !(p.lavaWalker && FLUIDS[blockAt(p, world)].kind === FluidKind.lava)) {
     // ---- 岩浆里（LivingEntity.travel 的岩浆分支）：阻力很大，重力 1/4
     const y0 = p.pos.y
     const gravity = gravityOf(p)
@@ -354,7 +354,8 @@ function move(p: Player, input: MoveInput, world: MoveWorld): void {
   if (p.stuck) {
     m = { x: m.x * p.stuck.x, y: m.y * p.stuck.y, z: m.z * p.stuck.z }
     p.stuck = null
-    p.velocity = { x: 0, y: 0, z: 0 }
+    // 改原来那一个：travel 手里拿着它，后面还要加重力（v49 以前换了个新的，重力白加了，人停在蜘蛛网里掉不下去）
+    p.velocity.x = p.velocity.y = p.velocity.z = 0
   }
   // 潜行防掉落：按着 Shift、没在飞、在地上
   if (input.sneak && !p.flying && p.onGround) m = backOffFromEdge(bb, m, world.shape, p.stepHeight)
@@ -516,7 +517,7 @@ export function fluidFlow(world: Pick<MoveWorld, 'block'>, x: number, y: number,
  *   - 脚底泡在里面的深度取最大值
  *   - 把每格的水流方向加起来取平均，乘一个很小的系数（水 0.014，岩浆 0.0023）加到速度上 → 被水冲着走
  */
-export function updateFluids(p: Player, world: MoveWorld, push = true): void {
+export function updateFluids(p: Player, world: MoveWorld, push = true, onlyWater = false): void {
   const b = p.body
   const bb = AABB.body(p.pos, b.width, b.height).deflate(0.001)
   const pushed = push && !p.flying && !p.afloat
@@ -524,6 +525,7 @@ export function updateFluids(p: Player, world: MoveWorld, push = true): void {
     [FluidKind.water, 0.014],
     [FluidKind.lava, world.hot ? 0.007 : 0.0023333333333333335]
   ] as const) {
+    if (onlyWater && kind === FluidKind.lava) break
     let depth = 0
     let fx = 0
     let fy = 0
@@ -547,9 +549,11 @@ export function updateFluids(p: Player, world: MoveWorld, push = true): void {
           }
         }
     if (n > 0 && Math.hypot(fx, fy, fz) > 0) {
-      fx = (fx / n) * scale
-      fy = (fy / n) * scale
-      fz = (fz / n) * scale
+      // 原版：人按平均的流向推，别的先变成长度 1
+      const l = p.beast ? Math.hypot(fx, fy, fz) : n
+      fx = (fx / l) * scale
+      fy = (fy / l) * scale
+      fz = (fz / l) * scale
       const v = p.velocity
       const len = Math.hypot(fx, fy, fz)
       if (Math.abs(v.x) < 0.003 && Math.abs(v.z) < 0.003 && len < 0.0045) {

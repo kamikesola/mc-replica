@@ -1,5 +1,6 @@
 import type { Horse } from '../entity/horse'
-import { HORSE_ARMOR, SADDLE } from '../entity/horse'
+import { HORSE_ARMOR } from '../entity/horse'
+import { SADDLE } from '../entity/mount'
 import { clickMenuSlot, moveItemStackTo, type MenuSlot } from './containers'
 import { maxStack, type ItemStack } from './items'
 

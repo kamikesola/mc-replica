@@ -714,7 +714,7 @@ function schedule(): B {
   })
 }
 const is = (kind: string) => (_t: T, f: Foe) => kindOf(f) === kind
-const CREATURE = /^(pig|cow|sheep|chicken|horse|donkey|mule|wolf|cat|ocelot)$/
+const CREATURE = /^(pig|cow|sheep|chicken|horse|donkey|mule|wolf|cat|ocelot|strider)$/
 /** 看看周围（getFullLookBehavior） */
 const gaze = (): B =>
   oneOf<Villager>([

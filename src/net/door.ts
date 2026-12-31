@@ -1,6 +1,7 @@
 import type { Person } from '../control/person'
 import { arriveFresh, farewell, invite, packPerson, unpackPerson } from '../control/puppet'
 import { Boat } from '../entity/boat'
+import { isLured } from '../entity/mount'
 import { itemOfBlock } from '../items/items'
 import { HOTBAR } from '../terrain/blocks'
 import type { Realm } from '../control/realm'
@@ -307,9 +308,9 @@ export class Door {
 
 /** 只说给本人听的：他自己的事；他开着的船、马（v48） */
 function mine(p: Person, watch: Watch): [Thing, object, object?][] {
-  const v = p.vehicles.driving
+  const v = p.vehicles.wheel
   const id = watch.idOf(v)
-  return [['self', p], ...(v && id ? ([[v instanceof Boat ? 'oars' : 'reins', v, Object.create(v, { helmId: { value: id } })]] as [Thing, object, object][]) : [])]
+  return [['self', p], ...(v && id ? ([[v instanceof Boat ? 'oars' : isLured(v) ? 'lure' : 'reins', v, Object.create(v, { helmId: { value: id } })]] as [Thing, object, object][]) : [])]
 }
 
 function* pairs(list: readonly number[]): Iterable<[number, number]> {

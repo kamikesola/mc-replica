@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { aboard, type Steering } from './vehicle'
+import { Strider } from './strider'
 import type Terrain from '../terrain'
 import { facingOf, headState, isPistonBase, movingOffset, PISTON_HEAD, STICKY_PISTON } from '../terrain/piston'
 import { BLOCK_OF, parseState, withState } from '../terrain/blocks'
@@ -385,7 +386,7 @@ export class MobRenderer {
     b.root.position.set(x, y, z)
     b.root.visible = !m.vitals.effects.has('invisibility') // v26：隐身的只看得见冒出来的颜色
     // v31：快要僵尸化的发抖（原版 LivingEntityRenderer.isShaking）
-    const shaking = (m instanceof PiglinKin || m instanceof Hoglin) && m.shaking
+    const shaking = ((m instanceof PiglinKin || m instanceof Hoglin) && m.shaking) || (m instanceof Strider && m.cold) // v49：冷得发抖
     const yaw = lerpDeg(m.prevYaw, m.yaw) + (shaking ? Math.cos(m.vitals.tickCount * 3.25) * Math.PI * 0.4 : 0)
     b.root.rotation.set(0, 0, 0)
     b.root.rotateY(((180 - yaw) * Math.PI) / 180)
